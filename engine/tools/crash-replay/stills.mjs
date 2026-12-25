@@ -1,29 +1,47 @@
 // Stills of a recording for looking at: node stills.mjs REC.json OUT.png [at=0.1,0.3,..] [yaw=..] [pitch=..] [far=..] [mesh=1] [dents=1] [w=1600] [h=900]
+// `car=CAR.json` dresses the cars (the `paint` example of engine-crash-lab writes it); `bare=1` shows the metal all the same.
+// `film=DIR seconds=8 fps=30 turn=0.5` writes the pictures of a film of the whole crash instead, going `turn` radians round it
+// (with `yaw`), from `far` to `to` metres away; `slow=2` spends longer on its start.
+// `part=0,3` writes only every third of them, so that three can run at once. `ui=1` keeps the page's controls in, `scale=2` is for people.
 // Several moments (or yaws) make one contact sheet.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const [rec, out, ...rest] = process.argv.slice(2);
 const o = Object.fromEntries(rest.map(a => a.split('=')));
 const list = (k, d) => (o[k] ?? d).split(',').map(Number);
-const [ats, yaws] = [list('at', '0.25,0.5,0.75,1'), list('yaw', '-0.6')];
+const [ats, yaws] = [list('at', '0.25,0.5,0.75,1'), o.yaw ? list('yaw') : [undefined]];
 const [w, h] = [Number(o.w ?? 800), Number(o.h ?? 560)];
+const scale = Number(o.scale ?? 1);
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-const page = await browser.newPage({ viewport: { width: w, height: h } });
+const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: scale });
 page.on('pageerror', e => console.error(String(e)));
 const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8').replace(/<link rel="stylesheet"[^>]*>/, '');
-await page.route('**/*', r => r.request().url().endsWith('/') ? r.fulfill({ contentType: 'text/html', body: html }) : r.request().url().endsWith('list.json') ? r.fulfill({ json: [['rec.json', 'x']] }) : r.request().url().endsWith('rec.json') ? r.fulfill({ contentType: 'application/json', body: readFileSync(rec) }) : r.abort());
+const files = { '/': ['text/html', html], '/list.json': ['application/json', '[["rec.json","x"]]'], '/rec.json': ['application/json', readFileSync(rec)], '/scene.js': ['text/javascript', readFileSync(new URL('./scene.js', import.meta.url))] };
+if (o.car) files['/car.json'] = ['application/json', readFileSync(o.car)];
+await page.route('**/*', r => { const f = files[new URL(r.request().url()).pathname]; return f ? r.fulfill({ contentType: f[0], body: f[1] }) : r.fulfill({ status: 404, body: '' }) });
 await page.goto('http://replay.test/');
-await page.waitForSelector('body[data-ready]', { timeout: 60000 });
+await page.waitForSelector('body[data-ready]', { timeout: 120000 });
 if (!o.ui) await page.addStyleTag({ content: 'header,footer,#facts{display:none!important}body{grid-template-rows:minmax(0,1fr)!important}' });
+const still = { ...Object.fromEntries(['pitch', 'far', 'mesh', 'dents', 'bare'].filter(k => o[k]).map(k => [k, Number(o[k])])), ...(o.mid ? { mid: list('mid') } : {}) };
+if (o.film) {
+  const fps = Number(o.fps ?? 30), n = Math.round(fps * Number(o.seconds ?? 8)), [part, parts] = list('part', '0,1');
+  mkdirSync(o.film, { recursive: true });
+  for (let k = 0; k <= n; k++) if (k % parts === part) {
+    await page.evaluate(v => window.replay.set(v), { ...still, at: (k / n) ** Number(o.slow ?? 1), yaw: yaws[0] + Number(o.turn ?? 0) * k / n, ...(o.to ? { far: Number(o.far) + (o.to - o.far) * k / n } : {}) });
+    writeFileSync(`${o.film}/${String(k).padStart(4, '0')}.jpg`, await page.screenshot({ type: 'jpeg', quality: 95 }));
+  }
+  await browser.close();
+  process.exit();
+}
 const shots = [];
 for (const yaw of yaws) for (const at of ats) {
-  await page.evaluate(v => window.replay.set(v), { at, yaw, ...Object.fromEntries(['pitch', 'far', 'mesh', 'dents'].filter(k => o[k]).map(k => [k, Number(o[k])])), ...(o.mid ? { mid: list('mid') } : {}) });
+  await page.evaluate(v => window.replay.set(v), { at, ...(yaw === undefined ? {} : { yaw }), ...still });
   shots.push((await page.screenshot({ type: 'png' })).toString('base64'));
 }
 const cols = Math.min(Number(o.cols ?? 2), shots.length);
 const sheet = await browser.newPage();
-await sheet.setViewportSize({ width: w * cols, height: h * Math.ceil(shots.length / cols) });
+await sheet.setViewportSize({ width: w * cols * scale, height: scale * h * Math.ceil(shots.length / cols) });
 await sheet.setContent(`<body style="margin:0;display:grid;grid-template-columns:repeat(${cols},1fr)">${shots.map(s => `<img style="width:100%;display:block" src="data:image/png;base64,${s}">`).join('')}`);
 await sheet.waitForTimeout(200);
 writeFileSync(out, await sheet.screenshot({ type: 'png' }));

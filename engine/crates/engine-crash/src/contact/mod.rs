@@ -47,8 +47,7 @@ use watch::Watches;
 /// Counts for reports.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Tally {
-    /// Pairs looked at, pressing, and stopped, over all steps.
-    pub looked: u64,
+    /// Pairs pressing, and stopped, over all steps.
     pub pressing: u64,
     pub stopped: u64,
     /// Rounds of stopping, the most in one step, and steps that had to be split.

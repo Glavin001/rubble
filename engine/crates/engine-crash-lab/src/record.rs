@@ -55,6 +55,8 @@ pub struct Recording {
     paint: Vec<u8>,
     /// Whether anything in it stands on the ground, at height 0.
     ground: bool,
+    /// The first shown triangle of each car, for the page to dress it.
+    pub cars: Vec<usize>,
     /// Parts that never move: the view is not made to fit them.
     still: Vec<usize>,
     t: Vec<f64>,
@@ -84,6 +86,7 @@ impl Recording {
             tris: shown.iter().map(|&k| m.tris[k].v).collect(),
             part: shown.iter().map(|&k| m.tris[k].part).collect(),
             ground: shown.len() < m.tris.len(),
+            cars: Vec::new(),
             still: (0..m.parts.len()).filter(still).collect(),
             paint: (0..m.parts.len()).map(|p| (p % PAINTS) as u8).collect(),
             shown,
@@ -102,6 +105,11 @@ impl Recording {
         self.strain
             .push(self.shown.iter().map(|&k| strain[k]).collect());
         self.energy.push(s.ledger);
+    }
+    /// These points of the model are one car's.
+    pub fn car(&mut self, points: &std::ops::Range<usize>) {
+        let own = |t: &[u32; 3]| points.contains(&(t[0] as usize));
+        self.cars.extend(self.tris.iter().position(own));
     }
     /// Paint cars like cars. Where a part's name comes again, the next car begins.
     pub fn paint_cars(&mut self) {
@@ -122,13 +130,22 @@ impl Recording {
             .flatten()
             .fold((DVec3::MAX, DVec3::MIN), |(l, h), &p| (l.min(p), h.max(p)));
         let unit = (hi - lo).max_element() / 65535.0;
-        let pos: Vec<u8> = self
-            .x
-            .iter()
-            .flatten()
-            .flat_map(|p| ((*p - lo) / unit).to_array())
-            .flat_map(|v| (v.round() as u16).to_le_bytes())
-            .collect();
+        // How far each has gone since the moment before, low bytes first and then high ones: that
+        // packs to half the size.
+        let step = |v: f64| v.round() as u16;
+        let mut last = vec![0u16; 3 * self.x[0].len()];
+        let mut pos = Vec::new();
+        for x in &self.x {
+            let now = x
+                .iter()
+                .flat_map(|p| ((*p - lo) / unit).to_array().map(step));
+            let gone: Vec<[u8; 2]> = now
+                .zip(&mut last)
+                .map(|(now, last)| now.wrapping_sub(std::mem::replace(last, now)).to_le_bytes())
+                .collect();
+            pos.extend(gone.iter().map(|b| b[0]));
+            pos.extend(gone.iter().map(|b| b[1]));
+        }
         let strain: Vec<u8> = self
             .strain
             .iter()
@@ -144,7 +161,7 @@ impl Recording {
         json!({
             "title": self.title, "note": self.note, "parts": self.part_names, "facts": self.facts, "view": self.view,
             "points": self.x[0].len(), "tris": self.tris.concat(), "part": self.part,
-            "paint": self.paint, "still": self.still, "ground": self.ground,
+            "paint": self.paint, "still": self.still, "ground": self.ground, "cars": self.cars,
             "t": self.t.iter().map(|t| (t * 1e7).round() / 1e7).collect::<Vec<_>>(),
             "origin": lo.to_array(), "unit": unit, "pos": base64(&pos), "strain": base64(&strain),
             "energy": {
@@ -166,7 +183,7 @@ pub fn menu(dir: &std::path::Path) -> std::io::Result<()> {
     let mut all = Vec::new();
     for f in std::fs::read_dir(dir)? {
         let name = f?.file_name().to_string_lossy().into_owned();
-        if name.ends_with(".json") && name != "list.json" {
+        if name.ends_with(".json") && name != "list.json" && name != "car.json" {
             let v: Value = serde_json::from_str(&std::fs::read_to_string(dir.join(&name))?)?;
             all.push((name, v["title"].as_str().unwrap_or("").to_string()));
         }
@@ -175,7 +192,7 @@ pub fn menu(dir: &std::path::Path) -> std::io::Result<()> {
     std::fs::write(dir.join("list.json"), json!(all).to_string())
 }
 
-fn base64(b: &[u8]) -> String {
+pub fn base64(b: &[u8]) -> String {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut s = String::with_capacity(b.len().div_ceil(3) * 4);
     for c in b.chunks(3) {

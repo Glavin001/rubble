@@ -1,9 +1,13 @@
 //! Crashes a built car (see the `car` example): `crash CAR.model.json [wall headon ...]
 //! [speed=KMH] [rate=HZ] [run=N] [ms=T] [cores=N] [frames=N] [check=N] [out=DIR] [pulse=FILE]
-//! [tow=G from=T]`. How many cores makes no difference to the result. Every step's motion is asked by the
-//! independent checker whether anything crossed, or every `check`th; 0 leaves it out. `tow` drags the
-//! cars back the way they came with so many times their weight, from time `from` (ms).
-use engine_crash::{crew::Crew, crossing::in_step, Model, Sim};
+//! [tow=G from=T]`. How many cores makes no difference to the result. With `check=1` the independent
+//! checker is asked after every step whether anything crossed, or after every `check`th, and at every
+//! moment recorded whether anything stands in anything else; without, nobody is. `tow` drags the cars back the way they came with so many times their weight, from time `from` (ms).
+use engine_crash::{
+    crew::Crew,
+    crossing::{in_step, standing},
+    Model, Sim,
+};
 use engine_crash_lab::{
     car::RATE,
     crash,
@@ -33,10 +37,11 @@ fn main() {
         let check = opt("check", 0.0) as usize;
         let (tow, tow_from) = (opt("tow", 0.0), opt("from", f64::MAX) / 1e3);
         let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
-        let note = "The Kit's midsize sedan, drawn on its collision mesh";
+        let note = "The Kit's midsize sedan in the new solver";
         let mut film = Recording::new(&set.title, note, m);
         film.view = set.view.clone();
         film.paint_cars();
+        set.cars.iter().for_each(|c| film.car(&c.points));
         println!(
             "{}: {} triangles, {} lengths",
             set.title,
@@ -45,11 +50,19 @@ fn main() {
         );
         let (mut crossed, mut missed, mut spent, mut worst) = (0, 0, 0.0, 0.0f64);
         let mut last = (0.0, s.contact.tally);
+        // Things built into one another, as an engine and its mounts.
+        let joined = standing(&tris, &s.x);
+        let (mut inside, mut moments) = (0, 0);
         let mut pulse = Pulse::new(m, 0, dt).unwrap();
         let mut touch = None;
         for k in 0..=steps {
             if k % every == 0 {
                 film.frame(&s);
+                if check > 0 {
+                    let now = standing(&tris, &s.x);
+                    let new = now.iter().filter(|p| !joined.contains(*p));
+                    (inside, moments) = (inside + new.count(), moments + 1);
+                }
             }
             pulse.read(&s);
             if touch.is_none() && s.ledger.friction + s.ledger.pressed > 1.0 {
@@ -58,8 +71,13 @@ fn main() {
             if k % (steps / 15).max(1) == 0 {
                 let (l, t, busy) = (s.ledger, s.contact.tally, s.contact.busy());
                 let n = (steps / 15).max(1) as f64;
+                let checked = if check > 0 {
+                    format!("crossed {crossed}, overlooked {missed}, inside {inside}")
+                } else {
+                    "crossings not checked".into()
+                };
                 println!(
-                    "{:6.1} ms: moving {:6.1} bent {:6.1} sprung {:5.1} rubbed {:5.1} dented {:5.1} rung {:5.1} contact {:6.2} gap {:6.2} kJ; {:4.0} µs a step, {:.0} pressing, {:.0} stops, {:.1} rounds, {} splits, {busy:?}, let go {:?}, crossed {crossed}, overlooked {missed}",
+                    "{:6.1} ms: moving {:6.1} bent {:6.1} sprung {:5.1} rubbed {:5.1} dented {:5.1} rung {:5.1} contact {:6.2} gap {:6.2} kJ; {:4.0} µs a step, {:.0} pressing, {:.0} stops, {:.1} rounds, {} splits, {busy:?}, let go {:?}, {checked}",
                     s.time * 1e3, l.kinetic / 1e3, l.plastic / 1e3, (l.elastic + l.pressed) / 1e3, l.friction / 1e3, l.dented / 1e3, l.damping / 1e3, l.contact / 1e3, l.gap() / 1e3,
                     (spent - last.0) / n * 1e6, (t.pressing - last.1.pressing) as f64 / n, (t.stopped - last.1.stopped) as f64 / n, (t.rounds - last.1.rounds) as f64 / n, t.splits, s.joints.torn
                 );
@@ -134,15 +152,19 @@ fn main() {
         }
         if let Some(dir) = text("out") {
             let share = |e: f64| format!("{:.0} %", 100.0 * e / s.ledger.start);
-            film.fact("Taken by bent metal", share(s.ledger.plastic));
-            film.fact("Taken by metal struck flat", share(s.ledger.dented));
-            film.fact("Taken by rubbing", share(s.ledger.friction));
+            film.fact("Bent metal", share(s.ledger.plastic));
+            film.fact("Metal struck flat", share(s.ledger.dented));
+            film.fact("Friction", share(s.ledger.friction));
             film.fact(
                 "Energy unaccounted for",
                 format!("{:.1} % at worst", 100.0 * worst / s.ledger.start),
             );
-            if check > 0 {
-                film.fact("Pairs that passed through", crossed.to_string());
+            if let Some(asked) = steps.checked_div(check) {
+                let how = format!("{crossed} in {asked} steps checked");
+                film.fact("Passed through", how);
+                let how = format!("{inside} at {moments} moments");
+                film.fact("Found inside", how);
+                println!("built into one another {}, inside {inside}", joined.len());
             }
             if tow > 0.0 {
                 let at = 1e3 * tow_from;

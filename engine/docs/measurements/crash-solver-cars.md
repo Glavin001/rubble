@@ -114,6 +114,8 @@ much, before struck metal was booked), and is spread over dozens of pairs of par
 | 57 g at 68 ms at 56 km/h; real cars about 25 | A front wheel jams between wall and sill and carries up to 180 kN. Its tyre is rigid | Tyres (phase 6) |
 | Bumper covers and rails are drawn out like toffee | Metal and plastic do not tear | Tearing (phase 5) |
 | The boot lid slides 10 to 17 cm forward at 56 km/h | Its latch and hinges are not finished | Phase 5 |
+| Front doors come loose at 60 + 60 km/h, and all four tear off at 100 + 100 | Their hinges and latches hold what the law asks for (FMVSS 206), and let go at once past it. Whether real ones hold longer has not been checked | Phase 5 |
+| The tail gapes: at 40 to 80 ms the boot lid and the rear bumper cover fold open from slowing down alone, already at 56 km/h | Not looked into; seen once the cars were drawn in their paint | Phase 5 |
 | Seams at the dashboard beam and the rear cross member let go early | Not looked into | Phase 5 |
 | Hinges in rails up to 1.7 times too strong once formed | [Model error](../crash-solver.md#the-parts) | Not planned yet |
 

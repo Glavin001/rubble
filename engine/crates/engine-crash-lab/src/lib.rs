@@ -3,6 +3,7 @@
 pub mod bend;
 pub mod car;
 pub mod crash;
+pub mod paint;
 pub mod press;
 pub mod pulse;
 pub mod record;

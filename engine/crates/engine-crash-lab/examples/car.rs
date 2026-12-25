@@ -59,6 +59,7 @@ fn main() {
     let mut s = Sim::new(&m);
     let mut r = Recording::new("The Kit's midsize car", "As the solver has it", &m);
     r.paint_cars();
+    r.car(&(0..m.points.len()));
     r.frame(&s);
     s.time = 0.001;
     r.frame(&s);

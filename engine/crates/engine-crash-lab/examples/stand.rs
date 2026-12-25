@@ -68,8 +68,11 @@ fn main() {
     }
     let (t, n) = (&s.contact.tally, s.steps as f64);
     println!(
-        "a step: {:.0} pairs looked at, {:.0} pressing, {:.1} stopped in {:.2} rounds, {} splits in all",
-        t.looked as f64 / n, t.pressing as f64 / n, t.stopped as f64 / n, t.rounds as f64 / n, t.splits
+        "a step: {:.0} pairs pressing, {:.1} stopped in {:.2} rounds, {} splits in all",
+        t.pressing as f64 / n,
+        t.stopped as f64 / n,
+        t.rounds as f64 / n,
+        t.splits
     );
     if let Some(out) = text("out") {
         film.save(std::path::Path::new(out)).unwrap();

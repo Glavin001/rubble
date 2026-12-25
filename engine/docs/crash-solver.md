@@ -7,7 +7,8 @@ tears or takes up comes out. Nothing is tuned to a crash.
 - `crates/engine-crash`: the solver. It takes a plain model of sheets, members, joints and
   bodies, and knows nothing about vehicles. It depends only on `glam` and `serde`.
 - `crates/engine-crash-lab`: builds things for it to break, checks the results and records them.
-- `tools/crash-replay`: the page that plays recordings.
+- `tools/crash-replay`: the page that plays recordings, with the cars in the Kit's paint or as bare
+  collision metal ([how the paint is carried](#the-paint)).
 
 How whole cars do against real crash tests is in
 [`measurements/crash-solver-cars.md`](measurements/crash-solver-cars.md).
@@ -273,3 +274,36 @@ of any size on several meshes at once (`mesh=4,12f,b3` is 4 cells a side, 12 wit
 and a member of 3 lengths), and `bend=50` bends them instead. `--example bench` times a step; on one
 2.1 GHz core a triangle takes 50 ns and 74 ns while crushing, and a separate length of member with
 its two stations and its skin 1.2 µs and 1.9 µs.
+
+## The paint
+
+The solver never sees any of this: it is the Kit's own drawing (`kit_midsize.glb`: body panels, glass,
+lamps, seats) laid over a finished recording. `src/paint` in `engine-crash-lab` ties it to the metal
+once, and `tools/crash-replay/scene.js` moves it.
+
+- **Each drawn corner lies on the nearest triangle of its own part**, at a fixed place and distance
+  from it. A part the solver has no sheet for follows the metal next to it on the same door, lid or
+  body. Half of all corners are within 20 mm of their metal.
+- **No drawn triangle spans two parts of metal.** Where those come apart the drawing tears; tied to
+  both, it was stretched between them like a sail.
+- **What keeps its shape** (seats, dashboard, wheel, mirrors, handles) moves as one, with the best fit
+  of all the metal round its foot.
+- **Dents are round and folds sharp**: a corner turns with the triangles round it that have turned
+  alike (all of it within 30 degrees, none beyond 70).
+- **Slimmed** from 1.16 million triangles to 528,000, by taking out corners whose surface moves by less than
+  0.4 mm, and leaving no edge over 50 mm. Collision uses the solver's own mesh, whole.
+- **Left out**: the undersides of the two bumper covers, which the metal does not have.
+- **What it cannot show**: a thing drawn without metal of its own (the steering wheel, a seat's back)
+  touches nothing, and may stick out through a panel. "Collision metal" on the page shows what the
+  solver has. Glass does not shatter yet.
+
+```bash
+# From engine/: the drawing (some minutes, once), the car, its paint, a crash, and the page's folder.
+cargo run --locked --profile fast -p engine-softbody-lab --example vehicle_gen_rig -- kit_midsize --out "$PWD/out/gen/kit_midsize_new"
+cargo run --release -p engine-crash-lab --example car -- 0.25 out/crash
+cargo run --release -p engine-crash-lab --example paint -- out/crash/kit.model.json out/gen/kit_midsize_new/kit_midsize/kit_midsize.glb out/crash/car.json
+cargo run --release -p engine-crash-lab --example crash -- out/crash/kit.model.json headon speed=100 ms=400 frames=130 check=32 out=out/crash
+node tools/crash-replay/stills.mjs out/crash/headon-100.json out/crash/still.png car=out/crash/car.json at=0,0.1,0.3,1
+```
+
+The paint fits only the car it was made for: another cell size needs its own.

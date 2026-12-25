@@ -112,7 +112,7 @@ pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
             come(&mut model, -front - APART, 0.0);
             slab(&mut model, "wall", [0.0, 1.0, 0.25], [5.0, 2.0, 0.5]);
             let title = format!("Into a rigid wall at {kmh:.0} km/h");
-            let view = json!({"yaw": 1.75, "pitch": 0.25, "far": 8.0, "mid": [0.0, 0.6, -2.0]});
+            let view = json!({"yaw": 1.9, "pitch": 0.2, "far": 9.5, "mid": [0.0, 0.6, -1.6]});
             (title, view)
         }
         "headon" => {
@@ -120,7 +120,7 @@ pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
             come(&mut model, -gap, 0.0);
             come(&mut model, gap, std::f64::consts::PI);
             let title = format!("Head-on, both at {kmh:.0} km/h");
-            let view = json!({"yaw": 1.2, "pitch": 0.25, "far": 9.0, "mid": [0.0, 0.7, 0.0]});
+            let view = json!({"yaw": -1.05, "pitch": 0.24, "far": 11.5, "mid": [0.0, 0.6, 0.0]});
             (title, view)
         }
         _ => panic!("no crash called {name}: there are {NAMES:?}"),
