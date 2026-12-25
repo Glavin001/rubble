@@ -21,6 +21,9 @@ pub struct Tyre {
 
 /// The tread's and the belts' share of a wheel: two thirds of a tyre of 9 kg on a rim of 10.
 pub const TREAD: f64 = 0.31;
+/// A locked one's friction on dry concrete: 0.76 of its load in skid tests, and 0.6 to 0.8 in the
+/// tables that crash investigators go by.
+pub const RUBS: f64 = 0.75;
 /// Staves round it.
 const N: usize = 16;
 /// A passenger car's tyre is this stiff under its load (N/m): by Rhyne's relation,
@@ -37,6 +40,9 @@ const HOP: f64 = 75.0;
 /// Gives body `wheel` a tyre round `at`, on the ground below. Its axle is level and points along
 /// `axle`.
 pub fn tyre(m: &mut Model, wheel: u32, at: DVec3, axle: DVec3, t: &Tyre, part: u16) {
+    if m.rough.iter().all(|r| r.0 != part) {
+        m.rough.push((part, RUBS));
+    }
     let ahead = axle.cross(DVec3::Y);
     let way = |k: usize| {
         let a = (k as f64 + 0.5) / N as f64 * TAU;

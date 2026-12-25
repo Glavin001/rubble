@@ -6,6 +6,7 @@
 //! and different cores take them.
 
 use super::group::{solve, Group};
+use super::rough::Rough;
 use super::shape::Kind;
 use crate::crew::Crew;
 use crate::frame::{Ease, FREE};
@@ -191,13 +192,13 @@ impl Solver {
     }
 
     /// Find the impulses that keep every stop from closing, given how everything moves now, and
-    /// change the velocities by them; then `rub`, with this friction, and say whether that changed
+    /// change the velocities by them; then `rub`, as `rough` as things are, and say whether that changed
     /// any slide by `fine` (m/s).
     pub fn push(
         &mut self,
         stops: &mut [Stop],
         m: &mut Movers,
-        rub: Option<f64>,
+        rub: Option<&Rough>,
         fine: f64,
         crew: &Crew,
     ) -> bool {
@@ -207,7 +208,7 @@ impl Solver {
             let own = &order[ends[k]..ends[k + 1]];
             if knot.look(still, fine) {
                 knot.push(own, all, fine);
-                knot.slid = rub.is_some_and(|friction| knot.rub(own, all, friction, fine));
+                knot.slid = rub.is_some_and(|rough| knot.rub(own, all, rough, fine));
             }
         });
         self.pass_on(stops, m);
@@ -341,7 +342,7 @@ impl Knot {
     }
 
     /// Rub every pair that is pushed; whether that changed anything.
-    fn rub(&mut self, own: &[(u32, u32)], stops: &[Stop], friction: f64, fine: f64) -> bool {
+    fn rub(&mut self, own: &[(u32, u32)], stops: &[Stop], rough: &Rough, fine: f64) -> bool {
         let mut most: f64 = 0.0;
         let things = &mut self.things;
         for (r, &(_, i)) in self.rows.iter_mut().zip(own) {
@@ -365,7 +366,7 @@ impl Knot {
                     .map_or(none, |t| (t.inv, t.ease))
             };
             let mass = g.weigh(|c, _| answers(c), way);
-            let to = (r.rub - slide * mass).clamp_length_max(friction * r.push);
+            let to = (r.rub - slide * mass).clamp_length_max(rough.of(g) * r.push);
             most = most.max((to - r.rub).length() / mass);
             for (c, &t) in r.at[..g.holds().len()].iter().enumerate() {
                 let (j, l) = g.share(c, to - r.rub);

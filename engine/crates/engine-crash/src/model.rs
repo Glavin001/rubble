@@ -273,6 +273,9 @@ pub struct Model {
     pub webs: Vec<Web>,
     /// Part names, by `Tri::part`.
     pub parts: Vec<String>,
+    /// Parts that grip more than metal does, as rubber, and their friction on whatever they touch.
+    #[serde(default)]
+    pub rough: Vec<(u16, f64)>,
     /// The mesh is fine enough to show every fold: none are hidden in its cells.
     #[serde(default)]
     pub resolved: bool,

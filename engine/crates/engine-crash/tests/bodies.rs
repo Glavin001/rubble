@@ -78,7 +78,7 @@ fn a_corner_blow_is_elastic() {
     b.at = up.to_array();
     b.velocity = [1.0, -10.0, 0.5];
     let mut s = Sim::new(&m);
-    s.contact.friction = 0.0;
+    s.contact.rough.0.fill(0.0);
     let corner = *ids
         .iter()
         .min_by(|a, b| s.x[**a as usize].y.total_cmp(&s.x[**b as usize].y))

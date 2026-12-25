@@ -38,6 +38,8 @@ pub struct Build<'a> {
     pub linked: BTreeSet<[u32; 2]>,
     /// The plate at the top of each tower that a strut stands under.
     pub plates: BTreeMap<usize, u32>,
+    /// What each part's hinges and brackets weigh (kg), which is some of what the part does.
+    pub leaves: BTreeMap<usize, f64>,
     pub cleared: Cleared,
     /// The furthest a sheet's corner is from the place that was to be held (m).
     pub off: f64,
@@ -72,6 +74,7 @@ impl<'a> Build<'a> {
             boxes: Vec::new(),
             linked: BTreeSet::new(),
             plates: BTreeMap::new(),
+            leaves: BTreeMap::new(),
             cleared: Cleared::default(),
             off: 0.0,
         };
@@ -80,8 +83,8 @@ impl<'a> Build<'a> {
         b.rigid_bodies = b.m.bodies.len() as u32;
         b.join();
         b.sheets();
-        b.load();
         b.mounts();
+        b.load();
         b.wheels();
         b.weigh();
         b.cleared = clear(&mut b.m, &b.within, &b.boxes, flaps::cell(b.cell));
@@ -544,7 +547,8 @@ impl<'a> Build<'a> {
             if let Shape::Sheet = p.shape {
                 let (cut, to) = self.cut[i].as_ref().expect("a sheet is cut");
                 let area = cut.area();
-                let more = p.even + p.mass - area * p.gauge * p.material.density();
+                let leaves = self.leaves.get(&i).copied().unwrap_or(0.0);
+                let more = p.even + p.mass - leaves - area * p.gauge * p.material.density();
                 for &t in &cut.t {
                     let kg = more * 0.5 * cut.normal(t).length() / area / 3.0;
                     let on = t.map(|c| (to[c as usize], kg));

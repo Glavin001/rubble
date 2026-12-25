@@ -27,10 +27,13 @@ const ASTRAY: f64 = 0.4;
 /// that is. What is so narrow that cells of that size would lose it is cut finer.
 pub fn sheet(m: &Mesh, held: &[DVec3], size: f64) -> (Mesh, Vec<u32>) {
     let mut best: Option<(f64, (Mesh, Vec<u32>))> = None;
-    for finer in [1.0, 0.6, 0.4, 0.25] {
+    for finer in [1.0, 0.6, 0.4, 0.25, 0.15, 0.1] {
         let patches = patches(m, size * finer);
         let whole: f64 = patches.iter().map(Mesh::area).sum();
-        let cut = cut(patches, held, size * finer);
+        // Of a narrow one there may be nothing left.
+        let Some(cut) = cut(patches, held, size * finer) else {
+            continue;
+        };
         // How much of it is gone, and how far off the furthest corner is.
         let far = cut.1.iter().zip(held);
         let far = far.map(|(&i, p)| cut.0.x[i as usize].distance(*p));
@@ -39,7 +42,8 @@ pub fn sheet(m: &Mesh, held: &[DVec3], size: f64) -> (Mesh, Vec<u32>) {
         if best.as_ref().is_none_or(|b| bad < b.0) {
             best = Some((bad, cut));
         }
-        if best.as_ref().is_some_and(|b| b.0 < 1.0) {
+        // The last sizes are only for what is still gone altogether.
+        if best.as_ref().is_some_and(|b| b.0 < 1.0 || finer <= 0.25) {
             break;
         }
     }
@@ -71,10 +75,10 @@ fn crumbs((mut m, ids): (Mesh, Vec<u32>), size: f64) -> (Mesh, Vec<u32>) {
     (m, ids.into_iter().map(new).collect())
 }
 
-fn cut(mut patches: Vec<Mesh>, held: &[DVec3], size: f64) -> (Mesh, Vec<u32>) {
+fn cut(mut patches: Vec<Mesh>, held: &[DVec3], size: f64) -> Option<(Mesh, Vec<u32>)> {
     if patches.len() == 1 {
         orient(&mut patches[0]);
-        return remesh(&patches[0], held, size);
+        return Some(remesh(&patches[0], held, size));
     }
     // Sewn together finer than wanted, then cut as one.
     let (fine, ids) = sewn(patches, held, 0.5 * size);
@@ -83,6 +87,9 @@ fn cut(mut patches: Vec<Mesh>, held: &[DVec3], size: f64) -> (Mesh, Vec<u32>) {
     let to = mend(&mut out, &ids.iter().copied().collect(), size);
     orient(&mut out);
     let new = out.pack();
+    if out.t.is_empty() {
+        return None;
+    }
     let nearest = |p: DVec3| {
         let far = |i: &usize| out.x[*i].distance_squared(p);
         let all = (0..out.x.len()).min_by(|a, b| far(a).total_cmp(&far(b)));
@@ -91,7 +98,7 @@ fn cut(mut patches: Vec<Mesh>, held: &[DVec3], size: f64) -> (Mesh, Vec<u32>) {
     let ids = ids.iter().zip(&held);
     let ids = ids.map(|(&i, &p)| new[to[i as usize] as usize].unwrap_or_else(|| nearest(p)));
     let ids = ids.collect();
-    (out, ids)
+    Some((out, ids))
 }
 
 fn sewn(mut patches: Vec<Mesh>, held: &[DVec3], size: f64) -> (Mesh, Vec<u32>) {

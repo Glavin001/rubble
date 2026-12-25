@@ -42,6 +42,8 @@ pub struct Piece {
     pub material: Material,
     /// a sheet's thickness (m); not used by a block
     pub gauge: f64,
+    /// what a fitted sheet was measured at (m), where `gauge` makes up for its drawn area
+    pub measured: Option<f64>,
     pub mesh: Tri,
     /// a block's whole mass, or what rides on a sheet beyond its own (kg)
     pub mass: f64,
@@ -77,10 +79,10 @@ impl Swept {
 
 impl Piece {
     pub fn sheet(name: impl Into<String>, role: Role, material: Material, gauge: f64, mesh: Tri) -> Piece {
-        Piece { name: name.into(), role, material, gauge, mesh, mass: 0.0, outer: false, drawn: None, insert: None, swept: None }
+        Piece { name: name.into(), role, material, gauge, measured: None, mesh, mass: 0.0, outer: false, drawn: None, insert: None, swept: None }
     }
     pub fn block(name: impl Into<String>, mass: f64, mesh: Tri) -> Piece {
-        Piece { name: name.into(), role: Role::Block, material: Material::Plastic, gauge: 0.0, mesh, mass, outer: false, drawn: None, insert: None, swept: None }
+        Piece { name: name.into(), role: Role::Block, material: Material::Plastic, gauge: 0.0, measured: None, mesh, mass, outer: false, drawn: None, insert: None, swept: None }
     }
     pub fn outer(mut self) -> Piece {
         self.outer = true;

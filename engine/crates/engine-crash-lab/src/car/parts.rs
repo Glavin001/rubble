@@ -21,9 +21,12 @@ pub enum Shape {
 
 pub struct Part {
     pub name: String,
+    pub role: Role,
     pub shape: Shape,
     pub material: Kit,
     pub gauge: f64,
+    /// The sheet that a fastener holds (m).
+    pub held: f64,
     pub mesh: Mesh,
     /// Its own mass (kg), and what rides on it: spread evenly, and at places.
     pub mass: f64,
@@ -73,6 +76,24 @@ pub fn middle(m: &Mesh) -> DVec3 {
     sum / all
 }
 
+/// A sheet no longer than this many cells is too short to show a bend. A narrow one that is longer
+/// has as little metal, but it bends: taken as rigid, the strip under a door's window was a bar a
+/// metre long that held a pole off with 60 kN.
+const SHORT: f64 = 1.5;
+
+/// How long a piece is, from corner to corner of the box round it (m).
+fn long(p: &Piece) -> f64 {
+    let (lo, hi) = p.bbox();
+    lo.distance(hi)
+}
+
+/// The Kit thins or thickens a fitted part's sheet until what is drawn of it weighs what it should.
+/// A weld holds as well as the real sheet: at least as thick as measured, and thicker where one
+/// wall stands for several with welds of their own.
+fn held(p: &Piece) -> f64 {
+    p.measured.map_or(p.gauge, |m| m.max(p.gauge))
+}
+
 fn is_load(p: &Piece) -> bool {
     p.name.starts_with("rides_") || p.name.contains("_part_")
 }
@@ -99,15 +120,17 @@ impl Parts {
                 Some(s) => Shape::Rod(Rod::new(s, run(s, p))),
                 // A strut's tube is no sheet metal: nothing dents it before its mounts give.
                 None if p.name.starts_with("rear_strut") => Shape::Stub,
-                None if p.area() < 2.0 * cell * cell => Shape::Stub,
+                None if p.area() < 2.0 * cell * cell && long(p) < SHORT * cell => Shape::Stub,
                 None => Shape::Sheet,
             };
             of.insert(&p.name, parts.len());
             parts.push(Part {
                 name: p.name.clone(),
+                role: p.role,
                 shape,
                 material: p.material,
                 gauge: p.gauge,
+                held: held(p),
                 mesh: mesh(p),
                 mass: p.own_mass(),
                 even: if p.role == Role::Block { 0.0 } else { p.mass },

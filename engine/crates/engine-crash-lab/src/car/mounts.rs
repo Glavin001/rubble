@@ -11,10 +11,22 @@ use engine_vehiclegen::kit::join::JoinKind;
 use glam::DVec3;
 
 const F: f64 = Mount::FIRM;
-/// What door hinges and latches must hold by law, and about what they do (N): FMVSS 206.
-const DOOR: f64 = 11e3;
-/// How far a door's hinge or latch, or a bolted bracket, is drawn before it lets go (m).
+/// What a hinge holds (N): two M8 bolts of class 8.8 that are sheared, 17.6 kN each. Its straps
+/// are stronger, 3 to 5 mm of high-strength steel 30 to 40 mm wide.
+const HINGE: f64 = 35e3;
+/// What a latch holds (N). By law 11 kN at the least (FMVSS 206), and its three M6 screws give at
+/// 29. Between those it is assumed.
+const LATCH: f64 = 18e3;
+/// How far a door's hinge or a bolted bracket is drawn before it lets go (m).
 const DRAWN: f64 = 0.01;
+/// And a latch: its striker is a loop of 7.5 mm wire, which stands about so far off its plate and
+/// bends over before it breaks.
+const LOOP: f64 = 0.025;
+/// What a hinge's leaf, half a latch or a bracket weighs (kg), and how far from its middle that is
+/// (m): 80 × 50 × 8 mm of steel. A plate with only the weight of the thin sheet round it spins
+/// wildly when 35 kN pull at it.
+const LEAF: f64 = 0.25;
+const WIDE: f64 = 0.03;
 /// An engine mount's stiffness each way (N/m): with four or five of them the engine bounces at
 /// about 10 Hz, as they are chosen to.
 const ENGINE: f64 = 200e3;
@@ -58,10 +70,24 @@ impl Build<'_> {
                         let most = fastener(j.kind, at, DVec3::Y, p, q).shear;
                         Mount::rubber(ends, at.to_array(), F, most, most * DRAWN)
                     }
-                    _ => Mount::rubber(ends, at.to_array(), F, DOOR, DOOR * DRAWN),
+                    _ => {
+                        let (most, far) = match j.kind {
+                            JoinKind::Hinge => (HINGE, DRAWN),
+                            _ => (LATCH, LOOP),
+                        };
+                        Mount::rubber(ends, at.to_array(), F, most, most * far)
+                    }
                 };
                 self.m.mounts.push(mount);
             }
+        }
+    }
+    /// Mass for a body, so far to all sides of a place.
+    fn lump(&mut self, body: u32, at: DVec3, far: f64, kg: f64) {
+        for k in 0..6 {
+            let mut off = DVec3::ZERO;
+            off[k / 2] = if k % 2 == 0 { far } else { -far };
+            self.carry(body, at + off, kg / 6.0);
         }
     }
     /// What a joint at a place of a part takes hold of: one end of it has to be a body, so a
@@ -94,6 +120,11 @@ impl Build<'_> {
         plate.push(point);
         self.m.ties.extend(plate.iter().map(|&i| Tie::new(i, b)));
         self.holds.all[h].body = Some(b);
+        // Of a small part, no more than a share: it may have two.
+        let p = &self.of.parts[part];
+        let kg = LEAF.min(0.3 * (p.mass + p.even));
+        self.lump(b, at, WIDE, kg);
+        *self.leaves.entry(part).or_default() += kg;
         Anchor::Body(b)
     }
 
@@ -122,11 +153,7 @@ impl Build<'_> {
         let at = DVec3::new(0.5 * side * a.track, a.wheel_y, a.z);
         let (hub, wheel) = (self.body(at), self.body(at));
         // A hub's mass within a hand of its middle; a wheel's near its rim.
-        for k in 0..6 {
-            let mut off = DVec3::ZERO;
-            off[k / 2] = if k % 2 == 0 { 0.1 } else { -0.1 };
-            self.carry(hub, at + off, a.hub_kg / 6.0);
-        }
+        self.lump(hub, at, 0.1, a.hub_kg);
         // As big as so much steel: without a surface a hub that lost its wheel would fall through
         // the road.
         let steel = Material::mild();

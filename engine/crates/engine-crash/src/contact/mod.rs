@@ -21,6 +21,7 @@ mod hull;
 mod lie;
 mod patch;
 mod press;
+mod rough;
 mod see;
 pub mod shape;
 mod solve;
@@ -40,6 +41,7 @@ use glam::DVec3;
 use hold::Hold;
 pub use press::Settled;
 use press::{Name, Springs};
+use rough::Rough;
 use shape::{clearance, meet, near};
 use solve::{Solver, Stop};
 use watch::Watches;
@@ -60,8 +62,8 @@ pub struct Tally {
 
 pub struct Contact {
     watches: Watches,
-    /// Coulomb friction of metal on metal.
-    pub friction: f64,
+    /// Coulomb friction, by the point that has the most of a pair's four.
+    pub rough: Rough,
     pub tally: Tally,
     /// Momentum given to each point by the last step (kg m/s).
     pub given: Vec<DVec3>,
@@ -118,7 +120,7 @@ impl Contact {
         Contact {
             springs: Springs::new(watches.blocks.len()),
             watches,
-            friction: 0.3,
+            rough: Rough::new(m, n),
             tally: Tally {
                 thinnest: f64::MAX,
                 ..Default::default()
@@ -214,12 +216,12 @@ impl Contact {
             self.solver.tie(&self.stops, m, crew);
             self.pushed.clear();
             for turn in 0..=TURNS {
-                let rub = (turn < TURNS).then_some(self.friction);
+                let rub = (turn < TURNS).then_some(&self.rough);
                 let mut slid = self.solver.push(&mut self.stops, m, rub, FINE, crew);
-                if let Some(f) = rub {
+                if let Some(rough) = rub {
                     // What presses on anything that a stop has pushed slides otherwise now.
                     let hit = |who: u32| self.solver.hit(who);
-                    slid |= self.springs.rub(m, hit, f, FINE, &mut self.pushed);
+                    slid |= self.springs.rub(m, hit, rough, FINE, &mut self.pushed);
                 }
                 if !slid {
                     break;

@@ -218,7 +218,8 @@ stop anywhere in a wreck jolts everything it is joined to, and where that lies o
 has to answer the jolt in the same step. When it only did so before the stops, a wreck at rest walked
 off at 7 cm/s, a hair with every stop (`tests/rest.rs`).
 
-There is one friction coefficient, 0.3, for everything. How much rubbing takes is reported with every
+Metal rubs with a friction coefficient of 0.3. A model may say that a part grips more (`Model::rough`),
+and then it does so on whatever it touches. How much rubbing takes is reported with every
 crash, and [looks too high](measurements/crash-solver-cars.md#where-the-energy-goes).
 
 A run that starts with surfaces already touching is refused: neither would have a side. Overlaps are
@@ -267,13 +268,30 @@ hides less behind a soft step.
 
 `car/` in the lab makes the model. The solver knows none of what follows.
 
+- **What bends and what does not** (`parts.rs`). A part under two cells of metal, and under a cell and
+  a half long, is one rigid piece. A narrow part that is longer bends, however little metal it has.
+  Judged by its metal alone, the strip under a door's window was a rigid bar a metre long: a pole
+  met 125 kN there where the real cars had 10 to 20.
 - **What is cut in two** (`rod.rs`). A closed or open section of four corners or more, at least 4 cm
   deep in the direction it can be hit from, and on average no more than 30 cm under the outside of
   the car. That finds the sills, the door pillars, the bumper beams and the beams that carry the
   radiators, on any car.
 - **Joints** (`holds.rs`, `welds.rs`). Spot welds have the strength and stretch that weld tests
   found, and a test holds them to it. No joint of two members is left hanging on one or two spots.
+  A weld goes by the thickness its sheet was measured at (`Piece::measured`). The Kit makes a part's
+  sheet thinner where it is drawn with too much area, so that its weight comes out right; by that
+  thickness, small brackets had half their strength, and the rear door's beams came off in 10 ms.
   Subframes hang on M14 bolts of class 10.9, 72 kN each, or on what the nut tears out of the rail.
+- **Doors hang on their pillars** (`hang.rs`, `mounts.rs`), at the places where the Kit measured their
+  hinges and latches. A hinge that sits on a painted side holds the pillar behind it. A hinge yields
+  at 35 kN, two M8 bolts of class 8.8 sheared, and a latch at 18 kN, between the
+  [11 kN that the law asks for](https://www.law.cornell.edu/cfr/text/49/571.206) and the 29 kN of its
+  three M6 screws. I found no published tests of what real ones hold. A hinge then draws 1 cm and a
+  striker bends over by 2.5 cm (both assumed) before they let go. With no more than the law's minimum,
+  at guessed places, the front doors flew off at 60 + 60 km/h.
+- **What a mount holds has a weight.** Each hinge plate gets 0.25 kg of its door or pillar. On a
+  6 g plate a 35 kN hinge is a spring that no step can follow: it span up to 10,000 m/s and made half
+  of a crash's energy out of nothing. The solver does not refuse such a model yet.
 - **The front subframe is a frame** (`cradle.rs`). The Kit has one solid block for it. As a block it
   hit the wall with 300 to 470 kN after 20 ms, where the real cars' load cells had 45 to 70, tore
   off all its bolts, and left nothing to push on the engine later. The Kit's own bolts, engine
@@ -285,7 +303,10 @@ hides less behind a soft step.
   engines of about this size are 608 to 642 mm deep.
 - **Tyres** (`tyre.rs`) are sixteen staves of tread on springs round a rigid rim, as stiff as a
   published relation of a tyre's size and pressure has it. A rigid wheel jammed between wall and
-  sill.
+  sill. They slide on dry concrete with a coefficient of 0.75: locked wheels were
+  [measured at about 0.76](http://mfes.com/friction.html), and
+  [0.6 to 0.8](https://www.tdcaa.com/wp-content/uploads/DSS-04-Crash-Reconstruction-Basics-For-Prosecutors.pdf)
+  is what investigators go by. Metal's 0.3 let a car that was hit from the side slide away too fast.
 - **Blocks are cut back** (`boxes.rs`) only on the side where something else reaches into them.
 - **It is loaded as the tested cars were** (`laden.rs`, off with `empty=1`): riders on their seats'
   beams who swing at 7 Hz (assumed: that stops them within 0.2 to 0.3 m), and ballast in the boot up
@@ -369,8 +390,8 @@ The crashes there are (`src/crash.rs`), and the [standard scenarios](crash-refer
 | `half` | Two cars, half of each front | S08 at 55 each | Video |
 
 Those that need another vehicle (S02, S04 to S06, S09) are not set up yet. The pole has the tests' real shape and strikes where theirs did, 1.11 m behind
-the front axle. The car slides to it on its own tyres (friction 0.3), not on pads, which slows it
-by about 3 % by the time it stops. The runner prints the force on the barrier as well as the
+the front axle. As there, the car is carried on pads and does not grip the road; ours slide with 0.3,
+which slows it by about 3 % by the time it stops. The runner prints the force on the barrier as well as the
 car's own motion, both filtered as the tests' are. For a car hit from the side it prints how deep the
 dents are at the tests' five heights, measured from what of the car is not bent.
 

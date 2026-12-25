@@ -15,7 +15,11 @@
 use super::net::Mesh;
 use super::parts::{Join, Part, Parts, Shape};
 use super::rod::{Rod, Run};
-use engine_vehiclegen::kit::{asm::Swept, join::JoinKind, prim, Material};
+use engine_vehiclegen::kit::{
+    asm::{Role, Swept},
+    join::JoinKind,
+    prim, Material,
+};
 use engine_vehiclegen::structure::Grade;
 use glam::DVec3;
 
@@ -111,10 +115,12 @@ fn tube(name: &str, path: &[DVec3], mass: f64) -> Part {
     let mut rod = Rod::new(&swept, run);
     rod.bends = path.iter().map(|&p| rod.nearest(p)).collect();
     Part {
+        role: Role::Block,
         name: name.into(),
         shape: Shape::Rod(rod),
         material: Material::Steel(Grade::Hsla),
         gauge: GAUGE,
+        held: GAUGE,
         mesh: Mesh {
             x: mesh.0,
             t: mesh.1,

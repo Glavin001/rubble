@@ -284,11 +284,11 @@ fn spot_weld(t: f64, ultimate: f64) -> (f64, f64) {
 /// width of its nut if that is welded there, or pulls its head through. Glue and clips hold by
 /// their area.
 pub fn fastener(kind: JoinKind, at: DVec3, normal: DVec3, a: &Part, b: &Part) -> Spot {
-    let soft = |p: &Part| matches!(p.material, Kit::Glass | Kit::Plastic) && p.gauge > 0.0;
+    let soft = |p: &Part| matches!(p.material, Kit::Glass | Kit::Plastic) && p.held > 0.0;
     let heavy = |p: &Part| p.name.starts_with("lump_subframe");
     let bolt = if heavy(a) || heavy(b) { CHASSIS } else { SMALL };
     let one = |p: &Part| {
-        let (t, s) = (p.gauge, ultimate(&p.material));
+        let (t, s) = (p.held, ultimate(&p.material));
         if t == 0.0 {
             return (f64::MAX, f64::MAX);
         }
@@ -302,7 +302,7 @@ pub fn fastener(kind: JoinKind, at: DVec3, normal: DVec3, a: &Part, b: &Part) ->
     };
     let (p, q) = (one(a), one(b));
     let (mut pull, mut shear) = (p.0.min(q.0), p.1.min(q.1));
-    let thin = [a.gauge, b.gauge].into_iter().filter(|&t| t > 0.0);
+    let thin = [a.held, b.held].into_iter().filter(|&t| t > 0.0);
     let thin = thin.fold(3e-3, f64::min);
     let open = match kind {
         JoinKind::Bolt => TORN,

@@ -191,6 +191,8 @@ pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
             let off = 0.5 * POLE + 2.0 * APART;
             let at = DVec3::new(half, 0.0, -POLE_AT) + way * (off / way.x);
             post(&mut model, "pole", at, 0.5 * POLE, &CELLS);
+            // It stands on pads that slide, not on the road.
+            model.rough.clear();
             (seat, barrier, struck) = (MIDDLE, Some("pole"), Some(DVec3::X));
             let title = format!("Sideways into a pole at {kmh:.0} km/h");
             let view = json!({"yaw": 0.6, "pitch": 0.4, "far": 9.0, "mid": [0.2, 0.6, -1.2]});

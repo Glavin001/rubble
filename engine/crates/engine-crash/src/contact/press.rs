@@ -6,6 +6,7 @@
 
 use super::block::Block;
 use super::hold::Hold;
+use super::rough::Rough;
 use super::shape::{near, Kind, Near};
 use super::solve::Stop;
 use super::tied::Tied;
@@ -112,7 +113,7 @@ struct Push {
 impl Press {
     /// Rub with what keeps the pair from sliding, or as hard as its push allows. Returns how much
     /// that changes its slide (m/s).
-    fn rub(&mut self, p: &Push, m: &mut Movers, friction: f64) -> f64 {
+    fn rub(&mut self, p: &Push, m: &mut Movers, rough: &Rough) -> f64 {
         if p.now <= 0.0 {
             return 0.0;
         }
@@ -124,7 +125,7 @@ impl Press {
         }
         // What stops it sliding, all along the way it slides.
         let mass = slide.length_squared() / give;
-        let to = (self.rub - slide * mass).clamp_length_max(friction * p.now);
+        let to = (self.rub - slide * mass).clamp_length_max(rough.of(&self.grip) * p.now);
         let by = to - self.rub;
         self.rub = to;
         self.grip.give(m, by);
@@ -439,7 +440,7 @@ impl Springs {
         &mut self,
         m: &mut Movers,
         hit: impl Fn(u32) -> bool,
-        friction: f64,
+        rough: &Rough,
         fine: f64,
         to: &mut Vec<u32>,
     ) -> bool {
@@ -449,7 +450,7 @@ impl Springs {
                 if !s.grip.holds().iter().any(|h| hit(h.who)) {
                     continue;
                 }
-                let by = s.rub(p, m, friction);
+                let by = s.rub(p, m, rough);
                 if by > 0.0 {
                     any |= by >= fine;
                     let who = s.grip.holds().iter().map(|h| h.who);
@@ -546,7 +547,7 @@ impl Contact {
         }
         for s in shelves.iter_mut() {
             for (s, p) in s.pressing.iter_mut().zip(&s.pushes) {
-                s.rub(p, m, self.friction);
+                s.rub(p, m, &self.rough);
             }
         }
         m.spread(x, dt, crew);

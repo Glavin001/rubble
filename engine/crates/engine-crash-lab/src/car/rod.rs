@@ -133,8 +133,8 @@ impl Rod {
     pub fn point(&self, s: f64) -> DVec3 {
         self.at(s).0
     }
-    /// How far along it the place nearest `p` is.
-    pub fn nearest(&self, p: DVec3) -> f64 {
+    /// How far a place is from its middle line (m), and where along it that is nearest.
+    fn beside(&self, p: DVec3) -> (f64, f64) {
         let on = self.stations.windows(2).map(|w| {
             let u = w[1].at - w[0].at;
             let f = ((p - w[0].at).dot(u) / u.length_squared()).clamp(0.0, 1.0);
@@ -143,7 +143,15 @@ impl Rod {
                 w[0].s + f * (w[1].s - w[0].s),
             )
         });
-        on.min_by(|a, b| a.0.total_cmp(&b.0)).map_or(0.0, |b| b.1)
+        let near = on.min_by(|a, b| a.0.total_cmp(&b.0));
+        near.unwrap_or((f64::MAX, 0.0))
+    }
+    /// How far along it the place nearest `p` is.
+    pub fn nearest(&self, p: DVec3) -> f64 {
+        self.beside(p).1
+    }
+    pub fn off(&self, p: DVec3) -> f64 {
+        self.beside(p).0
     }
     pub fn knot(&self, p: DVec3) -> usize {
         let s = self.nearest(p);

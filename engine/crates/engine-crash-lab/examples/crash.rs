@@ -1,17 +1,18 @@
 //! Crashes a built car (see the `car` example): `crash CAR.model.json [wall pole headon ...]
 //! [speed=KMH] [rate=HZ] [run=N] [ms=T] [cores=N] [frames=N] [check=N] [out=DIR] [pulse=FILE]
-//! [rest=1] [tow=G from=T by=M]`. How many cores makes no difference to the result.
+//! [rest=1] [tow=G from=T by=M] [joints=1]`. How many cores makes no difference to the result.
 //!
 //! With `check=1` the independent checker is asked after every step whether anything crossed, or
 //! after every `check`th, and at every moment recorded whether anything stands in anything else;
 //! without, nobody is. With `rest=1` it goes on until the wrecks lie still, or for `ms` if they
 //! never do. `tow` then drags them back the way they came with so many times their weight until
-//! each has gone `by` metres; without `rest`, from time `from` (ms) to the end.
+//! each has gone `by` metres; without `rest`, from time `from` (ms) to the end. `joints=1` lists the
+//! joints that came apart and the mounts that broke, and when.
 use engine_crash::{
     contact::Tally,
     crew::Crew,
     crossing::{in_step, standing},
-    model::Tri,
+    model::{Anchor, Tri},
     Model, Sim,
 };
 use engine_crash_lab::{
@@ -93,6 +94,8 @@ struct Run<'a> {
     last: (usize, f64, Tally),
     /// How many spots each joint had, and when it lost its last.
     seams: Vec<(usize, Option<f64>)>,
+    /// When each mount broke.
+    mounts: Vec<Option<f64>>,
     tracks: Vec<Track>,
 }
 
@@ -167,6 +170,7 @@ impl<'a> Run<'a> {
             cells,
             last: (0, 0.0, s.contact.tally),
             seams: s.joints.seams.iter().map(|j| (j.holds(), None)).collect(),
+            mounts: vec![None; s.mounts.len()],
             tracks: Vec::new(),
             touch: None,
             spent: 0.0,
@@ -222,6 +226,11 @@ impl<'a> Run<'a> {
         }
         for (j, (_, gone)) in s.joints.seams.iter().zip(&mut self.seams) {
             if j.holds() == 0 && gone.is_none() {
+                *gone = Some(s.time);
+            }
+        }
+        for (h, gone) in s.mounts.iter().zip(&mut self.mounts) {
+            if h.broken && gone.is_none() {
                 *gone = Some(s.time);
             }
         }
@@ -305,6 +314,19 @@ impl<'a> Run<'a> {
             let [a, b] = on.map(|b| format!("{b} {}", names[b as usize]));
             let at = (at - touch) * 1e3;
             println!("  {at:6.1} ms at {x:5.2} {y:5.2} {z:5.2}, {spots:2} spots: {a} | {b}");
+        }
+        let broken = self.s.mounts.iter().zip(&self.mounts);
+        let mut broken: Vec<_> = broken.filter_map(|(h, g)| Some(((*g)?, h.what))).collect();
+        broken.sort_by(|a, b| a.0.total_cmp(&b.0));
+        println!("  {} of {} mounts broke:", broken.len(), self.mounts.len());
+        for (at, what) in broken {
+            let [x, y, z] = what.at;
+            let on = what.ends.map(|e| match e {
+                Anchor::Body(b) => format!("{b} {}", names[b as usize]),
+                Anchor::Point(p) => format!("point {p}"),
+            });
+            let (at, [a, b]) = ((at - touch) * 1e3, on);
+            println!("  {at:6.1} ms at {x:5.2} {y:5.2} {z:5.2}: {a} | {b}");
         }
     }
     /// How fast some parts went forwards and how far (m/s, m), at [`PRINT`].

@@ -6,6 +6,7 @@ pub mod build;
 pub mod clear;
 mod cradle;
 mod flaps;
+mod hang;
 pub mod holds;
 pub mod laden;
 pub mod mend;
@@ -41,10 +42,11 @@ pub const RATE: f64 = 16_000.0;
 /// A car of the Kit, cut into cells of about `cell` (m), standing on y = 0.
 pub fn kit(name: &str, cell: f64) -> Result<(Model, Report), String> {
     let w = whole(name).ok_or_else(|| format!("the Kit has no {name}"))?;
-    let a = (w.build)("{}")?;
+    let a = (w.build)(hang::KIT)?;
     let r = a.resolve()?;
     let mut parts = parts::Parts::new(&a, &r, cell);
     cradle::open(&mut parts);
+    hang::hang(&mut parts);
     let b = Build::new(&mut parts, cell);
     let report = Report {
         cleared: b.cleared,
