@@ -82,7 +82,10 @@ make it hum; whole numbers subtract exactly.
 **Rigid things** (`frame.rs`). An engine, a wheel, or a member's cross-section. A frame has six
 freedoms and carries points: its own surface, and sheets joined to it. A push on a carried point
 moves the whole frame, so contact has one path for everything. Within a step carried points move
-evenly to where the frame takes them, because that is what contact checks.
+evenly to where the frame takes them, because that is what contact checks. After every push that
+place is worked out anew from where the frame then turns to. A push once moved a splinter's
+corners along the arc they were on instead: they strayed from it by millimetres, and it split every
+step of a 160 km/h head-on for seconds.
 
 **Members** (`beam.rs`, `span.rs`, `fiber.rs`, `section.rs`). Rails, pillars, sills. A chain of
 stations, each a frame, joined by lengths of real section: a list of thin walls with a gauge. A
@@ -140,6 +143,9 @@ spin and energy are untouched. The work of drawing a spot out (a few joules) is 
 
 **Mounts** (`mount.rs`). Rubber, bushings, hinges, latches, springs: six ways to shift and turn,
 each free, springy or firm, with a damper, a load at which it yields and the work it takes to break.
+Loaded several ways at once it yields when Σ (load/most)² reaches 1, and then gives as metal flows,
+in each way by load/most²: a hinge bent open does not come out of its door for that. (It used to
+lose the same share of every load, which made a block that slid sideways soft from the front too.)
 A strut also has a stop at each end of its travel. Without one a hub whose wheel had gone swung nine
 metres through the road on its spring.
 
@@ -176,7 +182,17 @@ A push acts along one line for both sides (`grip.rs`). The two points are seldom
 equal and opposite pushes at points out of line would add spin from nowhere.
 
 A pair may dip a tenth closer than its kept gap in a step, because surfaces that slide and turn come
-closer along a curve; a stop opens it again by as much, so dips cannot add up.
+closer along a curve; a stop opens it again by as much, so dips cannot add up. `dipped` in
+`audit.rs` asks every close pair whether it kept to that, and the contact tests ask it at every
+step. That finds a hole long before anything is through it. Three were found so:
+
+- Pairs whose way a push changed by less than a micron a step were not looked at again. A jam
+  squeezes gaps to less than that, and a corner went through a window by 0.3 microns a step.
+- Something that whirls has its sums of ways begun anew now and then. When that happened in the first
+  part of a split step, the pairs round it were not told.
+- A stop may ask for no more than a pair closes at that moment. Where turning things meet that can
+  already be so: nothing was pushed, nothing had changed, and the pair was taken as stopped. Now
+  the step is split.
 
 What a pair can hold is limited by its metal (`hold.rs`). A sheet struck flat springs until its
 Hugoniot elastic limit, σ(1−ν)/(1−2ν), and each m³ holds half that squared over its hemmed-in
@@ -248,7 +264,8 @@ cargo test --release -p engine-crash -p engine-crash-lab
   and loses nothing, an engine's pitch on its mounts, a door on its hinges, a mount that yields and
   breaks, and a panel that peels off a rail and is then hit by it. All against exact answers.
 - `engine-crash/tests/extremes.rs`: splinters, slivers, torn triangles and stubs thrown about far
-  harder than a crash does, and a ring spun round a post. Their energy has to stay accounted for.
+  harder than a crash does, a ring spun round a post, and a splinter rattling between two plates.
+  Their energy has to stay accounted for, and rigid things have to keep their shape.
 - `engine-crash/tests/bodies.rs`: a spinning plate and a corner's blow against the exact answers,
   and blocks thrown at each other and a sheet.
 - `engine-crash/tests/rest.rs`: a block jammed against another on the ground stays where it lies, and a
@@ -280,6 +297,46 @@ cargo run --release -p engine-crash-lab --example crash -- /tmp/car/kit.model.js
 what still hangs together has moved less than 2 cm/s for half a second. The
 page plays such a recording slowly at first and then faster, up to real speed.
 
+The crashes there are (`src/crash.rs`), and the [standard scenarios](crash-reference.md) they set up:
+
+| Name | What | Scenario | Real tests beside it |
+|---|---|---|---|
+| `wall` | Straight into a rigid wall | S11 at 56 km/h, S12 at 40, S07 at 190 | NHTSA 8545, 7520; 9692, 7793 |
+| `offset` | A crushable block over 40 % of the front, driver's side | S01 at 64, as it is really tested | |
+| `rigid` | The same, rigid | S01 as this repository has it | Video |
+| `block` | The same, 0.9 m wide | S10 at 200 | Video |
+| `side` | A 1,368 kg cart with a crushable face into the driver's side, crabbed at 27° | S14 at 62 | NHTSA 7517, 8560 |
+| `square` | The same, straight | S03 at 50 | |
+| `corner` | A 2,490 kg cart at 15° into 35 % of the front, driver's side | The oblique test, 90 | NHTSA 8790, 9124 |
+| `pole` | Carried sideways at 75° into a 254 mm pole | S13 at 32 | NHTSA 7523, 8558 |
+| `headon` | Two cars, whole fronts | | |
+| `half` | Two cars, half of each front | S08 at 55 each | Video |
+
+Those that need another vehicle (S02, S04 to S06, S09) are not set up yet. The pole has the tests' real shape and strikes where theirs did, 1.11 m behind
+the front axle. The car slides to it on its own tyres (friction 0.3), not on pads, which slows it
+by about 3 % by the time it stops. The runner prints the force on the barrier as well as the
+car's own motion, both filtered as the tests' are. For a car hit from the side it prints how deep the
+dents are at the tests' five heights, measured from what of the car is not bent.
+
+## Crushable barriers
+
+`src/barrier.rs` builds them from published numbers. Honeycomb folds up at one steady pressure until its
+folds are packed, so a block is columns: small bodies behind the corners of the sheet on its face, each on a
+mount that yields at the pressure times its patch. The sheets are metal like the car's.
+
+| | Honeycomb, front to back | Faces | Weight, balance | From |
+|---|---|---|---|---|
+| Offset block | 90 mm at 1.711 MPa (330 mm high); 450 mm at 0.342 MPa | 0.81 mm | fixed | [49 CFR 587.14](https://www.law.cornell.edu/cfr/text/49/587.14) |
+| Side cart | 102 mm at 1.69 MPa (203 mm high); 381 mm at 0.31 MPa | 0.81 mm (assumed) | 1,368 kg, 1.129 m behind the front axle | [49 CFR 587.6](https://www.law.cornell.edu/cfr/text/49/587.6), [a maker](https://www.argosyinternational.com/products/crash-test-barriers/nhtsa-fmvss-214-side-impact-barrier/), NHTSA 7517 |
+| Oblique cart | 300 mm at 0.724 MPa; 300 mm at 1.711 MPa | 2.3 mm, 0.5 mm between | 2,490 kg, 0.907 m | [a maker](https://www.argosyinternational.com/products/crash-test-barriers/nhtsa-oblique-small-overlap-mobile-deformable-barrier/), NHTSA 8790 |
+
+- **Checked**: each block takes its certified force to within 3 % all the way, and the side face takes up
+  124 kJ where its maker says 124 to 139 kJ.
+- **Assumed**: the densities of the harder honeycombs, how high the oblique cart's weight is and how hard it is
+  to turn, both carts' wheels, that they have no springs, and that folds pack at 73 % of the depth, as in sheet metal.
+- **Left out**: the air trapped in the cells, which makes them stronger in a fast crash. I found no
+  measurement of how much.
+
 Two tubes, sheets or hoods:
 
 ```bash
@@ -301,8 +358,9 @@ once, and `tools/crash-replay/scene.js` moves it.
 - **Each drawn corner lies on the nearest triangle of its own part**, at a fixed place and distance
   from it. A part the solver has no sheet for follows the metal next to it on the same door, lid or
   body. Half of all corners are within 20 mm of their metal.
-- **No drawn triangle spans two parts of metal.** Where those come apart the drawing tears; tied to
-  both, it was stretched between them like a sail.
+- **No drawn triangle spans two pieces of metal**: sheets that share corners, or one member. A part cut from
+  several sheets is several pieces. Where they come apart the drawing tears; tied to both, it was stretched
+  between them into threads metres long.
 - **What keeps its shape** (seats, dashboard, wheel, mirrors, handles) moves as one, with the best fit
   of all the metal round its foot.
 - **Dents are round and folds sharp**: a corner turns with the triangles round it that have turned

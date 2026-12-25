@@ -4,7 +4,8 @@
 use super::build::{mounted, Build, Grip};
 use super::holds::fastener;
 use super::parts::Shape;
-use engine_crash::model::{Anchor, Mount, Tie, Tri, SKIN};
+use crate::shapes::tyre;
+use engine_crash::model::{Anchor, Mount, Tie};
 use engine_crash::Material;
 use engine_vehiclegen::kit::asm::Axle;
 use engine_vehiclegen::kit::join::JoinKind;
@@ -141,7 +142,7 @@ impl Build<'_> {
             let out = DVec3::new(0.0, t.cos(), t.sin()) * 0.8 * a.tyre_r;
             self.carry(wheel, at + out, a.wheel_kg / N as f64);
         }
-        self.tyre(wheel, at, a, part);
+        tyre(&mut self.m, wheel, at, DVec3::X, a.tyre_r, a.tyre_w, part);
         let bearing = Mount {
             stiff: [F, F, F, 0.0, F, F],
             most: [80e3, 80e3, 80e3, F, 4e3, 4e3],
@@ -211,41 +212,6 @@ impl Build<'_> {
         let k = k.unwrap_or_else(|| panic!("the car has no {name}"));
         assert!(matches!(self.of.parts[k].shape, Shape::Block));
         self.nearest(k, p)
-    }
-    fn tyre(&mut self, wheel: u32, at: DVec3, a: &Axle, part: u16) {
-        const N: usize = 16;
-        let half = 0.5 * a.tyre_w;
-        let mut ring = |x: f64, r: f64| -> Vec<u32> {
-            let on = (0..N).map(|k| {
-                let t = (k as f64 + 0.5) / N as f64 * std::f64::consts::TAU;
-                let p = at + DVec3::new(x, -r * t.cos(), r * t.sin());
-                let q = self.m.point(p.to_array());
-                self.m.ties.push(Tie::new(q, wheel));
-                q
-            });
-            on.collect()
-        };
-        // Its flats stand at the tyre's radius.
-        let r = a.tyre_r / (std::f64::consts::PI / N as f64).cos();
-        let rings = [
-            ring(-half, 0.55 * r),
-            ring(-half, r),
-            ring(half, r),
-            ring(half, 0.55 * r),
-        ];
-        for w in 0..rings.len() {
-            let (p, q) = (&rings[w], &rings[(w + 1) % rings.len()]);
-            for k in 0..N {
-                let n = (k + 1) % N;
-                let two = [[p[k], q[k], q[n]], [p[k], q[n], p[n]]];
-                self.m.tris.extend(two.map(|v| Tri {
-                    v,
-                    thick: 5e-3,
-                    material: SKIN,
-                    part,
-                }));
-            }
-        }
     }
 }
 

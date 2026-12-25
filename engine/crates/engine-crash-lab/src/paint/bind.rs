@@ -6,7 +6,7 @@
 //! it is fixed to.
 
 use super::glb::{Corner, Drawn};
-use engine_crash::Model;
+use engine_crash::{model::SKIN, Model};
 use glam::DVec3;
 use std::collections::BTreeMap;
 
@@ -126,12 +126,40 @@ fn nearest([a, b, c]: [DVec3; 3], p: DVec3) -> [f64; 2] {
         .unwrap()
 }
 
+/// Which triangles are of one piece: sheet that hangs together, or all of a member.
+fn pieces(m: &Model) -> Vec<u32> {
+    let mut by: Vec<u32> = (0..m.tris.len() as u32).collect();
+    fn of(by: &mut [u32], mut k: u32) -> u32 {
+        while by[k as usize] != k {
+            by[k as usize] = by[by[k as usize] as usize];
+            k = by[k as usize];
+        }
+        k
+    }
+    let (mut points, mut members) = (BTreeMap::new(), BTreeMap::new());
+    for (k, t) in m.tris.iter().enumerate() {
+        let mut join = |first: u32| {
+            let (a, b) = (of(&mut by, first), of(&mut by, k as u32));
+            by[a as usize] = b;
+        };
+        if t.material == SKIN {
+            join(*members.entry(t.part).or_insert(k as u32));
+        } else {
+            t.v.iter()
+                .for_each(|&i| join(*points.entry(i).or_insert(k as u32)));
+        }
+    }
+    (0..by.len() as u32).map(|k| of(&mut by, k)).collect()
+}
+
 /// The metal of a car.
 pub struct Metal {
     tris: Vec<[DVec3; 3]>,
     /// Each triangle's part and region.
     part: Vec<String>,
     region: Vec<String>,
+    /// Which piece of metal it is of: a part may be cut from several sheets, and those come apart.
+    piece: Vec<u32>,
     /// The corners (three to a triangle) that each thing which keeps its shape is fixed to. What is
     /// tied to the `k`th has `tri` that many past the last triangle, and `off` from their middle.
     pub whole: Vec<Vec<u32>>,
@@ -145,6 +173,7 @@ impl Metal {
         Metal {
             tris: m.tris.iter().map(|t| t.v.map(at)).collect(),
             region: part.iter().map(|p| region(p)).collect(),
+            piece: pieces(m),
             part,
             whole: Vec::new(),
         }
@@ -217,20 +246,20 @@ impl Metal {
             }
         };
         let first: Vec<u32> = d.corners.iter().map(|c| pick(c.at.as_dvec3())).collect();
-        // A triangle goes with one part, never two: where those come apart the drawing tears, and is
+        // A triangle goes with one piece, never two: where those come apart the drawing tears, and is
         // not stretched between them.
-        let mut made: BTreeMap<(u32, &str), u32> = BTreeMap::new();
+        let mut made: BTreeMap<(u32, u32), u32> = BTreeMap::new();
         let mut all = Vec::new();
-        let mut parts = BTreeMap::new();
+        let mut pieces = BTreeMap::new();
         let tris = d.tris.iter().map(|t| {
-            let on = t.map(|c| self.part[first[c as usize] as usize].as_str());
+            let on = t.map(|c| self.piece[first[c as usize] as usize]);
             let with = if on[1] == on[2] { on[1] } else { on[0] };
             t.map(|c| {
                 *made.entry((c, with)).or_insert_with(|| {
                     let (corner, mut tri) = (d.corners[c as usize], first[c as usize]);
-                    if self.part[tri as usize] != with {
-                        let there = || self.find(|k| self.part[k] == with);
-                        let there = parts.entry(with).or_insert_with(there);
+                    if self.piece[tri as usize] != with {
+                        let there = || self.find(|k| self.piece[k] == with);
+                        let there = pieces.entry(with).or_insert_with(there);
                         tri = self.close(there, corner.at.as_dvec3()).unwrap().1;
                     }
                     all.push(self.tie(corner, tri));
@@ -313,7 +342,7 @@ mod tests {
         assert_eq!(at(3.0, -1.0), [1.0, 0.0]);
     }
 
-    /// Two parts of metal side by side, a wide sheet of trim over both, and a seat.
+    /// Three sheets side by side, of which two are one part, wide trim over all, and a seat.
     #[test]
     fn a_drawing_lies_where_it_was_and_tears_with_the_metal() {
         use engine_crash::model::Tri;
@@ -321,8 +350,8 @@ mod tests {
             parts: vec!["floor_pan_c".into(), "rear_floor_c".into()],
             ..Default::default()
         };
-        for part in 0..2u16 {
-            let (x, first) = (part as f64, m.points.len() as u32);
+        for sheet in 0..3u16 {
+            let (x, first) = (sheet as f64, m.points.len() as u32);
             let all = [
                 [x, 0.0, 0.0],
                 [x + 0.9, 0.0, 0.0],
@@ -334,7 +363,7 @@ mod tests {
                 v: v.map(|i| first + i),
                 thick: 1e-3,
                 material: 0,
-                part,
+                part: sheet.min(1),
             };
             m.tris.extend([tri([0, 2, 1]), tri([1, 2, 3])]);
         }
@@ -349,7 +378,7 @@ mod tests {
             tris: Vec::new(),
             look: Vec::new(),
         };
-        for i in 0..10 {
+        for i in 0..15 {
             let (x, k) = (0.2 * i as f32, d.corners.len() as u32);
             d.corners
                 .extend([corner(x, 0.05, 0.1), corner(x, 0.02, 0.8)]);
@@ -375,9 +404,9 @@ mod tests {
                 assert!((on + t.off - t.corner.at.as_dvec3()).length() < 1e-12);
             }
             assert_eq!(tris.len(), d.tris.len());
-            let part = |c: u32| metal.part.get(all[c as usize].tri as usize);
+            let sheet = |c: u32| all[c as usize].tri / 2;
             for (t, was) in tris.iter().zip(&d.tris) {
-                assert!(part(t[0]) == part(t[1]) && part(t[1]) == part(t[2]));
+                assert!(sheet(t[0]) == sheet(t[1]) && sheet(t[1]) == sheet(t[2]));
                 for (c, w) in t.iter().zip(was) {
                     assert_eq!(all[*c as usize].corner, d.corners[*w as usize]);
                 }

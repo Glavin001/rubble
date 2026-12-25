@@ -1,5 +1,6 @@
 //! Things for the crash solver to break, and ways to look at the result.
 
+pub mod barrier;
 pub mod bend;
 pub mod car;
 pub mod crash;
@@ -8,4 +9,5 @@ pub mod press;
 pub mod pulse;
 pub mod record;
 pub mod scenes;
+pub mod shapes;
 pub mod wreck;

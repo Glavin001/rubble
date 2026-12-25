@@ -38,12 +38,16 @@ impl Pulse {
         let mut bodies: Vec<u32> = own.flat_map(|b| b.ends).collect();
         bodies.sort_unstable();
         bodies.dedup();
-        Some(Pulse {
+        Some(Pulse::on(bodies, way, dt))
+    }
+    /// Of these bodies.
+    pub fn on(bodies: Vec<u32>, way: DVec3, dt: f64) -> Pulse {
+        Pulse {
             bodies,
             way,
             dt,
             speed: Vec::new(),
-        })
+        }
     }
     /// Notes its speed now.
     pub fn read(&mut self, s: &Sim) {
@@ -54,6 +58,12 @@ impl Pulse {
         };
         let sum: f64 = self.bodies.iter().map(v).sum();
         self.speed.push(sum / self.bodies.len() as f64);
+    }
+    /// How much faster it goes than it did at first, so long (s) after the first touch, or at the
+    /// last (m/s).
+    pub fn gained(&self, touch: f64, after: f64) -> f64 {
+        let k = ((touch + after) / self.dt) as usize;
+        self.speed[k.min(self.speed.len() - 1)] - self.speed[0]
     }
     /// How fast it is slowed (g) at each step, filtered.
     pub fn slowing(&self) -> Vec<f64> {

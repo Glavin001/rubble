@@ -15,6 +15,7 @@ use engine_crash::{
     Model, Sim,
 };
 use engine_crash_lab::{
+    barrier,
     car::RATE,
     crash::{self, Crash},
     pulse::{smooth, Pulse, REAL_56},
@@ -75,6 +76,8 @@ struct Run<'a> {
     tris: Vec<[u32; 3]>,
     film: Recording,
     pulse: Pulse,
+    /// How fast the cart goes the way it looks, if there is one, and the first car that way.
+    cart: Option<[Pulse; 2]>,
     /// The points of what it is thrown at, and how hard that is pushed at each step (N).
     barrier: Vec<u32>,
     force: Vec<f64>,
@@ -108,8 +111,13 @@ impl<'a> Run<'a> {
                 ..Default::default()
             },
             pulse: Pulse::new(m, set.seat, -set.cars[0].back, dt).unwrap(),
+            cart: set.cart.map(|(body, way)| {
+                let car = Pulse::new(m, set.seat, way, dt).unwrap();
+                [Pulse::on(vec![body], way, dt), car]
+            }),
             barrier: {
-                let own = |t: &&Tri| Some(&m.parts[t.part as usize][..]) == set.barrier;
+                let name = |t: &Tri| &m.parts[t.part as usize];
+                let own = |t: &&Tri| set.barrier.is_some_and(|b| name(t).starts_with(b));
                 let all: BTreeSet<u32> = m.tris.iter().filter(own).flat_map(|t| t.v).collect();
                 all.into_iter().collect()
             },
@@ -136,6 +144,7 @@ impl<'a> Run<'a> {
     fn step(&mut self, k: usize) -> bool {
         let (s, c) = (&mut self.s, &mut self.checked);
         self.pulse.read(s);
+        self.cart.iter_mut().flatten().for_each(|p| p.read(s));
         let look = c.every > 0 && k.is_multiple_of(c.every);
         let from = look.then(|| (s.x.clone(), s.frames.on.clone()));
         let t = Instant::now();
@@ -329,7 +338,36 @@ impl<'a> Run<'a> {
             touch * 1e3,
             r.peak_at * 1e3
         );
-        for ((what, real, scatter), v) in REAL_56.iter().zip(read) {
+        if let Some(out) = self.set.struck {
+            let w = self.wrecks();
+            for high in [0.25, 0.4, 0.55, 0.7, 0.85].map(|y| [y, y + 0.15]) {
+                let (deep, at) = w[0].dent(s, &self.set.model.points, out, high);
+                let [low, high] = high.map(|y| y * 1e3);
+                let z = at.z;
+                println!("  dented {low:.0} to {high:.0} mm up (m): {deep:.3}, at z = {z:.2}");
+            }
+        }
+        if let (Some([cart, car]), Some((body, way))) = (&self.cart, self.set.cart) {
+            for ms in [50.0, 100.0, 150.0] {
+                let [lost, won] = [cart, car].map(|p| p.gained(touch, ms / 1e3));
+                println!(
+                    "  {ms:.0} ms on the car gains, the cart loses (m/s): {won:.2}, {:.2}",
+                    -lost
+                );
+            }
+            let slow = |p: &Pulse| p.slowing().iter().fold(0.0f64, |m, g| m.max(g.abs()));
+            println!(
+                "  sped up, slowed most (g): {:.1}, {:.1}",
+                slow(car),
+                slow(cart)
+            );
+            let home = &self.set.model.points;
+            let (deep, at) = barrier::pressed(s, home, &self.barrier, body, way);
+            println!("  its face is pressed in (m): {deep:.3}, {at:.2} m left of its middle");
+        }
+        // What stood does not stop.
+        let read = REAL_56.iter().zip(read).filter(|_| self.cart.is_none());
+        for ((what, real, scatter), v) in read {
             let beside = if name == "wall" && o.num("speed", 56.0) == 56.0 {
                 format!("; real cars {real} ± {scatter}")
             } else {

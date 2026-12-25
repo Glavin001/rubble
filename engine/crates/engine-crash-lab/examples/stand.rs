@@ -1,7 +1,7 @@
 //! Lets a built car (see the `car` example) stand on the ground, and reports what moves and
 //! what leans on what: `stand CAR.model.json [ms=T] [rate=HZ] [who=1] [out=FILE]`.
 use engine_crash::{Model, Sim};
-use engine_crash_lab::{car::RATE, crash::slab, record::Recording};
+use engine_crash_lab::{car::RATE, record::Recording, shapes::slab};
 use glam::DVec3;
 use std::collections::BTreeMap;
 use std::time::Instant;

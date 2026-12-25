@@ -139,6 +139,34 @@ pub fn fit(all: &mut [Held], frames: &Frames, mass: &[f64], dt: f64) {
     }
 }
 
+/// What is left of a load that is over a joint's most, Σ (load/most)² = 1, once it has given; nothing
+/// if it is not. It gives as metal flows, in each way as that way bears on the limit, load/most²:
+/// a hinge bent open does not come out of its door for that, however hard it is bent.
+fn yields(load: &Six, most: &Six, stiff: &Six) -> Option<Six> {
+    let share: Six = std::array::from_fn(|k| (load[k] / most[k]).powi(2));
+    if share.iter().sum::<f64>() <= 1.0 {
+        return None;
+    }
+    let soft: Six = std::array::from_fn(|k| stiff[k] / most[k] / most[k]);
+    // How far it gives, by Newton's method on one over the load, which is nearly straight.
+    let mut far = 0.0;
+    for _ in 0..50 {
+        let (mut sum, mut slope) = (0.0, 0.0);
+        for k in 0..6 {
+            let less = 1.0 / (1.0 + far * soft[k]);
+            let left = share[k] * less * less;
+            sum += left;
+            slope += left * less * soft[k];
+        }
+        let over = sum.sqrt();
+        if (over - 1.0).abs() < 1e-12 {
+            break;
+        }
+        far += (over - 1.0) * sum / slope;
+    }
+    Some(std::array::from_fn(|k| load[k] / (1.0 + far * soft[k])))
+}
+
 /// Add every mount's forces to its body and to its other side: a body, or a point's `force`.
 pub fn forces(
     all: &mut [Held],
@@ -223,19 +251,16 @@ impl Held {
         let mut push = [0, 1, 2, 3, 4, 5].map(|k| {
             self.stiff[k] * (pose[k] - self.slack[k]) + self.stop[k] * self.past(k, pose[k])
         });
-        let over = (0..6)
-            .map(|k| (push[k] / self.what.most[k]).powi(2))
-            .sum::<f64>()
-            .sqrt();
-        if over > 1.0 {
+        let stopped = [0, 1, 2, 3, 4, 5].map(|k| self.past(k, pose[k]) != 0.0);
+        let stiff: Six =
+            std::array::from_fn(|k| self.stiff[k] + if stopped[k] { self.stop[k] } else { 0.0 });
+        if let Some(left) = yields(&push, &self.what.most, &stiff) {
             for k in 0..6 {
-                let stopped = self.past(k, pose[k]) != 0.0;
-                let stiff = self.stiff[k] + if stopped { self.stop[k] } else { 0.0 };
-                if stiff > 0.0 {
-                    let slip = push[k] * (1.0 - 1.0 / over) / stiff;
-                    push[k] /= over;
+                if stiff[k] > 0.0 {
+                    let slip = (push[k] - left[k]) / stiff[k];
+                    push[k] = left[k];
                     self.slack[k] += slip;
-                    self.shoved[k] += if stopped { slip } else { 0.0 };
+                    self.shoved[k] += if stopped[k] { slip } else { 0.0 };
                     self.worked += push[k] * slip;
                     tally.plastic += push[k] * slip;
                 }
@@ -282,5 +307,35 @@ impl Held {
             }
         }
         frames.push(self.body, -f, -t - from_a.cross(f));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Overloaded it is left with its most, whatever its stiffness; what it bears that has little
+    /// to do with the overload it hardly loses.
+    #[test]
+    fn it_gives_the_way_it_is_overloaded() {
+        let most = [10e3, 20e3, Mount::FIRM, Mount::FIRM, 100.0, 50.0];
+        for stiff in [
+            [1e8, 1e8, 1e8, 0.0, 1e3, 1e3],
+            [1e6, 1e9, 0.0, 0.0, 1e5, 1e2],
+        ] {
+            let load = [2e3, 1e3, 5e3, 0.0, 400.0, 0.0];
+            let left = yields(&load, &most, &stiff).unwrap();
+            let sum = (0..6).map(|k| (left[k] / most[k]).powi(2)).sum::<f64>();
+            assert!((sum - 1.0).abs() < 1e-9, "{sum}");
+            // Each way's slip is as its share of the limit: load over most squared.
+            let slip = |k: usize| (load[k] - left[k]) / stiff[k];
+            let by = |k: usize| slip(k) / (left[k] / most[k] / most[k]);
+            for k in [0, 1] {
+                let ratio = by(k) / by(4);
+                assert!((ratio - 1.0).abs() < 1e-6, "{ratio}: {left:?}");
+            }
+            assert_eq!(left[2], load[2]);
+        }
+        assert!(yields(&[9e3, 0.0, 0.0, 0.0, 0.0, 0.0], &most, &[1e8; 6]).is_none());
     }
 }

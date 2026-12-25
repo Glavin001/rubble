@@ -5,7 +5,7 @@ use crate::crash::Car;
 use engine_crash::frame::groups;
 use engine_crash::model::{Anchor, Model, SKIN};
 use engine_crash::Sim;
-use glam::DVec3;
+use glam::{DMat3, DVec3};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug)]
@@ -85,6 +85,25 @@ impl Wreck {
         let sum: DVec3 = self.points.iter().map(|&i| s.x[i as usize]).sum();
         sum.dot(self.back) / self.points.len() as f64
     }
+    /// How deep its side is dented that looked `out`, between two heights (m), and where: how far
+    /// its skin there has come in, as seen from the half of the car behind it. `home` is where the
+    /// points were as the car stood whole. As laboratories measure it, but for doors that came off.
+    pub fn dent(&self, s: &Sim, home: &[[f64; 3]], out: DVec3, high: [f64; 2]) -> (f64, DVec3) {
+        /// How far in what is still its skin begins (m).
+        const SKIN: f64 = 0.2;
+        let all = self.points.iter().map(|&i| i as usize);
+        let all: Vec<(DVec3, DVec3)> = all.map(|i| (home[i].into(), s.x[i])).collect();
+        let edge = |i: f64, p: &(DVec3, DVec3)| i.max(p.0.dot(out));
+        let edge = all.iter().fold(f64::MIN, edge);
+        let mean = all.iter().map(|p| p.0.dot(out)).sum::<f64>() / all.len() as f64;
+        let far: Vec<_> = all.iter().filter(|p| p.0.dot(out) < mean).collect();
+        let (from, turn, to) = laid(&far);
+        let skin = all
+            .iter()
+            .filter(|(h, _)| h.dot(out) > edge - SKIN && (high[0]..high[1]).contains(&h.y));
+        let deep = skin.map(|&(h, x)| (out.dot(h - from - turn.transpose() * (x - to)), h));
+        deep.max_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or_default()
+    }
     /// How fast it goes back the way it came as a whole (m/s).
     pub fn leaving(&self, s: &Sim) -> f64 {
         let loose = self.points.iter().map(|&i| i as usize);
@@ -98,6 +117,24 @@ impl Wreck {
         });
         p / kg
     }
+}
+
+/// The turn that lays one set of points on another best, and the middles of both.
+fn laid(pairs: &[&(DVec3, DVec3)]) -> (DVec3, DMat3, DVec3) {
+    let n = pairs.len() as f64;
+    let sum = |(a, b): (DVec3, DVec3), p: &&(DVec3, DVec3)| (a + p.0 / n, b + p.1 / n);
+    let (from, to) = pairs.iter().fold((DVec3::ZERO, DVec3::ZERO), sum);
+    let each = pairs.iter().map(|p| {
+        let (a, b) = (p.0 - from, p.1 - to);
+        DMat3::from_cols(b * a.x, b * a.y, b * a.z)
+    });
+    let mut r = each.fold(DMat3::ZERO, |s, m| s + m);
+    // Halfway to its inverse turned over, again and again, leaves only the turn of a matrix.
+    r *= 1.0 / r.determinant().abs().cbrt();
+    for _ in 0..60 {
+        r = (r + r.inverse().transpose()) * 0.5;
+    }
+    (from, r, to)
 }
 
 /// Drag every wreck back the way it came, all of it alike, at so much more speed a second

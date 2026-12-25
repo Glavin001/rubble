@@ -7,7 +7,8 @@ use engine_crash::{
 };
 use engine_crash_lab::{
     car::{kit, scale::weigh, Report, CELL, RATE},
-    crash::{crash, slab},
+    crash::crash,
+    shapes::slab,
     wreck::{tow, Wreck},
 };
 use glam::DVec3;
