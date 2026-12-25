@@ -12,8 +12,8 @@ Nothing in the solver or the car was adjusted to any number on this page.
   1.03 (40 km/h) of what real ones do, and stops in 1.10 and 1.17 of the time.
 - **Three things are wrong and known**: the first blow is too hard, a rigid tyre jams at 56 km/h,
   and metal does not tear yet.
-- **It is far too slow.** On four 2.1 GHz cores it runs 24 times slower than real time at a wall and
-  166 times slower in the worst head-on. The goal is faster than real time.
+- **It is far too slow.** On four 2.1 GHz cores it runs 17 times slower than real time at a wall and
+  79 times slower in the worst head-on. The goal is faster than real time.
 
 ## At a wall, against real tests
 
@@ -126,12 +126,13 @@ to the last bit on 1, 2 and 4.
 
 | | One core | Four cores | Slower than real time by |
 |---|---|---|---|
-| Wall, 56 km/h | 4.9 s for 100 ms | 2.4 s | 24 |
-| Head-on, 60 + 60 | 10.6 s for 120 ms | 6.0 s | 50 |
-| Head-on, 100 + 100 | 17.4 s | 9.6 s | 80 |
-| Head-on, 200 + 200 | 32.8 s | 19.9 s | 166 |
+| Wall, 56 km/h | 4.4 s for 100 ms | 1.7 s | 17 |
+| Head-on, 60 + 60 | 10.0 s for 120 ms | 4.1 s | 34 |
+| Head-on, 100 + 100 | 15.1 s | 6.0 s | 50 |
+| Head-on, 200 + 200 | 26.3 s | 9.5 s | 79 |
 
-Four cores make it only 1.6 to 2.0 times faster. Both that and the work itself have to change.
+Four cores make it 2.4 to 2.8 times faster. With 35 cm cells and 8,000 steps a second, which costs some
+accuracy, a wall is 7 times slower than real time and a 100 + 100 km/h head-on 22 times.
 
 ## Doing it again
 
