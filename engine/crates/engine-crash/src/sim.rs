@@ -362,17 +362,8 @@ impl Sim {
             inv: &self.inv,
             frames: &mut self.frames,
         };
-        self.contact.press(
-            &self.x,
-            &self.grid,
-            &self.was,
-            &mut movers,
-            dt,
-            clock,
-            &self.crew,
-        );
         self.contact
-            .look(&self.x, &self.grid, &self.v, dt, clock, &self.crew);
+            .press(&self.x, &self.was, &mut movers, dt, clock, &self.crew);
         self.bends.clear();
         self.went.clear();
         // Everything goes a straight way for as long as that crosses nothing: the whole step,
@@ -388,7 +379,7 @@ impl Sim {
             let clock = &mut self.clock;
             let safe = self
                 .contact
-                .stop(&self.x, &self.grid, &mut movers, go, clock, &self.crew);
+                .stop(&self.x, &mut movers, go, clock, &self.crew);
             if safe < 1.0 {
                 go *= 0.9 * safe.sqrt();
             } else {
@@ -396,7 +387,7 @@ impl Sim {
                     *x += v * go;
                 }
                 self.frames.moved(go, &self.crew);
-                self.contact.moved(go);
+                self.contact.moved();
                 left -= go;
                 if left > 0.0 && self.went.is_empty() {
                     self.went.resize(self.x.len(), DVec3::ZERO);
@@ -408,7 +399,6 @@ impl Sim {
                 self.clock.lap(Stage::Move);
                 if left > 0.0 {
                     self.bends.push(self.x.clone());
-                    self.place();
                 }
             }
             if left > 0.0 {
@@ -420,9 +410,6 @@ impl Sim {
                     self.time * 1e3
                 );
                 self.frames.resume(&mut self.v, go, &self.crew);
-                let clock = &mut self.clock;
-                self.contact
-                    .look(&self.x, &self.grid, &self.v, go, clock, &self.crew);
             }
         }
         self.frames.finish(&mut self.v, &self.crew);

@@ -14,6 +14,8 @@ use glam::DVec3;
 #[derive(Clone, Copy, Debug)]
 pub struct Stop {
     pub kind: Kind,
+    /// The block that has its two patches.
+    pub block: u32,
     /// Its points, and how they take its impulses; n leads from B to A.
     pub grip: Grip,
     pub n: DVec3,
@@ -117,7 +119,9 @@ impl Solver {
             let owner = m.frames.owner(h.point) as usize;
             p.last = self.latest[owner];
             self.latest[owner] = self.parts.len() as u32;
-            self.touched.push(owner as u32);
+            if p.last == FREE {
+                self.touched.push(owner as u32);
+            }
             self.parts.push(p);
             let mut k = self.latest[owner];
             while k != FREE {

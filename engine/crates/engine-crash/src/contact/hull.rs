@@ -1,9 +1,9 @@
-//! A patch as its eight points: how they move, and how far apart two patches are at least,
-//! without looking at their triangles.
+//! A patch as its eight points: how far apart two patches are at least, without looking at
+//! their triangles.
 
 use crate::simd::{Wide, L, V3};
-use crate::wide;
-use glam::DVec3;
+
+pub type Box3 = ([f32; 3], [f32; 3]);
 
 /// Tries at a plane between two patches.
 const TURNS: usize = 6;
@@ -16,45 +16,26 @@ pub fn ids(points: &[u32]) -> Ids {
     std::array::from_fn(|i| points[i % points.len()])
 }
 
-wide!(
-    /// How each of these patches moves: the mean of its points' velocities, and the fastest that
-    /// any goes against that (m/s).
-    fn stir = stir_all(ids: &[Ids], v: &[[f32; 4]], to: &mut [[f32; 4]])
-);
-
-#[inline(always)]
-fn stir_all<W: Wide>(ids: &[Ids], v: &[[f32; 4]], to: &mut [[f32; 4]]) {
-    for (ids, to) in ids.iter().zip(to) {
-        let (all, _): (V3<W>, W) = W::rows(v, ids);
-        let mean = [all.x.sum(), all.y.sum(), all.z.sum()].map(|s| s / L as f32);
-        let d = all - V3::all(mean);
-        let top = (-(-d.dot(d)).least()).sqrt();
-        // A little more, for rounding.
-        *to = [mean[0], mean[1], mean[2], top * (1.0 + 1e-5)];
-    }
-}
-
-wide!(
-    /// The room between two planes that part the patches `a` and `b`, `a` further along `way`
-    /// than `b`; less than none if there are no such planes. From the boxes round them if that
-    /// is `enough`, else by turning `way` a few times towards the widest there is.
-    fn apart = apart_all(a: &Ids, b: &Ids, x: &[DVec3], way: &mut [f32; 3], enough: f32) -> f32
-);
-
 /// The box round some points.
 #[inline(always)]
-pub fn bounds<W: Wide>(p: &V3<W>) -> ([f32; 3], [f32; 3]) {
+pub fn bounds<W: Wide>(p: &V3<W>) -> Box3 {
     (
         [p.x.least(), p.y.least(), p.z.least()],
         [-(-p.x).least(), -(-p.y).least(), -(-p.z).least()],
     )
 }
 
+/// The room between two planes that part the points `p` and `q`, `p` further along `way` than
+/// `q`; less than none if there are no such planes. From the boxes round them if that is
+/// `enough`, else by turning `way` a few times towards the widest there is.
 #[inline(always)]
-fn apart_all<W: Wide>(a: &Ids, b: &Ids, x: &[DVec3], way: &mut [f32; 3], enough: f32) -> f32 {
-    let from = x[a[0] as usize];
-    let (p, q): (V3<W>, V3<W>) = (W::vectors(x, a, from), W::vectors(x, b, from));
-    let ((alo, ahi), (blo, bhi)) = (bounds(&p), bounds(&q));
+pub fn apart<W: Wide>(
+    (p, pbox): (&V3<W>, &Box3),
+    (q, qbox): (&V3<W>, &Box3),
+    way: &mut [f32; 3],
+    enough: f32,
+) -> f32 {
+    let ((alo, ahi), (blo, bhi)) = (pbox, qbox);
     // Between two boxes the widest lies along the line from corner to corner.
     let line = [0, 1, 2].map(|c| (alo[c] - bhi[c]).max(0.0) - (blo[c] - ahi[c]).max(0.0));
     let boxes = dot(line, line).sqrt();
@@ -69,10 +50,10 @@ fn apart_all<W: Wide>(a: &Ids, b: &Ids, x: &[DVec3], way: &mut [f32; 3], enough:
         n = unit(n);
     }
     // Nears the nearest there is.
-    let mut near = edge(&p, &q, n);
+    let mut near = edge(p, q, n);
     let mut most = f32::MIN;
     for turn in 0..TURNS {
-        let e = if turn == 0 { near } else { edge(&p, &q, n) };
+        let e = if turn == 0 { near } else { edge(p, q, n) };
         let room = dot(e, n);
         if room > most {
             (most, *way) = (room, n);
@@ -122,6 +103,8 @@ fn edge<W: Wide>(p: &V3<W>, q: &V3<W>, n: [f32; 3]) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::simd::Plain;
+    use glam::DVec3;
 
     /// Never more than the points really are apart, and near it for two that are well apart.
     #[test]
@@ -147,7 +130,9 @@ mod tests {
                 std::array::from_fn(|i| 8 + i as u32),
             );
             let mut way = [0.0; 3];
-            let got = apart(&a, &b, &x, &mut way, f32::MAX);
+            let from = x[0];
+            let (p, q) = (Plain::vectors(&x, &a, from), Plain::vectors(&x, &b, from));
+            let got = apart((&p, &bounds(&p)), (&q, &bounds(&q)), &mut way, f32::MAX);
             let near = |p: &DVec3| {
                 x[8..]
                     .iter()

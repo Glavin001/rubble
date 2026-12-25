@@ -11,12 +11,11 @@ pub enum Stage {
     Mounts,
     /// Moving points and frames on.
     Move,
-    /// Finding which pairs are near.
+    /// Finding which pairs are near, and which would cross.
     Find,
     /// Pushing what is within its thickness.
     Press,
-    /// Which pairs would cross, and the impulses that stop them.
-    Check,
+    /// The impulses that stop what would cross.
     Stop,
     /// Booking what contact did.
     Settle,
@@ -28,8 +27,7 @@ pub enum Stage {
 
 const STAGES: usize = Stage::Joints as usize + 1;
 const NAMES: [&str; STAGES] = [
-    "sheets", "beams", "mounts", "move", "find", "press", "check", "stop", "settle", "account",
-    "joints",
+    "sheets", "beams", "mounts", "move", "find", "press", "stop", "settle", "account", "joints",
 ];
 
 /// A stopwatch with a total for each stage.

@@ -28,7 +28,8 @@ impl Contact {
             }
         };
         let mut known = BTreeSet::new();
-        known.extend(self.watches.known().map(|(v, kind)| name(kind, v)));
+        let all = self.watches.known().into_iter();
+        known.extend(all.map(|(v, kind)| name(kind, v)));
         let mut out = BTreeMap::new();
         let patches = &self.watches.patches;
         let reach = 2.0 * patches.thickest;

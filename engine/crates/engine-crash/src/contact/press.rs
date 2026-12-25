@@ -4,16 +4,16 @@
 //! give no more than that, however far things move in a step, so contact adds nothing. Nor can it
 //! hold more than its own metal does before it yields ([`Hold`]).
 
+use super::block::Block;
 use super::hold::Hold;
 use super::shape::{near, Kind, Near};
-use super::solve::Groups;
-use super::{Contact, SPRINGS};
+use super::solve::{Groups, Stop};
+use super::Contact;
 use crate::clock::{Clock, Stage};
 use crate::crew::{Crew, Split};
 use crate::frame::Frames;
 use crate::grip::Grip;
 use crate::movers::Movers;
-use crate::simd::Grid;
 use glam::DVec3;
 
 /// A pair's points and kind, always written the same way: springs are kept and used in this
@@ -35,14 +35,25 @@ pub struct Spring {
     booked: bool,
 }
 
-/// The springs, in the order of their names but for those the last stops added.
+/// The springs of the pairs of one block.
+#[derive(Clone, Debug, Default)]
+pub struct Shelf {
+    /// In the order of their names but for those the last stops added, and how many are.
+    all: Vec<Spring>,
+    sorted: usize,
+    /// The pairs that press now.
+    pub pressing: Vec<Press>,
+    /// The springs the last step worked, and how much each leaned on its points.
+    books: Vec<(u32, [f64; 4])>,
+    sum: Settled,
+    /// Smallest gap seen, as a share of touching.
+    thinnest: f64,
+}
+
+/// All springs, each on the shelf of its pair's block.
 #[derive(Clone, Debug, Default)]
 pub struct Springs {
-    pub all: Vec<Spring>,
-    /// How many are in order.
-    sorted: usize,
-    /// Those the last step worked, and how much each leaned on its points.
-    books: Vec<(u32, [f64; 4])>,
+    shelves: Vec<Shelf>,
     groups: Groups,
 }
 
@@ -62,12 +73,6 @@ pub struct Press {
     rub: DVec3,
 }
 
-impl Press {
-    fn push(&self) -> DVec3 {
-        self.n.n * self.push
-    }
-}
-
 /// A step's books (J): what the springs hold now, and what pushing and rubbing did to the motion.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Settled {
@@ -82,7 +87,7 @@ pub struct Settled {
 /// metal's own takes the rest.
 const STIFF: f64 = 0.5;
 
-impl Springs {
+impl Shelf {
     /// The spring of a pair, a new one if it has none.
     fn of(&mut self, name: Name, touch: f64) -> usize {
         let (known, new) = self.all.split_at(self.sorted);
@@ -111,130 +116,68 @@ impl Springs {
         self.sorted = self.all.len();
     }
 
-    /// Book the work of spring `k`, which leans on its points by `w`.
-    fn book(&mut self, k: usize, work: f64, w: [f64; 4]) {
-        let p = &mut self.all[k];
-        p.bank -= work;
-        // A pair may have pressed and been stopped, or stopped more than once.
-        if !std::mem::replace(&mut p.booked, true) {
-            self.books.push((k as u32, w));
+    /// Give those that are within touching a spring, drop the springs of pairs that have parted,
+    /// and list what presses. Before the first step, `started` is false.
+    fn gather(&mut self, b: &Block, x: &[DVec3], m: &Movers, started: bool) {
+        for c in &b.close {
+            self.of(c.name, c.touch as f64);
         }
-    }
-
-    /// Pairs that lean on each other push through each other, so one can end a step having given
-    /// more than it held while another holds the difference. Each debt is paid by the pairs it
-    /// is joined to, in proportion to what they hold.
-    fn square(&mut self, inv: &[f64], frames: &Frames) {
-        let all = &mut self.all;
-        if self.books.iter().all(|b| all[b.0 as usize].bank >= 0.0) {
-            return;
-        }
-        // Which group each point, or the frame that carries it, is in: those of one pair are in one.
-        let g = &mut self.groups;
-        let mine = |s: &Spring| {
-            let v = s.name.0;
-            let v = v.map(|i| frames.movable(i, inv).then(|| frames.owner(i)));
-            v.into_iter().flatten()
-        };
-        for &(k, _) in &self.books {
-            let mut own = mine(&all[k as usize]);
-            let Some(first) = own.next() else { continue };
-            g.enter(first);
-            for i in own {
-                g.enter(i);
-                g.join(first, i);
+        self.sort();
+        self.pressing.clear();
+        self.thinnest = f64::MAX;
+        let mut kept = 0;
+        for k in 0..self.all.len() {
+            let mut p = self.all[k];
+            let (v, kind) = p.name;
+            let n = near(kind, &v.map(|i| x[i as usize]));
+            if n.gap >= p.touch && p.bank <= 0.0 {
+                continue;
             }
-        }
-        // What each group holds and owes.
-        for &(k, _) in &self.books {
-            let s = &all[k as usize];
-            let Some(i) = mine(s).next() else { continue };
-            let sum = g.sum(i);
-            sum.0 += s.bank.max(0.0);
-            sum.1 -= s.bank.min(0.0);
-        }
-        for &(k, _) in &self.books {
-            let s = &mut all[k as usize];
-            let Some(i) = mine(s).next() else { continue };
-            let (held, owed) = *g.sum(i);
-            s.bank = if s.bank < 0.0 {
-                // Whatever the group cannot cover stays owed.
-                -(owed - held).max(0.0) * -s.bank / owed
+            self.thinnest = self.thinnest.min(n.gap / p.touch);
+            assert!(
+                started || n.gap > 1e-7,
+                "surfaces touch as the run starts, so neither has a side: points {v:?} at {:?}",
+                x[v[0] as usize]
+            );
+            if !started {
+                // Sheets that start out closer than their gauge rest there.
+                p.slack = n.gap;
+            }
+            let idle = n.gap >= p.slack && p.bank <= 0.0;
+            let held = |c: usize| n.w[c] == 0.0 || !m.frames.movable(v[c], m.inv);
+            if idle || (0..4).all(held) {
+                (p.slack, p.k, p.bank) = (p.touch.min(n.gap), 0.0, 0.0);
             } else {
-                s.bank * (1.0 - (owed / held.max(1e-300)).min(1.0))
-            };
+                self.pressing.push(Press {
+                    spring: kept as u32,
+                    grip: Grip::new(v, n.w, x, m),
+                    n,
+                    mass: 0.0,
+                    bank: 0.0,
+                    push: 0.0,
+                    rub: DVec3::ZERO,
+                });
+            }
+            self.all[kept] = p;
+            kept += 1;
         }
-        g.clear();
+        self.all.truncate(kept);
+        self.sorted = kept;
     }
 
-    /// Take from each spring what its metal cannot hold; return that, and what they hold now (J).
-    /// Those that lean on one point share what there is of it.
-    ///
-    /// What a pair owes stays owed, and its next blow pays it before anything is a dent. Two parts
-    /// pressed together dip and open again as they turn: were the dip a dent at once and the debt
-    /// forgiven, they would make heat out of nothing each time.
-    fn close(&mut self, holds: &[Hold], lean: &mut [f64]) -> (f64, f64) {
-        lean.fill(0.0);
-        for (k, w) in &self.books {
-            let v = self.all[*k as usize].name.0;
-            (0..4).for_each(|c| lean[v[c] as usize] += w[c].abs());
-        }
-        let mut sum = 0.0;
-        for (k, w) in &self.books {
-            let s = &mut self.all[*k as usize];
-            let at = |c: usize| {
-                let i = s.name.0[c] as usize;
-                (holds[i], w[c], lean[i])
-            };
-            let most = Hold::most((0..4).map(at));
-            sum += (s.bank - most).max(0.0);
-            s.bank = s.bank.min(most);
-        }
-        let held = self.all.iter_mut().map(|s| {
-            s.booked = false;
-            s.bank
-        });
-        (sum, held.sum())
-    }
-}
-
-impl Contact {
-    /// Push apart what is closer than its thickness, changing the velocities, which were `was`
-    /// a step ago.
-    pub fn press(
-        &mut self,
-        x: &[DVec3],
-        grid: &[Grid],
-        was: &[DVec3],
-        m: &mut Movers,
-        dt: f64,
-        clock: &mut Clock,
-        crew: &Crew,
-    ) {
-        self.push.fill(DVec3::ZERO);
-        self.rub.fill(DVec3::ZERO);
-        self.lean.fill(0.0);
-        let springs = &mut self.springs;
-        let looked = &mut self.tally.looked;
-        self.watches.arrive(x, grid, m.v, dt, crew, |name, touch| {
-            *looked += 1;
-            springs.of(name, touch);
-        });
-        springs.sort();
-        clock.lap(Stage::Find);
-        self.gather(x, m, crew);
-        let (still, all) = (&*m, Split::new(&mut self.springs.all));
-        let one = |s: &mut Press| {
-            let m = still;
-            // Each presses with a spring of its own.
-            let p = unsafe { all.at(s.spring as usize) };
+    /// What each that presses would push with by itself, given how much `leans` on each thing.
+    fn push(&mut self, leans: &[f64], was: &[DVec3], m: &Movers, dt: f64) {
+        for s in &mut self.pressing {
+            let p = &mut self.all[s.spring as usize];
             let v = p.name.0;
-            let way = v.map(|i| m.give_way(i, s.n.n));
             // The stiffest spring the step can carry with all that leans on these points.
-            let lean = |i: u32| self.lean[m.frames.owner(i) as usize];
             let most = (0..4)
-                .filter(|&c| way[c] * s.n.w[c] != 0.0)
-                .map(|c| 0.5 * STIFF / (dt * dt * way[c] * lean(v[c])))
+                .map(|c| (c, m.give_way(v[c], s.n.n)))
+                .filter(|&(c, way)| way * s.n.w[c] != 0.0)
+                .map(|(c, way)| {
+                    let lean = leans[m.frames.owner(v[c]) as usize];
+                    0.5 * STIFF / (dt * dt * way * lean)
+                })
                 .fold(f64::MAX, f64::min);
             let mut pen = (p.slack - s.n.gap).max(0.0);
             if p.k == 0.0 {
@@ -251,17 +194,168 @@ impl Contact {
             s.bank = p.bank;
             s.mass = s.grip.weigh(m, s.n.n);
             s.push = (p.k * pen * dt).min(cover(s, 0.0, was, m));
+        }
+    }
+
+    /// Book what each push and each of these stops did to the motion.
+    fn settle<'a>(
+        &mut self,
+        stops: impl Iterator<Item = &'a Stop>,
+        was: &[DVec3],
+        v: &[DVec3],
+        frames: &Frames,
+    ) {
+        self.books.clear();
+        self.sum = Settled::default();
+        for k in 0..self.pressing.len() {
+            let s = &self.pressing[k];
+            let work = [s.n.n * s.push, s.rub].map(|j| s.grip.work(j, was, v, frames));
+            self.book(s.spring as usize, work, s.grip.w);
+        }
+        for s in stops {
+            let work = [s.n * s.push, s.rub].map(|j| s.grip.work(j, was, v, frames));
+            let k = self.of((s.grip.v, s.kind), s.touch);
+            self.book(k, work, s.grip.w);
+        }
+    }
+
+    /// Book the work of spring `k` and of its rubbing; it leans on its points by `w`.
+    fn book(&mut self, k: usize, [pushed, rubbed]: [f64; 2], w: [f64; 4]) {
+        self.sum.pushed += pushed;
+        self.sum.rubbed += rubbed;
+        let p = &mut self.all[k];
+        p.bank -= pushed;
+        // A pair may have pressed and been stopped, or stopped more than once.
+        if !std::mem::replace(&mut p.booked, true) {
+            self.books.push((k as u32, w));
+        }
+    }
+
+    /// Take from each spring what its metal cannot hold, and count what they hold now (J).
+    /// Those that lean on one point share what there is of it.
+    ///
+    /// What a pair owes stays owed, and its next blow pays it before anything is a dent. Two parts
+    /// pressed together dip and open again as they turn: were the dip a dent at once and the debt
+    /// forgiven, they would make heat out of nothing each time.
+    fn close(&mut self, holds: &[Hold], leans: &[f64]) {
+        for (k, w) in &self.books {
+            let s = &mut self.all[*k as usize];
+            let at = |c: usize| {
+                let i = s.name.0[c] as usize;
+                (holds[i], w[c], leans[i])
+            };
+            let most = Hold::most((0..4).map(at));
+            self.sum.dented += (s.bank - most).max(0.0);
+            s.bank = s.bank.min(most);
+        }
+        for s in &mut self.all {
+            s.booked = false;
+            self.sum.held += s.bank;
+        }
+    }
+}
+
+impl Springs {
+    pub fn new(blocks: usize) -> Self {
+        Springs {
+            shelves: vec![Shelf::default(); blocks],
+            ..Default::default()
+        }
+    }
+    pub fn len(&self) -> usize {
+        self.shelves.iter().map(|s| s.all.len()).sum()
+    }
+
+    /// Pairs that lean on each other push through each other, so one can end a step having given
+    /// more than it held while another holds the difference. Each debt is paid by the pairs it
+    /// is joined to, in proportion to what they hold.
+    fn square(&mut self, inv: &[f64], frames: &Frames) {
+        let shelves = &mut self.shelves;
+        let owes = |s: &Shelf| s.books.iter().any(|b| s.all[b.0 as usize].bank < 0.0);
+        if !shelves.iter().any(owes) {
+            return;
+        }
+        // Which group each point, or the frame that carries it, is in: those of one pair are in one.
+        let g = &mut self.groups;
+        let mine = |s: &Spring| {
+            let v = s.name.0;
+            let v = v.map(|i| frames.movable(i, inv).then(|| frames.owner(i)));
+            v.into_iter().flatten()
         };
-        crew.chunks(&mut self.pressing, SPRINGS, |_, some| {
-            some.iter_mut().for_each(one)
+        let all = || shelves.iter();
+        for s in all().flat_map(|s| s.books.iter().map(|b| &s.all[b.0 as usize])) {
+            let mut own = mine(s);
+            let Some(first) = own.next() else { continue };
+            g.enter(first);
+            for i in own {
+                g.enter(i);
+                g.join(first, i);
+            }
+        }
+        // What each group holds and owes.
+        for s in all().flat_map(|s| s.books.iter().map(|b| &s.all[b.0 as usize])) {
+            let Some(i) = mine(s).next() else { continue };
+            let sum = g.sum(i);
+            sum.0 += s.bank.max(0.0);
+            sum.1 -= s.bank.min(0.0);
+        }
+        for Shelf { all, books, .. } in shelves {
+            for &(k, _) in books.iter() {
+                let s = &mut all[k as usize];
+                let Some(i) = mine(s).next() else { continue };
+                let (held, owed) = *g.sum(i);
+                s.bank = if s.bank < 0.0 {
+                    // Whatever the group cannot cover stays owed.
+                    -(owed - held).max(0.0) * -s.bank / owed
+                } else {
+                    s.bank * (1.0 - (owed / held.max(1e-300)).min(1.0))
+                };
+            }
+        }
+        g.clear();
+    }
+}
+
+impl Contact {
+    /// Push apart what is closer than its thickness, changing the velocities, which were `was`
+    /// a step ago.
+    pub fn press(
+        &mut self,
+        x: &[DVec3],
+        was: &[DVec3],
+        m: &mut Movers,
+        dt: f64,
+        clock: &mut Clock,
+        crew: &Crew,
+    ) {
+        self.push.fill(DVec3::ZERO);
+        self.rub.fill(DVec3::ZERO);
+        let (still, started) = (&*m, self.started);
+        let shelves = Split::new(&mut self.springs.shelves);
+        self.watches.arrive(x, still.v, dt, crew, |k, b| {
+            // Each block has a shelf of its own.
+            unsafe { shelves.at(k) }.gather(b, x, still, started);
         });
-        self.tally.pressing += self.pressing.len() as u64;
-        for s in &self.pressing {
+        self.started = true;
+        let shelves = &mut self.springs.shelves;
+        self.lean.fill(0.0);
+        for s in shelves.iter() {
+            self.tally.thinnest = self.tally.thinnest.min(s.thinnest);
+            self.tally.pressing += s.pressing.len() as u64;
+            for p in &s.pressing {
+                let owner = p.grip.v.map(|i| m.frames.owner(i) as usize);
+                (0..4).for_each(|c| self.lean[owner[c]] += p.n.w[c].abs());
+            }
+        }
+        clock.lap(Stage::Find);
+        let (still, lean) = (&*m, &self.lean);
+        crew.chunks(shelves, 1, |_, s| s[0].push(lean, was, still, dt));
+        for s in shelves.iter().flat_map(|s| &s.pressing) {
             s.grip.give(m, s.n.n * s.push, &mut self.push);
         }
         // Springs that share points move each other: hold every one to its account.
         for _ in 0..4 {
-            for s in &mut self.pressing {
+            for s in shelves.iter_mut().flat_map(|s| &mut s.pressing) {
                 let less = cover(s, s.push, was, m).min(s.push);
                 if less < s.push {
                     s.grip.give(m, s.n.n * (less - s.push), &mut self.push);
@@ -269,7 +363,7 @@ impl Contact {
                 }
             }
         }
-        for s in &mut self.pressing {
+        for s in shelves.iter_mut().flat_map(|s| &mut s.pressing) {
             if s.push <= 0.0 {
                 continue;
             }
@@ -280,61 +374,6 @@ impl Contact {
         }
         m.spread();
         clock.lap(Stage::Press);
-    }
-
-    /// Drop the springs of pairs that have parted, and list what presses and how much leans on
-    /// each point.
-    fn gather(&mut self, x: &[DVec3], m: &Movers, crew: &Crew) {
-        self.pressing.clear();
-        let all = &self.springs.all;
-        let pieces = all.len().div_ceil(SPRINGS);
-        crew.desks(&mut self.grips, pieces, |k, to| {
-            to.clear();
-            let some = &all[k * SPRINGS..((k + 1) * SPRINGS).min(all.len())];
-            to.extend(some.iter().map(|p| {
-                let (v, kind) = p.name;
-                let n = near(kind, &v.map(|i| x[i as usize]));
-                let near = n.gap < p.touch || p.bank > 0.0;
-                (n, near.then(|| Grip::new(v, n.w, x, m)))
-            }));
-        });
-        let mut kept = 0;
-        for (k, &(n, grip)) in self.grips[..pieces].iter().flatten().enumerate() {
-            let Some(grip) = grip else { continue };
-            let mut p = self.springs.all[k];
-            let v = p.name.0;
-            self.tally.thinnest = self.tally.thinnest.min(n.gap / p.touch);
-            assert!(
-                self.started || n.gap > 1e-7,
-                "surfaces touch as the run starts, so neither has a side: points {v:?} at {:?}",
-                x[v[0] as usize]
-            );
-            if !self.started {
-                // Sheets that start out closer than their gauge rest there.
-                p.slack = n.gap;
-            }
-            let idle = n.gap >= p.slack && p.bank <= 0.0;
-            let held = |c: usize| n.w[c] == 0.0 || !m.frames.movable(v[c], m.inv);
-            if idle || (0..4).all(held) {
-                (p.slack, p.k, p.bank) = (p.touch.min(n.gap), 0.0, 0.0);
-            } else {
-                (0..4).for_each(|c| self.lean[m.frames.owner(v[c]) as usize] += n.w[c].abs());
-                self.pressing.push(Press {
-                    spring: kept as u32,
-                    grip,
-                    n,
-                    mass: 0.0,
-                    bank: 0.0,
-                    push: 0.0,
-                    rub: DVec3::ZERO,
-                });
-            }
-            self.springs.all[kept] = p;
-            kept += 1;
-        }
-        self.springs.all.truncate(kept);
-        self.springs.sorted = kept;
-        self.started = true;
     }
 
     /// Book each spring's work now that the step's velocities are final; what a stop took from
@@ -348,49 +387,41 @@ impl Contact {
         crew: &Crew,
     ) -> Settled {
         self.done.append(&mut self.stops);
-        self.springs.books.clear();
-        let mut sum = Settled::default();
-        // What each did to the motion by pushing and by rubbing: first the springs, then the stops.
-        let (pressing, done) = (&self.pressing, &self.done);
-        let n = pressing.len();
-        let pieces = (n + done.len()).div_ceil(SPRINGS);
-        crew.desks(&mut self.works, pieces, |k, to| {
-            to.clear();
-            let own = k * SPRINGS..((k + 1) * SPRINGS).min(n + done.len());
-            to.extend(own.map(|k| {
-                let (grip, push, rub) = match k.checked_sub(n) {
-                    None => (&pressing[k].grip, pressing[k].push(), pressing[k].rub),
-                    Some(k) => (&done[k].grip, done[k].n * done[k].push, done[k].rub),
-                };
-                [push, rub].map(|j| grip.work(j, was, v, frames))
-            }));
+        let done = &self.done;
+        crew.chunks(&mut self.springs.shelves, 1, |k, s| {
+            let own = done.iter().filter(|s| s.block == k as u32);
+            s[0].settle(own, was, v, frames);
         });
-        for (k, &[pushed, rubbed]) in self.works[..pieces].iter().flatten().enumerate() {
-            sum.pushed += pushed;
-            sum.rubbed += rubbed;
-            let (spring, grip) = match k.checked_sub(n) {
-                None => (self.pressing[k].spring as usize, &self.pressing[k].grip),
-                Some(k) => {
-                    let s = &self.done[k];
-                    (self.springs.of((s.grip.v, s.kind), s.touch), &s.grip)
-                }
-            };
-            self.springs.book(spring, pushed, grip.w);
-        }
         self.done.clear();
         self.springs.square(inv, frames);
-        (sum.dented, sum.held) = self.springs.close(&self.holds, &mut self.lean);
-        sum
+        self.lean.fill(0.0);
+        for s in &self.springs.shelves {
+            for (k, w) in &s.books {
+                let v = s.all[*k as usize].name.0;
+                (0..4).for_each(|c| self.lean[v[c] as usize] += w[c].abs());
+            }
+        }
+        let (holds, lean) = (&self.holds, &self.lean);
+        crew.chunks(&mut self.springs.shelves, 1, |_, s| s[0].close(holds, lean));
+        let all = self.springs.shelves.iter().map(|s| s.sum);
+        all.fold(Settled::default(), |a, b| Settled {
+            held: a.held + b.held,
+            pushed: a.pushed + b.pushed,
+            rubbed: a.rubbed + b.rubbed,
+            dented: a.dented + b.dented,
+        })
     }
 
     /// What presses now: the four points of each pair, its gap as a share of touching, and its
     /// push (N) over a step of `dt`.
     pub fn pressed(&self, dt: f64) -> Vec<([u32; 4], f64, f64)> {
-        let one = |p: &Press| {
-            let touch = self.springs.all[p.spring as usize].touch;
+        let one = |s: &Shelf, p: &Press| {
+            let touch = s.all[p.spring as usize].touch;
             (p.grip.v, p.n.gap / touch, p.push / dt)
         };
-        self.pressing.iter().map(one).collect()
+        let all = self.springs.shelves.iter();
+        all.flat_map(|s| s.pressing.iter().map(|p| one(s, p)))
+            .collect()
     }
 }
 
@@ -418,12 +449,14 @@ mod tests {
     fn a_debt_is_paid_before_anything_is_a_dent() {
         let holds = [Hold::of(&Material::mild(), 1e-6); 4];
         let most = Hold::most(holds.iter().map(|&h| (h, 1.0, 1.0)));
-        let mut springs = Springs::default();
-        let k = springs.of(([0, 1, 2, 3], Kind::Face), 1e-3);
+        let mut shelf = Shelf::default();
+        let k = shelf.of(([0, 1, 2, 3], Kind::Face), 1e-3);
         let mut step = |work: f64| {
-            springs.books.clear();
-            springs.book(k, work, [1.0; 4]);
-            springs.close(&holds, &mut [0.0; 4])
+            shelf.books.clear();
+            shelf.sum = Settled::default();
+            shelf.book(k, [work, 0.0], [1.0; 4]);
+            shelf.close(&holds, &[1.0; 4]);
+            (shelf.sum.dented, shelf.sum.held)
         };
         // It gives more than it has, is struck, and struck again.
         assert_eq!(step(10.0 * most), (0.0, -10.0 * most));

@@ -1,98 +1,10 @@
 //! Distances of many pairs at once, to within [`SLOP`]: enough to tell which can be ignored.
 
-use super::shape::{near, Kind};
-use crate::simd::{Grid, Wide, F8, L, V3};
-use crate::wide;
-use glam::DVec3;
+use crate::simd::{Wide, V3};
 
 /// The most a distance here can be off the true one (m): 32-bit rounding, worst for edges
 /// nearly in line.
 pub const SLOP: f32 = 2e-5;
-
-/// Eight pairs of one kind, of the same two patches.
-#[derive(Clone, Copy, Debug)]
-pub struct Cell {
-    pub v: [[u32; L]; 4],
-    /// The gap at which the two sheets' faces touch: half of each gauge (m).
-    pub touch: F8,
-    /// The gap when last measured (m), and how much further than touching the nearest was at
-    /// least.
-    pub gap: F8,
-    pub near: f32,
-    pub kind: Kind,
-    /// Lanes in use; the rest repeat the first with an endless gap.
-    pub n: u8,
-    /// The move after which it was last measured.
-    pub seen: u32,
-}
-
-impl Cell {
-    pub const EMPTY: Cell = Cell {
-        v: [[0; L]; 4],
-        touch: F8::ZERO,
-        gap: F8::all(f32::MAX),
-        near: f32::MAX,
-        kind: Kind::Face,
-        n: 0,
-        seen: 0,
-    };
-
-    /// Measure exactly: for shapes too large for whole numbers.
-    pub fn measure(&mut self, x: &[DVec3]) {
-        self.near = f32::MAX;
-        for l in 0..self.n as usize {
-            let at = self.v.map(|v| x[v[l] as usize]);
-            self.gap.0[l] = near(self.kind, &at).gap as f32;
-            self.near = self.near.min(self.gap.0[l] - self.touch.0[l] - SLOP);
-        }
-    }
-}
-
-wide!(
-    /// The gaps of `who` among `cells`, and how much further than touching the nearest of each is.
-    fn measure = measure_all(who: &[u32], cells: &[Cell], x: &[Grid], to: &mut Vec<(F8, f32)>)
-);
-
-#[inline(always)]
-fn measure_all<W: Wide>(who: &[u32], cells: &[Cell], x: &[Grid], to: &mut Vec<(F8, f32)>) {
-    for &k in who {
-        let c = &cells[k as usize];
-        let d2 = match c.kind {
-            Kind::Face => {
-                let p = W::between(x, &c.v[1], &c.v[0]);
-                let q = W::between(x, &c.v[1], &c.v[2]);
-                let r = W::between(x, &c.v[1], &c.v[3]);
-                face(p, q, r)
-            }
-            Kind::Edge => {
-                let p = W::between(x, &c.v[0], &c.v[1]);
-                let q = W::between(x, &c.v[2], &c.v[3]);
-                edge(p, q, W::between(x, &c.v[2], &c.v[0]))
-            }
-        };
-        // Lanes left over are endlessly far.
-        let used = W::load(&USED[c.n as usize]);
-        let gap = W::pick(used, d2.sqrt(), W::all(f32::MAX));
-        let mut all = F8::ZERO;
-        gap.store(&mut all);
-        to.push((all, (gap - W::load(&c.touch)).least() - SLOP));
-    }
-}
-
-/// Masks of the first so many lanes.
-static USED: [F8; L + 1] = {
-    let mut m = [F8([0.0; L]); L + 1];
-    let mut n = 0;
-    while n <= L {
-        let mut i = 0;
-        while i < n {
-            m[n].0[i] = f32::from_bits(!0);
-            i += 1;
-        }
-        n += 1;
-    }
-    m
-};
 
 #[inline(always)]
 fn unit<W: Wide>(t: W) -> W {
@@ -145,8 +57,10 @@ pub fn edge<W: Wide>(d1: V3<W>, d2: V3<W>, r: V3<W>) -> W {
 
 #[cfg(test)]
 mod tests {
+    use super::super::shape::{near, Kind};
     use super::*;
-    use crate::simd::to_grid;
+    use crate::simd::{Plain, L};
+    use glam::DVec3;
 
     /// Against the exact distances, in clouds and in nearly flat, nearly parallel ones.
     #[test]
@@ -164,30 +78,28 @@ mod tests {
                     DVec3::new(r(), flat * r(), r() * if r() > 0.0 { 1.0 } else { flat }) + 1e4
                 })
                 .collect();
-            let grid: Vec<Grid> = x.iter().map(|&p| to_grid(p)).collect();
-            for kind in [Kind::Face, Kind::Edge] {
-                let cell = |k: u32| Cell {
-                    v: std::array::from_fn(|c| {
-                        std::array::from_fn(|l| 32 * k + 4 * l as u32 + c as u32)
-                    }),
-                    kind,
-                    n: 8,
-                    ..Cell::EMPTY
+            for (k, x) in x.chunks(4 * L).enumerate() {
+                // As patches do it: each thing from a point of its own, and that from the other's.
+                let ids = |c: usize| std::array::from_fn(|l| (4 * l + c) as u32);
+                let (a, b) = (x[0], x[2]);
+                let off = V3::all((b - a).as_vec3().to_array());
+                let at = |c: usize, near: bool| -> V3<Plain> {
+                    match near {
+                        true => Plain::vectors(x, &ids(c), a),
+                        false => Plain::vectors(x, &ids(c), b) + off,
+                    }
                 };
-                let mut cells: Vec<Cell> = (0..13).map(cell).collect();
-                let mut all = Vec::new();
-                measure(&(0..13).collect::<Vec<_>>(), &cells, &grid, &mut all);
-                for (c, (gap, near)) in cells.iter_mut().zip(all) {
-                    (c.gap, c.near) = (gap, near);
-                }
-                for c in &cells {
-                    let mut exact = *c;
-                    exact.measure(&x);
-                    for i in 0..8 {
-                        let (got, want) = (c.gap.0[i], exact.gap.0[i]);
+                for kind in [Kind::Face, Kind::Edge] {
+                    let p = [0, 1, 2, 3].map(|c| at(c, c == 0 || kind == Kind::Edge && c == 1));
+                    let got = match kind {
+                        Kind::Face => face(p[0] - p[1], p[2] - p[1], p[3] - p[1]),
+                        Kind::Edge => edge(p[1] - p[0], p[3] - p[2], p[0] - p[2]),
+                    };
+                    for (l, got) in got.sqrt().lanes().into_iter().enumerate() {
+                        let want = near(kind, &[0, 1, 2, 3].map(|c| x[4 * l + c])).gap as f32;
                         assert!(
                             (got - want).abs() < 0.5 * SLOP,
-                            "{kind:?} {flat}: {got} {want}"
+                            "{kind:?} {flat} {k}: {got} {want}"
                         );
                     }
                 }

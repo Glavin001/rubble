@@ -146,10 +146,12 @@ every member at its metal's true stiffness; what is still too stiff then softens
 **Contact** (`contact/`). Nothing is crossed when a step starts and nothing is crossed when it
 ends, so which side a thing is on is never in question.
 
-1. *Find* (`watch.rs`, `wait.rs`). The mesh is cut into patches of up to eight points. Patches,
-   pairs of patches and pairs of triangles each wait until things have moved enough to matter, and
-   two that a plane parts only count what brings them together across it. So what slides past,
-   goes away or flies along at 200 km/h costs next to nothing.
+1. *Find* (`watch.rs`, `block.rs`, `see.rs`). The mesh is cut into patches of up to eight points.
+   Patches, pairs of patches and pairs of triangles each wait until things have moved enough to
+   matter, and two that a plane parts only count what brings them together across it. So what
+   slides past, goes away or flies along at 200 km/h costs next to nothing. Eight patches in a row
+   make a block, which owns all that is known of its pairs: their waits, gaps and springs. A block
+   is one core's work from the search to the pairs that would cross, so cores share it freely.
 2. *Push* (`press.rs`). Within the true gauge a spring pushes the pair apart. All the springs that
    lean on a point share the stiffness the step can carry.
 3. *Stop* (`solve.rs`, `group.rs`). Before positions move, any pair that would still cross loses

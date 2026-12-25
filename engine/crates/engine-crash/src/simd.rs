@@ -335,25 +335,12 @@ pub mod avx {
         #[inline(always)]
         fn between(x: &[Grid], a: &[u32; L], b: &[u32; L]) -> V3<Self> {
             unsafe {
-                let r = [
+                turned(
                     row(x, a, b, 0),
                     row(x, a, b, 1),
                     row(x, a, b, 2),
                     row(x, a, b, 3),
-                ];
-                let (t0, t1) = (
-                    _mm256_unpacklo_epi32(r[0], r[1]),
-                    _mm256_unpacklo_epi32(r[2], r[3]),
-                );
-                let (t2, t3) = (
-                    _mm256_unpackhi_epi32(r[0], r[1]),
-                    _mm256_unpackhi_epi32(r[2], r[3]),
-                );
-                V3 {
-                    x: metres(_mm256_unpacklo_epi64(t0, t1)),
-                    y: metres(_mm256_unpackhi_epi64(t0, t1)),
-                    z: metres(_mm256_unpacklo_epi64(t2, t3)),
-                }
+                )
             }
         }
         #[inline(always)]
@@ -365,13 +352,7 @@ pub mod avx {
                 let r1 = _mm256_set_m128(less(x, at[5], from), less(x, at[1], from));
                 let r2 = _mm256_set_m128(less(x, at[6], from), less(x, at[2], from));
                 let r3 = _mm256_set_m128(less(x, at[7], from), less(x, at[3], from));
-                let (t0, t1) = (_mm256_unpacklo_ps(r0, r1), _mm256_unpacklo_ps(r2, r3));
-                let (t2, t3) = (_mm256_unpackhi_ps(r0, r1), _mm256_unpackhi_ps(r2, r3));
-                V3 {
-                    x: Avx(_mm256_shuffle_ps::<0x44>(t0, t1)),
-                    y: Avx(_mm256_shuffle_ps::<0xee>(t0, t1)),
-                    z: Avx(_mm256_shuffle_ps::<0x44>(t2, t3)),
-                }
+                threes(r0, r1, r2, r3)
             }
         }
         #[inline(always)]
@@ -449,6 +430,17 @@ pub mod avx {
     unsafe fn less(x: &[glam::DVec3], i: u32, from: __m256d) -> __m128 {
         _mm256_cvtpd_ps(_mm256_sub_pd(three(&x[i as usize]), from))
     }
+    /// Eight vectors from rows that each hold lanes `i` and `i + 4`.
+    #[inline(always)]
+    unsafe fn threes(r0: __m256, r1: __m256, r2: __m256, r3: __m256) -> V3<Avx> {
+        let (t0, t1) = (_mm256_unpacklo_ps(r0, r1), _mm256_unpacklo_ps(r2, r3));
+        let (t2, t3) = (_mm256_unpackhi_ps(r0, r1), _mm256_unpackhi_ps(r2, r3));
+        V3 {
+            x: Avx(_mm256_shuffle_ps::<0x44>(t0, t1)),
+            y: Avx(_mm256_shuffle_ps::<0xee>(t0, t1)),
+            z: Avx(_mm256_shuffle_ps::<0x44>(t2, t3)),
+        }
+    }
     #[inline(always)]
     unsafe fn four(x: &[[f32; 4]], i: u32) -> __m128 {
         _mm_loadu_ps(x[i as usize].as_ptr())
@@ -463,6 +455,17 @@ pub mod avx {
         let p = _mm256_set_m128i(at_grid(x, a[i + 4]), at_grid(x, a[i]));
         let q = _mm256_set_m128i(at_grid(x, b[i + 4]), at_grid(x, b[i]));
         _mm256_sub_epi32(q, p)
+    }
+    /// Eight vectors from rows of whole units that each hold two.
+    #[inline(always)]
+    unsafe fn turned(r0: __m256i, r1: __m256i, r2: __m256i, r3: __m256i) -> V3<Avx> {
+        let (t0, t1) = (_mm256_unpacklo_epi32(r0, r1), _mm256_unpacklo_epi32(r2, r3));
+        let (t2, t3) = (_mm256_unpackhi_epi32(r0, r1), _mm256_unpackhi_epi32(r2, r3));
+        V3 {
+            x: metres(_mm256_unpacklo_epi64(t0, t1)),
+            y: metres(_mm256_unpackhi_epi64(t0, t1)),
+            z: metres(_mm256_unpacklo_epi64(t2, t3)),
+        }
     }
     #[inline(always)]
     unsafe fn metres(v: __m256i) -> Avx {
@@ -505,6 +508,15 @@ impl<W: Wide> V3<W> {
             x: self.x * s,
             y: self.y * s,
             z: self.z * s,
+        }
+    }
+    /// `a` where the mask is set, `b` elsewhere.
+    #[inline(always)]
+    pub fn pick(mask: W, a: Self, b: Self) -> Self {
+        V3 {
+            x: W::pick(mask, a.x, b.x),
+            y: W::pick(mask, a.y, b.y),
+            z: W::pick(mask, a.z, b.z),
         }
     }
     #[inline(always)]
