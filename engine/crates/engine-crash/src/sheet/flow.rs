@@ -179,7 +179,8 @@ pub(super) fn settle<W: Wide>(b: &mut Block, was: &Before<W>, sharp: W, most: f3
         // The same stress strains it less: its shape at rest goes the rest of the way.
         let by = one - one / more_s;
         let q = b.q.each_ref().map(|q| W::load(q));
-        let (q, left) = redraw(drawn(strain.map(|e| e * by)), &q, strain);
+        let left = strain.map(|e| e * (one - by));
+        let (q, left) = redraw(drawn(strain.map(|e| e * by)), &q, left);
         (0..4).for_each(|i| q[i].store(&mut b.q[i]));
         strain = left;
         measure::<W>(b);
@@ -476,5 +477,83 @@ impl Lane {
         let left = out(e.map(|e| 0.5 * ((2.0 * e).exp() - 1.0)));
         let far = (gone[0] * gone[0] + gone[1] * gone[1] + gone[0] * gone[1]) * 4.0 / 3.0;
         (left, far.sqrt())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{squared, Seed};
+    use super::*;
+    use crate::simd::V3;
+
+    /// A step may carry more of a triangle's stiffness once it is drawn larger. Its stress stays,
+    /// so it springs less far and holds less, and what is booked as heat is just that. It was
+    /// booked as if it sprang as far as before: a door pushed in lost 1.2 % of the work done on it.
+    #[test]
+    fn what_a_triangle_lets_go_as_it_stiffens_is_booked() {
+        let steel = [Material::mild()];
+        let seed = Seed {
+            v: [0, 1, 2],
+            edge: [0; 3],
+            back: [false; 3],
+            thick: 1e-3,
+            law: crate::fold::Ways::NEVER,
+            width: 0.1,
+            material: 0,
+        };
+        let x = [[0.0; 3], [0.1, 0.0, 0.0], [0.03, 0.09, 0.0]];
+        let mut b = Block::new(&[seed], &x, &steel);
+        let load = |b: &Block| b.q.each_ref().map(Plain::load);
+        let stiff = |b: &Block| b.c.0[0] * b.firm.0[0];
+        // At first a step can carry a hundredth of it, then `more` of that.
+        let whole = ring::<Plain>(&b).0.lanes()[0] * b.true_c.0[0];
+        for more in [1.0f32, 1.03, 1.3, 3.0] {
+            fit(&mut b, F8::ZERO, 0.01 * whole);
+            let e = [0.003f32, -0.001, 0.0012].map(Plain::all);
+            let (q, s0) = (load(&b), stiff(&b));
+            // Its edges as they are, strained so from the shape at rest.
+            let u = drawn(e);
+            let det = q[0] * q[3] - q[1] * q[2];
+            let rest = [[q[3], -q[1]], [-q[2], q[0]]].map(|r| r.map(|v| v / det));
+            let edge = |c: usize| V3 {
+                x: u[0] * rest[0][c] + u[2] * rest[1][c],
+                y: u[2] * rest[0][c] + u[1] * rest[1][c],
+                z: Plain::zero(),
+            };
+            let (e1, e2) = (edge(0), edge(1));
+            let holds_now = |b: &Block| {
+                let c = squared(&load(b), e1, e2);
+                let half = Plain::all(0.5);
+                let e = [
+                    (c[0] - Plain::all(1.0)) * half,
+                    (c[1] - Plain::all(1.0)) * half,
+                    c[2] * half,
+                ];
+                holds(Plain::load(&b.nu), e).lanes()[0] * stiff(b)
+            };
+            let held = holds_now(&b);
+            let was = Before {
+                fold: [Plain::zero(); 3],
+                curl: [Plain::zero(); 3],
+                half: Plain::load(&b.half),
+                strain: e,
+                stretched: holds(Plain::load(&b.nu), e) * Plain::all(s0),
+                bent: Plain::zero(),
+            };
+            let heat = settle(&mut b, &was, Plain::zero(), 0.01 * whole * more).lanes()[0];
+            let let_go = held - holds_now(&b);
+            println!("{more}: held {held:.0}, let go {let_go:.0}, booked {heat:.0} J/m³");
+            assert!(
+                (heat - let_go).abs() < 2e-3 * held,
+                "{more}: {heat} for {let_go}"
+            );
+            // The same stress, `rose` times as stiff: 1/`rose` of it is left.
+            let rose = stiff(&b) / s0;
+            let left = (held - let_go) / held;
+            assert!(
+                (left * rose - 1.0).abs() < 0.02,
+                "{more}: {left} of it left"
+            );
+        }
     }
 }

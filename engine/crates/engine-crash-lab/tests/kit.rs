@@ -123,7 +123,7 @@ fn its_doors_are_strong_enough() {
                     p.force, p.gap
                 );
                 assert!(p.force.iter().zip(LEAST).all(|(f, least)| *f > least));
-                assert!(p.gap.abs() < 1e-2, "energy off by {}", p.gap);
+                assert!(p.gap.abs() < 1e-3, "energy off by {}", p.gap);
             });
         }
     });
