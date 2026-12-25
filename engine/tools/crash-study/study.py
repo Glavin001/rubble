@@ -83,7 +83,7 @@ def ours(out, speed, case):
     runs = []
     for f in sorted(out.glob(f"wall-{speed}-{cell}-{rate}-*.pulse")):
         rows = [tuple(map(float, line.split())) for line in f.read_text().splitlines()]
-        runs.append({round(t): g for t, _, g in rows})
+        runs.append({round(t): g for t, _, g, _ in rows})
     return runs
 
 

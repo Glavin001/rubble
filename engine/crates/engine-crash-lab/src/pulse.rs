@@ -1,17 +1,17 @@
-//! What a crash test's instruments would have read: a car's speed at its rear-seat crossmember,
-//! filtered as SAE J211 has it, and what follows from that.
+//! What a crash test's instruments would have read: a car's speed where they sit in it, filtered
+//! as SAE J211 has it, and what follows from that.
 
 use engine_crash::{Model, Sim};
+use glam::DVec3;
 use std::f64::consts::PI;
 
-/// Where test cars carry their accelerometers, as the Kit calls that part.
-const SEAT: &str = "heel_kick_c";
 const G: f64 = 9.81;
 
-/// One car's forward speed, step by step.
+/// One car's speed the way it came, step by step.
 #[derive(Clone, Debug)]
 pub struct Pulse {
     bodies: Vec<u32>,
+    way: DVec3,
     dt: f64,
     pub speed: Vec<f64>,
 }
@@ -30,57 +30,35 @@ pub struct Reading {
 }
 
 impl Pulse {
-    /// Of the `car`th car in a model, stepped by `dt`.
-    pub fn new(m: &Model, car: usize, dt: f64) -> Option<Pulse> {
-        let mut seats = (0..m.parts.len()).filter(|&p| m.parts[p] == SEAT);
-        let seat = seats.nth(car)?;
+    /// Of the first car in a model, which has them on the part called `seat` and goes this `way`,
+    /// stepped by `dt`.
+    pub fn new(m: &Model, seat: &str, way: DVec3, dt: f64) -> Option<Pulse> {
+        let seat = m.parts.iter().position(|p| p == seat)?;
         let own = m.members.iter().filter(|b| b.part as usize == seat);
         let mut bodies: Vec<u32> = own.flat_map(|b| b.ends).collect();
         bodies.sort_unstable();
         bodies.dedup();
         Some(Pulse {
             bodies,
+            way,
             dt,
             speed: Vec::new(),
         })
     }
     /// Notes its speed now.
     pub fn read(&mut self, s: &Sim) {
-        let v = |&b: &u32| s.frames.all[s.frames.parts[b as usize].frame as usize].v.z;
+        let v = |&b: &u32| {
+            s.frames.all[s.frames.parts[b as usize].frame as usize]
+                .v
+                .dot(self.way)
+        };
         let sum: f64 = self.bodies.iter().map(v).sum();
         self.speed.push(sum / self.bodies.len() as f64);
     }
-    /// How fast it is slowed (g) at each step, through a CFC 60 filter: two poles, once
-    /// forwards and once backwards.
+    /// How fast it is slowed (g) at each step, filtered.
     pub fn slowing(&self) -> Vec<f64> {
-        let ahead = self.speed[0].signum();
-        let raw: Vec<f64> = self
-            .speed
-            .windows(2)
-            .map(|v| ahead * (v[0] - v[1]) / self.dt / G)
-            .collect();
-        let wd = 2.0 * PI * 60.0 * 2.0775;
-        let wa = (wd * self.dt / 2.0).tan();
-        let r2 = 2f64.sqrt();
-        let d = 1.0 + r2 * wa + wa * wa;
-        let (a0, b1, b2) = (
-            wa * wa / d,
-            -2.0 * (wa * wa - 1.0) / d,
-            (-1.0 + r2 * wa - wa * wa) / d,
-        );
-        let once = |x: &mut Vec<f64>| {
-            let (mut x1, mut x2, mut y1, mut y2) = (0.0, 0.0, 0.0, 0.0);
-            for v in x.iter_mut() {
-                let y = a0 * (*v + 2.0 * x1 + x2) + b1 * y1 + b2 * y2;
-                (x2, x1, y2, y1) = (x1, *v, y1, y);
-                *v = y;
-            }
-            x.reverse();
-        };
-        let mut x = raw;
-        once(&mut x);
-        once(&mut x);
-        x
+        let each = self.speed.windows(2);
+        smooth(each.map(|v| (v[0] - v[1]) / self.dt / G).collect(), self.dt)
     }
     /// `touch` (s): when it first met something.
     pub fn reading(&self, touch: f64) -> Reading {
@@ -113,6 +91,30 @@ impl Pulse {
     }
 }
 
+/// What an instrument reads every `dt`, through a CFC 60 filter: two poles, once forwards and once
+/// backwards.
+pub fn smooth(mut x: Vec<f64>, dt: f64) -> Vec<f64> {
+    let wd = 2.0 * PI * 60.0 * 2.0775;
+    let wa = (wd * dt / 2.0).tan();
+    let r2 = 2f64.sqrt();
+    let d = 1.0 + r2 * wa + wa * wa;
+    let (a0, b1, b2) = (
+        wa * wa / d,
+        -2.0 * (wa * wa - 1.0) / d,
+        (-1.0 + r2 * wa - wa * wa) / d,
+    );
+    for _ in 0..2 {
+        let (mut x1, mut x2, mut y1, mut y2) = (0.0, 0.0, 0.0, 0.0);
+        for v in x.iter_mut() {
+            let y = a0 * (*v + 2.0 * x1 + x2) + b1 * y1 + b2 * y2;
+            (x2, x1, y2, y1) = (x1, *v, y1, y);
+            *v = y;
+        }
+        x.reverse();
+    }
+    x
+}
+
 /// The same, read from real cars: NHTSA's 56 km/h rigid-wall tests of nine sedans, mean and
 /// scatter (`docs/crash-reference`).
 pub const REAL_56: [(&str, f64, f64); 4] = [
@@ -139,6 +141,7 @@ mod tests {
             .collect();
         let p = Pulse {
             bodies: vec![],
+            way: DVec3::Z,
             dt,
             speed,
         };

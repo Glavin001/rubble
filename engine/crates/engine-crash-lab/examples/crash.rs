@@ -1,4 +1,4 @@
-//! Crashes a built car (see the `car` example): `crash CAR.model.json [wall headon ...]
+//! Crashes a built car (see the `car` example): `crash CAR.model.json [wall pole headon ...]
 //! [speed=KMH] [rate=HZ] [run=N] [ms=T] [cores=N] [frames=N] [check=N] [out=DIR] [pulse=FILE]
 //! [rest=1] [tow=G from=T by=M]`. How many cores makes no difference to the result.
 //!
@@ -11,16 +11,18 @@ use engine_crash::{
     contact::Tally,
     crew::Crew,
     crossing::{in_step, standing},
+    model::Tri,
     Model, Sim,
 };
 use engine_crash_lab::{
     car::RATE,
     crash::{self, Crash},
-    pulse::{Pulse, REAL_56},
+    pulse::{smooth, Pulse, REAL_56},
     record::Recording,
     wreck::{self, Rest, Wreck},
 };
-use std::collections::BTreeMap;
+use glam::DVec3;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Instant;
 
@@ -73,6 +75,9 @@ struct Run<'a> {
     tris: Vec<[u32; 3]>,
     film: Recording,
     pulse: Pulse,
+    /// The points of what it is thrown at, and how hard that is pushed at each step (N).
+    barrier: Vec<u32>,
+    force: Vec<f64>,
     checked: Checked,
     /// When they first touched (s).
     touch: Option<f64>,
@@ -102,7 +107,13 @@ impl<'a> Run<'a> {
                 joined: standing(&tris, &s.x),
                 ..Default::default()
             },
-            pulse: Pulse::new(m, 0, dt).unwrap(),
+            pulse: Pulse::new(m, set.seat, -set.cars[0].back, dt).unwrap(),
+            barrier: {
+                let own = |t: &&Tri| Some(&m.parts[t.part as usize][..]) == set.barrier;
+                let all: BTreeSet<u32> = m.tris.iter().filter(own).flat_map(|t| t.v).collect();
+                all.into_iter().collect()
+            },
+            force: Vec::new(),
             last: (0, 0.0, s.contact.tally),
             touch: None,
             spent: 0.0,
@@ -125,14 +136,22 @@ impl<'a> Run<'a> {
     fn step(&mut self, k: usize) -> bool {
         let (s, c) = (&mut self.s, &mut self.checked);
         self.pulse.read(s);
-        if self.touch.is_none() && s.ledger.friction + s.ledger.pressed > 1.0 {
-            self.touch = Some(s.time);
-        }
         let look = c.every > 0 && k.is_multiple_of(c.every);
         let from = look.then(|| (s.x.clone(), s.frames.on.clone()));
         let t = Instant::now();
         s.step(self.dt);
         self.spent += t.elapsed().as_secs_f64();
+        let given = |f, &i: &u32| f + s.contact.given[i as usize];
+        let push = self.barrier.iter().fold(DVec3::ZERO, given);
+        self.force.push(-push.dot(self.set.cars[0].back) / self.dt);
+        // Tyres that slide on the ground rub too.
+        let met = match self.set.barrier {
+            Some(_) => push != DVec3::ZERO,
+            None => s.ledger.friction + s.ledger.pressed > 1.0,
+        };
+        if met && self.touch.is_none() {
+            self.touch = Some(s.time);
+        }
         if let Some((from, on)) = from {
             c.steps += 1;
             c.crossed += in_step(&self.tris, &from, s).len();
@@ -318,6 +337,13 @@ impl<'a> Run<'a> {
             };
             println!("  {what}: {v:.3}{beside}");
         }
+        let force = smooth(std::mem::take(&mut self.force), self.dt);
+        if self.set.barrier.is_some() {
+            let most = (0..force.len()).max_by(|&a, &b| force[a].total_cmp(&force[b]));
+            let (k, at) = most.map_or((0, 0.0), |k| (k, k as f64 * self.dt - touch));
+            let (kn, ms) = (force[k] / 1e3, at * 1e3);
+            println!("  pushes the barrier with (kN): {kn:.0}, at {ms:.1} ms");
+        }
         let part = |t: u32| &s.tris[t as usize].part;
         for (&[a, b], at) in self.checked.through.iter().take(20) {
             let [p, q] = [a, b].map(|t| &self.set.model.parts[*part(t) as usize]);
@@ -327,7 +353,8 @@ impl<'a> Run<'a> {
             let slow = self.pulse.slowing();
             let line = |k: usize| {
                 let t = k as f64 * self.dt - touch;
-                format!("{:.3} {:.3} {:.3}\n", t * 1e3, self.pulse.speed[k], slow[k])
+                let (v, g, n) = (self.pulse.speed[k], slow[k], force[k]);
+                format!("{:.3} {v:.3} {g:.3} {n:.0}\n", t * 1e3)
             };
             let each = (0..slow.len()).step_by(16).map(line);
             std::fs::write(to, each.collect::<String>()).unwrap();
