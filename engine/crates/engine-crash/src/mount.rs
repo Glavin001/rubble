@@ -4,7 +4,7 @@
 //! after enough work of that it breaks.
 
 use crate::frame::Frames;
-use crate::model::{Anchor, Model, Mount};
+use crate::model::{Air, Anchor, Model, Mount};
 use crate::room::{self, Want};
 use crate::sheet::Tally;
 use glam::{DMat3, DQuat, DVec3};
@@ -27,6 +27,8 @@ pub struct Held {
     /// How firm its stops are, and how far yielding moved them.
     stop: Six,
     shoved: Six,
+    /// How far its air can be squeezed.
+    least: f64,
     /// The six numbers, what they met and the damping's part, a step ago; and the turn.
     pose: Six,
     push: Six,
@@ -62,6 +64,7 @@ pub fn all(m: &Model) -> Vec<Held> {
             slack: what.slack,
             stop: [0.0; 6],
             shoved: [0.0; 6],
+            least: 1.0,
             pose: [0.0; 6],
             push: [0.0; 6],
             drag: [0.0; 6],
@@ -87,6 +90,12 @@ pub fn fit(all: &mut [Held], frames: &Frames, members: &[bool], mass: &[f64], dt
     let most = room::fit(all, &want, &frames.parts, members, mass, dt);
     for (h, most) in all.iter_mut().zip(most) {
         for (k, most) in most.into_iter().enumerate() {
+            // Air has its own room, for as hard as it is squeezed, but no more than half of it.
+            let mut most = most;
+            if let Some(air) = h.what.air.filter(|_| k == 0) {
+                h.least = air.least(0.5 * most);
+                most -= air.pushes(-air.deep, h.least).2.min(0.5 * most);
+            }
             let new = h.what.stiff[k].min(most);
             h.damper[k] = h.what.drag[k].min(most * dt);
             // What it holds stays.
@@ -105,6 +114,36 @@ pub fn fit(all: &mut [Held], frames: &Frames, members: &[bool], mass: &[f64], dt
                 h.stop[k] = new;
             }
         }
+    }
+}
+
+impl Air {
+    /// Of the atmosphere (Pa), and how much steeper than its density its pressure grows.
+    const OUTSIDE: f64 = 101_325.0;
+    const STEEP: f64 = 1.4;
+    /// Squeezed further than this share of its length it only pushes on. Its cells are full of
+    /// their own folded walls before that.
+    const LEAST: f64 = 0.2;
+
+    /// How short it can get, as a share of its length, before it is stiffer than `most` (N/m).
+    fn least(&self, most: f64) -> f64 {
+        let first = Self::STEEP * Self::OUTSIDE * self.area / self.deep;
+        (first / most)
+            .powf(1.0 / (1.0 + Self::STEEP))
+            .clamp(Self::LEAST, 1.0)
+    }
+    /// What it pushes its two sides apart with (N), the energy in it (J) and its stiffness (N/m),
+    /// with both compared to the atmosphere's, once they are `apart` further than in the model.
+    /// Shorter than `least` it is no harder.
+    fn pushes(&self, apart: f64, least: f64) -> (f64, f64, f64) {
+        let long = (1.0 + apart / self.deep).max(least);
+        let further = self.deep * long - (self.deep + apart);
+        let whole = Self::OUTSIDE * self.area;
+        let more = long.powf(-Self::STEEP);
+        let force = whole * (more - 1.0);
+        let work = (more * long - 1.0) / (Self::STEEP - 1.0) - (1.0 - long);
+        let stiff = Self::STEEP * whole * more / long / self.deep;
+        (force, whole * self.deep * work + force * further, stiff)
     }
 }
 
@@ -175,7 +214,8 @@ impl Held {
     }
     /// The energy it holds (J).
     pub fn holds(&self) -> f64 {
-        (0..6)
+        let air = (self.what.air).map_or(0.0, |a| a.pushes(self.pose[0], self.least).1);
+        air + (0..6)
             .map(|k| {
                 let past = self.past(k, self.pose[k]);
                 let held = self.push[k] - self.stop[k] * past;
@@ -186,7 +226,7 @@ impl Held {
                 };
                 spring + 0.5 * self.stop[k] * past * past
             })
-            .sum()
+            .sum::<f64>()
     }
     /// How far it has shifted and turned.
     pub fn pose(&self) -> [f64; 6] {
@@ -266,6 +306,11 @@ impl Held {
             self.drag[k] = drag;
             all[k] = push[k] + drag;
         }
+        // Where something else yields, its air does not.
+        all[0] -= self
+            .what
+            .air
+            .map_or(0.0, |a| a.pushes(pose[0], self.least).0);
 
         // On the far side, and the opposite on the near one at the same place.
         let mut f = -(axes * DVec3::new(all[0], all[1], all[2]));
@@ -293,6 +338,30 @@ impl Held {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Air's force is the slope of its energy, and it obeys the gas law: at half its length it is
+    /// 2^1.4 times as hard.
+    #[test]
+    fn air_is_a_gas() {
+        let air = Air {
+            area: 0.01,
+            deep: 0.4,
+        };
+        let pushes = |apart| air.pushes(apart, Air::LEAST);
+        assert_eq!((pushes(0.0).0, pushes(0.0).1), (0.0, 0.0));
+        let half = pushes(-0.2).0 / (101_325.0 * 0.01);
+        assert!((half - (2f64.powf(1.4) - 1.0)).abs() < 1e-9, "{half}");
+        for apart in [-0.41, -0.35, -0.3, -0.1, 0.05] {
+            let e = 1e-6;
+            let [(f0, w0, _), (f1, w1, _)] = [apart - e, apart + e].map(pushes);
+            let (force, _, stiff) = pushes(apart);
+            assert!((force - (w0 - w1) / (2.0 * e)).abs() < 1e-5 * force.abs());
+            let slope = (f0 - f1) / (2.0 * e);
+            assert!(slope == 0.0 || (stiff / slope - 1.0).abs() < 1e-5);
+        }
+        let least = air.least(2e4);
+        assert!((air.pushes(-0.4, least).2 / 2e4 - 1.0).abs() < 1e-9 && least > Air::LEAST);
+    }
 
     /// Overloaded it is left with its most, whatever its stiffness; what it bears that has little
     /// to do with the overload it hardly loses.

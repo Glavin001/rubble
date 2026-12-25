@@ -11,13 +11,16 @@
 //! Between two sheets that makes it a sandwich, which bends as a beam.
 //!
 //! What the blocks, sheets and carts are made of comes from 49 CFR 587 and from a maker's data
-//! sheets (`docs/crash-solver.md`). What is not published is marked as assumed. The air that is
-//! trapped in the cells and adds to their strength in a fast crash is left out.
+//! sheets (`docs/crash-solver.md`). What is not published is marked as assumed.
+//!
+//! The cells are shut at both ends by the sheets glued to them, so in a crash their air is pressed
+//! as a gas. That is a third of what a face takes once it is half in. The rules' own strengths are
+//! without it: they are of small open samples, pressed by 5 mm a minute.
 
 use crate::shapes::anchor;
 use crate::tyre::{turn, tyre, Tyre, TREAD};
 use engine_crash::material::Flow;
-use engine_crash::model::{Anchor, Body, Mount, Tie, Tri, SKIN};
+use engine_crash::model::{Air, Anchor, Body, Mount, Tie, Tri, SKIN};
 use engine_crash::{Material, Model, Sim};
 use glam::DVec3;
 
@@ -47,6 +50,8 @@ pub struct Block {
     pub sheet: Material,
     /// Whether it has another like it on its back, glued to what is behind that.
     pub backed: bool,
+    /// Whether its cells are shut at both ends, so that their air is pressed with them.
+    pub sealed: bool,
 }
 
 /// A cart to carry blocks.
@@ -102,6 +107,7 @@ pub fn offset() -> Vec<Block> {
         gauge: 0.81e-3,
         sheet: sheet(),
         backed: false,
+        sealed: true,
     };
     let bumper = Block {
         high: [0.2, 0.53],
@@ -131,6 +137,7 @@ pub fn side() -> (Vec<Block>, Cart) {
         gauge: 0.81e-3,
         sheet: alloy("5052-H34 sheet", 214.0, 262.0),
         backed: false,
+        sealed: true,
     };
     let bumper = Block {
         high: [0.331, 0.533],
@@ -175,6 +182,7 @@ pub fn oblique() -> (Vec<Block>, Cart) {
         gauge: 0.5e-3,
         sheet: alloy("5251-H24 sheet", 175.0, 215.0),
         backed: false,
+        sealed: true,
     };
     let front = Block {
         crush: 0.724e6,
@@ -202,18 +210,19 @@ pub fn oblique() -> (Vec<Block>, Cart) {
     (vec![rear, front], cart)
 }
 
-/// How far the face of a barrier, with these points, stands behind where it was on its cart, at
-/// most (m), and where across the cart that is: `cart` is its body, which looked `way` at first.
-pub fn pressed(s: &Sim, home: &[[f64; 3]], face: &[u32], cart: u32, way: DVec3) -> (f64, f64) {
+/// How far each of these points of a barrier's face stands behind where it was on its cart (m),
+/// with how high it was, and how far left of the cart's middle: `cart` is its body, which looked
+/// `way` at first.
+pub fn pressed(s: &Sim, home: &[[f64; 3]], face: &[u32], cart: u32, way: DVec3) -> Vec<[f64; 3]> {
     let f = &s.frames.all[s.frames.parts[cart as usize].frame as usize];
     let left = DVec3::Y.cross(way);
     let each = face.iter().map(|&i| {
-        let was = DVec3::from(home[i as usize]) - f.home;
+        let at = DVec3::from(home[i as usize]);
         let now = f.stands.transpose() * (s.x[i as usize] - f.x);
-        ((was - now).dot(way), was.dot(left))
+        let was = at - f.home;
+        [(was - now).dot(way), at.y, was.dot(left)]
     });
-    let far = each.max_by(|a, b| a.0.total_cmp(&b.0));
-    far.unwrap_or_default()
+    each.collect()
 }
 
 /// Blocks on something that never moves, whose front is at z = 0; they face forwards.
@@ -508,6 +517,7 @@ fn column(m: &mut Model, b: &Block, behind: u32, at: [f64; 3], [w, h]: [f64; 2])
         // It does not tip over by itself: the columns all round keep it upright.
         most: [crush, shear[0], shear[1], F, F, F],
         stiff: [F; 6],
+        air: b.sealed.then_some(Air { area, deep: b.deep }),
         ..Mount::rubber([Anchor::Body(behind), Anchor::Body(front)], at, F, F, F)
     });
     front
@@ -582,7 +592,9 @@ mod tests {
     /// by its blocks' strengths and depths it is the first with packed folds in both.
     #[test]
     fn a_face_takes_what_its_honeycomb_does() {
-        for blocks in [offset(), side().0] {
+        for mut blocks in [offset(), side().0] {
+            // It is certified slowly, with samples that are open.
+            blocks.iter_mut().for_each(|b| b.sealed = false);
             let (force, stroke) = flat(&blocks[0]);
             let at = |read: &[[f64; 3]], d: f64| read.iter().find(|r| r[0] >= d).unwrap()[2];
             let done = at(&press(&blocks[..1]), 0.9 * stroke) / (0.9 * stroke);
@@ -643,6 +655,53 @@ mod tests {
         let right = hinged.min(shorn).min(into);
         println!("{force:.0} N; bent {hinged:.0}, shorn {shorn:.0}, into {into:.0}");
         assert!((0.9..1.1).contains(&(force / right)), "{force} for {right}");
+    }
+
+    /// The side tests' cart runs into a flat wall at 35 km/h, as a real one did (Honda R&D Technical
+    /// Review, April 2009, p. 161, fig. 9). That chart has no numbers on its axes. Its scale follows
+    /// from its area, which is the cart's energy, and from where the rest of the face touches, a
+    /// bumper's depth in. Its first 25 mm are smoothed by the test's own filter.
+    #[test]
+    fn it_stops_at_a_wall_as_a_real_one_does() {
+        const V: f64 = 35.0 / 3.6;
+        const EACH: f64 = 0.025;
+        // The real force (kN) round 25, 50, … mm, and how far it went (m).
+        const REAL: [f64; 8] = [112.0, 216.0, 232.0, 227.0, 275.0, 381.0, 405.0, 432.0];
+        const WENT: f64 = 0.227;
+        let (blocks, cart) = side();
+        let mut m = rolling(&blocks, &cart, V, 0.0);
+        let wall = anchor(&mut m, DVec3::new(0.0, 1.0, 3.0));
+        let (part, deep) = (m.part("wall"), blocks.iter().map(|b| b.deep).sum::<f64>());
+        m.boxed(
+            wall,
+            [0.0, 1.0, deep + 0.102 + 2e-3],
+            [3.0, 1.9, 0.2],
+            1e-3,
+            part,
+        );
+        let (mut s, dt) = (Sim::new(&m), 1.0 / 16e3);
+        let from = s.frames.all[0].x.z;
+        // When it was how far in, and with what momentum.
+        let mut read = vec![[0.0, 0.0, s.momentum().0.z]];
+        loop {
+            s.step(dt);
+            let went = s.frames.all[0].x.z - from;
+            if went < read.last().unwrap()[1] {
+                break;
+            }
+            read.push([s.time, went, s.momentum().0.z]);
+        }
+        let went = read.last().unwrap()[1];
+        println!("goes in {went:.3} m, for {WENT}");
+        assert!((went / WENT - 1.0).abs() < 0.05, "{went}");
+        for (k, real) in REAL.iter().enumerate().skip(1) {
+            let x = EACH * (k + 1) as f64;
+            let at = |x: f64| *read.iter().find(|r| r[1] >= x).unwrap();
+            let [a, b] = [x - 0.5 * EACH, x + 0.5 * EACH].map(at);
+            let force = (a[2] - b[2]) / (b[0] - a[0]) * 1e-3;
+            println!("{:.0} mm: {force:.0} kN, for {real}", x * 1e3);
+            assert!((0.85..1.2).contains(&(force / real)), "{force} for {real}");
+        }
     }
 
     /// The whole cart weighs, balances and turns as the rule book has it, and rolls on without

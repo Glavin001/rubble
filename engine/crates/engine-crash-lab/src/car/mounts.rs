@@ -17,8 +17,12 @@ const HINGE: f64 = 35e3;
 /// What a latch holds (N). By law 11 kN at the least (FMVSS 206), and its three M6 screws give at
 /// 29. Between those it is assumed.
 const LATCH: f64 = 18e3;
-/// How far a door's hinge or a bolted bracket is drawn before it lets go (m).
+/// How far a bolted bracket is drawn before it lets go (m).
 const DRAWN: f64 = 0.01;
+/// And a door's hinge: its straps stand off their plates by about so much, and fold until they lie
+/// in line with the pull before their bolts can shear. No hinge came out in NHTSA's side tests
+/// 7517, 7523, 8558 and 8560.
+const STRAP: f64 = 0.04;
 /// And a latch: its striker is a loop of 7.5 mm wire, which stands about so far off its plate and
 /// bends over before it breaks.
 const LOOP: f64 = 0.025;
@@ -72,7 +76,7 @@ impl Build<'_> {
                     }
                     _ => {
                         let (most, far) = match j.kind {
-                            JoinKind::Hinge => (HINGE, DRAWN),
+                            JoinKind::Hinge => (HINGE, STRAP),
                             _ => (LATCH, LOOP),
                         };
                         Mount::rubber(ends, at.to_array(), F, most, most * far)

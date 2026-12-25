@@ -534,8 +534,20 @@ impl<'a> Run<'a> {
                 slow(cart)
             );
             let home = &self.set.model.points;
-            let (deep, at) = barrier::pressed(s, home, &self.barrier, body, way);
+            let mut face = barrier::pressed(s, home, &self.barrier, body, way);
+            let most = |a: &[f64; 3], b: &[f64; 3]| a[0].total_cmp(&b[0]);
+            let [deep, _, at] = face.iter().copied().max_by(most).unwrap_or_default();
             println!("  its face is pressed in (m): {deep:.3}, {at:.2} m left of its middle");
+            face.sort_by(|a, b| a[1].total_cmp(&b[1]).then(a[2].total_cmp(&b[2])));
+            for row in face.chunk_by(|a, b| b[1] - a[1] < 0.01) {
+                print!(
+                    "  {:.0} mm up, from its right to its left (mm):",
+                    row[0][1] * 1e3
+                );
+                row.iter()
+                    .for_each(|p| print!(" {:.0}:{:.0}", p[2] * 1e3, p[0] * 1e3));
+                println!();
+            }
         }
         // What stood does not stop.
         let read = REAL_56.iter().zip(read).filter(|_| self.cart.is_none());

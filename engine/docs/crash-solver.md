@@ -300,9 +300,11 @@ hides less behind a soft step.
   hinges and latches. A hinge that sits on a painted side holds the pillar behind it. A hinge yields
   at 35 kN, two M8 bolts of class 8.8 sheared, and a latch at 18 kN, between the
   [11 kN that the law asks for](https://www.law.cornell.edu/cfr/text/49/571.206) and the 29 kN of its
-  three M6 screws. I found no published tests of what real ones hold. A hinge then draws 1 cm and a
-  striker bends over by 2.5 cm (both assumed) before they let go. With no more than the law's minimum,
-  at guessed places, the front doors flew off at 60 + 60 km/h.
+  three M6 screws. I found no published tests of what real ones hold. A hinge's
+  straps then fold by their length, 4 cm, and a striker bends over by 2.5 cm (both assumed) before they
+  let go. With no more than the law's minimum, at guessed places, the front doors flew off at 60 + 60 km/h.
+  With hinges that gave 1 cm, the rear door's came out in the side test, where none did in four real ones
+  (NHTSA 7517, 7523, 8558, 8560).
 - **What a mount holds has a weight.** Each hinge plate gets 0.25 kg of its door or pillar. On a
   6 g plate a 35 kN hinge is a spring that no step can follow: it span up to 10,000 m/s and made half
   of a crash's energy out of nothing. The solver does not refuse such a model yet.
@@ -458,11 +460,15 @@ wrapped round the pillar: 407 mm in the rear door and 179 at the pillar.
   across the ribbons and 2.2 MPa along them for the bumpers, 0.38 and 0.64 MPa for the soft blocks.
 - **Assumed**: the densities of the harder honeycombs, how high the oblique cart's weight is and how hard it is
   to turn, both carts' wheels, that they have no springs, and that folds pack at 73 % of the depth, as in sheet metal.
-- **In doubt**: the side bumper's plates. NHTSA's procedure and that model of the cart say 3.2 mm; I could read
-  both only as a search engine quotes them. [Another maker](https://afl-crashtestbarriers.fr/wp-content/uploads/2024/06/FMVSS-214.pdf)
+- **In doubt**: the side bumper's plates. [Honda's model of this cart](https://global.honda/en/technical-review/PDF/021-1/21-1_150e.pdf)
+  has 3.175 mm before and behind the bumper, and NHTSA's procedure says so too. [Another maker](https://afl-crashtestbarriers.fr/wp-content/uploads/2024/06/FMVSS-214.pdf)
   prints 0.3 mm, with which the face would weigh 6 kg less than the 25 kg published for it.
-- **Left out**: the air trapped in the cells, which makes them stronger in a fast crash. I found no
-  measurement of how much.
+- **Air** (`Mount::air`). The cells are shut at both ends by the sheets glued to them, so a crash presses
+  their air as a gas: p = p₀ ((h₀/h)^1.4 − 1). The certified strengths are without it: they are of small open
+  samples, pressed by 5 mm a minute. None of the rules mentions a vent. *Checked* against a real cart that ran
+  into a flat wall at 35 km/h (Honda's figure 9; its axes have no numbers, but its area is the cart's energy,
+  and the rest of the face touches one bumper's depth in): ours goes in 0.228 m, the real one 0.227. Without
+  air it was 0.261. The force is 0.90 to 1.18 of the real one from 50 mm on. Nothing was adjusted to it.
 
 Two tubes, sheets or hoods:
 

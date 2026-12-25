@@ -208,6 +208,15 @@ pub struct Mount {
     /// rad), as firm as the step can hold: a strut's travel. [`Mount::FIRM`] for one without.
     #[serde(default = "endless")]
     pub travel: [f64; 6],
+    #[serde(default)]
+    pub air: Option<Air>,
+}
+/// Air shut in between a mount's sides, in cells along its x that are `deep` long in the model (m),
+/// over an `area` (m²). It is pressed as they come together, too fast to lose its heat.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Air {
+    pub area: f64,
+    pub deep: f64,
 }
 fn endless() -> [f64; 6] {
     [Mount::FIRM; 6]
@@ -229,6 +238,7 @@ impl Mount {
             tough,
             slack: [0.0; 6],
             travel: endless(),
+            air: None,
         }
     }
     /// A pin along `axis`: free to turn about it and nothing else, until it is torn with `most`.
