@@ -3,7 +3,7 @@
 
 use crate::crash::Car;
 use engine_crash::frame::groups;
-use engine_crash::model::{Anchor, Model, SKIN};
+use engine_crash::model::{Anchor, Model, Tri, SKIN};
 use engine_crash::Sim;
 use glam::{DMat3, DVec3};
 use std::collections::BTreeSet;
@@ -87,24 +87,58 @@ impl Wreck {
         let sum: DVec3 = self.points.iter().map(|&i| s.x[i as usize]).sum();
         sum.dot(self.back) / self.points.len() as f64
     }
-    /// How deep its side is dented that looked `out`, between two heights (m), and where: how far
-    /// its skin there has come in, as seen from the half of the car behind it. `home` is where the
-    /// points were as the car stood whole. As laboratories measure it, but for doors that came off.
-    pub fn dent(&self, s: &Sim, home: &[[f64; 3]], out: DVec3, high: [f64; 2]) -> (f64, DVec3) {
-        /// How far in what is still its skin begins (m).
-        const SKIN: f64 = 0.2;
-        let all = self.points.iter().map(|&i| i as usize);
-        let all: Vec<(DVec3, DVec3)> = all.map(|i| (home[i].into(), s.x[i])).collect();
-        let edge = |i: f64, p: &(DVec3, DVec3)| i.max(p.0.dot(out));
-        let edge = all.iter().fold(f64::MIN, edge);
+    /// How deep its side is dented that looked `out`, along a line at a height (m), as laboratories
+    /// measure it: at places a step apart, how much further in the outermost surface is, as seen
+    /// from the half of the car behind it. Each with how far along the car it is. Mirrors and
+    /// wheels are left out, and doors that came off.
+    pub fn dents(&self, s: &Sim, m: &Model, out: DVec3, high: f64) -> Vec<(f64, f64)> {
+        /// How far apart the places are, and how far in what is still its side begins (m).
+        const STEP: f64 = 0.05;
+        const SIDE: f64 = 0.2;
+        let mut has = vec![false; s.x.len()];
+        self.points.iter().for_each(|&i| has[i as usize] = true);
+        let home = |i: usize| DVec3::from(m.points[i]);
+        let all: Vec<(DVec3, DVec3)> = (self.points.iter())
+            .map(|&i| (home(i as usize), s.x[i as usize]))
+            .collect();
         let mean = all.iter().map(|p| p.0.dot(out)).sum::<f64>() / all.len() as f64;
         let far: Vec<_> = all.iter().filter(|p| p.0.dot(out) < mean).collect();
         let (from, turn, to) = laid(&far);
-        let skin = all
-            .iter()
-            .filter(|(h, _)| h.dot(out) > edge - SKIN && (high[0]..high[1]).contains(&h.y));
-        let deep = skin.map(|&(h, x)| (out.dot(h - from - turn.transpose() * (x - to)), h));
-        deep.max_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or_default()
+        let along = out.cross(DVec3::Y);
+        let axes = |p: DVec3| DVec3::new(p.dot(along), p.y, p.dot(out));
+        let whose = |t: &&Tri| {
+            let name = &m.parts[t.part as usize];
+            let body = !["mirror", "wheel", "tyre"].iter().any(|n| name.contains(n));
+            body && t.v.iter().all(|&i| has[i as usize])
+        };
+        let tris: Vec<[[DVec3; 3]; 2]> = (m.tris.iter().filter(whose))
+            .map(|t| {
+                let v = t.v.map(|i| i as usize);
+                let back = |i: usize| axes(from + turn.transpose() * (s.x[i] - to));
+                [v.map(|i| axes(home(i))), v.map(back)]
+            })
+            .collect();
+        let outermost = |now: usize, x: f64| {
+            let hits = tris.iter().filter_map(|t| through(&t[now], x, high));
+            hits.fold(f64::NEG_INFINITY, f64::max)
+        };
+        let places = tris.iter().flat_map(|t| t[0]);
+        let edge = places.clone().fold(f64::MIN, |e, p| e.max(p.z));
+        let (low, top) = places.fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p.x), h.max(p.x)));
+        let line: Vec<(f64, f64)> = (0..=((top - low) / STEP) as usize)
+            .map(|k| low + k as f64 * STEP)
+            .filter_map(|x| {
+                let (was, now) = (outermost(0, x), outermost(1, x));
+                // Through a hole one sees the other side.
+                (was > edge - SIDE && now > mean).then_some((x, was - now))
+            })
+            .collect();
+        // Nor is one place alone a dent: that is a gap between two panels.
+        let mid = |w: &[(f64, f64)]| {
+            let [a, b, c] = [w[0].1, w[1].1, w[2].1];
+            (w[1].0, a.max(b).min(a.min(b).max(c)))
+        };
+        line.windows(3).map(mid).collect()
     }
     /// How fast it goes back the way it came as a whole (m/s).
     pub fn leaving(&self, s: &Sim) -> f64 {
@@ -119,6 +153,16 @@ impl Wreck {
         });
         p / kg
     }
+}
+
+/// How far out a line at a place along and a height goes through a triangle.
+fn through(t: &[DVec3; 3], x: f64, y: f64) -> Option<f64> {
+    let [a, b, c] = *t;
+    let (u, v, w) = (b - a, c - a, DVec3::new(x, y, 0.0) - a);
+    let whole = u.x * v.y - u.y * v.x;
+    let (p, q) = (w.x * v.y - w.y * v.x, u.x * w.y - u.y * w.x);
+    let (p, q) = (p / whole, q / whole);
+    (p >= 0.0 && q >= 0.0 && p + q <= 1.0).then_some(a.z + p * u.z + q * v.z)
 }
 
 /// The turn that lays one set of points on another best, and the middles of both.

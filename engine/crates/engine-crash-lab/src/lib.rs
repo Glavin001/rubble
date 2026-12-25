@@ -4,6 +4,7 @@ pub mod barrier;
 pub mod bend;
 pub mod car;
 pub mod crash;
+pub mod door;
 pub mod paint;
 pub mod press;
 pub mod pulse;

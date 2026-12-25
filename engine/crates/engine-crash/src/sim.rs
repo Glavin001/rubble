@@ -248,7 +248,11 @@ impl Sim {
             let taken = web::shares(&self.webs, self.frames.parts.len());
             self.beams.fit(&mut self.frames, most, &taken, started);
             web::fit(&mut self.webs, &self.frames, most);
-            mount::fit(&mut self.mounts, &self.frames, &self.mass, dt);
+            let mut members = vec![false; self.frames.parts.len()];
+            let beams = self.beams.all.iter().map(|b| b.ends);
+            let webs = self.webs.iter().map(|w| w.bodies);
+            (beams.chain(webs).flatten()).for_each(|b| members[b as usize] = true);
+            mount::fit(&mut self.mounts, &self.frames, &members, &self.mass, dt);
             if !started {
                 self.open();
             }
@@ -515,7 +519,7 @@ const POINTS: usize = 512;
 const BLOCKS: usize = 16;
 /// Angle a triangle may ring through in a step. Leapfrog carries 2, less what the damping and
 /// the contact springs need.
-const RING: f64 = 1.7;
+pub(crate) const RING: f64 = 1.7;
 /// The squared frequency that is, for a step (1/s²).
 fn most(dt: f64) -> f32 {
     (RING / dt).powi(2) as f32

@@ -5,6 +5,11 @@
 //! block is columns here: one behind each corner of the sheet on its face, which carries what its
 //! patch of honeycomb does. The sheets are metal like any other, and they are what is touched.
 //!
+//! Columns are glued to each other: for one to go in without the next, the cells between them have
+//! to shear along their whole length. Folds form at the end that is struck, so what is behind them
+//! still holds: a block's columns are held together where they stand on the sheet behind them.
+//! Between two sheets that makes it a sandwich, which bends as a beam.
+//!
 //! What the blocks, sheets and carts are made of comes from 49 CFR 587 and from a maker's data
 //! sheets (`docs/crash-solver.md`). What is not published is marked as assumed. The air that is
 //! trapped in the cells and adds to their strength in a fast crash is left out.
@@ -29,14 +34,19 @@ pub struct Block {
     pub wide: [f64; 2],
     pub high: [f64; 2],
     pub deep: f64,
-    /// The pressure at which it crushes along its cells, and shears across them (Pa).
+    /// The pressure at which it crushes along its cells, and shears across them: sideways, and up
+    /// and down (Pa). It is stronger the way its ribbons run.
     pub crush: f64,
-    pub shear: f64,
+    pub shear: [f64; 2],
+    /// Sawn through from side to side, so that its rows of columns go in one without another.
+    pub slots: bool,
     /// kg/m³
     pub density: f64,
     /// The sheet on its face: how thick, and what of.
     pub gauge: f64,
     pub sheet: Material,
+    /// Whether it has another like it on its back, glued to what is behind that.
+    pub backed: bool,
 }
 
 /// A cart to carry blocks.
@@ -63,6 +73,20 @@ fn alloy(name: &str, yields: f64, most: f64) -> Material {
     }
 }
 
+/// Two sheets glued to each other as one: as heavy, and as strong when they are drawn or pressed.
+fn both([a, b]: [(&Material, f64); 2]) -> (Material, f64) {
+    let gauge = a.1 + b.1;
+    let mean = |x: f64, y: f64| (x * a.1 + y * b.1) / gauge;
+    let mut one = a.0.clone();
+    one.name = format!("{} on {}", a.0.name, b.0.name);
+    one.density = mean(a.0.density, b.0.density);
+    one.e = mean(a.0.e, b.0.e);
+    for (p, &q) in one.flow.pa.iter_mut().zip(&b.0.flow.pa) {
+        *p = mean(*p as f64, q as f64) as _;
+    }
+    (one, gauge)
+}
+
 /// The block that stands still in the 40 % offset tests at 56 and 64 km/h (49 CFR 587 subpart C),
 /// its lower edge 200 mm up.
 pub fn offset() -> Vec<Block> {
@@ -72,43 +96,51 @@ pub fn offset() -> Vec<Block> {
         high: [0.2, 0.85],
         deep: 0.45,
         crush: 0.342e6,
-        shear: 0.6e6,
+        shear: [0.38e6, 0.64e6],
+        slots: false,
         density: 28.6,
         gauge: 0.81e-3,
         sheet: sheet(),
+        backed: false,
     };
     let bumper = Block {
         high: [0.2, 0.53],
         deep: 0.09,
         crush: 1.711e6,
-        shear: 1.4e6,
+        shear: [1.4e6, 2.2e6],
+        slots: true,
         density: 82.6,
         ..main.clone()
     };
     vec![main, bumper]
 }
 
-/// The face and the cart of the American side tests (49 CFR 587 subpart B; the bumper's height
-/// and where its weight is as measured in NHTSA's test 7517). Assumed: densities, and the sheets'
-/// gauge, as in the offset block, whose honeycombs are as strong.
+/// The face and the cart of the American side tests (49 CFR 587 subpart B; the sheets from NHTSA's
+/// laboratory procedure TP-214D; the bumper's height and where its weight is as measured in its
+/// test 7517). Assumed: densities, as in the offset block, whose honeycombs are as strong; and
+/// that its ribbons run the weaker way both ways, as nobody says which.
 pub fn side() -> (Vec<Block>, Cart) {
     let main = Block {
         wide: [-0.838, 0.838],
         high: [0.279, 0.838],
         deep: 0.381,
         crush: 0.310e6,
-        shear: 0.586e6,
+        shear: [0.38e6; 2],
+        slots: false,
         density: 28.6,
         gauge: 0.81e-3,
         sheet: alloy("5052-H34 sheet", 214.0, 262.0),
+        backed: false,
     };
     let bumper = Block {
         high: [0.331, 0.533],
         deep: 0.102,
         crush: 1.689e6,
-        shear: 1.4e6,
+        shear: [1.4e6; 2],
         density: 82.6,
-        sheet: alloy("2024-T3 sheet", 345.0, 483.0),
+        gauge: 3.2e-3,
+        sheet: alloy("2024-T3 plate", 345.0, 483.0),
+        backed: true,
         ..main.clone()
     };
     const INCH: f64 = 0.0254;
@@ -137,14 +169,16 @@ pub fn oblique() -> (Vec<Block>, Cart) {
         high: [0.071, 1.024],
         deep: 0.3025,
         crush: 1.711e6,
-        shear: 1.4e6,
+        shear: [1.4e6; 2],
+        slots: false,
         density: 82.6,
         gauge: 0.5e-3,
         sheet: alloy("5251-H24 sheet", 175.0, 215.0),
+        backed: false,
     };
     let front = Block {
         crush: 0.724e6,
-        shear: 0.8e6,
+        shear: [0.8e6; 2],
         density: 50.0,
         gauge: 2.3e-3,
         sheet: alloy("1050A and 5754 sheet", 115.0, 155.0),
@@ -309,6 +343,8 @@ struct Sheet {
     size: [usize; 2],
     points: Vec<u32>,
     bodies: Vec<u32>,
+    /// The mount that holds each body, and what tips it over: up or down, and to a side (N m).
+    held: Vec<(usize, [f64; 2])>,
 }
 impl Sheet {
     fn index(&self, i: usize, j: usize) -> usize {
@@ -357,6 +393,7 @@ fn face(m: &mut Model, on: u32, blocks: &[Block]) {
             from: [0, 0],
             size: [xs.len(), ys.len()],
             bodies: vec![on; points.len()],
+            held: Vec::new(),
             points,
         }
     };
@@ -364,7 +401,10 @@ fn face(m: &mut Model, on: u32, blocks: &[Block]) {
     let mut last = whole(PACKED * first.deep, m);
     wrap(m, &back, &last, plate);
     let mut z = 0.0;
-    for b in blocks {
+    for (b, next) in blocks
+        .iter()
+        .zip(blocks[1..].iter().map(Some).chain([None]))
+    {
         z += b.deep;
         let range = |all: &[f64], [a, b]: [f64; 2]| {
             let within = |v: &f64| (a - 1e-6..=b + 1e-6).contains(v);
@@ -388,6 +428,7 @@ fn face(m: &mut Model, on: u32, blocks: &[Block]) {
             size: [n, k],
             points: Vec::new(),
             bodies: Vec::new(),
+            held: Vec::new(),
         };
         for j in j0..j0 + k {
             for i in i0..i0 + n {
@@ -398,12 +439,49 @@ fn face(m: &mut Model, on: u32, blocks: &[Block]) {
                 let point = m.point(at);
                 m.ties.push(Tie::new(point, front));
                 sheet.points.push(point);
+                // To tip one half of it has to be crushed by the other half.
+                let tips = [h, w].map(|s| 0.25 * b.crush * w * h * s);
+                sheet.held.push((m.mounts.len() - 1, tips));
                 sheet.bodies.push(front);
+            }
+        }
+        // Columns that stand on the plate have nowhere to go. Where others are glued together
+        // they may tip as they bend: for one to fall over the next would have to go in.
+        for j in j0..j0 + k {
+            for i in i0..i0 + n {
+                let (w, h) = (own(&xs, i0, n, i), own(&ys, j0, k, j));
+                let right = (i + 1 < i0 + n).then_some(([i + 1, j], 1, b.shear[0] * h));
+                let up = (j + 1 < j0 + k && !b.slots).then_some(([i, j + 1], 0, b.shear[1] * w));
+                for ([p, q], way, most) in right.into_iter().chain(up) {
+                    let both = [[i, j], [p, q]].map(|[i, j]| last.index(i, j));
+                    if last.held.is_empty() {
+                        continue;
+                    }
+                    let at = [0.5 * (xs[i] + xs[p]), 0.5 * (ys[j] + ys[q])];
+                    let bodies = both.map(|k| last.bodies[k]);
+                    glued(m, bodies, [at[0], at[1], z - 0.5 * b.deep], most * b.deep);
+                    for (held, tips) in both.map(|k| last.held[k]) {
+                        m.mounts[held].most[4 + way] = tips[way];
+                    }
+                }
             }
         }
         let part = m.part("barrier_face");
         let metal = m.material(b.sheet.clone());
+        let from = m.tris.len();
         m.grid(&sheet.points, n - 1, k - 1, false, b.gauge, metal, part);
+        if let Some(next) = next.filter(|b| b.backed) {
+            let (one, thick) = both([(&b.sheet, b.gauge), (&next.sheet, next.gauge)]);
+            let one = m.material(one);
+            let within = |v: f64, [a, b]: [f64; 2]| (a - 1e-6..=b + 1e-6).contains(&v);
+            let under = |&i: &u32| {
+                let [x, y, _] = m.points[i as usize];
+                within(x, next.wide) && within(y, next.high)
+            };
+            for t in m.tris[from..].iter_mut().filter(|t| t.v.iter().all(under)) {
+                (t.material, t.thick) = (one, thick);
+            }
+        }
         wrap(m, &last, &sheet, skin);
         last = sheet;
     }
@@ -424,15 +502,27 @@ fn column(m: &mut Model, b: &Block, behind: u32, at: [f64; 3], [w, h]: [f64; 2])
         ..Default::default()
     });
     let front = m.bodies.len() as u32 - 1;
-    let (crush, shear) = (b.crush * area, b.shear * area);
+    let (crush, shear) = (b.crush * area, b.shear.map(|s| s * area));
     m.mounts.push(Mount {
         axes: [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0]],
-        // It does not tip over: the columns all round keep it upright.
-        most: [crush, shear, shear, F, F, F],
+        // It does not tip over by itself: the columns all round keep it upright.
+        most: [crush, shear[0], shear[1], F, F, F],
         stiff: [F; 6],
         ..Mount::rubber([Anchor::Body(behind), Anchor::Body(front)], at, F, F, F)
     });
     front
+}
+
+/// Two columns side by side, by the bodies they stand on: neither goes in without the other until
+/// the cells between them shear, at `most` (N).
+fn glued(m: &mut Model, bodies: [u32; 2], at: [f64; 3], most: f64) {
+    const F: f64 = Mount::FIRM;
+    m.mounts.push(Mount {
+        axes: [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0]],
+        most: [most, F, F, F, F, F],
+        stiff: [F, 0.0, 0.0, 0.0, 0.0, 0.0],
+        ..Mount::rubber(bodies.map(Anchor::Body), at, F, F, F)
+    });
 }
 
 /// Closes the way in between two sheets, round the edge of the front one: nothing holds it, but
@@ -501,13 +591,58 @@ mod tests {
             let bare = 1.0 - high(&blocks[1]) / high(&blocks[0]);
             let d = 0.9 * stroke;
             let right = force * (d - bare * blocks[1].deep);
-            let work = at(&press(&blocks), d);
-            // The sheet that is drawn down between the two takes a little more.
-            assert!((0.98..1.08).contains(&(work / right)), "{work} for {right}");
+            let read = press(&blocks);
+            // The sheet that is drawn down beside the bumper takes some more however short the
+            // steps are, but nothing once it lies on both.
+            let more = at(&read, d) / right;
+            println!("face {more:.3}");
+            assert!((1.0..1.17).contains(&more), "{more} of {right}");
+            let end = (at(&read, d) - at(&read, d - 0.05)) / 0.05;
+            assert!((end / force - 1.0).abs() < 0.02, "{end} for {force}");
         }
         let (blocks, _) = side();
         let all = blocks.iter().map(flat).map(|(f, d)| f * d).sum::<f64>();
         assert!((123e3..139e3).contains(&all), "{all}");
+    }
+
+    /// Pushed in by a bar across it, the bumper of the side tests' cart is a sandwich on a bed that
+    /// crushes: it bends at P = min over a of 4·M/a + q·(a + bar), or its honeycomb shears on both
+    /// sides of the bar, while its two plates bend by themselves over c there: P = 2·τ·area + q·bar +
+    /// min over c of 8·m/c + q·c. Once it is in further its plates are drawn tight, and carry more.
+    #[test]
+    fn its_bumper_is_a_beam() {
+        const V: f64 = 2.0;
+        const BAR: f64 = 0.36;
+        let (blocks, _) = side();
+        let (bed, b) = (&blocks[0], &blocks[1]);
+        let mut m = standing(&blocks);
+        let part = m.part("press");
+        let at = [0.0, 0.6, bed.deep + b.deep + 0.05 + 1e-3];
+        let (bar, _) = m.block(at, [BAR, 1.2, 0.1], 1.0, 1e-3, part);
+        let bar = &mut m.bodies[bar as usize];
+        (bar.fixed, bar.velocity) = (true, [0.0, 0.0, -V]);
+        let mut s = Sim::new(&m);
+        // In steps short enough for how stiff it is.
+        let mut done = |to: f64| {
+            while s.time * V < to {
+                s.step(1.0 / 256e3);
+            }
+            s.ledger.outside
+        };
+        let (from, to) = (0.005, 0.015);
+        let was = done(from);
+        let force = (done(to) - was) / (to - from);
+        let high = b.high[1] - b.high[0];
+        let pull = b.sheet.flow.pa[0] as f64 * b.gauge * high;
+        let (bends, plate) = (pull * b.deep, pull * b.gauge / 4.0);
+        let q = bed.crush * high;
+        let hinged = 4.0 * (bends * q).sqrt() + q * BAR;
+        let shorn = 2.0 * b.shear[0] * high * b.deep + q * BAR + 2.0 * (8.0 * plate * q).sqrt();
+        // A narrow bar would go into the bumper itself.
+        let into = b.crush * high * BAR;
+        let right = hinged.min(shorn).min(into);
+        println!("{force:.0} N; bent {hinged:.0}, shorn {shorn:.0}, into {into:.0}");
+        assert!((0.9..1.1).contains(&(force / right)), "{force} for {right}");
     }
 
     /// The whole cart weighs, balances and turns as the rule book has it, and rolls on without

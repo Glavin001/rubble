@@ -29,7 +29,7 @@ impl Block {
         let t = |i: usize, j: usize| m[j][i].transpose();
         Block([[t(0, 0), t(0, 1)], [t(1, 0), t(1, 1)]])
     }
-    fn times(&self, o: &Self) -> Self {
+    pub fn times(&self, o: &Self) -> Self {
         let at = |i: usize, j: usize| self.0[i][0] * o.0[0][j] + self.0[i][1] * o.0[1][j];
         Block([[at(0, 0), at(0, 1)], [at(1, 0), at(1, 1)]])
     }

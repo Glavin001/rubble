@@ -501,11 +501,22 @@ impl<'a> Run<'a> {
         );
         if let Some(out) = self.set.struck {
             let w = self.wrecks();
-            for high in [0.25, 0.4, 0.55, 0.7, 0.85].map(|y| [y, y + 0.15]) {
-                let (deep, at) = w[0].dent(s, &self.set.model.points, out, high);
-                let [low, high] = high.map(|y| y * 1e3);
-                let z = at.z;
-                println!("  dented {low:.0} to {high:.0} mm up (m): {deep:.3}, at z = {z:.2}");
+            // The heights NHTSA's side tests measure at (m).
+            for high in [0.295, 0.501, 0.616, 0.932, 1.398] {
+                let line = w[0].dents(s, &self.set.model, out, high);
+                let most = line.iter().max_by(|a, b| a.1.total_cmp(&b.1));
+                let Some(&(at, deep)) = most else {
+                    continue; // as at the roof, which is too far in
+                };
+                let every = line.iter().step_by(3);
+                let every: Vec<_> = every
+                    .map(|(x, d)| format!("{x:.2}:{:.0}", d * 1e3))
+                    .collect();
+                let mm = high * 1e3;
+                println!(
+                    "  dented {mm:.0} mm up (m): {deep:.3}, at {at:.2} along; mm: {}",
+                    every.join(" ")
+                );
             }
         }
         if let (Some([cart, car]), Some((body, way))) = (&self.cart, self.set.cart) {

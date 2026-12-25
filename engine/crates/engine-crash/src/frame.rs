@@ -60,6 +60,8 @@ pub struct Part {
     pub(crate) fixed: bool,
     /// Its own, with the points tied to it for good.
     pub firm: Mass,
+    /// Those points alone.
+    pub sheet: Mass,
     /// Made harder to turn by this, for the step to carry its members (kg m²).
     pub extra: f64,
     /// What its members and mounts do to it this step, about its frame's centre (N, N m).
@@ -233,6 +235,7 @@ impl Frames {
                 frame: 0,
                 mass,
                 firm: mass,
+                sheet: Mass::point(0.0, mass.at),
                 fixed: b.fixed,
                 extra: 0.0,
                 force: DVec3::ZERO,
@@ -245,7 +248,9 @@ impl Frames {
             s.by[i] = t.body;
             if t.hold.is_none() {
                 let p = &mut s.parts[t.body as usize];
-                p.firm = Mass::sum(&[p.firm, Mass::point(s.kg[i], s.home[i])]);
+                let point = Mass::point(s.kg[i], s.home[i]);
+                p.firm = Mass::sum(&[p.firm, point]);
+                p.sheet = Mass::sum(&[p.sheet, point]);
             }
         }
         let pairs = m.welds.iter().map(|w| w.bodies);

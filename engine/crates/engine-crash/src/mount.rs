@@ -5,6 +5,7 @@
 
 use crate::frame::Frames;
 use crate::model::{Anchor, Model, Mount};
+use crate::room::{self, Want};
 use crate::sheet::Tally;
 use glam::{DMat3, DQuat, DVec3};
 
@@ -35,10 +36,6 @@ pub struct Held {
     pub worked: f64,
     pub broken: bool,
 }
-
-/// Squared frequency times the step's square that mounts may have of what a step can carry (4),
-/// beside the metal's and contact's.
-const SHARE: f64 = 0.2;
 
 pub fn all(m: &Model) -> Vec<Held> {
     let each = m.mounts.iter().map(|&what| {
@@ -77,47 +74,19 @@ pub fn all(m: &Model) -> Vec<Held> {
 }
 
 /// Give every mount its stiffness, or what a step of `dt` can carry of it.
-pub fn fit(all: &mut [Held], frames: &Frames, mass: &[f64], dt: f64) {
-    let mut n = vec![0.0; frames.parts.len()];
-    for h in all.iter() {
-        n[h.body as usize] += 1.0;
-        if let Anchor::Body(b) = h.other {
-            n[b as usize] += 1.0;
-        }
-    }
-    for h in all {
-        // How far a unit of push and of turning move each side, at most; whatever it is welded
-        // to counts for nothing, as that may come off.
-        let give = |b: u32| {
-            let p = &frames.parts[b as usize];
-            if p.fixed {
-                return [0.0; 2];
-            }
-            let i = p.firm.inertia;
-            let trace = |m: DMat3| m.x_axis.x + m.y_axis.y + m.z_axis.z;
-            let line = DMat3::from_diagonal(DVec3::splat(1e-6 * trace(i) + p.extra));
-            let i = (i + line).inverse();
-            let r = h.home - p.firm.at;
-            let cross = DMat3::from_cols(r.cross(DVec3::X), r.cross(DVec3::Y), r.cross(DVec3::Z));
-            let turn = trace(i);
-            let swing = trace(cross.transpose() * i * cross);
-            let swing = if swing.is_finite() { swing } else { 0.0 };
-            [
-                n[b as usize] * (1.0 / p.firm.kg + swing),
-                n[b as usize] * if turn.is_finite() { turn } else { 0.0 },
-            ]
-        };
-        let (a, b) = (
-            give(h.body),
-            match h.other {
-                Anchor::Body(b) => give(b),
-                Anchor::Point(i) => [1.0 / mass[i as usize], 0.0],
-            },
-        );
-        for k in 0..6 {
-            let give = a[k / 3] + b[k / 3];
-            let most = 0.5 * SHARE / (dt * dt * give);
-            let most = if most.is_finite() { most } else { 0.0 };
+pub fn fit(all: &mut [Held], frames: &Frames, members: &[bool], mass: &[f64], dt: f64) {
+    // A damper takes room as a spring does.
+    let want: Vec<[Want; 6]> = (all.iter())
+        .map(|h| {
+            std::array::from_fn(|k| Want {
+                stiff: h.what.stiff[k].max(h.what.drag[k] / dt),
+                stop: h.what.travel[k] < Mount::FIRM,
+            })
+        })
+        .collect();
+    let most = room::fit(all, &want, &frames.parts, members, mass, dt);
+    for (h, most) in all.iter_mut().zip(most) {
+        for (k, most) in most.into_iter().enumerate() {
             let new = h.what.stiff[k].min(most);
             h.damper[k] = h.what.drag[k].min(most * dt);
             // What it holds stays.
@@ -184,6 +153,17 @@ pub fn forces(
 }
 
 impl Held {
+    /// The body it is on, and what is on its other side.
+    pub(crate) fn sides(&self) -> (u32, Anchor) {
+        (self.body, self.other)
+    }
+    /// Where it was in the model, and its axes there.
+    pub(crate) fn home(&self) -> DVec3 {
+        self.home
+    }
+    pub(crate) fn axes(&self) -> DMat3 {
+        self.axes
+    }
     /// What it carries: along and about its axes (N, N m).
     pub fn load(&self) -> [f64; 6] {
         self.push

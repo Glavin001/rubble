@@ -155,6 +155,12 @@ lose the same share of every load, which made a block that slid sideways soft fr
 A strut also has a stop at each end of its travel. Without one a hub whose wheel had gone swung nine
 metres through the road on its spring.
 
+*How firm a firm mount is* (`room.rs`). As firm as the step can carry, which depends on what else
+pulls on the same bodies. Members use nearly all of that, so beside them mounts have a small share. A
+body that nothing but mounts holds has the rest for them, less what its own sheets need. Mounts
+used to have the small share everywhere, and the light columns of a barrier's honeycomb then gave
+several centimetres before they began to crush.
+
 **Halves and webs** (`tube.rs`, `web.rs`). A sill or a door pillar is struck *across*, and is crushed
 flat before it bends. One station with a stiff outline cannot do that. So a member can be cut along
 its length into an outer and an inner half, each a chain of its own, as the real one is two pressed
@@ -369,7 +375,8 @@ cargo test --release -p engine-crash -p engine-crash-lab
   motion is asked by `crossing.rs`, which shares no method with the solver, whether anything
   crossed.
 - `engine-crash-lab/tests/kit.rs`: a whole car is built, weighed and stood on its wheels; two meet at
-  200 km/h each; two that met at 60 are dragged apart. It takes about 4 minutes.
+  200 km/h each; two that met at 60 are dragged apart; a cylinder is pushed into its doors. It takes
+  about 5 minutes.
 
 Whole cars:
 
@@ -401,7 +408,23 @@ Those that need another vehicle (S02, S04 to S06, S09) are not set up yet. The p
 the front axle. As there, the car is carried on pads and does not grip the road; ours slide with 0.3,
 which slows it by about 3 % by the time it stops. The runner prints the force on the barrier as well as the
 car's own motion, both filtered as the tests' are. For a car hit from the side it prints how deep the
-dents are at the tests' five heights, measured from what of the car is not bent.
+dents are along the tests' five heights, as the laboratories measure them: how much further in the
+outermost surface is, laid over the car as it was by the half that was not struck.
+
+`python3 tools/crash-study/suite.py run OUT` crashes the car in all eleven tests that need no other
+vehicle, `show OUT` prints them beside the real cars' numbers, and `page OUT FOLDER` puts their
+recordings on a replay page.
+
+**The doors.** The law also asks how hard a door is to push in: a 305 mm steel cylinder goes slowly
+457 mm into it ([49 CFR 571.214, S6](https://www.law.cornell.edu/cfr/text/49/571.214)). That tells a
+weak door from a wrong crash. `--example door` does it, without seats, and the Kit's tests ask it of
+both doors:
+
+| Force (kN) | Asked | Front door | Rear door |
+|---|---|---|---|
+| Mean over 152 mm | 10.0 | 18.3 | 27.4 |
+| Mean over 305 mm | 15.6 | 32.1 | 52.0 |
+| Most within 457 mm | 31.1 | 66.3 | 97.0 |
 
 ## Crushable barriers
 
@@ -409,16 +432,35 @@ dents are at the tests' five heights, measured from what of the car is not bent.
 folds are packed, so a block is columns: small bodies behind the corners of the sheet on its face, each on a
 mount that yields at the pressure times its patch. The sheets are metal like the car's.
 
+Folds form at the end that is struck, so what is behind them still holds its shape: columns are glued to
+their neighbours by the honeycomb's shear strength times the area between them. That makes a block between
+two sheets a sandwich, which bends as a beam. The offset block's bumper is sawn through twice from side to
+side, as its rule says, so its three rows are not glued to each other.
+
+This decides what a struck car looks like. The side cart's bumper is a sandwich between two 3.2 mm plates.
+In the real tests its dent is level across both doors and the pillar between them (231 to 247 mm at the
+hip). Before the columns were glued, the plates had their real gauge and the mounts their room, it
+wrapped round the pillar: 407 mm in the rear door and 179 at the pillar.
+
 | | Honeycomb, front to back | Faces | Weight, balance | From |
 |---|---|---|---|---|
 | Offset block | 90 mm at 1.711 MPa (330 mm high); 450 mm at 0.342 MPa | 0.81 mm | fixed | [49 CFR 587.14](https://www.law.cornell.edu/cfr/text/49/587.14) |
-| Side cart | 102 mm at 1.69 MPa (203 mm high); 381 mm at 0.31 MPa | 0.81 mm (assumed) | 1,368 kg, 1.129 m behind the front axle | [49 CFR 587.6](https://www.law.cornell.edu/cfr/text/49/587.6), [a maker](https://www.argosyinternational.com/products/crash-test-barriers/nhtsa-fmvss-214-side-impact-barrier/), NHTSA 7517 |
+| Side cart | 102 mm at 1.69 MPa (203 mm high); 381 mm at 0.31 MPa | 3.2 mm before and behind the bumper, 0.81 mm | 1,368 kg, 1.129 m behind the front axle | [49 CFR 587.6](https://www.law.cornell.edu/cfr/text/49/587.6), [TP-214D](https://www.nhtsa.gov/sites/nhtsa.gov/files/tp214d-09_app_b_checksheets.pdf), [a model of it](https://www.dynalook.com/conferences/european-conf-2001/development-and-validation-of-a-us-side-impact.pdf), [a maker](https://www.argosyinternational.com/products/crash-test-barriers/nhtsa-fmvss-214-side-impact-barrier/), NHTSA 7517 |
 | Oblique cart | 300 mm at 0.724 MPa; 300 mm at 1.711 MPa | 2.3 mm, 0.5 mm between | 2,490 kg, 0.907 m | [a maker](https://www.argosyinternational.com/products/crash-test-barriers/nhtsa-oblique-small-overlap-mobile-deformable-barrier/), NHTSA 8790 |
 
-- **Checked**: each block takes its certified force to within 3 % all the way, and the side face takes up
-  124 kJ where its maker says 124 to 139 kJ.
+- **Checked**: each soft block alone takes its certified force to within 3 % all the way. With the bumper
+  on it takes 5 % (offset) and 16 % (side) more work, because the sheet beside the bumper is drawn down; that is
+  the same however short the steps are. The side face takes up 124 kJ where its maker says 124 to 139 kJ.
+  Pushed in by a bar 0.36 m wide, the side cart's bumper takes 1.05 times what beam theory gives for a sandwich
+  on a bed that crushes. At 16,000 steps a second it takes two centimetres to reach three quarters of that.
+- **Shear strengths** are a maker's for honeycombs that crush at the same pressure
+  ([CR III 5052](https://hexcel.com/wp-content/uploads/2025/12/HexWeb_CRIII_DataSheet.pdf)): 1.4 MPa
+  across the ribbons and 2.2 MPa along them for the bumpers, 0.38 and 0.64 MPa for the soft blocks.
 - **Assumed**: the densities of the harder honeycombs, how high the oblique cart's weight is and how hard it is
   to turn, both carts' wheels, that they have no springs, and that folds pack at 73 % of the depth, as in sheet metal.
+- **In doubt**: the side bumper's plates. NHTSA's procedure and that model of the cart say 3.2 mm; I could read
+  both only as a search engine quotes them. [Another maker](https://afl-crashtestbarriers.fr/wp-content/uploads/2024/06/FMVSS-214.pdf)
+  prints 0.3 mm, with which the face would weigh 6 kg less than the 25 kg published for it.
 - **Left out**: the air trapped in the cells, which makes them stronger in a fast crash. I found no
   measurement of how much.
 

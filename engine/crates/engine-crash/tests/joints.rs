@@ -286,6 +286,51 @@ fn a_mount_yields_and_breaks() {
     assert!(l.gap().abs() < 0.1);
 }
 
+/// Six light things in a row on a wall, held by nothing but mounts that should not give, fall
+/// sideways and are caught. They have all of what a step can carry to be held by, so they hardly
+/// give, and the row swings without gaining anything.
+#[test]
+fn light_things_are_held_firmly() {
+    const KG: f64 = 0.1;
+    const G: f64 = 300.0;
+    let mut m = Model::default();
+    let wall = block(&mut m, [0.0; 3], [0.1; 3], 1.0);
+    m.bodies[wall as usize].fixed = true;
+    let mut last = wall;
+    for k in 1..=6 {
+        let x = 0.11 * k as f64;
+        let next = block(&mut m, [x, 0.0, 0.0], [0.1; 3], KG);
+        let ends = [Anchor::Body(last), Anchor::Body(next)];
+        let f = Mount::FIRM;
+        m.mounts.push(Mount {
+            stiff: [f; 6],
+            ..Mount::rubber(ends, [x - 0.055, 0.0, 0.0], f, f, f)
+        });
+        last = next;
+    }
+    let mut s = Sim::new(&m);
+    s.gravity.y = -G;
+    let end = |s: &Sim| {
+        s.frames.all[s.frames.parts[last as usize].frame as usize]
+            .x
+            .y
+    };
+    let (mut low, mut gap): (f64, f64) = (0.0, 0.0);
+    while s.time < 0.2 {
+        s.step(DT);
+        low = low.min(end(&s));
+        gap = gap.max(s.ledger.gap().abs());
+    }
+    let work = 6.0 * KG * G * -low;
+    println!(
+        "its end sinks {:.2} mm, books off by {gap:.1e} of {work:.1e} J",
+        low * -1e3
+    );
+    // With a fixed small share for mounts it was 0.4 m.
+    assert!(low > -0.02);
+    assert!(gap < 0.01 * work);
+}
+
 /// A panel spot-welded along a rail is struck beside it: it peels off weld by weld,
 /// then is a thing of its own that the rail can hit. Nothing crosses, and the books balance.
 #[test]

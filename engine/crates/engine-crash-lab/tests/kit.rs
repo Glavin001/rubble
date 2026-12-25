@@ -8,6 +8,7 @@ use engine_crash::{
 use engine_crash_lab::{
     car::{kit, laden::laden, scale::weigh, Report, CELL, RATE},
     crash::{crash, load},
+    door::{push, LEAST},
     shapes::slab,
     wreck::{tow, Wreck},
 };
@@ -107,6 +108,25 @@ fn nothing_in_it_is_a_crumb() {
         .map(|i| kg[i])
         .fold(f64::MAX, f64::min);
     assert!(least > 1e-4, "a corner of {least} kg");
+}
+
+/// Its doors take what the law asks of every car's, without doing it by some means that makes
+/// energy: 49 CFR 571.214, S6.
+#[test]
+fn its_doors_are_strong_enough() {
+    std::thread::scope(|scope| {
+        for door in ["door_front", "door_rear"] {
+            scope.spawn(move || {
+                let p = push(&CAR.0, door, RATE);
+                println!(
+                    "{door}: {:.0?} N for {LEAST:.0?}; gap {:.4}",
+                    p.force, p.gap
+                );
+                assert!(p.force.iter().zip(LEAST).all(|(f, least)| *f > least));
+                assert!(p.gap.abs() < 1e-2, "energy off by {}", p.gap);
+            });
+        }
+    });
 }
 
 /// Two of them at 200 km/h each: nothing passes through anything, no energy comes from nowhere,

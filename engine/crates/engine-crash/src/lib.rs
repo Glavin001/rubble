@@ -26,6 +26,7 @@ pub mod mount;
 mod movers;
 mod place;
 mod ring;
+mod room;
 pub mod section;
 mod share;
 pub mod sheet;
