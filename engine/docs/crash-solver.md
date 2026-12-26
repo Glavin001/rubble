@@ -564,19 +564,20 @@ Force at 56 km/h (kN), means over 5 ms. Ours is solved finely (15 cm cells, 48,0
 
 | After | Two real cars | Ours, steering as a block | Ours, as a rack |
 |---|---|---|---|
-| 10 to 15 ms, the rails begin to fold | 276, 224 | 338 | 339 |
-| 20 to 25 ms | 332, 409 | 638 | 625 |
-| 25 to 30 ms, the engine meets the wall | 697, 794 | 823 | 740 |
-| 35 to 40 ms, between the humps | 382, 367 | 321 | 357 |
-| 50 to 55 ms, engine and subframe pushed from behind | 539, 605 | 691 | 308 |
-| 65 to 70 ms | 295, 299 | 158 | 289 |
-| 80 to 85 ms | 116, 116 | 17 | 128 |
+| 10 to 15 ms, the rails begin to fold | 276, 224 | 338 | 340 |
+| 20 to 25 ms | 332, 409 | 638 | 628 |
+| 25 to 30 ms, the engine meets the wall | 697, 794 | 823 | 731 |
+| 35 to 40 ms, between the humps | 382, 367 | 321 | 343 |
+| 50 to 55 ms, engine and subframe pushed from behind | 539, 605 | 691 | 310 |
+| 65 to 70 ms | 295, 299 | 158 | 293 |
+| 80 to 85 ms | 116, 116 | 17 | 145 |
 
 As a block the steering made the second hump too, but too hard and too short: the cabin stopped dead on a strut that no car has,
 with 72 g where real ones have 40 to 47. As a rack the slowing fits better (40 % off the mean of the real curves, which are 20 %
 off each other; it was 60 %), the car crushes 0.68 m like a real one (0.67; it was 0.59), and the second hump is half as high as it
 should be. The engine meets the firewall at the right time, 40 ms, so there is no gap too many. What stands behind the firewall
-gives way too easily.
+gives way too easily. The Kit has nothing there: no brake booster, heater or air conditioner, which in a real car are what an
+engine that comes in pushes on.
 
 **The first hump is too early and too low down.** Our subframe's nose is too stiff. It meets the wall with 360 kN at 25 ms, where the
 real one's cells had 100 to 140. That jolt shears the two bolts at its rear, and it is no longer there to be pushed
@@ -591,10 +592,10 @@ Summed up twice, they say how far each had gone (m). No part of the car was buil
 | After 56 km/h | 20 ms | 30 ms | 40 ms | 50 ms | 60 ms |
 |---|---|---|---|---|---|
 | Engine, two real cars | 0.31, 0.31 | 0.41, 0.40 | 0.41, 0.39 | 0.40, 0.39 | 0.39, 0.39 |
-| Engine, ours | 0.31 | 0.44 | 0.43 | 0.42 | 0.43 |
-| Engine, ours solved finely | 0.31 | 0.43 | 0.44 | 0.42 | 0.42 |
+| Engine, ours | 0.31 | 0.43 | 0.44 | 0.44 | 0.44 |
+| Engine, ours solved finely | 0.31 | 0.43 | 0.44 | 0.43 | 0.44 |
 | Cabin, two real cars | 0.29, 0.29 | 0.42, 0.42 | 0.53, 0.52 | 0.61, 0.60 | 0.66, 0.64 |
-| Cabin, ours | 0.29 | 0.41 | 0.52 | 0.60 | 0.65 |
+| Cabin, ours | 0.29 | 0.41 | 0.51 | 0.59 | 0.65 |
 | Cabin, ours solved finely | 0.29 | 0.41 | 0.51 | 0.59 | 0.65 |
 
 ## Checking it

@@ -40,7 +40,7 @@ pub struct Report {
 }
 
 /// The size of a car's triangles (m), and how often it steps (1/s). Three times as fast, a wall
-/// at 56 km/h crushes it 3 % less, and cut finer as well 8 % more; half as fast, 18 % more.
+/// at 56 km/h crushes it 7 % more, and cut finer as well 4 % less; half as fast, 9 % more.
 pub const CELL: f64 = 0.25;
 pub const RATE: f64 = 16_000.0;
 
