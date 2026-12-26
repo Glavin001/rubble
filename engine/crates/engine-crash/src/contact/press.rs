@@ -582,6 +582,9 @@ impl Contact {
         clock: &mut Clock,
         crew: &Crew,
     ) {
+        self.watches.rouse(x);
+        let blocks = self.watches.blocks.len();
+        self.springs.shelves.resize_with(blocks, Shelf::default);
         let (still, started) = (&*m, self.started);
         let shelves = Split::new(&mut self.springs.shelves);
         self.watches.arrive(x, still.v, dt, crew, |k, b| {

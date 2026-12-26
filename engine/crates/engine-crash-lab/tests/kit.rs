@@ -143,6 +143,7 @@ fn two_cars_meet_at_200() {
         let from = (k % 16 == 0).then(|| (s.x.clone(), s.frames.on.clone()));
         s.step(1.0 / RATE);
         if let Some((from, on)) = from {
+            let tris = s.contact.awake(&tris);
             assert!(in_step(&tris, &from, &s).is_empty());
             assert!(s.contact.overlooked(&tris, &on, &s.x).is_empty());
         }
@@ -187,7 +188,7 @@ fn crushed_cars_come_apart() {
             tow(&mut s, &wrecks, pull, dt);
             s.step(dt);
             if let Some(at) = at {
-                assert!(in_step(&tris, &at, &s).is_empty());
+                assert!(in_step(&s.contact.awake(&tris), &at, &s).is_empty());
             }
         }
         gains.push(leaving(&s) - was);

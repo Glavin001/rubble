@@ -25,6 +25,7 @@ mod rough;
 mod see;
 pub mod shape;
 mod solve;
+mod spare;
 mod tied;
 mod wait;
 mod watch;
@@ -151,6 +152,12 @@ impl Contact {
     pub fn parted(&mut self, frames: &Frames, points: &[u32]) {
         self.watches.parted(frames, points);
         self.lean.resize(frames.on.len() + frames.all.len(), 0.0);
+    }
+
+    /// Those of these triangles that anything can touch: all but the stand-ins that sleep.
+    pub fn awake(&self, tris: &[[u32; 3]]) -> Vec<[u32; 3]> {
+        let all = tris.iter().filter(|t| !self.watches.sleeps(t));
+        all.copied().collect()
     }
 
     /// Lists of close pairs made, and measured, so far.

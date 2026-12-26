@@ -59,6 +59,11 @@ pub struct Watches {
     wild: Vec<u32>,
     far: Vec<u32>,
     parted: Vec<u32>,
+    /// How many are in use: all but those of stand-ins at the end that sleep. Which sleep, and
+    /// which of those are called for.
+    pub used: usize,
+    pub asleep: Vec<bool>,
+    pub called: Vec<u32>,
     moves: u32,
     /// After how many moves the points were as `lies` has them.
     lain: Option<u32>,
@@ -88,8 +93,7 @@ impl Watches {
                 }
             }
         }
-        Watches {
-            blocks: (0..n).step_by(PATCHES).map(|k| Block::new(k, n)).collect(),
+        let mut s = Watches {
             lies: vec![Lie::default(); n],
             ways: Ways::new(n),
             asked: vec![[0.0; 4]; n + 1],
@@ -97,8 +101,30 @@ impl Watches {
             rooms: vec![no_room; n.div_ceil(L)],
             uses,
             anew: (0..n).map(|_| AtomicBool::new(true)).collect(),
+            asleep: (0..n).map(|p| p >= patches.real).collect(),
             patches,
             ..Default::default()
+        };
+        s.use_up_to(s.patches.real);
+        s.call(frames.all.len());
+        s
+    }
+
+    /// So many patches are in use from now on.
+    pub fn use_up_to(&mut self, n: usize) {
+        self.used = n;
+        let (all, from) = (self.patches.all.len(), self.blocks.len() * PATCHES);
+        let new = (from..n).step_by(PATCHES).map(|k| Block::new(k, all));
+        self.blocks.extend(new);
+    }
+    /// The patches with point `i`.
+    pub fn uses(&self, i: u32) -> &[u32] {
+        &self.uses[i as usize]
+    }
+    /// Patch `p` leaves the box it has.
+    pub fn leaves(&mut self, p: u32) {
+        for up in &mut self.rooms[p as usize / L].up {
+            up.0[p as usize % L] = f32::NEG_INFINITY;
         }
     }
 
@@ -108,7 +134,7 @@ impl Watches {
             patches: &self.patches,
             lies: &self.lies,
             ways: &self.ways,
-            boxes: &self.boxes,
+            boxes: &self.boxes[..self.used.div_ceil(L)],
             fresh: &self.fresh,
             wild: &self.wild,
             far: &self.far,
@@ -132,7 +158,7 @@ impl Watches {
     fn lay(&mut self, x: &[DVec3], crew: &Crew) {
         if self.lain != Some(self.moves) {
             let ids = &self.patches.ids;
-            crew.chunks(&mut self.lies, EIGHTS * L, |k, to| {
+            crew.chunks(&mut self.lies[..self.used], EIGHTS * L, |k, to| {
                 lay(&ids[k * EIGHTS * L..], x, to);
             });
             self.lain = Some(self.moves);
@@ -169,7 +195,8 @@ impl Watches {
         say: impl Fn(usize, &Block) + Sync,
     ) {
         self.lay(x, crew);
-        self.anew.iter().for_each(|a| a.store(true, Relaxed));
+        let all = self.anew[..self.used].iter();
+        all.for_each(|a| a.store(true, Relaxed));
         self.go(v, dt, true, crew);
         self.search(x, floor, crew, ahead, say);
         self.far.clear();
@@ -188,7 +215,8 @@ impl Watches {
         crew: &Crew,
         say: impl Fn(usize, &Block) + Sync,
     ) {
-        self.anew.iter().for_each(|a| a.store(false, Relaxed));
+        let all = self.anew[..self.used].iter();
+        all.for_each(|a| a.store(false, Relaxed));
         let (anew, uses) = (&self.anew, &self.uses);
         crew.each(who.len().div_ceil(THINGS), |k| {
             for &i in &who[k * THINGS..((k + 1) * THINGS).min(who.len())] {
@@ -208,7 +236,7 @@ impl Watches {
     /// The points go by `v`·`dt`, `all` or those of the patches that do it anew. Draws new boxes
     /// for the patches that would leave theirs.
     fn go(&mut self, v: &[DVec3], dt: f64, all: bool, crew: &Crew) {
-        let n = self.lies.len();
+        let n = self.used;
         let (lies, boxes) = (Split::new(&mut self.lies), Split::new(&mut self.boxes));
         let (goes, next) = (
             Split::new(&mut self.ways.goes),
@@ -217,6 +245,7 @@ impl Watches {
         let gone = &self.ways.gone;
         let asked = Split::new(&mut self.asked);
         let (ids, anew, thick) = (&self.patches.ids, &self.anew, self.patches.thickest);
+        let asleep = &self.asleep;
         let pieces = Split::new(&mut self.rooms);
         let count = n.div_ceil(L).div_ceil(EIGHTS);
         crew.desks(&mut self.desks, count, |k, [fresh, wild]| {
@@ -229,6 +258,7 @@ impl Watches {
                 Flock {
                     ids: &ids[own.clone()],
                     anew: &anew[own.clone()],
+                    asleep: &asleep[own.clone()],
                     gone: &gone[own.clone()],
                     asked: asked.range(own.clone()),
                     lies: lies.range(own.clone()),
@@ -277,11 +307,9 @@ impl Watches {
 
     /// The points have moved on as when last looked.
     pub fn moved(&mut self) {
-        self.ways.went(&mut self.far);
-        for &p in &self.far {
-            for c in 0..3 {
-                self.rooms[p as usize / L].up[c].0[p as usize % L] = f32::NEG_INFINITY;
-            }
+        self.ways.went(self.used, &mut self.far);
+        for k in 0..self.far.len() {
+            self.leaves(self.far[k]);
         }
         // Nothing measured before is where the points are now.
         self.moves += 1;
@@ -297,6 +325,7 @@ impl Watches {
         for &p in &self.parted {
             self.patches.all[p as usize].carried(&frames.on);
         }
+        self.call(frames.all.len());
     }
 }
 
@@ -304,6 +333,7 @@ impl Watches {
 pub struct Flock<'a> {
     ids: &'a [[u32; L]],
     anew: &'a [AtomicBool],
+    asleep: &'a [bool],
     gone: &'a [[f32; 4]],
     asked: &'a mut [[f32; 4]],
     lies: &'a mut [Lie],
@@ -341,7 +371,7 @@ fn set_out_all<W: Wide>(
     wild: &mut Vec<u32>,
 ) {
     for (k, ids) in s.ids.iter().enumerate() {
-        if !all && !s.anew[k].load(Relaxed) {
+        if s.asleep[k] || !all && !s.anew[k].load(Relaxed) {
             continue;
         }
         let Some(by) = go::<W>(ids, v, dt, !all, &mut s.lies[k]) else {
@@ -375,6 +405,7 @@ fn set_out_all<W: Wide>(
             bits &= bits - 1;
             let p = e * L + l;
             if p < n
+                && !s.asleep[p]
                 && rooms.draw(
                     l,
                     &s.lies[p],

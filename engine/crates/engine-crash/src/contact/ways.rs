@@ -32,11 +32,11 @@ impl Ways {
         }
     }
 
-    /// The step ahead is over. Says which patches have gone so far that all about them must be
-    /// measured anew.
-    pub fn went(&mut self, far: &mut Vec<u32>) {
+    /// The step ahead is over. Says which of the first `n` patches have gone so far that all about
+    /// them must be measured anew.
+    pub fn went(&mut self, n: usize, far: &mut Vec<u32>) {
         far.clear();
-        let all = self.far.iter_mut().zip(&mut self.gone).zip(&self.goes);
+        let all = self.far[..n].iter_mut().zip(&mut self.gone).zip(&self.goes);
         for (p, ((so_far, gone), goes)) in all.enumerate() {
             let [x, y, z, about] = goes.map(f64::from);
             so_far.0 += DVec3::new(x, y, z);

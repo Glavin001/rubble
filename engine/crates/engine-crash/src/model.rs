@@ -286,6 +286,10 @@ pub struct Model {
     /// Parts that grip more than metal does, as rubber, and their friction on whatever they touch.
     #[serde(default)]
     pub rough: Vec<(u16, f64)>,
+    /// Parts whose triangles only stand in for the surface that a body has none of. They touch
+    /// nothing while what moves as one with it has a surface of its own.
+    #[serde(default)]
+    pub stand_ins: Vec<u16>,
     /// The mesh is fine enough to show every fold: none are hidden in its cells.
     #[serde(default)]
     pub resolved: bool,

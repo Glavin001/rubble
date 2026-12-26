@@ -3,7 +3,7 @@
 //!
 //! A bracket that only holds sheets has none, nor has a station whose skin had no room; and a
 //! radiator's weight is far outside the skin of the bar that carries it. Each of those gets one
-//! triangle where its weight is.
+//! triangle where its weight is, to stand in once nothing else it moves with has a surface.
 
 use super::clear::{free, Cleared};
 use engine_crash::model::{Anchor, Model, Tie, Tri, SKIN};
@@ -97,6 +97,7 @@ pub fn cover(m: &mut Model, done: &mut Cleared) {
     }
     let steel = Material::mild();
     let part = m.part("weight");
+    m.stand_ins.push(part);
     for (b, (lo, hi)) in room.into_iter().enumerate() {
         let at = DVec3::from(m.bodies[b].at);
         let bare = lo.x > hi.x || at.distance(at.clamp(lo, hi)) > OUTSIDE;

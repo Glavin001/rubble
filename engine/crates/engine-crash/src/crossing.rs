@@ -36,15 +36,6 @@ pub fn standing(tris: &[[u32; 3]], x: &[DVec3]) -> Vec<[u32; 2]> {
         if shared.len() > 1 {
             return;
         }
-        let through = |t: [DVec3; 3], a: DVec3, b: DVec3| {
-            let n = (t[1] - t[0]).cross(t[2] - t[0]);
-            let (u, v) = ((a - t[0]).dot(n), (b - t[0]).dot(n));
-            if u * v > 0.0 || u == v {
-                return false;
-            }
-            let p = a.lerp(b, u / (u - v));
-            (0..3).all(|c| (t[(c + 1) % 3] - t[c]).cross(p - t[c]).dot(n) >= 0.0)
-        };
         let hit = |a: u32, b: u32| {
             let (s, t) = (tris[a as usize], at(b));
             let ends = |c: usize| [s[c], s[(c + 1) % 3]];
@@ -57,6 +48,22 @@ pub fn standing(tris: &[[u32; 3]], x: &[DVec3]) -> Vec<[u32; 2]> {
         }
     });
     out
+}
+
+/// Whether the line from `a` to `b` goes through a triangle.
+fn through(t: [DVec3; 3], a: DVec3, b: DVec3) -> bool {
+    let n = (t[1] - t[0]).cross(t[2] - t[0]);
+    let (u, v) = ((a - t[0]).dot(n), (b - t[0]).dot(n));
+    if u * v > 0.0 || u == v {
+        return false;
+    }
+    let p = a.lerp(b, u / (u - v));
+    (0..3).all(|c| (t[(c + 1) % 3] - t[c]).cross(p - t[c]).dot(n) >= 0.0)
+}
+
+/// Whether two triangles that share no corner pass through each other.
+pub fn pierce(s: [DVec3; 3], t: [DVec3; 3]) -> bool {
+    (0..3).any(|c| through(t, s[c], s[(c + 1) % 3]) || through(s, t[c], t[(c + 1) % 3]))
 }
 
 /// Everything that crosses while the points move evenly from `from` to `to`.

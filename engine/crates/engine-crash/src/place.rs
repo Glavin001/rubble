@@ -60,6 +60,7 @@ impl Model {
         self.parts.extend(m.parts.iter().cloned());
         let rough = m.rough.iter().map(|&(part, much)| (part + parts, much));
         self.rough.extend(rough);
+        self.stand_ins.extend(m.stand_ins.iter().map(|p| p + parts));
         self.sections.extend(m.sections.iter().cloned());
         self.lumps
             .extend(m.lumps.iter().map(|&(i, kg)| (i + points, kg)));

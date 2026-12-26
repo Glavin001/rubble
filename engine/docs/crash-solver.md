@@ -263,6 +263,9 @@ with the same bits.
 **What has weight has a surface.** The solver holds up only what has one. A builder must see to it that
 everything that can come loose does: a hub, a bracket, a radiator's weight. The Kit's builder
 (`car/bare.rs`) gives a bare weight one triangle where it is, and leaves no point off the metal.
+Such a triangle is no surface that a car has, so it only stands in (`Model::stand_ins`,
+`contact/spare.rs`): it sleeps while anything welded to its body has a surface of its own, and wakes
+when that is lost, once nothing goes through it.
 
 **Damping.** Metal damps its own ringing in proportion to pitch. Each triangle damps the pull
 along its own edges, and each crease its own torque, so damping can neither push nor turn a

@@ -55,20 +55,25 @@ struct Checked {
     missed: usize,
     /// Pairs built into one another, as an engine and its mounts; and those that have stood
     /// through each other since, from when on (s).
-    joined: Vec<[u32; 2]>,
-    through: BTreeMap<[u32; 2], f64>,
+    joined: BTreeSet<[[u32; 3]; 2]>,
+    through: BTreeMap<[[u32; 3]; 2], f64>,
     moments: usize,
 }
 
 impl Checked {
     /// What stands through what now?
     fn stand(&mut self, tris: &[[u32; 3]], s: &Sim) {
-        let all = standing(tris, &s.x);
-        for p in all.into_iter().filter(|p| !self.joined.contains(p)) {
+        for p in stand(tris, &s.x).filter(|p| !self.joined.contains(p)) {
             self.through.entry(p).or_insert(s.time);
         }
         self.moments += 1;
     }
+}
+
+/// Which triangles go through each other.
+fn stand<'a>(tris: &'a [[u32; 3]], x: &[DVec3]) -> impl Iterator<Item = [[u32; 3]; 2]> + 'a {
+    let all = standing(tris, x).into_iter();
+    all.map(|p| p.map(|t| tris[t as usize]))
 }
 
 struct Run<'a> {
@@ -161,7 +166,7 @@ impl<'a> Run<'a> {
         Run {
             checked: Checked {
                 every: o.num("check", 0.0) as usize,
-                joined: standing(&tris, &s.x),
+                joined: stand(&tris, &s.x).collect(),
                 ..Default::default()
             },
             pulse: Pulse::new(m, set.seat, -set.cars[0].back, dt).unwrap(),
@@ -192,7 +197,7 @@ impl<'a> Run<'a> {
         self.film.frame(&self.s);
         let c = &mut self.checked;
         if c.every > 0 {
-            c.stand(&self.tris, &self.s);
+            c.stand(&self.s.contact.awake(&self.tris), &self.s);
         }
     }
     /// One step. False if energy came from nowhere.
@@ -244,9 +249,10 @@ impl<'a> Run<'a> {
         }
         if let Some((from, on)) = from {
             c.steps += 1;
-            c.crossed += in_step(&self.tris, &from, s).len();
-            c.missed += s.contact.overlooked(&self.tris, &on, &s.x).len();
-            c.stand(&self.tris, s);
+            let tris = s.contact.awake(&self.tris);
+            c.crossed += in_step(&tris, &from, s).len();
+            c.missed += s.contact.overlooked(&tris, &on, &s.x).len();
+            c.stand(&tris, s);
         }
         let l = s.ledger;
         self.worst = self.worst.max(l.gap().abs());
@@ -600,10 +606,12 @@ impl<'a> Run<'a> {
                 CELL_AT.map(|ms| at(ms).map_or("    -".into(), |n| format!("{:5.0}", n / 1e3)));
             println!("  {cell:24} (kN): {}", all.join(""));
         }
-        let part = |t: u32| &s.tris[t as usize].part;
-        for (&[a, b], at) in self.checked.through.iter().take(20) {
-            let [p, q] = [a, b].map(|t| &self.set.model.parts[*part(t) as usize]);
-            println!("  {p} {a} stood through {q} {b} from {:.1} ms", at * 1e3);
+        for (&pair, at) in self.checked.through.iter().take(20) {
+            let [p, q] = pair.map(|v| {
+                let t = s.tris.iter().find(|t| t.v == v).expect("it is one of them");
+                format!("{} {v:?}", self.set.model.parts[t.part as usize])
+            });
+            println!("  {p} stood through {q} from {:.1} ms", at * 1e3);
         }
         if !self.tracks.is_empty() {
             self.tracks(touch);

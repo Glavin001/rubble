@@ -42,11 +42,15 @@ pub struct Patches {
     /// Half the sheet's gauge at each point, and the most of any (m).
     half: Vec<f32>,
     pub thickest: f64,
+    /// How many come before those of what stands in for a surface.
+    pub real: usize,
 }
 
 impl Patches {
     pub fn new(m: &Model, on: &[u32]) -> Self {
         let tris = &m.tris[..];
+        let stands_in = |t: &&Tri| m.stand_ins.contains(&t.part);
+        let (spare, real): (Vec<Tri>, Vec<Tri>) = tris.iter().copied().partition(|t| stands_in(&t));
         let points = on.len();
         let mut half = vec![(0.0, 0.0); points];
         for t in tris {
@@ -67,10 +71,12 @@ impl Patches {
         };
         let mut point_taken = vec![false; points];
         let mut edge_taken = std::collections::BTreeSet::new();
-        for (group, points) in clusters(tris, &m.points) {
+        let real = clusters(&real, &m.points);
+        s.real = real.len();
+        for (group, points) in real.into_iter().chain(clusters(&spare, &m.points)) {
             let place = |i: u32| points.iter().position(|&p| p == i).unwrap() as u8;
             let (mut faces, mut edges, mut corners) = (Vec::new(), Vec::new(), Vec::new());
-            for t in group.iter().map(|&t| tris[t].v) {
+            for t in group {
                 faces.push(t.map(place));
                 for c in 0..3 {
                     let (a, b) = (t[c], t[(c + 1) % 3]);
@@ -133,12 +139,12 @@ fn rows<const N: usize, const R: usize>(all: &[[u8; N]]) -> [[[u8; L]; N]; R] {
     std::array::from_fn(|r| std::array::from_fn(|c| std::array::from_fn(|l| one(r, c, l))))
 }
 
-/// Groups of triangles joined edge to edge, and the points of each: up to [`SIZE`] and [`L`].
+/// Groups of triangles joined edge to edge, and their points: up to [`SIZE`] and [`L`] of each.
 ///
 /// Each grows round its first triangle, and the next starts beside the last ones, in the corner
 /// with the fewest ways on, so few triangles are left over by themselves. Few and round patches
 /// have few neighbours.
-fn clusters(tris: &[Tri], x: &[[f64; 3]]) -> Vec<(Vec<usize>, Vec<u32>)> {
+fn clusters(tris: &[Tri], x: &[[f64; 3]]) -> Vec<(Vec<[u32; 3]>, Vec<u32>)> {
     let edges = |k: usize| {
         let v = tris[k].v;
         [[v[0], v[1]], [v[1], v[2]], [v[2], v[0]]].map(|[a, b]| [a.min(b), a.max(b)])
@@ -200,7 +206,7 @@ fn clusters(tris: &[Tri], x: &[[f64; 3]]) -> Vec<(Vec<usize>, Vec<u32>)> {
         }
         let on = group.iter().flat_map(|&t| &beside[t]).copied();
         front.extend(on.filter(|&t| !taken[t]));
-        out.push((group, points));
+        out.push((group.into_iter().map(|t| tris[t].v).collect(), points));
     }
     out
 }
