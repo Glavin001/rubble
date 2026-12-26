@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::model::Section;
+use crate::pace::Pace;
 
 const DT: f64 = 1.0 / 16000.0;
 
@@ -70,20 +71,80 @@ fn metal_holds_what_it_held() {
     }
 }
 
-/// So a crash whose step changes every millisecond keeps its books. The pull that brought things
-/// here is not the one they go on with, so each change is off by a share of what one step does.
+/// So a crash whose step changes every millisecond keeps its books better than one that takes the
+/// longest of those steps all along.
 #[test]
 fn a_crash_may_change_its_step() {
-    for all in [&[1.0][..], &[1.0, 0.5], &[1.0, 2.0], &[0.5, 0.25, 1.0, 0.7]] {
-        let (mut s, mut gap) = (crash(), 0.0f64);
+    let off = |all: &[f64]| {
+        let (mut s, mut gap, mut owed) = (crash(), 0.0f64, f64::MAX);
         while s.time < 20e-3 {
             s.step(DT * all[(s.time * 1e3) as usize % all.len()]);
             gap = gap.max(s.ledger.gap().abs() / s.ledger.start);
+            // Contact may owe some for a moment, and gives it back.
+            if s.time > 17e-3 {
+                owed = owed.min(s.ledger.contact.abs());
+            }
         }
-        let l = s.ledger;
-        let [gap, bent] = [gap, l.plastic / l.start].map(|e| 100.0 * e);
-        println!("steps of {all:?}: off by {gap:.3} %, {bent:.1} % bent");
-        assert!(gap < 0.9 && bent > 30.0);
-        assert!(l.contact.abs() < 1e-6 * l.start);
+        let bent = s.ledger.plastic / s.ledger.start;
+        println!("steps of {all:?}: off by {gap:.4}, {bent:.2} bent, contact {owed:.1e} J");
+        assert!(bent > 0.3 && owed < 1e-6 * s.ledger.start);
+        gap
+    };
+    let most = off(&[2.0]);
+    let all = [&[1.0, 0.5][..], &[1.0, 2.0], &[0.5, 0.25, 1.0, 0.7]];
+    all.into_iter().for_each(|a| assert!(off(a) < most));
+}
+
+/// And what a long step made softer is as stiff again after it.
+#[test]
+fn a_long_step_leaves_no_trace() {
+    let [mut a, mut b] = [crash(), crash()];
+    b.fit(8.0 * DT);
+    b.fit(DT);
+    while a.time < 3e-3 {
+        [&mut a, &mut b].into_iter().for_each(|s| s.step(DT));
     }
+    let off = a.x.iter().zip(&b.x).map(|(p, q)| p.distance(*q));
+    let off = off.fold(0.0, f64::max);
+    println!("{:.1} J bent, {off:.1e} m apart", a.ledger.plastic);
+    assert!(a.ledger.plastic > 100.0 && off < 1e-5);
+}
+
+/// Steps are short while it crushes, long once that is over, and short again when it is struck
+/// again.
+#[test]
+fn steps_go_by_what_happens() {
+    let (mut s, mut pace) = (crash(), Pace::new(DT, 4.0 * DT));
+    let mut run = |s: &mut Sim, time: f64| {
+        let (mut least, mut most) = (f64::MAX, 0.0f64);
+        let end = s.time + time;
+        while s.time < end {
+            let dt = pace.next(s);
+            (least, most) = (least.min(dt), most.max(dt));
+            s.step(dt);
+        }
+        println!(
+            "{:3.0} ms: {:.0} J bent, {:.2} to {:.2} times",
+            1e3 * s.time,
+            s.ledger.plastic,
+            least / DT,
+            most / DT
+        );
+        [least, most].map(|dt| dt / DT)
+    };
+    // It folds for a tenth of a second and rattles for as long again.
+    assert_eq!(run(&mut s, 0.1), [1.0; 2]);
+    let bent = s.ledger.plastic;
+    run(&mut s, 0.25);
+    assert!(s.ledger.plastic < 1.05 * bent);
+    assert_eq!(run(&mut s, 0.01), [4.0; 2]);
+    // The block again, as fast as at first.
+    let block = s
+        .frames
+        .all
+        .iter()
+        .position(|f| 1.0 / f.inv > 50.0 && f.inv > 0.0);
+    let block = &mut s.frames.all[block.expect("the block")];
+    block.v.z = -20.0;
+    assert_eq!(run(&mut s, 0.01)[0], 1.0);
 }

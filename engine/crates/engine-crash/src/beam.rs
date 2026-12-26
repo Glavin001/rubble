@@ -40,6 +40,8 @@ pub struct Beam {
     shares: [Share; 2],
     most: f64,
     seen: Six,
+    /// How much harder it made each of its bodies to turn, to be as stiff as it is (kg m²).
+    extra: f64,
     /// The six numbers, what they met, and the damping's part, a step ago.
     pose: Six,
     push: Six,
@@ -118,7 +120,8 @@ impl Beams {
                     twisted: Twisted::NONE,
                     shares: Default::default(),
                     most: f64::INFINITY,
-                    seen: [length, 0.0, 0.0, 0.0, 0.0, 0.0],
+                    seen: straight(length),
+                    extra: 0.0,
                     pose: [length, 0.0, 0.0, 0.0, 0.0, 0.0],
                     push: [0.0; 6],
                     drag: [0.0; 6],
@@ -178,9 +181,9 @@ impl Beams {
     /// Turning goes first: a station may be made harder to turn, which leaves every member as
     /// stiff as its metal and hardly slows a car's own turning. What is left over softens.
     ///
-    /// `taken`: the share of that which other things have at each body. Once `started`, what
-    /// they hold stays, and no station gets easier to turn: it would have to turn faster, with
-    /// energy from nowhere. The energy let go of for it (J).
+    /// `taken`: the share of that which other things have at each body. Once `started`, they hold
+    /// what they held, and how hard stations are to turn stays: were one to get easier, it would
+    /// have to turn faster, with energy from nowhere. The energy let go of (J).
     pub fn fit(&mut self, frames: &mut Frames, most: f64, taken: &[f64], started: bool) -> f64 {
         let mut let_go = 0.0;
         let share = shares(&self.all, frames);
@@ -191,46 +194,49 @@ impl Beams {
             let [i, j] = b.ends.map(|e| taken[e as usize]);
             let most = most * (1.0 - i.max(j));
             let room = 0.5 * most;
-            // Where turning adds no more than a third to what swaying asks, more would not help.
-            let enough = room.max(1.3 * ring.bend(f64::INFINITY));
-            let mut extra = 0.0;
-            if ring.bend(0.0) > enough {
-                let (mut lo, mut hi) = (1e-9f64, 1e3f64);
-                for _ in 0..40 {
-                    let mid = (lo * hi).sqrt();
-                    if ring.bend(mid) > enough {
-                        lo = mid;
-                    } else {
-                        hi = mid;
+            if !started {
+                // Where turning adds no more than a third to what swaying asks, more would not
+                // help.
+                let enough = room.max(1.3 * ring.bend(f64::INFINITY));
+                if ring.bend(0.0) > enough {
+                    let (mut lo, mut hi) = (1e-9f64, 1e3f64);
+                    for _ in 0..40 {
+                        let mid = (lo * hi).sqrt();
+                        if ring.bend(mid) > enough {
+                            lo = mid;
+                        } else {
+                            hi = mid;
+                        }
                     }
+                    b.extra = hi;
                 }
-                extra = hi;
+                b.ends.iter().for_each(|&f| more[f as usize] += b.extra);
             }
-            b.ends.iter().for_each(|&f| more[f as usize] += extra);
-            let bend = ring.bend(extra);
+            let bend = ring.bend(b.extra);
             let stiff = (room / bend).min(1.0);
             let firm = ((most - stiff * bend) / (stiff * ring.stretch())).min(1.0);
             b.most = most;
             if started {
+                b.weigh(frames, &share);
                 let l = b.look(frames);
-                let worn = b.worn(&l, [stiff, firm], [1.0, 1.0]);
-                b.seen = l.pose;
+                // As in every step: it wears by its shape once that has changed enough.
+                let mut worn = [1.0, 1.0];
+                if b.seen != straight(b.span.length) || ring::changed(&b.seen, &l.pose) {
+                    worn = b.worn(&l, [stiff, firm], worn);
+                    b.seen = l.pose;
+                }
                 let_go += b.span.refit([stiff, firm], worn);
             } else {
                 b.span.soften(stiff, firm);
                 b.seen = b.pose;
             }
         }
-        for (more, p) in more.iter_mut().zip(&frames.parts).filter(|_| started) {
-            *more = more.max(p.extra);
+        if !started {
+            frames.weigh_down(&more);
+            let all = self.all.iter_mut();
+            all.for_each(|b| b.weigh(frames, &share));
         }
-        for b in &mut self.all {
-            for (s, &k) in b.shares.iter_mut().zip(&b.ends) {
-                s.inertia +=
-                    DMat3::from_diagonal(DVec3::splat(more[k as usize] / share[k as usize]));
-            }
-        }
-        let_go + frames.weigh_down(&more, started)
+        let_go
     }
 
     /// The largest squared frequency any member rings at with its metal's true stiffness.
@@ -256,6 +262,13 @@ impl Beams {
 }
 
 impl Beam {
+    /// Its share of what its bodies were made harder to turn by.
+    fn weigh(&mut self, frames: &Frames, share: &[f64]) {
+        for (s, &k) in self.shares.iter_mut().zip(&self.ends) {
+            let more = frames.parts[k as usize].extra / share[k as usize];
+            s.inertia += DMat3::from_diagonal(DVec3::splat(more));
+        }
+    }
     /// The most any strip of it has flowed, and folded.
     pub fn strain(&self) -> [f32; 2] {
         self.span.strain()
@@ -368,6 +381,11 @@ impl Beam {
             sway.min((self.most - left * all) / (stiff * left * short * sways)),
         ]
     }
+}
+
+/// The six numbers of one that is as it was made.
+fn straight(length: f64) -> Six {
+    [length, 0.0, 0.0, 0.0, 0.0, 0.0]
 }
 
 /// How a member lies: from its frames' middles to its ends, the way from one end to the other and

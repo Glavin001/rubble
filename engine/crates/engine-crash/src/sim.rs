@@ -41,6 +41,8 @@ pub struct Sim {
     pub steps: u64,
     pub time: f64,
     pub ledger: Ledger,
+    /// What metal let go of because the step changed (J), which counts as plastic.
+    pub eased: f64,
     pub blocks: Vec<Block>,
     /// The triangles solved as metal, eight to a block: see [`metal`].
     metal: Vec<u32>,
@@ -145,6 +147,7 @@ impl Sim {
             beams,
             contact,
             grid,
+            eased: 0.0,
             fitted: 0.0,
             last: 0.0,
         };
@@ -238,16 +241,16 @@ impl Sim {
         (soft / all, most as f64, bend as f64)
     }
 
-    /// Fit everything's stiffness to a step before the first one of its length. The first step
-    /// does it; before that, it settles what a member's stations weigh when they turn, and so
-    /// the energy and spin the run starts with.
+    /// Fit everything's stiffness to a step before one of another length than the last; the first
+    /// step does it. The first time settles what a member's stations weigh when they turn, and so
+    /// the energy and spin the run starts with: that must be for the shortest step to come.
     ///
     /// A run may go on with a longer or a shorter step whenever it likes: metal, mounts and
     /// surfaces that press hold what they held.
     pub fn fit(&mut self, dt: f64) {
         if self.fitted != dt {
+            let started = self.fitted > 0.0;
             self.fitted = dt;
-            let started = self.steps > 0;
             let mut let_go = 0.0;
             if started {
                 self.place();
@@ -275,6 +278,7 @@ impl Sim {
                 self.open();
             }
             self.ledger.plastic += let_go;
+            self.eased += let_go;
         }
     }
 

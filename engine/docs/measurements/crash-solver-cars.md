@@ -265,6 +265,30 @@ faster or slower from hour to hour):
 Those are the hardest 100 ms of a crash. Contact takes about three quarters of a head-on. No single
 function stands out, so no single fix will do.
 
+**Longer steps once it is quiet** (`calm=2000`, off unless asked for; [how it
+works](../crash-solver.md)). The blow is over in 200 ms and a wreck takes seconds to come to rest, so most
+of the wait is for things that hardly move. Two seconds of a crash with four cores, 50 cm cells:
+
+| | 8,000 steps a second throughout | 2,000 while it is quiet |
+|---|---|---|
+| Head-on at 100 km/h each | 24.9 s | 11.7 s |
+| Wall at 56 km/h | 9.1 s | 4.4 s |
+
+What it changes in the head-on, eight runs each way, one second long:
+
+| | Throughout | While it is quiet |
+|---|---|---|
+| Crush, hardest push, time to stop | 1.356 m, 65 g, 96 ms | the same to the last digit |
+| Bent and struck flat (kJ) | 955 ± 17 | 961 ± 16 |
+| Rubbed (kJ) | 250 ± 13 | 251 ± 12 |
+| Still moving after 1 s (kJ of 1,308) | 1.1 ± 0.3 | 1.4 ± 0.6 |
+| Energy unaccounted for | 0.07 % | 0.07 % |
+
+Four pairs that were left to settle lost the same weight of parts each way. They came to rest after
+4.2 to 5.2 s with even steps and after 5.9 to more than 9 s with long ones: by 3 s all but some tenth of
+each wreck has, and loose parts of it creep on longer. Nothing crossed, at 100 and at 200 km/h each,
+until they had been dragged apart.
+
 ## Doing it again
 
 From `engine/`:

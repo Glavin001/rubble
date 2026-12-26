@@ -7,12 +7,14 @@ use std::f64::consts::PI;
 
 const G: f64 = 9.81;
 
-/// One car's speed the way it came, step by step.
+/// One car's speed the way it came.
 #[derive(Clone, Debug)]
 pub struct Pulse {
     bodies: Vec<u32>,
     way: DVec3,
+    /// How far apart its readings are (s), and its last speed and when that was.
     dt: f64,
+    last: Option<(f64, f64)>,
     pub speed: Vec<f64>,
 }
 
@@ -31,7 +33,7 @@ pub struct Reading {
 
 impl Pulse {
     /// Of the first car in a model, which has them on the part called `seat` and goes this `way`,
-    /// stepped by `dt`.
+    /// read every `dt`.
     pub fn new(m: &Model, seat: &str, way: DVec3, dt: f64) -> Option<Pulse> {
         let seat = m.parts.iter().position(|p| p == seat)?;
         let own = m.members.iter().filter(|b| b.part as usize == seat);
@@ -46,10 +48,11 @@ impl Pulse {
             bodies,
             way,
             dt,
+            last: None,
             speed: Vec::new(),
         }
     }
-    /// Notes its speed now.
+    /// Notes its speed now, and at each `dt` since it last did as if it had changed evenly.
     pub fn read(&mut self, s: &Sim) {
         let v = |&b: &u32| {
             s.frames.all[s.frames.parts[b as usize].frame as usize]
@@ -57,7 +60,15 @@ impl Pulse {
                 .dot(self.way)
         };
         let sum: f64 = self.bodies.iter().map(v).sum();
-        self.speed.push(sum / self.bodies.len() as f64);
+        let now = sum / self.bodies.len() as f64;
+        let (was, had) = self.last.unwrap_or((now, s.time));
+        self.last = Some((now, s.time));
+        // Those up to now, give or take what adding up steps is off by.
+        while self.speed.len() as f64 * self.dt < s.time + 0.01 * self.dt {
+            let after = s.time - self.speed.len() as f64 * self.dt;
+            let part = (after / (s.time - had).max(self.dt)).clamp(0.0, 1.0);
+            self.speed.push(now + (was - now) * part);
+        }
     }
     /// How much faster it goes than it did at first, so long (s) after the first touch, or at the
     /// last (m/s).
@@ -153,6 +164,7 @@ mod tests {
             bodies: vec![],
             way: DVec3::Z,
             dt,
+            last: None,
             speed,
         };
         let r = p.reading(0.0);

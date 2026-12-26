@@ -389,10 +389,8 @@ impl Frames {
         }
     }
 
-    /// Make each body harder to turn by `more` (kg m²) than it is by itself: before the first
-    /// step they keep their spin, later their angular momentum. The energy of motion that takes (J).
-    pub fn weigh_down(&mut self, more: &[f64], started: bool) -> f64 {
-        let mut slowed = 0.0;
+    /// Before the first step: make each body harder to turn by `more` (kg m²) than it is by itself.
+    pub fn weigh_down(&mut self, more: &[f64]) {
         for (p, &more) in self.parts.iter_mut().zip(more) {
             p.extra = more;
         }
@@ -400,16 +398,9 @@ impl Frames {
             if f.inv > 0.0 && f.own != DMat3::ZERO {
                 let parts = &self.parts;
                 f.weigh(f.bodies.iter().map(|&b| parts[b as usize].extra).sum());
-                if started {
-                    let was = f.spin;
-                    f.spin = f.answer(f.whirl);
-                    slowed += 0.5 * f.whirl.dot(was - f.spin);
-                } else {
-                    f.whirl = f.stand() * f.spin;
-                }
+                f.whirl = f.stand() * f.spin;
             }
         }
-        slowed
     }
 
     /// Push body `b` with `force`, and turn it by `torque` about its frame's centre.

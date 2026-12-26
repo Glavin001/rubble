@@ -302,6 +302,22 @@ The step a mesh needs grows with its cells. On a whole car of 25 cm cells the an
 same mesh needed 128 kHz: metal that folds pushes back far more softly than metal that squashes, so it
 hides less behind a soft step.
 
+**The step may change as a run goes on** (`Sim::fit`). Metal, webs, mounts and pressed surfaces go on
+holding the energy they held, so none appears and what cannot be kept is booked. Two rules make that
+true. What a member's station weighs when it turns is settled once, for the shortest step to come: a
+station that got lighter would have to spin up on energy from nowhere. And forces act from the middle of
+one step to the middle of the next, however long each is.
+
+`pace.rs` uses that, for whoever asks (`calm=2000` in `--example crash`; it is off otherwise). Nearly all
+bending is over within 160 ms, and what goes on after it, sliding and rocking, does not need stiff metal.
+So once a second more of what metal takes up and contact pushes with would add less than 5 % to what the
+metal has taken up, steps get longer, and the moment it is twice that they are short again. The first
+touch of a blow then falls into one long step, which makes no difference that shows in eight runs.
+
+Steps must not get long at once. Softer metal with the same energy in it pushes less, and what it held in
+place springs out: the seats jerked at 8 g. Growing by a tenth every 5 ms, which is slow against how
+fast a wreck shakes, they feel 2.6 g, and with even steps 2.7 g.
+
 ## The car, from the Kit
 
 `car/` in the lab makes the model. The solver knows none of what follows.

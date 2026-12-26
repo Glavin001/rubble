@@ -24,6 +24,7 @@ pub mod material;
 pub mod model;
 pub mod mount;
 mod movers;
+pub mod pace;
 mod place;
 mod ring;
 mod room;

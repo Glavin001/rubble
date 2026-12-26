@@ -1,6 +1,7 @@
 //! Crashes a built car (see the `car` example): `crash CAR.model.json [wall pole headon ...]
 //! [speed=KMH] [rate=HZ] [run=N] [ms=T] [cores=N] [frames=N] [check=N] [out=DIR] [pulse=FILE]
-//! [rest=1] [tow=G from=T by=M] [joints=1]`. How many cores makes no difference to the result.
+//! [rest=1] [tow=G from=T by=M] [joints=1] [calm=HZ]`. How many cores makes no difference to the
+//! result. With `calm` it takes so many steps a second while metal hardly bends ([`Pace`]).
 //!
 //! With `check=1` the independent checker is asked after every step whether anything crossed, or
 //! after every `check`th, and at every moment recorded whether anything stands in anything else;
@@ -13,6 +14,7 @@ use engine_crash::{
     crew::Crew,
     crossing::{in_step, standing},
     model::{Anchor, Tri},
+    pace::Pace,
     Ledger, Model, Sim,
 };
 use engine_crash_lab::{
@@ -26,6 +28,7 @@ use engine_crash_lab::{
 };
 use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
+use std::iter::repeat_n;
 use std::path::Path;
 use std::time::Instant;
 
@@ -79,7 +82,12 @@ fn stand<'a>(tris: &'a [[u32; 3]], x: &[DVec3]) -> impl Iterator<Item = [[u32; 3
 struct Run<'a> {
     set: &'a Crash,
     s: Sim,
+    /// The time between two readings (s), which is the shortest step's; how long the next step
+    /// is (s), and how many readings there were before the last.
     dt: f64,
+    pace: Pace,
+    long: f64,
+    had: Option<usize>,
     tris: Vec<[u32; 3]>,
     film: Recording,
     pulse: Pulse,
@@ -189,6 +197,9 @@ impl<'a> Run<'a> {
             set,
             s,
             dt,
+            pace: Pace::new(dt, dt.max(1.0 / o.num("calm", f64::MAX))),
+            long: dt,
+            had: None,
             tris,
             film,
         }
@@ -200,24 +211,38 @@ impl<'a> Run<'a> {
             c.stand(&self.s.contact.awake(&self.tris), &self.s);
         }
     }
+    /// How many readings there have been before now.
+    fn read(&self) -> usize {
+        (self.s.time / self.dt + 0.01) as usize
+    }
+    /// Whether every so manieth reading is due: one is now, or was since the last step began.
+    fn passed(&self, every: usize) -> bool {
+        self.had.is_none_or(|had| had / every < self.read() / every)
+    }
     /// One step. False if energy came from nowhere.
-    fn step(&mut self, k: usize) -> bool {
+    fn step(&mut self) -> bool {
+        let look = self.checked.every > 0 && self.passed(self.checked.every);
+        self.had = Some(self.read());
         let (s, c) = (&mut self.s, &mut self.checked);
         if self.crashed.is_none() {
             self.pulse.read(s);
             self.cart.iter_mut().flatten().for_each(|p| p.read(s));
         }
-        let look = c.every > 0 && k.is_multiple_of(c.every);
+        let dt = self.long;
         let from = look.then(|| (s.x.clone(), s.frames.on.clone()));
         let t = Instant::now();
-        s.step(self.dt);
+        s.step(dt);
         self.spent += t.elapsed().as_secs_f64();
         let given = |f, &i: &u32| f + s.contact.given[i as usize];
         let push = self.barrier.iter().fold(DVec3::ZERO, given);
-        self.force.push(-push.dot(self.set.cars[0].back) / self.dt);
-        for (points, force) in self.cells.values_mut() {
-            let push = points.iter().fold(DVec3::ZERO, given);
-            force.push(-push.dot(self.set.cars[0].back) / self.dt);
+        let force = |push: DVec3| -push.dot(self.set.cars[0].back) / dt;
+        let read = ((s.time / self.dt).round() as usize).saturating_sub(self.force.len());
+        self.force.extend(repeat_n(force(push), read));
+        for (points, all) in self.cells.values_mut() {
+            all.extend(repeat_n(
+                force(points.iter().fold(DVec3::ZERO, given)),
+                read,
+            ));
         }
         // Tyres that slide on the ground rub too.
         let met = match self.set.barrier {
@@ -234,7 +259,7 @@ impl<'a> Run<'a> {
                 (f.v + f.spin.cross(r)).z
             };
             let v = on.iter().map(of).sum::<f64>() / on.len() as f64;
-            let z = seen.last().map_or(0.0, |l| l.2 + v * self.dt);
+            let z = seen.last().map_or(0.0, |l| l.2 + v * dt);
             seen.push((s.time, v, z));
         }
         for (j, (_, gone)) in s.joints.seams.iter().zip(&mut self.seams) {
@@ -392,16 +417,17 @@ impl<'a> Run<'a> {
         let (tow, from) = (9.81 * o.num("tow", 0.0), o.num("from", f64::MAX) / 1e3);
         let mut rest = (o.num("rest", 0.0) > 0.0).then(|| Rest::new(&self.s));
         let (mut wrecks, mut next) = (Vec::new(), 0.0);
-        for k in 0..=steps {
+        while self.read() <= steps {
+            self.long = self.pace.next(&self.s);
             let due = match rest {
                 Some(_) => self.s.time >= next,
-                None => k.is_multiple_of(every),
+                None => self.passed(every),
             };
             if due {
                 self.frame();
                 next = self.s.time + self.apart();
             }
-            if k.is_multiple_of((steps / 15).max(1)) {
+            if self.passed((steps / 15).max(1)) {
                 self.report();
             }
             if rest.is_none() && self.s.time > from {
@@ -410,9 +436,9 @@ impl<'a> Run<'a> {
                     self.film.mark(self.s.time, "Pulled apart");
                     self.crashed = Some(self.s.ledger);
                 }
-                wreck::tow(&mut self.s, &wrecks, tow, self.dt);
+                wreck::tow(&mut self.s, &wrecks, tow, self.long);
             }
-            if !self.step(k) {
+            if !self.step() {
                 println!("energy from nowhere at {:.2} ms", self.s.time * 1e3);
                 return;
             }
@@ -468,7 +494,8 @@ impl<'a> Run<'a> {
         let most = (2.0 * by / (0.05 * tow)).sqrt();
         self.film.mark(start, "Pulled apart");
         self.crashed = Some(self.s.ledger);
-        for k in 0.. {
+        loop {
+            self.long = self.pace.next(&self.s);
             let gone = wrecks.iter().zip(&from).map(|(w, f)| w.backed(&self.s) - f);
             let gone = gone.fold(f64::MAX, f64::min);
             if gone > by || self.s.time - start > most {
@@ -482,8 +509,8 @@ impl<'a> Run<'a> {
                 self.frame();
                 next += PICTURE;
             }
-            wreck::tow(&mut self.s, &wrecks, tow, self.dt);
-            if !self.step(k) {
+            wreck::tow(&mut self.s, &wrecks, tow, self.long);
+            if !self.step() {
                 println!("energy from nowhere at {:.2} ms", self.s.time * 1e3);
                 break;
             }

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The crash-test suite: every standard crash on the Kit's car, beside the real tests of it.
 
-  python3 tools/crash-study/suite.py run  OUT [cell=0.25] [rate=16000] [jobs=4] [runs=1] [TEST ...]
+  python3 tools/crash-study/suite.py run  OUT [cell=0.25] [rate=16000] [calm=RATE] [jobs=4] [runs=1]
+                                            [TEST ...]
   python3 tools/crash-study/suite.py show OUT [fine=OUT2]
   python3 tools/crash-study/suite.py page OUT FOLDER [paint=CAR.json] [more=RECORDINGS]
 
@@ -9,7 +10,8 @@
 are quite alike, and one crash can read well by luck: with `runs=8` each is done eight times, the car
 a little to one side and askew every time but the first, and is given with its scatter. `show` prints a
 table: our answer, the same car solved finer if there is one, the real cars, and how much ours is of
-theirs. `page` puts the recordings into the folder that the replay page is served from.
+theirs. With `calm=2000` it takes that many steps a second while metal hardly bends. `page` puts the
+recordings into the folder that the replay page is served from.
 """
 import json
 import re
@@ -89,7 +91,7 @@ def log_of(out, test, k):
     return out / f"{test[0]}-{test[1]}{f'.run{k}' if k else ''}.log"
 
 
-def run(out, only, cell="0.25", rate="16000", jobs="4", runs="1"):
+def run(out, only, cell="0.25", rate="16000", calm=None, jobs="4", runs="1"):
     for example in ("car", "crash"):
         subprocess.run([*LAB, example], cwd=ROOT, check=True)
     examples = ROOT / "target/release/examples"
@@ -106,7 +108,7 @@ def run(out, only, cell="0.25", rate="16000", jobs="4", runs="1"):
         with open(log_of(out, test, k), "w") as log:
             subprocess.run(
                 [examples / "crash", car, name, f"speed={speed}", f"ms={ms}", f"rate={rate}",
-                 "cores=1", "check=160", *film],
+                 f"calm={calm or rate}", "cores=1", "check=160", *film],
                 cwd=ROOT, stdout=log, check=True)
         print(f"{name} {speed} km/h is done" + (f", run {k}" if k else ""), flush=True)
 
