@@ -2,10 +2,11 @@
 //!
 //! From how they push now it is walked downhill, one stop at a time (Lawson and Hanson's active
 //! set): always towards what those that push would come to by themselves, and when that is reached
-//! the pair that closes fastest begins to push too. No way is ever taken twice, so it always ends,
-//! also where thin sheet is caught between heavy things. (Guessing which push and swapping all that
-//! came out wrong at once can go round and round there, and where many pairs stop one pair of
-//! things nearly all the guesses are wrong: it took four times as long. Sweeping over the pairs
+//! the pair that closes fastest begins to push too, and those that close nearly as fast. If that
+//! was too many at once it goes on with one at a time. No way is ever taken twice, so it always
+//! ends, also where thin sheet is caught between heavy things. (Guessing which push and swapping
+//! all that came out wrong at once can go round and round there, and where many pairs stop one pair
+//! of things nearly all the guesses are wrong: it took four times as long. Sweeping over the pairs
 //! takes thousands of rounds.)
 
 use crate::simd::Wide;
@@ -17,6 +18,8 @@ use crate::wide;
 const EVEN: f64 = 1e-6;
 /// Rows are padded with nothing to so many numbers.
 const PAD: usize = 4;
+/// Pairs that close at this share of the fastest's speed begin to push with it.
+const NEARLY: f64 = 0.3;
 
 #[derive(Clone, Debug, Default)]
 pub struct Group {
@@ -31,31 +34,49 @@ pub struct Group {
     pub push: Vec<f64>,
     over: Vec<f64>,
     on: Vec<bool>,
-    /// Those that push, their matrix's factor with the diagonal kept as its inverse, a row for
-    /// each, and what they come to.
+    /// Those that push, and their matrix's factor with the diagonal kept as its inverse, a row for
+    /// each.
     who: Vec<usize>,
     next: Vec<usize>,
     l: Vec<f64>,
+    /// What they come to, and that half way, which is still right for so many of them.
     y: Vec<f64>,
+    half: Vec<f64>,
+    right: usize,
 }
 
 impl Group {
-    /// So many stops. Returns a matrix of nothing and how long its rows are, for the caller to put
-    /// in how each row's parting speed answers the pushes of those up to itself.
-    pub fn begin(&mut self, n: usize) -> (&mut [f64], usize) {
-        (self.n, self.row) = (n, n.next_multiple_of(PAD));
-        self.who.clear();
-        self.a.clear();
+    /// So many stops, of which the first `old` are those there were: all that is known of how these
+    /// answer each other stays. Returns the matrix and how long its rows are, for the caller to put
+    /// in how the parting speed of each new row answers the pushes of those up to itself.
+    pub fn grow(&mut self, old: usize, n: usize) -> (&mut [f64], usize) {
+        if old == 0 {
+            self.row = n.next_multiple_of(PAD);
+            self.who.clear();
+            self.a.clear();
+        } else if n > self.row {
+            // With room for some more.
+            let (m, row) = (self.row, (n + n / 4).next_multiple_of(PAD));
+            for (all, rows) in [(&mut self.a, old), (&mut self.l, self.who.len())] {
+                let mut to = vec![0.0; n * row];
+                for r in 0..rows {
+                    to[r * row..][..m].copy_from_slice(&all[r * m..][..m]);
+                }
+                *all = to;
+            }
+            self.row = row;
+        }
+        self.n = n;
         self.a.resize(n * self.row, 0.0);
         if self.l.len() < n * self.row {
             self.l.resize(n * self.row, 0.0);
         }
         (&mut self.a, self.row)
     }
-    /// That is done; the other half is its mirror image.
-    pub fn ready(&mut self) {
+    /// That is done for all from number `old` on; the other half is its mirror image.
+    pub fn ready(&mut self, old: usize) {
         let m = self.row;
-        for r in 0..self.n {
+        for r in old..self.n {
             self.a[r * m + r] *= 1.0 + EVEN;
             for c in 0..r {
                 self.a[c * m + r] = self.a[r * m + c];
@@ -71,13 +92,13 @@ impl Group {
             self.push.push(push);
             self.over.push(over);
         }
-        self.push.resize(self.row, 0.0);
+        self.push.resize(self.n.next_multiple_of(PAD), 0.0);
     }
 
     /// Find the pushes, to a speed of `fine`; returns whether they changed.
     #[inline(always)]
     fn find(&mut self, fine: f64) -> bool {
-        let (n, m) = (self.n, self.row);
+        let (n, m, all) = (self.n, self.row, self.push.len());
         let wrong = |push: f64, over: f64| push < 0.0 || over < -fine || push > 0.0 && over > fine;
         if (0..n).all(|i| !wrong(self.push[i], self.over[i])) {
             return false;
@@ -85,13 +106,16 @@ impl Group {
         self.bare.clear();
         self.on.clear();
         for r in 0..n {
-            let pushed = dot(&self.a[r * m..][..m], &self.push);
+            let pushed = dot(&self.a[r * m..][..all], &self.push);
             self.bare.push(self.over[r] - pushed);
             self.push[r] = self.push[r].max(0.0);
             self.on.push(self.push[r] > 0.0);
         }
         self.factor();
-        let mut newest = usize::MAX;
+        self.right = 0;
+        // Those that began to push last and still do, and whether several may at once.
+        let (mut newest, mut several) = (std::mem::take(&mut self.next), true);
+        newest.clear();
         // Far more than it takes. Whatever it has come to by then takes no less out than now.
         for _ in 0..10 * n + 10 {
             self.reach();
@@ -109,29 +133,42 @@ impl Group {
                 let i = self.who[first];
                 self.push[i] = 0.0;
                 self.leave(first);
-                if i == newest && go == 0.0 {
-                    // Only rounding asked for it.
-                    break;
+                let new = newest.iter().position(|&k| k == i);
+                if let (Some(k), 0.0) = (new, go) {
+                    newest.swap_remove(k);
+                    if newest.is_empty() && !several {
+                        // Only rounding asked for it.
+                        break;
+                    }
+                    several &= !newest.is_empty();
                 }
                 continue;
             }
             let (mut least, mut who) = (-fine, usize::MAX);
             for i in 0..n {
                 if !self.on[i] {
-                    let over = self.bare[i] + dot(&self.a[i * m..][..m], &self.push);
-                    if over < least {
-                        (least, who) = (over, i);
+                    self.over[i] = self.bare[i] + dot(&self.a[i * m..][..all], &self.push);
+                    if self.over[i] < least {
+                        (least, who) = (self.over[i], i);
                     }
                 }
             }
             if who == usize::MAX {
                 break;
             }
-            self.on[who] = true;
-            self.who.push(who);
-            self.row(self.who.len() - 1);
-            newest = who;
+            newest.clear();
+            newest.push(who);
+            if several {
+                let more = |&i: &usize| !self.on[i] && i != who && self.over[i] < NEARLY * least;
+                newest.extend((0..n).filter(more));
+            }
+            for &i in &newest {
+                self.on[i] = true;
+                self.who.push(i);
+                self.row(self.who.len() - 1);
+            }
         }
+        self.next = newest;
         true
     }
 
@@ -184,6 +221,7 @@ impl Group {
     #[inline(always)]
     fn leave(&mut self, r: usize) {
         let m = self.row;
+        self.right = self.right.min(r);
         self.on[self.who.remove(r)] = false;
         let k = self.who.len();
         for q in r..k {
@@ -208,14 +246,17 @@ impl Group {
     #[inline(always)]
     fn reach(&mut self) {
         let (m, k) = (self.row, self.who.len());
-        self.y.clear();
-        self.y.resize(k.next_multiple_of(PAD), 0.0);
-        for r in 0..k {
+        self.half.truncate(self.right);
+        self.half.resize(k.next_multiple_of(PAD), 0.0);
+        for r in self.right..k {
             let mine = &self.l[r * m..][..m];
-            // The rest of `y` is nothing yet.
+            // The rest of `half` is nothing yet.
             let all = r.next_multiple_of(PAD);
-            self.y[r] = (-self.bare[self.who[r]] - dot(&mine[..all], &self.y[..all])) * mine[r];
+            let bare = self.bare[self.who[r]];
+            self.half[r] = (-bare - dot(&mine[..all], &self.half[..all])) * mine[r];
         }
+        self.right = k;
+        self.y.clone_from(&self.half);
         for r in (0..k).rev() {
             let mine = &self.l[r * m..][..=r];
             let x = self.y[r] * mine[r];
@@ -282,19 +323,29 @@ mod tests {
                 };
                 line.push(row);
             }
-            let (a, m) = g.begin(n);
-            for i in 0..n {
-                for j in 0..=i {
-                    let w: f64 = line[i].iter().zip(&line[j]).map(|(a, b)| a * b).sum();
-                    a[i * m + j] = w + if i == j { 1e-9 } else { 0.0 };
-                }
-            }
-            g.ready();
             let bare: Vec<f64> = (0..n).map(|_| 10.0 * r() - 5.0).collect();
-            g.look(bare.iter().map(|&b| (0.0, b)));
-            solve(&mut g, fine);
+            // They come in three lots, each on top of what the ones before have come to.
+            let (mut old, mut push) = (0, vec![0.0; n]);
+            for now in [n / 3, 1 + n / 3, n] {
+                let (a, m) = g.grow(old, now);
+                for i in old..now {
+                    for j in 0..=i {
+                        let w: f64 = line[i].iter().zip(&line[j]).map(|(a, b)| a * b).sum();
+                        a[i * m + j] = w + if i == j { 1e-9 } else { 0.0 };
+                    }
+                }
+                g.ready(old);
+                let over =
+                    |i: usize| bare[i] + (0..now).map(|j| g.a[i * m + j] * push[j]).sum::<f64>();
+                let how: Vec<_> = (0..now).map(|i| (push[i], over(i))).collect();
+                g.look(how.into_iter());
+                solve(&mut g, fine);
+                push[..now].copy_from_slice(&g.push[..now]);
+                old = now;
+            }
+            let m = g.row;
             for i in 0..n {
-                let over = bare[i] + dot(&g.a[i * m..][..m], &g.push);
+                let over = bare[i] + dot(&g.a[i * m..][..g.push.len()], &g.push);
                 let push = g.push[i];
                 assert!(push >= 0.0 && over > -2.0 * fine, "{n}: {push} {over}");
                 let slack = push * g.a[i * m + i] < fine || over < 2.0 * fine;

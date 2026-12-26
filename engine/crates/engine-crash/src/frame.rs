@@ -167,6 +167,8 @@ pub struct Motion {
     /// The angular momentum it was given and has not yet passed on, and whether it was given any.
     pub gain: DVec3,
     pub hit: bool,
+    /// Its points do not know yet how it moves now.
+    pub ahead: bool,
 }
 
 impl Motion {
@@ -688,6 +690,7 @@ impl Frame {
             ease: Ease::new(&(self.stands * self.inverse * self.stands.transpose())),
             gain: DVec3::ZERO,
             hit: false,
+            ahead: false,
         }
     }
     /// Contact changed its motion: where it will have turned must be found again.
@@ -700,11 +703,19 @@ impl Frame {
     /// have carried it if nothing pushes it any more.
     pub(crate) fn lead(&mut self, x: &[DVec3], home: &[DVec3], v: &Split<DVec3>, dt: f64) {
         self.aim = dt;
-        let (to, ahead) = (self.x + self.v * dt, self.ahead(dt));
+        let way = self.way(dt);
         for &i in &self.points {
-            let i = i as usize;
             // No point is carried by two frames.
-            unsafe { *v.at(i) = (to + ahead * (home[i] - self.home) - x[i]) / dt };
+            unsafe { *v.at(i as usize) = way.of(i, x, home) };
+        }
+    }
+    /// The way it goes for `dt` if nothing pushes it any more.
+    pub(crate) fn way(&mut self, dt: f64) -> Way {
+        Way {
+            to: self.x + self.v * dt,
+            ahead: self.ahead(dt),
+            home: self.home,
+            dt,
         }
     }
     /// How it will stand in `dt` if nothing pushes it any more.
@@ -718,6 +729,23 @@ impl Frame {
             self.next = (to, dt);
         }
         DMat3::from_quat(self.next.0)
+    }
+}
+
+/// Where a frame goes, and how it will stand there.
+pub(crate) struct Way {
+    to: DVec3,
+    ahead: DMat3,
+    home: DVec3,
+    dt: f64,
+}
+
+impl Way {
+    /// The even motion that takes its point `i` there.
+    #[inline(always)]
+    pub(crate) fn of(&self, i: u32, x: &[DVec3], home: &[DVec3]) -> DVec3 {
+        let i = i as usize;
+        (self.to + self.ahead * (home[i] - self.home) - x[i]) / self.dt
     }
 }
 

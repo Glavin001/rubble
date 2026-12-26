@@ -107,12 +107,28 @@ impl Movers<'_> {
         crew.chunks(&mut fs.all, PIECE, |k, some| {
             // No point is carried by two frames.
             let own = unsafe { motion.range(k * PIECE..k * PIECE + some.len()) };
-            for (f, m) in some.iter_mut().zip(own).filter(|(_, m)| m.hit) {
-                f.gained(m);
+            for (f, m) in some.iter_mut().zip(own).filter(|(_, m)| m.hit || m.ahead) {
+                if m.hit {
+                    f.gained(m);
+                }
                 f.lead(x, home, &v, dt);
-                (m.gain, m.hit) = (DVec3::ZERO, false);
+                (m.gain, m.hit, m.ahead) = (DVec3::ZERO, false, false);
             }
         });
+    }
+    /// Pass them on to these points only, for now.
+    pub fn tell(&mut self, points: impl Iterator<Item = u32>, x: &[DVec3], dt: f64) {
+        let fs = &mut *self.frames;
+        for (f, m) in fs.all.iter_mut().zip(&mut fs.motion).filter(|(_, m)| m.hit) {
+            f.gained(m);
+            (m.gain, m.hit, m.ahead) = (DVec3::ZERO, false, true);
+        }
+        for i in points {
+            let f = fs.on[i as usize];
+            if f != FREE && fs.motion[f as usize].ahead {
+                self.v[i as usize] = fs.all[f as usize].way(dt).of(i, x, &fs.home);
+            }
+        }
     }
 }
 

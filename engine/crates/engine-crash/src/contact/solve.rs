@@ -43,6 +43,7 @@ pub struct Solver {
     ends: Vec<usize>,
     /// Each at the number of its first stop, which stays when others are tied to it.
     knots: Vec<Knot>,
+    spare: usize,
 }
 
 /// Something that the stops of a knot push on: how it moves, and what they have given it.
@@ -87,6 +88,7 @@ struct Part {
 /// A stop in its knot.
 #[derive(Clone, Copy, Debug)]
 struct Row {
+    stop: u32,
     /// Its last part, and the place of what each of its holds has; [`FREE`] for what does not
     /// give.
     end: u32,
@@ -189,16 +191,16 @@ impl Solver {
         if self.knots.len() < stops.len() {
             self.knots.resize_with(stops.len(), Knot::default);
         }
+        // What others could do while one core has the largest of them (µs).
+        let each = self.ends.windows(2).map(|e| (e[1] - e[0]).pow(2));
+        self.spare = (each.clone().sum::<usize>() - each.max().unwrap_or(0)) / 100;
         let (seat, knots) = (&self.seat, Split::new(&mut self.knots));
         let (ends, order) = (&self.ends, &self.order);
-        crew.each(ends.len() - 1, |k| {
+        crew.over(self.spare).each(ends.len() - 1, |k| {
             let own = &order[ends[k]..ends[k + 1]];
             // Each has another first stop.
             let knot = unsafe { knots.at(own[0].0 as usize) };
-            // As many as before are the same as before.
-            if knot.rows.len() != own.len() {
-                knot.tie(own, stops, m, seat);
-            }
+            knot.tie(own, stops, m, seat);
         });
     }
 
@@ -216,7 +218,7 @@ impl Solver {
     ) -> bool {
         let (ends, order, all, still) = (&self.ends, &self.order, &*stops, &*m);
         let knots = Split::new(&mut self.knots);
-        crew.each(ends.len() - 1, |k| {
+        crew.over(self.spare).each(ends.len() - 1, |k| {
             let own = &order[ends[k]..ends[k + 1]];
             let knot = unsafe { knots.at(own[0].0 as usize) };
             knot.gives = knot.look(still, fine);
@@ -252,16 +254,26 @@ impl Solver {
 }
 
 impl Knot {
-    /// Put together what these stops push on, and how they answer each other.
+    /// Put together what these stops push on, and how they answer each other. If those that were
+    /// here come first, they stay as they are.
     fn tie(&mut self, own: &[(u32, u32)], stops: &[Stop], m: &Movers, seat: &[(u32, u32)]) {
-        self.things.clear();
-        self.parts.clear();
-        self.rows.clear();
+        let mut old = self.rows.len();
+        if old == own.len() {
+            return;
+        }
+        let same = |(r, o): (&Row, &(u32, u32))| r.stop == o.1;
+        if old == 0 || old > own.len() || !self.rows.iter().zip(own).all(same) {
+            self.things.clear();
+            self.parts.clear();
+            self.rows.clear();
+            old = 0;
+        }
         (self.new, self.slid) = (true, false);
-        let (a, long) = self.group.begin(own.len());
-        for (r, &(_, i)) in own.iter().enumerate() {
+        let (a, long) = self.group.grow(old, own.len());
+        for (r, &(_, i)) in own.iter().enumerate().skip(old) {
             let s = &stops[i as usize];
             let mut row = Row {
+                stop: i,
                 end: 0,
                 at: [FREE; 4],
                 still: DVec3::ZERO,
@@ -313,7 +325,7 @@ impl Knot {
             row.end = self.parts.len() as u32;
             self.rows.push(row);
         }
-        self.group.ready();
+        self.group.ready(old);
     }
 
     /// See how its things move now; whether there is anything to do for it.

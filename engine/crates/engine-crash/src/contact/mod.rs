@@ -24,6 +24,7 @@ mod press;
 mod rough;
 mod see;
 pub mod shape;
+mod slide;
 mod solve;
 mod spare;
 mod tied;
@@ -77,6 +78,7 @@ pub struct Contact {
     solver: Solver,
     /// What a round has pushed: free points and frames.
     pushed: Vec<u32>,
+    once: Once,
     /// Pairs that this may make meet: their blocks, names and gauges.
     threats: Vec<(u32, Name, f64)>,
     /// Pairs that would meet and that no push can stop.
@@ -94,6 +96,26 @@ pub struct Contact {
     started: bool,
     /// What each block would have cross.
     finds: Vec<Finds>,
+}
+
+/// Tells what is in a list for the first time.
+#[derive(Clone, Debug, Default)]
+struct Once {
+    seen: Vec<u32>,
+    lists: u32,
+}
+
+impl Once {
+    /// Drop from a list of numbers below `n` those that were in it before.
+    fn keep(&mut self, all: &mut Vec<u32>, n: usize) {
+        self.lists = self.lists.wrapping_add(1);
+        if self.lists == 0 || self.seen.len() < n {
+            self.lists = 1;
+            self.seen.clear();
+            self.seen.resize(n, 0);
+        }
+        all.retain(|&i| std::mem::replace(&mut self.seen[i as usize], self.lists) != self.lists);
+    }
 }
 
 /// Pairs that would cross: those a push can stop, those none can, and when the first meets.
@@ -163,6 +185,7 @@ impl Contact {
             order: Vec::new(),
             solver: Solver::default(),
             pushed: Vec::new(),
+            once: Once::default(),
             threats: Vec::new(),
             started: false,
             finds: Vec::new(),
@@ -238,8 +261,7 @@ impl Contact {
             } else {
                 // What moves as it did in the last round is not asked again.
                 let who = &mut self.pushed;
-                who.sort_unstable();
-                who.dedup();
+                self.once.keep(who, self.lean.len());
                 self.watches.again(who, x, still, dt, floor, crew, say);
                 self.behind.extend_from_slice(who);
             }
@@ -312,15 +334,15 @@ impl Contact {
                 turns = 0;
             }
             // What presses on anything that a stop has pushed slides otherwise now.
-            let slid =
-                self.push(m, true, crew) | self.springs.rub(m, &self.rough, &mut self.pushed);
+            let slid = self.push(m, true, crew) | self.springs.rub(m, &mut self.pushed);
             if slid {
                 self.push(m, false, crew);
             }
             turns += 1;
             self.springs.threatened(m, dt, &mut self.threats, crew);
             if !self.threats.is_empty() {
-                m.spread(x, dt, crew);
+                let points = self.threats.iter().flat_map(|t| t.1 .0);
+                m.tell(points, x, dt);
             }
             for (block, name, touch) in self.threats.drain(..) {
                 if let Some((_, Some(s))) = check(name, touch, x, m, dt) {

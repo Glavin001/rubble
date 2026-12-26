@@ -108,6 +108,10 @@ impl Grip {
         &self.hold[..self.n]
     }
 
+    pub fn twist(&self) -> Option<DMat3> {
+        self.twist
+    }
+
     /// What hold `c` gets of an impulse `j`: momentum, and a moment.
     #[inline(always)]
     pub fn share(&self, c: usize, j: DVec3) -> (DVec3, DVec3) {

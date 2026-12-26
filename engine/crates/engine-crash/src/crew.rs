@@ -9,7 +9,7 @@ use std::marker::PhantomData;
 use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -126,6 +126,10 @@ impl Desk {
 /// a tenth of a millisecond.
 const PATIENCE: Duration = Duration::from_millis(2);
 
+/// A job of so many µs is not worth handing out. (To do so with every turn of the stops of a
+/// head-on, 20 to 70 µs each, made four cores a sixth slower than one there.)
+const SMALL: usize = 150;
+
 /// The caller's core and some others.
 pub struct Crew {
     desk: Arc<Desk>,
@@ -161,6 +165,16 @@ impl Crew {
     }
     pub fn cores(&self) -> usize {
         self.hands.len() + 1
+    }
+
+    /// Who should do a job that would take one core so many µs: only one if it is small. The
+    /// others take some µs each to come, and what they wrote as many to get back.
+    pub fn over(&self, us: usize) -> &Crew {
+        static ALONE: OnceLock<Crew> = OnceLock::new();
+        match us < SMALL {
+            true => ALONE.get_or_init(Crew::default),
+            false => self,
+        }
     }
 
     /// Call the hands to a job.
