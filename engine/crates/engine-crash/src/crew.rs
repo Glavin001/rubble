@@ -4,54 +4,93 @@
 //! what is its own, and what the pieces found is put together in their order. So a run ends the
 //! same to the last bit on one core or twenty.
 
-use std::cell::UnsafeCell;
+use std::cell::Cell;
 use std::marker::PhantomData;
 use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-type Job = *const (dyn Fn(usize) + Sync);
+type Job<'a> = &'a (dyn Fn(usize) + Sync);
 
 /// What the crew works from.
+///
+/// Nobody waits for a hand that has not come: whoever has a piece holds the job up until it is
+/// done, but one that the system has put aside, because another program wants its core, only finds
+/// the job gone. (To wait for all to report made three cores twelve times as slow as one there.)
 struct Desk {
-    /// The job and how many pieces it has. Only the caller writes them, while no hand works.
-    job: UnsafeCell<Option<(Job, usize)>>,
-    /// Jobs given out so far, the next piece in each one's share, and the hands not yet done.
-    given: AtomicUsize,
-    next: Vec<Next>,
-    busy: AtomicUsize,
+    /// The job, as the two halves of its address, and how many pieces it has. A hand may read them
+    /// while the next job is written, so it goes by them only once it has got a piece.
+    job: [AtomicUsize; 2],
+    pieces: AtomicUsize,
+    /// Which job it is, counted from the first.
+    given: AtomicU32,
+    shares: Vec<Share>,
+    /// Pieces done.
+    done: AtomicUsize,
     asleep: AtomicUsize,
     failed: AtomicBool,
     over: AtomicBool,
 }
 
-/// By itself in a line of cache.
+/// One core's share of a job: which job, and how many pieces nobody has taken yet. By itself in a
+/// line of cache.
 #[derive(Default)]
 #[repr(align(128))]
-struct Next(AtomicUsize);
+struct Share(AtomicU64);
 
-// The job is written before `given` rises and read after, and lives until `busy` is 0.
-unsafe impl Send for Desk {}
-unsafe impl Sync for Desk {}
+impl Share {
+    fn word(which: u32, left: usize) -> u64 {
+        (which as u64) << 32 | left as u64
+    }
+    /// Take some of what is left, less the less there is: how many were left, and how many of
+    /// those are taken. None if none are, or if that job is over.
+    fn take(&self, which: u32) -> Option<(usize, usize)> {
+        let mut word = self.0.load(Acquire);
+        loop {
+            let left = (word & u32::MAX as u64) as usize;
+            if (word >> 32) as u32 != which || left == 0 {
+                return None;
+            }
+            let some = left.div_ceil(8);
+            let to = Share::word(which, left - some);
+            match self.0.compare_exchange_weak(word, to, AcqRel, Acquire) {
+                Ok(_) => return Some((left, some)),
+                Err(now) => word = now,
+            }
+        }
+    }
+}
 
 impl Desk {
     /// Do your own share, then what is left of the others'. The same pieces fall to the same core
     /// every time, so what they work on is mostly in its cache already.
-    fn work(&self, me: usize, job: &(dyn Fn(usize) + Sync), pieces: usize) {
-        let n = self.next.len();
+    fn work(&self, me: usize, which: u32) -> thread::Result<()> {
+        let job = self.job.each_ref().map(|j| j.load(Acquire));
+        let pieces = self.pieces.load(Acquire);
+        let n = self.shares.len();
+        let mut fared = Ok(());
         for whose in (0..n).map(|d| (me + d) % n) {
-            let end = pieces * (whose + 1) / n;
-            loop {
-                let k = self.next[whose].0.fetch_add(1, Relaxed);
-                if k >= end {
-                    break;
+            let (end, taken) = (pieces * (whose + 1) / n, Cell::new(0));
+            let did = catch_unwind(AssertUnwindSafe(|| {
+                while let Some((left, some)) = self.shares[whose].take(which) {
+                    taken.set(taken.get() + some);
+                    // With a piece of it in hand the job is this one, and lives until that is done.
+                    let job = unsafe { std::mem::transmute::<[usize; 2], Job>(job) };
+                    (end - left..end - left + some).for_each(job);
                 }
-                job(k);
+            }));
+            if taken.get() > 0 {
+                if did.is_err() {
+                    self.failed.store(true, Relaxed);
+                }
+                self.done.fetch_add(taken.get(), Release);
             }
+            fared = fared.and(did);
         }
+        fared
     }
     /// What a hand does all day.
     fn serve(&self, me: usize) {
@@ -72,16 +111,13 @@ impl Desk {
                 }
                 self.asleep.fetch_sub(1, SeqCst);
             }
-            seen += 1;
             if self.over.load(Acquire) {
                 return;
             }
-            let (job, pieces) = unsafe { (*self.job.get()).expect("a job was given") };
-            let did = catch_unwind(AssertUnwindSafe(|| self.work(me, unsafe { &*job }, pieces)));
-            if did.is_err() {
-                self.failed.store(true, Relaxed);
-            }
-            self.busy.fetch_sub(1, Release);
+            // It may have slept through some.
+            seen = self.given.load(Acquire);
+            // The caller hears of a failure from `failed`.
+            let _ = self.work(me, seen);
         }
     }
 }
@@ -106,10 +142,11 @@ impl Crew {
     /// `cores` of them, the caller's among them.
     pub fn new(cores: usize) -> Self {
         let desk = Arc::new(Desk {
-            job: UnsafeCell::new(None),
-            given: AtomicUsize::new(0),
-            next: (0..cores.max(1)).map(|_| Next::default()).collect(),
-            busy: AtomicUsize::new(0),
+            job: Default::default(),
+            pieces: AtomicUsize::new(0),
+            given: AtomicU32::new(0),
+            shares: (0..cores.max(1)).map(|_| Share::default()).collect(),
+            done: AtomicUsize::new(0),
             asleep: AtomicUsize::new(0),
             failed: AtomicBool::new(false),
             over: AtomicBool::new(false),
@@ -126,11 +163,15 @@ impl Crew {
         self.hands.len() + 1
     }
 
-    fn ring(&self) {
-        self.desk.given.fetch_add(1, SeqCst);
+    /// Call the hands to a job.
+    fn ring(&self, which: u32) {
+        self.desk.given.store(which, SeqCst);
         if self.desk.asleep.load(SeqCst) > 0 {
             self.hands.iter().for_each(|h| h.thread().unpark());
         }
+    }
+    fn next(&self) -> u32 {
+        self.desk.given.load(Relaxed).wrapping_add(1)
     }
 
     /// Do `job` for every number below `pieces`, in no order. Returns when all are done.
@@ -138,30 +179,33 @@ impl Crew {
         if self.hands.is_empty() || pieces < 2 {
             return (0..pieces).for_each(job);
         }
-        let desk = &*self.desk;
-        let job: &(dyn Fn(usize) + Sync) = &job;
-        // Its life is the call's: nobody touches it after `busy` is 0, which this waits for.
-        let far = unsafe { std::mem::transmute::<&(dyn Fn(usize) + Sync), Job>(job) };
-        unsafe { *desk.job.get() = Some((far, pieces)) };
-        for (k, next) in desk.next.iter().enumerate() {
-            next.0.store(pieces * k / desk.next.len(), Relaxed);
+        let (desk, n, which) = (&*self.desk, self.cores(), self.next());
+        assert!(pieces <= u32::MAX as usize, "a job of {pieces} pieces");
+        // Its life is the call's: nobody touches it once all pieces are done, which this waits for.
+        let far = unsafe { std::mem::transmute::<Job, [usize; 2]>(&job) };
+        (0..2).for_each(|k| desk.job[k].store(far[k], Relaxed));
+        desk.pieces.store(pieces, Relaxed);
+        desk.done.store(0, Relaxed);
+        for (k, share) in desk.shares.iter().enumerate() {
+            let own = pieces * (k + 1) / n - pieces * k / n;
+            share.0.store(Share::word(which, own), Release);
         }
-        desk.busy.store(self.hands.len(), Relaxed);
-        self.ring();
-        let did = catch_unwind(AssertUnwindSafe(|| desk.work(0, job, pieces)));
+        self.ring(which);
+        let did = desk.work(0, which);
         let mut tries = 0u32;
-        while desk.busy.load(Acquire) > 0 {
+        while desk.done.load(Acquire) < pieces {
             tries += 1;
-            // More hands than cores: let them have this one.
-            if tries.is_multiple_of(1 << 16) {
+            // Whoever has the last piece may be waiting for this very core.
+            if tries.is_multiple_of(1 << 14) {
                 thread::yield_now();
             }
             std::hint::spin_loop();
         }
+        let failed = desk.failed.swap(false, Relaxed);
         if let Err(e) = did {
             std::panic::resume_unwind(e);
         }
-        assert!(!desk.failed.swap(false, Relaxed), "a piece of a job failed");
+        assert!(!failed, "a piece of a job failed");
     }
 
     /// `job` for every piece of `all`, `size` long but for the last, with its number.
@@ -196,7 +240,7 @@ impl Crew {
 impl Drop for Crew {
     fn drop(&mut self) {
         self.desk.over.store(true, Release);
-        self.ring();
+        self.ring(self.next());
         for h in self.hands.drain(..) {
             let _ = h.join();
         }
@@ -258,6 +302,21 @@ mod tests {
                     thread::sleep(2 * PATIENCE);
                 }
             }
+        }
+    }
+
+    /// Many short jobs, with far more hands than there are cores: whoever is late must neither do
+    /// a piece of a job that is over nor hold up the next.
+    #[test]
+    fn who_is_late_finds_the_job_gone() {
+        let crew = Crew::new(4 * thread::available_parallelism().map_or(4, |n| n.get()));
+        let mut all = vec![0u32; 61];
+        for round in 1..=20_000u32 {
+            let pieces = 1 + round as usize % all.len();
+            all.fill(0);
+            crew.chunks(&mut all[..pieces], 1, |k, one| one[0] += round ^ k as u32);
+            let right = |(k, &a): (usize, &u32)| a == if k < pieces { round ^ k as u32 } else { 0 };
+            assert!(all.iter().enumerate().all(right), "job {round}: {all:?}");
         }
     }
 
