@@ -3,6 +3,8 @@
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const mix = (a, b, s) => a.map((v, k) => v + (b[k] - v) * s), CORNER = 20;
+// How far round two pieces of metal may be joined and still count as side by side (m).
+const ROUND = .15;
 
 /// Which points of a recording were one, and until when.
 export class Torn {
@@ -27,7 +29,8 @@ function closest([a, b, c], p) {
   return all.reduce((m, q) => far(q) < far(m) ? q : m);
 }
 
-/// What the tears of a recording `r` make of the drawing on the car whose metal starts at the triangle `car`. `w`: the drawing, with
+/// What the tears of a recording `r` make of the drawing on the car whose metal starts at the triangle `car`, and what is cut from the
+/// start, because it lies over two pieces of metal that nothing keeps together. `w`: the drawing, with
 /// its corners as they are packed; `next`: how many corners there are before those that this adds to `more`. Returns the triangles that
 /// are cut, each with when, which it is, and the corners of its pieces.
 export function cuts(w, r, torn, car, next, more) {
@@ -42,16 +45,30 @@ export function cuts(w, r, torn, car, next, more) {
     for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) if (tris[3 * a + j] === tris[3 * b + k]) { met = true; t = Math.min(t, torn.parted(now[3 * (car + a) + j], now[3 * (car + b) + k])) }
     return met ? t : null;
   };
-  const parted = (a, b) => {
-    if (a === b || a >= T || b >= T || !(touched[a] || touched[b])) return Infinity;
-    const key = a < b ? a * T + b : b * T + a; let t = known.get(key); if (t !== undefined) return t;
-    t = direct(a, b);
-    // Those that do not meet hold together for as long as some triangle between them holds on to both.
-    if (t === null) {
-      for (let k = 0; k < 3; k++) for (let j = w.start[tris[3 * a + k]]; j < w.start[tris[3 * a + k] + 1]; j++) { const m = w.around[j], v = direct(m, b); if (v !== null) t = Math.max(t ?? -Infinity, Math.min(v, direct(a, m))) }
-      t ??= Infinity;
+  const around = function* (a) { for (let k = 0; k < 3; k++) for (let j = w.start[tris[3 * a + k]]; j < w.start[tris[3 * a + k] + 1]; j++) yield w.around[j] };
+  // The middle of each triangle, and the pairs of them that nothing keeps together: the same for every car.
+  const mids = w.mids ??= Float32Array.from({ length: 3 * T }, (_, i) => { const t = i / 3 | 0, k = i % 3; return (points[3 * tris[3 * t] + k] + points[3 * tris[3 * t + 1] + k] + points[3 * tris[3 * t + 2] + k]) / 3 }), loose = w.loose ??= new Set();
+  const apart = (a, b) => Math.hypot(mids[3 * a] - mids[3 * b], mids[3 * a + 1] - mids[3 * b + 1], mids[3 * a + 2] - mids[3 * b + 2]);
+  // Two that do not meet hold together for as long as one of the shortest ways from triangle to triangle between them does. If that is
+  // a long way round (a sill and the floor beside it meet at its far end), nothing keeps them side by side, and they part at once.
+  const way = (a, b) => {
+    const seen = new Set([a]), most = ROUND + 1.5 * apart(a, b); let on = new Map([[a, [Infinity, 0]]]);
+    while (on.size && !seen.has(b)) {
+      const next = new Map();
+      for (const [m, [t, far]] of on) for (const n of around(m)) if (!seen.has(n)) {
+        const had = next.get(n) ?? [-Infinity, Infinity], l = far + apart(m, n); if (l > most) continue;
+        next.set(n, [Math.max(had[0], Math.min(t, touched[m] || touched[n] ? direct(m, n) : Infinity)), Math.min(had[1], l)]);
+      }
+      for (const n of next.keys()) seen.add(n);
+      on = next;
     }
-    known.set(key, t); return t;
+    return on.get(b)?.[0];
+  };
+  const parted = (a, b) => {
+    if (a === b || a >= T || b >= T) return Infinity;
+    const key = a < b ? a * T + b : b * T + a; let t = known.get(key);
+    if (t === undefined) { t = loose.has(key) ? 0 : way(a, b); if (t === undefined) { loose.add(key); t = 0 } known.set(key, t) }
+    return t;
   };
   const read = i => {
     const o = CORNER * i, t = dv.getUint16(o, true), on = [dv.getUint16(o + 2, true) / 65535, dv.getUint16(o + 4, true) / 65535], [a, b, c] = place(t);

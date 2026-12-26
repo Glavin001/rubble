@@ -733,6 +733,8 @@ once, and `tools/crash-replay/scene.js` moves it.
   between them into threads metres long.
 - **Where the metal tears the drawing is cut** (`torn.js`): a drawn triangle over the crack goes in pieces, each with
   the side it lies on, from the moment the solver parted them.
+  One that lies over two pieces of metal side by side that are joined only a long way round, like a sill and the floor
+  next to it, is cut from the start. Else what tears off elsewhere draws it out into a thread.
 - **What keeps its shape** (seats, dashboard, wheel, mirrors, handles) moves as one, with the best fit
   of all the metal round its foot.
 - **Dents are round and folds sharp**: a corner turns with the triangles round it that have turned
