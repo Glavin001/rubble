@@ -48,12 +48,13 @@ pub fn clear(
     m: &mut Model,
     within: &BTreeMap<u32, DVec3>,
     boxes: &[[u32; 8]],
+    still: &BTreeSet<u32>,
     least: f64,
 ) -> Cleared {
     let mut done = Cleared::default();
     let from: Vec<DVec3> = m.points.iter().map(|&p| p.into()).collect();
     let mut x = from.clone();
-    apart(m, within, &mut x);
+    apart(m, within, still, &mut x);
     let far = x.iter().zip(&from).map(|(a, b)| a.distance(*b));
     done.moved = far.fold(0.0, f64::max);
     scraps(m, within, &x, &mut done);
@@ -162,8 +163,9 @@ fn loose(m: &mut Model, x: &[DVec3], least: f64, done: &mut Cleared) {
 }
 
 /// Pushes sheets off each other, and off what can be neither pushed nor drawn in.
-fn apart(m: &Model, within: &BTreeMap<u32, DVec3>, x: &mut [DVec3]) {
+fn apart(m: &Model, within: &BTreeMap<u32, DVec3>, still: &BTreeSet<u32>, x: &mut [DVec3]) {
     let mut firm = vec![false; x.len()];
+    still.iter().for_each(|&i| firm[i as usize] = true);
     let (mut tris, mut thick) = (Vec::new(), Vec::new());
     for t in &m.tris {
         if t.v.iter().any(|i| within.contains_key(i)) {

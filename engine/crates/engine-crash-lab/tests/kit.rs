@@ -47,6 +47,9 @@ fn the_car_stands() {
     assert!(l.outside < 0.1 * fallen, "it falls: {l:?}, of {fallen}");
     assert!(l.gap().abs() < 1.0, "energy from nowhere: {l:?}");
     assert_eq!(s.joints.torn, [0, 0], "standing pulls it apart");
+    // Steel's yield point is where it keeps 0.2 %.
+    let bent = s.strain().into_iter().fold(0.0, f32::max);
+    assert!(bent < 2e-3, "standing bends it for good: {bent}");
     let carried: f64 = s
         .mounts
         .iter()

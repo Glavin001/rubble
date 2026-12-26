@@ -518,6 +518,11 @@ nothing tells that stretch from a real one.
   car](https://www.nws-rackbar.com/steering-rack-rebuild-kits/steering-rack-bar/steering-rack-bar-for-vw.html). The
   column's 8.7 kg ride where it is bolted. Its shaft has joints and slides together, so it is not drawn. Nor are
   the rods to the wheels, which their arms' mounts hold straight.
+- **A strut pushes with a whole plate** (`strut.rs`), as wide as [a mount that is sold for a
+  car](https://partsfinder.bilsteingroup.com/article/febi/27362), 155 mm. Held by its three studs alone, the finest mesh
+  let them punch into the tower's top as the car stood. Where panels overlap and are moved clear of each other, the plate
+  stays and the other panel moves. A test holds a standing car to 0.2 % of lasting strain, which is how a steel's yield
+  point is defined.
 - **The engine** keeps the Kit's mass and inertia and gets a skin 0.625 m deep. The Kit's box is the
   solid with that inertia, which is smaller than a real engine with its manifolds. Four-cylinder
   engines of about this size are 608 to 642 mm deep.

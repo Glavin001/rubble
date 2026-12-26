@@ -7,6 +7,7 @@ use super::holds::{fastener, Holds};
 use super::net::{key, Mesh, Seek};
 use super::parts::{material, middle, Join, Part, Parts, Shape};
 use super::sheets::sheet;
+use super::strut::Seat;
 use engine_crash::model::{Body, Member, Section, Tie, Tri, Wall, Web, SKIN};
 use engine_crash::{Material, Model};
 use engine_vehiclegen::kit::join::JoinKind;
@@ -38,6 +39,7 @@ pub struct Build<'a> {
     pub linked: BTreeSet<[u32; 2]>,
     /// The plate at the top of each tower that a strut stands under.
     pub plates: BTreeMap<usize, u32>,
+    pub seats: Vec<Seat>,
     /// What each part's hinges and brackets weigh (kg), which is some of what the part does.
     pub leaves: BTreeMap<usize, f64>,
     pub cleared: Cleared,
@@ -74,6 +76,7 @@ impl<'a> Build<'a> {
             boxes: Vec::new(),
             linked: BTreeSet::new(),
             plates: BTreeMap::new(),
+            seats: Vec::new(),
             leaves: BTreeMap::new(),
             cleared: Cleared::default(),
             off: 0.0,
@@ -84,10 +87,11 @@ impl<'a> Build<'a> {
         b.join();
         b.sheets();
         b.mounts();
+        let still = b.lay();
         b.load();
         b.wheels();
         b.weigh();
-        b.cleared = clear(&mut b.m, &b.within, &b.boxes, flaps::cell(b.cell));
+        b.cleared = clear(&mut b.m, &b.within, &b.boxes, &still, flaps::cell(b.cell));
         tidy(&mut b.m);
         cover(&mut b.m, &mut b.cleared);
         b
@@ -327,43 +331,6 @@ impl<'a> Build<'a> {
                     }
                 }
             }
-        }
-    }
-    /// Three bolts round the top of each strut: to a plate under its tower, or straight to the
-    /// sheet its tube meets there. A tower too small for cells of its own is the plate itself.
-    fn towers(&mut self) {
-        let of = self.of;
-        for (k, p) in of.parts.iter().enumerate() {
-            let at = self.top(k);
-            let (sheet, body) = if is_tower(&p.name) && p.rigid() {
-                (None, self.nearest(k, at))
-            } else if is_tower(&p.name) {
-                (Some(k), self.body(at))
-            } else if p.name.starts_with("rear_strut") {
-                let on = of.joins.iter().filter(|j| j.parts.contains(&k));
-                let on = on.map(|j| j.parts[(j.parts[0] == k) as usize]);
-                let on = on.filter(|&o| !of.parts[o].rigid());
-                let far = |o: &usize| Seek::new(&of.parts[*o].mesh).near(at).1;
-                let on = on.min_by(|a, b| far(a).total_cmp(&far(b)));
-                (on, self.nearest(k, at))
-            } else {
-                continue;
-            };
-            self.plates.insert(k, body);
-            let Some(sheet) = sheet.filter(|&s| !of.parts[s].rigid()) else {
-                continue;
-            };
-            // As far out as the panel goes.
-            let seek = Seek::new(&of.parts[sheet].mesh);
-            let mut bolts: Vec<DVec3> = Vec::new();
-            for third in 0..3 {
-                let t = (0.25 + third as f64 / 3.0) * std::f64::consts::TAU;
-                let q = seek.near(at + 0.055 * DVec3::new(t.cos(), 0.0, t.sin())).0;
-                if bolts.iter().all(|b| b.distance(q) > 0.03) {
-                    bolts.push(q);
-                }
-            }
-            bolts.iter().for_each(|&q| self.holds.fix(sheet, q, body));
         }
     }
     /// Whether two bodies are of one part, or joined already.
@@ -626,11 +593,6 @@ impl<'a> Build<'a> {
 fn area(s: &Section) -> f64 {
     let wall = |w: &Wall| (w.from[0] - w.to[0]).hypot(w.from[1] - w.to[1]) * w.thick;
     s.walls.iter().map(wall).sum()
-}
-
-/// What a strut stands under.
-pub fn is_tower(name: &str) -> bool {
-    name.starts_with("strut_tower")
 }
 
 /// What a joint takes hold of.

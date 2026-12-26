@@ -256,13 +256,6 @@ impl Build<'_> {
         };
         self.m.mounts.extend([bearing, arm, strut]);
     }
-    /// Where a strut meets its tower: the highest place it has a corner to hold by.
-    pub fn top(&self, part: usize) -> DVec3 {
-        let m = &self.of.parts[part].mesh;
-        let high = m.x.iter().map(|p| p.y).fold(f64::MIN, f64::max);
-        let near: Vec<DVec3> = m.x.iter().copied().filter(|p| p.y > high - 0.03).collect();
-        near.iter().sum::<DVec3>() / near.len() as f64
-    }
     fn named(&self, name: &str, p: DVec3) -> u32 {
         let k = self.of.parts.iter().position(|p| p.name == name);
         let k = k.unwrap_or_else(|| panic!("the car has no {name}"));

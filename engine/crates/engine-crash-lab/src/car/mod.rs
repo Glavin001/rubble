@@ -20,6 +20,7 @@ pub mod remesh;
 pub mod rod;
 pub mod scale;
 pub mod sheets;
+mod strut;
 mod tube;
 pub mod welds;
 
