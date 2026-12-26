@@ -8,6 +8,10 @@
 //! Metal that gets softer holds what energy it had but pushes less, and what it held in place
 //! moves. So steps grow slowly against how fast a wreck shakes, and it follows without a jerk.
 //! They are short again at once when something happens.
+//!
+//! **Not where metal can tear.** What a long step makes softer is also drawn further than the metal
+//! would be, and [`crate::tear`] cannot tell. The wrecks of a head-on at 70 km/h tore at 65 places
+//! after they had stopped, with steps of half a millisecond, and nowhere with even ones.
 
 use crate::sim::Sim;
 

@@ -218,7 +218,8 @@ pub fn tow(s: &mut Sim, wrecks: &[Wreck], by: f64, dt: f64) {
 /// Watches wrecks come to rest.
 pub struct Rest {
     since: f64,
-    was: Vec<DVec3>,
+    /// Where all points were, then all bodies: by themselves, for a tear makes new points.
+    was: [Vec<DVec3>; 2],
     calm: u32,
 }
 
@@ -239,13 +240,13 @@ impl Rest {
             calm: 0,
         }
     }
-    /// Where everything with weight is: points, then bodies.
-    fn places(s: &Sim) -> Vec<DVec3> {
+    /// Where everything with weight is: points, and bodies.
+    fn places(s: &Sim) -> [Vec<DVec3>; 2] {
         let bodies = s.frames.parts.iter().map(|p| {
             let f = &s.frames.all[p.frame as usize];
             f.x + f.stands * (p.firm.at - f.home)
         });
-        s.x.iter().copied().chain(bodies).collect()
+        [s.x.clone(), bodies.collect()]
     }
     /// The share of the cars' wrecks that moved since the last look at more than
     /// [`Rest::STILL`]. Nothing before it is time to look again.
@@ -255,18 +256,22 @@ impl Rest {
             return None;
         }
         let now = Self::places(s);
-        let far = |i: usize| now[i].distance(self.was[i]) > Self::STILL * took;
+        // What was not there before has just been torn off, and does not lie still.
+        let far = |k: usize, i: usize| {
+            let was = self.was[k].get(i);
+            was.is_none_or(|was| now[k][i].distance(*was) > Self::STILL * took)
+        };
         let (mut all, mut moved) = (0.0, 0.0);
         for w in cars.iter().map(|c| Wreck::of(s, m, c)) {
             let loose = w.points.iter().map(|&i| i as usize);
-            let loose = loose.filter(|&i| s.inv[i] > 0.0).map(|i| (i, s.mass[i]));
+            let loose = loose.filter(|&i| s.inv[i] > 0.0).map(|i| (0, i, s.mass[i]));
             let bodies = w.bodies.iter().map(|&b| {
                 let kg = s.frames.parts[b as usize].firm.kg;
-                (s.x.len() + b as usize, kg)
+                (1, b as usize, kg)
             });
-            for (i, kg) in loose.chain(bodies) {
+            for (k, i, kg) in loose.chain(bodies) {
                 all += kg;
-                moved += if far(i) { kg } else { 0.0 };
+                moved += if far(k, i) { kg } else { 0.0 };
             }
         }
         (self.since, self.was) = (s.time, now);
@@ -330,6 +335,39 @@ mod tests {
         assert!((w.leaving(&s) - 1.0).abs() < 1e-6);
         assert!((w.backed(&s) - from - 0.05).abs() < 1e-3);
         assert!(s.frames.all[at[2] as usize].v.z.abs() < 1e-9);
+    }
+
+    /// What a tear adds to the points is not taken for a body that moved: a block lies still while
+    /// a strip beside it is torn in two.
+    #[test]
+    fn a_tear_does_not_wake_what_lies_still() {
+        let mut m = Model::default();
+        let part = m.part("strip");
+        let steel = m.material(engine_crash::Material::mild());
+        let grid: Vec<u32> = (0..=1)
+            .flat_map(|j| (0..=8).map(move |i| [0.02 * i as f64, 1.0 + 0.02 * j as f64, 0.0]))
+            .map(|p| m.point(p))
+            .collect();
+        m.grid(&grid, 8, 1, false, 1e-3, steel, part);
+        for (i, v) in [(0, -25.0), (9, -25.0), (8, 25.0), (17, 25.0)] {
+            m.lumps.push((grid[i], 5.0));
+            m.velocity[grid[i] as usize] = [v, 0.0, 0.0];
+        }
+        m.block([0.0; 3], [0.1; 3], 100.0, 1e-3, part);
+        let car = Car {
+            points: 0..m.points.len(),
+            bodies: 0..1,
+            back: DVec3::NEG_Z,
+            ahead: 0,
+        };
+        let mut s = Sim::new(&m);
+        let (mut rest, mut looks) = (Rest::new(&s), Vec::new());
+        while s.time < 0.25 {
+            s.step(2e-6);
+            looks.extend(rest.moving(&s, &m, std::slice::from_ref(&car)));
+        }
+        assert!(!s.tears.all.is_empty(), "nothing tore");
+        assert_eq!(looks, [0.0, 0.0]);
     }
 
     /// Two panels side by side are pushed in 0.1 m and part 0.24 m, and one sees a block far behind

@@ -460,6 +460,10 @@ Steps must not get long at once. Softer metal with the same energy in it pushes 
 place springs out: the seats jerked at 8 g. Growing by a tenth every 5 ms, which is slow against how
 fast a wreck shakes, they feel 2.6 g, and with even steps 2.7 g.
 
+**It stays off since metal can tear.** What a long step makes softer is also drawn further than the metal would
+be, and nothing tells that stretch from a real one. Two wrecks from 70 km/h each (35 cm cells, 1.5 s) tore at 65
+places after they had stopped with 2,000 steps a second, and nowhere with even ones.
+
 ## The car, from the Kit
 
 `car/` in the lab makes the model. The solver knows none of what follows.
