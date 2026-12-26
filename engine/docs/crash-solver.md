@@ -230,6 +230,11 @@ every step. That finds a hole long before anything is through it. Three were fou
   already be so: nothing was pushed, nothing had changed, and the pair was taken as stopped. Now
   the step is split.
 
+When a step is split only what must turn anew, and what is pushed from then on, is looked at again
+(`Watches::go_on`): any stretch of a straight way that was seen to be clear is clear. A pair found
+too late to be pushed counts as not yet clear. The first version forgot that, and one fender went
+through another at 200 km/h (`what_was_found_too_late_is_found_again`).
+
 What a pair can hold is limited by its metal (`hold.rs`). A sheet struck flat springs until its
 Hugoniot elastic limit, σ(1−ν)/(1−2ν), and each m³ holds half that squared over its hemmed-in
 stiffness; what is beyond has flattened it and is heat, on a line of its own in the ledger. Steel

@@ -384,7 +384,7 @@ impl Sim {
         self.went.clear();
         // Everything goes a straight way for as long as that crosses nothing: the whole step,
         // unless something turns so fast that its real way, a curve, is another. How far off a
-        // straight way is falls as the square of how long it is.
+        // straight way is falls as the square of how long it is. All else goes on along its own.
         let (mut left, mut go, mut tries) = (dt, dt, 0);
         while left > 0.0 {
             let mut movers = Movers {
@@ -395,9 +395,11 @@ impl Sim {
             let clock = &mut self.clock;
             let safe = self
                 .contact
-                .stop(&self.x, &mut movers, go, clock, &self.crew);
+                .stop(&self.x, &mut movers, [go, left], clock, &self.crew);
             if safe < 1.0 {
                 go *= 0.9 * safe.sqrt();
+                let who = self.contact.caught(&self.frames);
+                self.frames.shorten(&who, &self.x, &mut self.v, go);
             } else {
                 left -= go;
                 if left > 0.0 && self.went.is_empty() {
@@ -418,10 +420,11 @@ impl Sim {
                 self.frames.moved(go, &self.crew);
                 self.contact.moved();
                 go = left;
-                self.clock.lap(Stage::Move);
                 if left > 0.0 {
                     self.bends.push(self.x.clone());
+                    self.frames.resume(&self.x, &mut self.v, go, &self.crew);
                 }
+                self.clock.lap(Stage::Move);
             }
             if left > 0.0 {
                 tries += 1;
@@ -431,7 +434,6 @@ impl Sim {
                     self.steps,
                     self.time * 1e3
                 );
-                self.frames.resume(&self.x, &mut self.v, go, &self.crew);
             }
         }
         self.frames.finish(&mut self.v, &self.crew);

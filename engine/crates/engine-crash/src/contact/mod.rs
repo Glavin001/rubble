@@ -33,7 +33,7 @@ mod ways;
 
 use crate::clock::{Clock, Stage};
 use crate::crew::{Crew, Split};
-use crate::frame::Frames;
+use crate::frame::{Frames, FREE};
 use crate::grip::Grip;
 use crate::model::Model;
 use crate::movers::Movers;
@@ -79,8 +79,14 @@ pub struct Contact {
     pushed: Vec<u32>,
     /// Pairs that this may make meet: their blocks, names and gauges.
     threats: Vec<(u32, Name, f64)>,
-    /// Pairs that would meet and that no push can stop: when, and their two patches.
-    stuck: Vec<(f64, u32, u32)>,
+    /// Pairs that would meet and that no push can stop.
+    stuck: Vec<Stuck>,
+    /// What this step was looked for already, and the free points and frames whose way since is
+    /// known to be clear for a part of it only.
+    looked: bool,
+    /// How often to look again within one try.
+    rounds: u32,
+    behind: Vec<u32>,
     /// Stops of the earlier parts of a split step.
     done: Vec<Stop>,
     /// All of a step's stops, by their blocks.
@@ -94,8 +100,17 @@ pub struct Contact {
 #[derive(Clone, Debug, Default)]
 struct Finds {
     stops: Vec<Stop>,
-    stuck: Vec<(f64, u32, u32)>,
+    stuck: Vec<Stuck>,
     first: f64,
+}
+
+/// A pair that no push can stop: when it meets, as a share of the way ahead, its two patches and
+/// its points.
+#[derive(Clone, Copy, Debug)]
+struct Stuck {
+    at: f64,
+    patches: (u32, u32),
+    points: [u32; 4],
 }
 
 /// A speed that does not matter (m/s).
@@ -137,6 +152,9 @@ impl Contact {
             holds: Hold::all(m),
             stops: Vec::new(),
             stuck: Vec::new(),
+            looked: false,
+            rounds: ROUNDS,
+            behind: Vec::new(),
             done: Vec::new(),
             order: Vec::new(),
             solver: Solver::default(),
@@ -174,13 +192,24 @@ impl Contact {
         (cells, pairs, self.springs.len())
     }
 
-    /// Change velocities so that moving the points at `x` by them for `dt` crosses nothing.
-    /// Returns how much of the step is safe: 1, or less if it must be split there.
+    /// The frames in pairs that no push could stop.
+    pub fn caught(&self, frames: &Frames) -> Vec<u32> {
+        let points = self.stuck.iter().flat_map(|s| s.points);
+        let on = points.map(|i| frames.on[i as usize]);
+        let mut all: Vec<u32> = on.filter(|&f| f != FREE).collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
+
+    /// Change velocities so that moving the points at `x` by them for `dt` crosses nothing, where
+    /// so much of the step is `left`. Returns how much of that is safe: 1, or less if the way must
+    /// be shorter.
     pub fn stop(
         &mut self,
         x: &[DVec3],
         m: &mut Movers,
-        dt: f64,
+        [dt, left]: [f64; 2],
         clock: &mut Clock,
         crew: &Crew,
     ) -> f64 {
@@ -189,25 +218,32 @@ impl Contact {
         self.stuck.clear();
         let blocks = self.watches.blocks.len();
         self.finds.resize_with(blocks, Finds::default);
-        for round in 0..=ROUNDS {
+        for round in 0..=self.rounds {
             let finds = Split::new(&mut self.finds);
             let still = &*m;
             // Each block has a desk of its own.
             let say = |k: usize, b: &Block| look(&b.close, x, still, dt, unsafe { finds.at(k) });
             let floor = FLOOR as f32;
-            if round == 0 {
+            if round == 0 && !self.looked {
                 self.watches.look(x, still.v, dt, floor, crew, say);
+                self.looked = true;
+            } else if round == 0 {
+                // All else goes on along a way that was seen to be clear to its end.
+                let who = &self.behind;
+                self.watches.go_on(who, x, still, dt, floor, crew, say);
             } else {
                 // What moves as it did in the last round is not asked again.
                 let who = &mut self.pushed;
                 who.sort_unstable();
                 who.dedup();
                 self.watches.again(who, x, still, dt, floor, crew, say);
+                self.behind.extend_from_slice(who);
             }
             let known = self.stops.len();
             let w = &self.watches;
-            self.stuck.retain(|s| !w.is_anew(s.1) && !w.is_anew(s.2));
-            let mut first = self.stuck.iter().fold(1.0f64, |t, s| t.min(s.0));
+            let anew = |s: &Stuck| w.is_anew(s.patches.0) || w.is_anew(s.patches.1);
+            self.stuck.retain(|s| !anew(s));
+            let mut first = self.stuck.iter().fold(1.0f64, |t, s| t.min(s.at));
             for (k, f) in self.finds.iter_mut().enumerate() {
                 first = first.min(f.first);
                 for s in &mut f.stops {
@@ -221,11 +257,15 @@ impl Contact {
             if self.stops.len() == known && first == 1.0 {
                 self.tally.rounds += round as u64;
                 self.tally.most_rounds = self.tally.most_rounds.max(round);
+                self.fall_behind(dt < left, m.frames);
                 return 1.0;
             }
             // Nothing left to push, or too much.
-            if round == ROUNDS || self.stops.len() == known {
+            if round == self.rounds || self.stops.len() == known {
                 self.tally.splits += 1;
+                self.fall_behind(dt < left, m.frames);
+                let unmet = self.stops[known..].iter().flat_map(|s| s.grip.v);
+                self.behind.extend(unmet.map(|i| m.frames.owner(i)));
                 return first;
             }
             self.settle_on(x, m, dt, known, crew);
@@ -233,6 +273,17 @@ impl Contact {
             clock.lap(Stage::Stop);
         }
         unreachable!()
+    }
+
+    /// All was looked at for as far as it goes now. If that is but `part` of what is left of the
+    /// step, whatever has changed its way since a longer look is seen no further; and what no push
+    /// could stop will go another.
+    fn fall_behind(&mut self, part: bool, frames: &Frames) {
+        if !part {
+            self.behind.clear();
+        }
+        let caught = self.stuck.iter().flat_map(|s| s.points);
+        self.behind.extend(caught.map(|i| frames.owner(i)));
     }
 
     /// Find the pushes and the rubbing of all stops, those from number `known` on new, and of all
@@ -307,7 +358,11 @@ fn look(all: &[Close], x: &[DVec3], m: &Movers, dt: f64, to: &mut Finds) {
         to.first = to.first.min(t);
         match stop {
             Some(s) => to.stops.push(s),
-            None => to.stuck.push((t, who.0, who.1)),
+            None => to.stuck.push(Stuck {
+                at: t,
+                patches: who,
+                points: name.0,
+            }),
         }
     }
 }
@@ -369,6 +424,42 @@ mod tests {
     use crate::material::Material;
     use crate::model::Tri;
     use shape::Kind;
+
+    /// A try that ends before what it found last could be pushed leaves that in the way: the
+    /// shorter try that follows looks at it again, for all that it went on as before.
+    #[test]
+    fn what_was_found_too_late_is_found_again() {
+        let mut m = Model::default();
+        let material = m.material(Material::steel("mild", 200e6, 350e6));
+        for x in [0.0, 4e-3] {
+            let v = [[x, 0.0, 0.0], [x, 0.1, 0.0], [x, 0.0, 0.1]].map(|p| m.point(p));
+            m.tris.push(Tri {
+                v,
+                thick: 1e-3,
+                material,
+                part: 0,
+            });
+        }
+        let x: Vec<DVec3> = m.points.iter().map(|&p| p.into()).collect();
+        let mut frames = Frames::new(&m, &[1.0; 6], &[]);
+        let (mut contact, dt) = (Contact::new(&m, &frames), 1e-4);
+        let (mut clock, alone) = (Clock::default(), Crew::default());
+        let mut v = vec![DVec3::ZERO; 6];
+        v[..3].fill(DVec3::X * 80.0);
+        let mut movers = Movers {
+            v: &mut v,
+            inv: &[1.0; 6],
+            frames: &mut frames,
+        };
+        contact.rounds = 0;
+        let safe = contact.stop(&x, &mut movers, [dt, dt], &mut clock, &alone);
+        assert!(safe < 0.5, "they were not seen to meet: {safe}");
+        contact.rounds = ROUNDS;
+        let safe = contact.stop(&x, &mut movers, [0.8 * dt, dt], &mut clock, &alone);
+        assert_eq!(safe, 1.0);
+        let gap = 4e-3 + (v[3].x - v[0].x) * 0.8 * dt;
+        assert!(gap > 0.0, "one goes through the other, {gap} m deep");
+    }
 
     /// A pair that owes energy may sink to half the gap kept, and no further: from there on it is
     /// asked to open. Were it not, its dips would add up until no step were short enough.

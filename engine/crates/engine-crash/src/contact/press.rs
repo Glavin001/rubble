@@ -582,6 +582,7 @@ impl Contact {
         clock: &mut Clock,
         crew: &Crew,
     ) {
+        self.looked = false;
         self.watches.rouse(x);
         let blocks = self.watches.blocks.len();
         self.springs.shelves.resize_with(blocks, Shelf::default);

@@ -40,6 +40,8 @@ pub struct Frame {
     free: Tumble,
     /// How it will have turned in so long (s), while nothing pushes it.
     next: (DQuat, f64),
+    /// For how long yet the way its points go leads to where it will have carried them (s).
+    aim: f64,
     /// Its velocity and spin a step ago.
     pub was: (DVec3, DVec3),
     whirled: DVec3,
@@ -505,14 +507,24 @@ impl Frames {
             f.ahead(dt);
             f.turn = f.next.0;
             f.next.1 = 0.0;
+            f.aim -= dt;
         };
         crew.chunks(&mut self.all, PIECE, |_, some| {
             some.iter_mut().for_each(one)
         });
     }
 
-    /// Go on with `left` of a step after moving for part of it: each point again goes the even
-    /// way to where its frame will have carried it.
+    /// Take a shorter way of `dt` before the next look: the points of these frames alone, for all
+    /// others go on along theirs.
+    pub fn shorten(&mut self, who: &[u32], x: &[DVec3], v: &mut [DVec3], dt: f64) {
+        let v = Split::new(v);
+        for &f in who {
+            self.all[f as usize].lead(x, &self.home, &v, dt);
+        }
+    }
+
+    /// Go on with `left` of a step after moving for part of it: the points of a frame whose even
+    /// way ends before that go another, to where it will have carried them.
     pub fn resume(&mut self, x: &[DVec3], v: &mut [DVec3], left: f64, crew: &Crew) {
         if self.first.is_empty() {
             self.first.clone_from(&self.arm);
@@ -527,7 +539,9 @@ impl Frames {
                 let i = i as usize;
                 unsafe { *arm.at(i) = f.stands * (home[i] - f.home) };
             }
-            f.lead(x, home, &v, left);
+            if f.aim < left {
+                f.lead(x, home, &v, left);
+            }
         };
         crew.chunks(&mut self.all, PIECE, |k, some| {
             let all = (k * PIECE..).zip(some);
@@ -604,6 +618,7 @@ impl Frame {
             inverse: DMat3::ZERO,
             free: Tumble::default(),
             next: (DQuat::IDENTITY, 0.0),
+            aim: 0.0,
             was: (v, spin),
             whirled: DVec3::ZERO,
             force: DVec3::ZERO,
@@ -684,6 +699,7 @@ impl Frame {
     /// Give each of its points, now at `x`, the even motion that ends in `dt` just where it will
     /// have carried it if nothing pushes it any more.
     pub(crate) fn lead(&mut self, x: &[DVec3], home: &[DVec3], v: &Split<DVec3>, dt: f64) {
+        self.aim = dt;
         let (to, ahead) = (self.x + self.v * dt, self.ahead(dt));
         for &i in &self.points {
             let i = i as usize;

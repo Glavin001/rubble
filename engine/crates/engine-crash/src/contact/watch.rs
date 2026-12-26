@@ -67,7 +67,7 @@ pub struct Watches {
     moves: u32,
     /// After how many moves the points were as `lies` has them.
     lain: Option<u32>,
-    full: bool,
+    look: Look,
     desks: Vec<[Vec<u32>; 2]>,
 }
 
@@ -141,7 +141,7 @@ impl Watches {
             parted: &self.parted,
             anew: &self.anew,
             moves: self.moves,
-            full: self.full,
+            look: self.look,
             floor,
         }
     }
@@ -197,7 +197,27 @@ impl Watches {
         self.lay(x, crew);
         let all = self.anew[..self.used].iter();
         all.for_each(|a| a.store(true, Relaxed));
-        self.go(v, dt, true, crew);
+        self.go(v, dt, Look::All, crew);
+        self.search(x, floor, crew, ahead, say);
+        self.far.clear();
+    }
+
+    /// The same for the pairs of these free points and frames, in a part of a step: all others go
+    /// on along ways that were looked at to their ends.
+    #[allow(clippy::too_many_arguments)]
+    pub fn go_on(
+        &mut self,
+        who: &[u32],
+        x: &[DVec3],
+        m: &Movers,
+        dt: f64,
+        floor: f32,
+        crew: &Crew,
+        say: impl Fn(usize, &Block) + Sync,
+    ) {
+        self.lay(x, crew);
+        self.mark(who, m, crew);
+        self.go(m.v, dt, Look::Rest, crew);
         self.search(x, floor, crew, ahead, say);
         self.far.clear();
     }
@@ -215,6 +235,13 @@ impl Watches {
         crew: &Crew,
         say: impl Fn(usize, &Block) + Sync,
     ) {
+        self.mark(who, m, crew);
+        self.go(m.v, dt, Look::Anew, crew);
+        self.search(x, floor, crew, ahead, say);
+    }
+
+    /// The patches of these free points and frames go another way, and no others.
+    fn mark(&mut self, who: &[u32], m: &Movers, crew: &Crew) {
         let all = self.anew[..self.used].iter();
         all.for_each(|a| a.store(false, Relaxed));
         let (anew, uses) = (&self.anew, &self.uses);
@@ -229,13 +256,10 @@ impl Watches {
                 all.for_each(|&p| anew[p as usize].store(true, Relaxed));
             }
         });
-        self.go(m.v, dt, false, crew);
-        self.search(x, floor, crew, ahead, say);
     }
 
-    /// The points go by `v`·`dt`, `all` or those of the patches that do it anew. Draws new boxes
-    /// for the patches that would leave theirs.
-    fn go(&mut self, v: &[DVec3], dt: f64, all: bool, crew: &Crew) {
+    /// The points go by `v`·`dt`. Draws new boxes for the patches that would leave theirs.
+    fn go(&mut self, v: &[DVec3], dt: f64, look: Look, crew: &Crew) {
         let n = self.used;
         let (lies, boxes) = (Split::new(&mut self.lies), Split::new(&mut self.boxes));
         let (goes, next) = (
@@ -272,7 +296,7 @@ impl Watches {
                 some,
                 v,
                 dt as f32,
-                all,
+                look,
                 thick,
                 own.start as u32,
                 fresh,
@@ -285,7 +309,7 @@ impl Watches {
             self.fresh.extend_from_slice(fresh);
             self.wild.extend_from_slice(wild);
         }
-        self.full = all;
+        self.look = look;
     }
 
     fn search(
@@ -329,6 +353,16 @@ impl Watches {
     }
 }
 
+/// What a search is for: all there is, as a step begins; those that go another way after a push;
+/// or, when part of a step is over, those whose way was not seen to be clear any further.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Look {
+    #[default]
+    All,
+    Anew,
+    Rest,
+}
+
 /// Some patches, and what is kept of each.
 pub struct Flock<'a> {
     ids: &'a [[u32; L]],
@@ -344,14 +378,13 @@ pub struct Flock<'a> {
 }
 
 wide!(
-    /// These patches go by `v`·`dt`, `all` or those that do it anew. Those that would leave their
-    /// boxes get new ones and are added to `fresh`, and those that go too much further than when
-    /// last asked to `wild`.
+    /// These patches go by `v`·`dt`. Those that would leave their boxes get new ones and are added
+    /// to `fresh`, and those that go too much further than when last asked to `wild`.
     fn set_out = set_out_all(
         s: Flock,
         v: &[DVec3],
         dt: f32,
-        all: bool,
+        look: Look,
         thick: f64,
         first: u32,
         fresh: &mut Vec<u32>,
@@ -364,17 +397,18 @@ fn set_out_all<W: Wide>(
     s: Flock,
     v: &[DVec3],
     dt: f32,
-    all: bool,
+    look: Look,
     thick: f64,
     first: u32,
     fresh: &mut Vec<u32>,
     wild: &mut Vec<u32>,
 ) {
     for (k, ids) in s.ids.iter().enumerate() {
-        if s.asleep[k] || !all && !s.anew[k].load(Relaxed) {
+        let anew = s.anew[k].load(Relaxed);
+        if s.asleep[k] || look == Look::Anew && !anew {
             continue;
         }
-        let Some(by) = go::<W>(ids, v, dt, !all, &mut s.lies[k]) else {
+        let Some(by) = go::<W>(ids, v, dt, look == Look::Anew, &mut s.lies[k]) else {
             s.anew[k].store(false, Relaxed);
             continue;
         };
@@ -384,9 +418,14 @@ fn set_out_all<W: Wide>(
         s.next[k] = to;
         let d = [0, 1, 2].map(|c| to[c] - was[c]);
         let more = super::ways::length(d) + (to[3] - was[3]).max(0.0);
-        if all || more > STRAY {
+        let ask = match look {
+            Look::All => true,
+            Look::Anew => more > STRAY,
+            Look::Rest => anew,
+        };
+        if ask {
             s.asked[k] = to;
-            if !all {
+            if look != Look::All {
                 wild.push(first + k as u32);
             }
         }

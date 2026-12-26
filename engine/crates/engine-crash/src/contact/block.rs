@@ -12,6 +12,7 @@ use super::patch::Patches;
 use super::press::Name;
 use super::see::{see, Ask, Seen, Sight};
 use super::wait::Waits;
+use super::watch::Look;
 use super::ways::Ways;
 use crate::simd::{Wide, F8, L};
 use crate::wide;
@@ -60,8 +61,8 @@ pub struct World<'a> {
     /// Which patches now go another way than when last asked.
     pub anew: &'a [AtomicBool],
     pub moves: u32,
-    /// Ask all, or those who said that they soon might be due.
-    pub full: bool,
+    /// Whether to ask all, or those who said that they soon might be due.
+    pub look: Look,
     /// How near things may come, as a share of touching.
     pub floor: f32,
 }
@@ -361,13 +362,14 @@ fn here_all<W: Wide>(b: &mut Block, w: &World) {
 
 #[inline(always)]
 fn ahead_all<W: Wide>(b: &mut Block, w: &World) {
+    let all = w.look == Look::All;
     // Part of a step may have gone by since any were looked at.
-    if w.full {
+    if w.look != Look::Anew {
         b.forget(w);
     }
     b.meet::<W>(w);
     let mut due = std::mem::take(&mut b.due);
-    if w.full {
+    if all {
         b.lists.scan::<W>(w.ways, &mut due);
     } else {
         b.wild(w.wild);
@@ -380,7 +382,7 @@ fn ahead_all<W: Wide>(b: &mut Block, w: &World) {
     for &k in &due {
         b.list::<W>(k, w);
     }
-    if w.full {
+    if all {
         b.waits.scan::<W>(w.ways, &mut due);
     } else {
         for &k in &b.near {
