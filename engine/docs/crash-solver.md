@@ -148,7 +148,7 @@ by itself was written and measured first by making every weld up to ten times as
 stop and peak at the wall stayed within the scatter between two runs, so it was not kept.
 
 **Mounts** (`mount.rs`). Rubber, bushings, hinges, latches, springs: six ways to shift and turn,
-each free, springy or firm, with a damper, a load at which it yields and the work it takes to break.
+each free, springy or firm, with a damper, rubber's loss, dry friction, a load at which it yields and the work it takes to break.
 Loaded several ways at once it yields when Σ (load/most)² reaches 1, and then gives as metal flows,
 in each way by load/most²: a hinge bent open does not come out of its door for that. (It used to
 lose the same share of every load, which made a block that slid sideways soft from the front too.)
@@ -289,6 +289,23 @@ missing, so some bounced and spun for as long as anyone looked:
 Four seconds after a head-on crash at 100 km/h the frames had 45 to 160 J, and now they have 7 to 24 J,
 nearly all of it in one loose bracket that spins on the ground. The crash itself stayed the same within the
 scatter of eight runs.
+
+**Wrecks stop rocking** (`lag.rs`). A wreck rocks on its struts and tyres two or three times a second, and
+ours went on for five seconds. Two losses were missing:
+
+- *Rubber* loses about the same share of what it holds in every swing, however fast that is
+  ([farm tyres](https://lirias.kuleuven.be/bitstream/123456789/184517/1/08PP024.pdf),
+  [an aircraft's tyre](https://ntrs.nasa.gov/api/citations/19800018802/downloads/19800018802.pdf)). It had a
+  damper that suited a hopping wheel, 12 swings a second, and took a fifth as much from a rocking car.
+  Now four springs with dampers behind them stand beside its spring (`Mount::loss`), and the loss is
+  within 12 % of what is asked for from half a swing a second to a hundred. Held still they carry nothing.
+- *A strut sticks* in its seal and its guides (`Mount::rubs`): 2.8 N for every 100 N on the wheel, as
+  [measured on a MacPherson strut](https://www.researchgate.net/publication/365679473_Friction_of_a_MacPherson_suspension_system_at_various_load_cases),
+  which quotes 75 to 350 N a wheel from others. Ours is about 110 N.
+
+Both agree with the textbook's weight on a spring within 5 %, and their books are right to rounding
+(`tests/losses.rs`). At 100 km/h head-on and at 56 km/h into a wall no car as a whole moves faster than
+7 mm/s from 2.5 s on, where that took 4 s and 5 s; how it crumples stayed the same within the scatter.
 
 **Several cores** (`crew.rs`, `gather.rs`). Work is cut into the same pieces however many cores there
 are, and each point adds up its pushes in the same order. So one, two or four cores end a crash

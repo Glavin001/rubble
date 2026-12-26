@@ -34,7 +34,6 @@ const WIDE: f64 = 0.03;
 /// An engine mount's stiffness each way (N/m): with four or five of them the engine bounces at
 /// about 10 Hz, as they are chosen to.
 const ENGINE: f64 = 200e3;
-const ENGINE_PITCH: f64 = 10.0;
 /// The share of its load that rubber answers with against its motion: its loss factor, 0.02 to 0.1
 /// for a mount made to damp little and 0.15 to 0.4 for one made to damp.
 const RUBBER_LOSS: f64 = 0.1;
@@ -45,6 +44,9 @@ const ENGINE_TOUGH: f64 = 300.0;
 /// Ride: how fast a corner bounces on its spring (Hz), and its share of critical damping.
 const BOUNCE: f64 = 1.3;
 const DAMPED: f64 = 0.3;
+/// The share of a wheel's load that its strut sticks with, in its seal and its guides: 2.8 N to 100 N
+/// was measured on a car, and 75 to 350 N a wheel are given elsewhere.
+const STICKS: f64 = 0.028;
 /// How far a wheel goes up and down before its strut is at its end (m): as passenger cars do.
 const TRAVEL: f64 = 0.1;
 /// What an arm or a strut carries before it bends (N), and the work of tearing it off (J).
@@ -62,14 +64,10 @@ impl Build<'_> {
             for &at in &j.points {
                 let ends = [self.end(a, at), self.end(b, at)];
                 let mount = match j.kind {
-                    _ if engine => {
-                        let lag = RUBBER_LOSS / (std::f64::consts::TAU * ENGINE_PITCH);
-                        let c = ENGINE * lag;
-                        Mount {
-                            drag: [c, c, c, 0.0, 0.0, 0.0],
-                            ..Mount::rubber(ends, at.to_array(), ENGINE, ENGINE_MOST, ENGINE_TOUGH)
-                        }
-                    }
+                    _ if engine => Mount {
+                        loss: RUBBER_LOSS,
+                        ..Mount::rubber(ends, at.to_array(), ENGINE, ENGINE_MOST, ENGINE_TOUGH)
+                    },
                     JoinKind::Bolt => {
                         let most = fastener(j.kind, at, DVec3::Y, p, q).shear;
                         Mount::rubber(ends, at.to_array(), F, most, most * DRAWN)
@@ -230,6 +228,7 @@ impl Build<'_> {
         let strut = Mount {
             stiff: [F, rate, F, 0.0, 0.0, 0.0],
             drag: [0.0, 2.0 * DAMPED * (rate * load).sqrt(), 0.0, 0.0, 0.0, 0.0],
+            rubs: [0.0, STICKS * load * G, 0.0, 0.0, 0.0, 0.0],
             most: [ARM, ARM, ARM, F, F, F],
             travel: [F, TRAVEL, F, F, F, F],
             // The body stands lower than where its spring is slack.

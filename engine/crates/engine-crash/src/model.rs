@@ -201,6 +201,13 @@ pub struct Mount {
     pub stiff: [f64; 6],
     /// Resistance to moving at all: a damper (N s/m, N m s/rad).
     pub drag: [f64; 6],
+    /// Rubber's loss factor: the share of its spring's load that it answers with against its motion,
+    /// however fast that is.
+    #[serde(default)]
+    pub loss: f64,
+    /// The load that its seals and guides stick with (N, N m).
+    #[serde(default)]
+    pub rubs: [f64; 6],
     /// The load at which it yields (N, N m).
     pub most: [f64; 6],
     /// The work of yielding before it breaks (J).
@@ -239,6 +246,8 @@ impl Mount {
             axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
             stiff: [stiff, stiff, stiff, 0.0, 0.0, 0.0],
             drag: [0.0; 6],
+            loss: 0.0,
+            rubs: [0.0; 6],
             most: [most, most, most, Self::FIRM, Self::FIRM, Self::FIRM],
             tough,
             slack: [0.0; 6],

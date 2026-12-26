@@ -32,10 +32,8 @@ const STIFF: f64 = 237e3;
 /// The rim, beside the height of its axle, and the room that the squashed tread takes on it (m).
 const RIM: f64 = 0.6;
 const FLAT: f64 = 0.02;
-/// The share of its load that it answers with against its motion, and how fast a wheel hops on it
-/// (rad/s): rubber's loss factor, about.
+/// The share of its load that it answers with against its motion: rubber's loss factor, about.
 const LOSS: f64 = 0.15;
-const HOP: f64 = 75.0;
 
 /// Gives body `wheel` a tyre round `at`, on the ground below. Its axle is level and points along
 /// `axle`.
@@ -72,10 +70,10 @@ pub fn tyre(m: &mut Model, wheel: u32, at: DVec3, axle: DVec3, t: &Tyre, part: u
             m.lumps.push((q, t.kg / (2 * N) as f64));
             let to = [axle, out, axle.cross(out)];
             let off = to.map(|a| -up * a.y);
-            let (f, drag) = (Mount::FIRM, stiff * LOSS / HOP);
+            let f = Mount::FIRM;
             m.mounts.push(Mount {
                 axes: [axle.into(), out.into()],
-                drag: [drag, drag, drag, 0.0, 0.0, 0.0],
+                loss: LOSS,
                 slack: [off[0], off[1], off[2], 0.0, 0.0, 0.0],
                 travel: [f, r - rim - FLAT, f, f, f, f],
                 ..Mount::rubber(

@@ -21,6 +21,7 @@ pub mod frame;
 mod gather;
 mod grip;
 pub mod joint;
+mod lag;
 pub mod ledger;
 pub mod material;
 pub mod model;

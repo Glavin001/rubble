@@ -10,6 +10,7 @@
 use crate::between::{Push, Pushes};
 use crate::crew::Crew;
 use crate::frame::{Frame, Frames};
+use crate::lag::Lag;
 use crate::model::{Air, Anchor, Model, Mount};
 use crate::room::{self, Want};
 use crate::sheet::Tally;
@@ -40,6 +41,8 @@ pub struct Held {
     pose: Six,
     push: Six,
     drag: Six,
+    /// What else it loses.
+    lag: Lag,
     turn: DQuat,
     /// The work of yielding so far (J).
     pub worked: f64,
@@ -131,6 +134,7 @@ pub fn all(m: &Model, frames: &Frames) -> Vec<Held> {
             pose: [0.0; 6],
             push: [0.0; 6],
             drag: [0.0; 6],
+            lag: Lag::default(),
             turn: DQuat::IDENTITY,
             worked: 0.0,
             broken: false,
@@ -145,7 +149,8 @@ pub fn fit(all: &mut [Held], frames: &Frames, members: &[bool], mass: &[f64], dt
     let want: Vec<[Want; 6]> = (all.iter())
         .map(|h| {
             std::array::from_fn(|k| Want {
-                stiff: h.what.stiff[k].max(h.what.drag[k] / dt),
+                stiff: (h.what.stiff[k] * h.stiffer(k) + Lag::seals(&h.what, k))
+                    .max(h.what.drag[k] / dt),
                 stop: h.what.travel[k] < Mount::FIRM,
             })
         })
@@ -159,14 +164,16 @@ pub fn fit(all: &mut [Held], frames: &Frames, members: &[bool], mass: &[f64], dt
                 h.least = air.least(0.5 * most);
                 most -= air.pushes(-air.deep, h.least).2.min(0.5 * most);
             }
-            let new = h.what.stiff[k].min(most);
+            let seal = Lag::seals(&h.what, k).min(0.5 * most);
+            let new = h.what.stiff[k].min((most - seal) / h.stiffer(k));
             h.damper[k] = h.what.drag[k].min(most * dt);
             let stop = if h.what.travel[k] < Mount::FIRM {
-                most - new
+                most - seal - new * h.stiffer(k)
             } else {
                 0.0
             };
             h.firm(k, new, stop);
+            h.lag.firm(&h.what, k, h.rubbery(k, new), seal);
         }
         h.lever = h.lever(frames, mass, dt);
     }
@@ -270,6 +277,21 @@ impl Held {
     pub(crate) fn axes(&self) -> DMat3 {
         self.axes
     }
+    /// How stiff the rubber is one way: what is firm has none.
+    fn rubbery(&self, k: usize, stiff: f64) -> f64 {
+        if self.what.stiff[k] < Mount::FIRM {
+            stiff
+        } else {
+            0.0
+        }
+    }
+    fn stiffer(&self, k: usize) -> f64 {
+        if self.what.stiff[k] < Mount::FIRM {
+            Lag::stiffer(&self.what)
+        } else {
+            1.0
+        }
+    }
     /// Make it as stiff as this one way, and its stop. What it holds stays.
     fn firm(&mut self, k: usize, stiff: f64, stop: f64) {
         if self.stiff[k] > 0.0 && stiff > 0.0 {
@@ -308,7 +330,7 @@ impl Held {
                 DVec3::new(along(0), along(1), along(2))
             }
         };
-        let firm = |k: usize| self.stiff[k] + self.stop[k] + self.damper[k] / dt;
+        let firm = |k: usize| self.stiff[k] + self.stop[k] + self.lag.more(k) + self.damper[k] / dt;
         let mut l = Lever {
             mid,
             light,
@@ -334,6 +356,11 @@ impl Held {
             self.damper[k] *= by;
             self.firm(k, self.stiff[k] * by, self.stop[k] * by);
         }
+        for k in 0..6 {
+            let seal = self.lag.sealed(k) * if k < 3 { by } else { 1.0 };
+            self.lag
+                .firm(&self.what, k, self.rubbery(k, self.stiff[k]), seal);
+        }
         (self.lever.seen, self.lever.left) = (l.gives(arm), left);
     }
     /// What it carries: along and about its axes (N, N m).
@@ -348,18 +375,20 @@ impl Held {
     /// The energy it holds (J).
     pub fn holds(&self) -> f64 {
         let air = (self.what.air).map_or(0.0, |a| a.pushes(self.pose[0], self.least).1);
-        air + (0..6)
-            .map(|k| {
-                let past = self.past(k, self.pose[k]);
-                let held = self.push[k] - self.stop[k] * past;
-                let spring = if self.stiff[k] > 0.0 {
-                    0.5 * held * held / self.stiff[k]
-                } else {
-                    0.0
-                };
-                spring + 0.5 * self.stop[k] * past * past
-            })
-            .sum::<f64>()
+        let lag = self.lag.holds();
+        air + lag
+            + (0..6)
+                .map(|k| {
+                    let past = self.past(k, self.pose[k]);
+                    let held = self.push[k] - self.stop[k] * past;
+                    let spring = if self.stiff[k] > 0.0 {
+                        0.5 * held * held / self.stiff[k]
+                    } else {
+                        0.0
+                    };
+                    spring + 0.5 * self.stop[k] * past * past
+                })
+                .sum::<f64>()
     }
     /// How far it has shifted and turned.
     pub fn pose(&self) -> [f64; 6] {
@@ -431,6 +460,8 @@ impl Held {
         let was = std::mem::replace(&mut self.push, push);
         let moved = [0, 1, 2, 3, 4, 5].map(|k| pose[k] - self.pose[k]);
         self.pose = pose;
+        let (lags, heat) = self.lag.go(&self.what, &moved, dt);
+        tally.damped += heat;
         let holds = self.holds();
         if self.worked > self.what.tough {
             // What it still held goes as the crack of its breaking.
@@ -446,7 +477,7 @@ impl Held {
             let drag = (push[k] - was[k]) * damping + self.damper[k] * moved / dt;
             tally.damped += 0.5 * (drag + self.drag[k]) * moved;
             self.drag[k] = drag;
-            all[k] = push[k] + drag;
+            all[k] = push[k] + lags[k] + drag;
         }
         // Where something else yields, its air does not.
         all[0] -= self
