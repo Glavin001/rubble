@@ -13,9 +13,9 @@
 //!   0.5 % for sheets from ten to three hundred times as wide as the spot.
 //!
 //! Turned about the sheet's normal a spot holds about twice that; it is taken to hold as little.
-//! Where there are three corners or more this is nothing beside what those hold.
+//! Where a thing has three corners or more this is nothing beside what those hold.
 
-use crate::frame::{groups, spread, Frames, FREE};
+use crate::frame::{spread, Frames, FREE};
 use crate::model::{Anchor, Model, SKIN};
 use crate::mount::Held;
 use crate::sheet::Tally;
@@ -41,6 +41,7 @@ struct Fan {
 #[derive(Clone, Debug)]
 struct Pivot {
     point: u32,
+    fan: u32,
     body: u32,
     /// Where its ring was from it, and how its frame stood, a step ago.
     ring: Vec<DVec3>,
@@ -54,7 +55,9 @@ struct Pivot {
 
 #[derive(Clone, Debug, Default)]
 pub struct Pivots {
-    fans: BTreeMap<u32, Fan>,
+    /// The sheets round the points that something is tied to, and which is whose.
+    fans: Vec<Fan>,
+    whose: BTreeMap<u32, u32>,
     all: Vec<Pivot>,
     /// Something came loose since they were found.
     pub due: bool,
@@ -102,13 +105,15 @@ impl Pivots {
         }
         fans.retain(|_, f| !f.ring.is_empty());
         Pivots {
-            fans,
+            whose: fans.keys().copied().zip(0..).collect(),
+            fans: fans.into_values().collect(),
             all: Vec::new(),
             due: true,
         }
     }
 
-    /// Find what can turn about its spots, and what hangs on nothing: `joined` are the bodies that members and webs join.
+    /// Find what can turn about its own spots, whatever else it is joined to, and what hangs on
+    /// nothing: `joined` are the bodies that members and webs join.
     /// Returns what those that let go still held (J).
     fn find(
         &mut self,
@@ -118,44 +123,45 @@ impl Pivots {
         joined: impl Iterator<Item = [u32; 2]>,
     ) -> f64 {
         let on: Vec<u32> = frames.parts.iter().map(|p| p.frame).collect();
-        let of = |b: u32| on[b as usize];
-        let mut pairs: Vec<[u32; 2]> = joined.map(|b| b.map(of)).collect();
         let mut held: Vec<Vec<u32>> = vec![Vec::new(); frames.all.len()];
+        let mut pairs: Vec<[u32; 2]> = joined.collect();
         for h in mounts.iter().filter(|h| !h.broken) {
             match h.sides() {
-                (a, Anchor::Body(b)) => pairs.push([of(a), of(b)]),
-                (a, Anchor::Point(i)) => held[of(a) as usize].push(i),
+                (a, Anchor::Body(b)) => pairs.push([a, b]),
+                (a, Anchor::Point(i)) => held[on[a as usize] as usize].push(i),
             }
+        }
+        let mut with = vec![false; frames.all.len()];
+        for [a, b] in pairs.into_iter().map(|p| p.map(|b| on[b as usize])) {
+            with[a as usize] |= a != b;
+            with[b as usize] |= a != b;
         }
         let mut old: BTreeMap<(u32, u32), Pivot> = std::mem::take(&mut self.all)
             .into_iter()
             .map(|p| ((p.point, p.body), p))
             .collect();
-        for g in groups(0..frames.all.len() as u32, pairs.into_iter()) {
-            let on = || g.iter().map(|&f| &frames.all[f as usize]);
-            let fixed = on().any(|f| f.inv == 0.0);
-            let spots = on().flat_map(|f| &f.points).copied();
-            let spots: Vec<u32> = spots.filter(|i| self.fans.contains_key(i)).collect();
-            let more = g.iter().flat_map(|&f| &held[f as usize]).copied();
-            let all: Vec<DVec3> = (spots.iter().copied().chain(more))
-                .map(|i| x[i as usize])
-                .collect();
-            // One that others are joined to can bend with them.
-            let alone = g.len() == 1 && !fixed && all.is_empty();
-            for &f in &g {
-                frames.all[f as usize].loose = alone;
-            }
-            let wide = spots.iter().map(|i| self.fans[i].spot).fold(0.0, f64::max);
-            if fixed || !in_line(&all, wide) {
+        for (k, f) in frames.all.iter_mut().enumerate() {
+            let own = f.points.iter().copied();
+            let spots: Vec<u32> = own.filter(|i| self.whose.contains_key(i)).collect();
+            let all = spots.iter().chain(&held[k]).map(|&i| x[i as usize]);
+            let all: Vec<DVec3> = all.collect();
+            f.loose = f.inv > 0.0 && all.is_empty() && !with[k];
+            let wide = spots
+                .iter()
+                .map(|i| self.fans[self.whose[i] as usize].spot)
+                .fold(0.0, f64::max);
+            if f.inv == 0.0 || !in_line(&all, wide) {
                 continue;
             }
             for i in spots {
-                let body = frames.by[i as usize];
+                let (body, fan) = (frames.by[i as usize], self.whose[&i]);
+                let ring = &self.fans[fan as usize].ring;
                 let new = || Pivot {
                     point: i,
+                    fan,
                     body,
-                    ring: self.fans[&i].ring.iter().map(|&j| from(x, i, j)).collect(),
-                    turn: frames.all[of(body) as usize].turn,
+                    ring: ring.iter().map(|&j| from(x, i, j)).collect(),
+                    turn: f.turn,
                     stiff: 0.0,
                     load: DVec3::ZERO,
                     drag: DVec3::ZERO,
@@ -184,7 +190,7 @@ impl Pivots {
             tally.plastic += self.find(frames, x, mounts, joined);
         }
         for p in &mut self.all {
-            let fan = &self.fans[&p.point];
+            let fan = &self.fans[p.fan as usize];
             p.one(fan, frames, x, mass, force, most, damping, &mut tally);
         }
         tally
