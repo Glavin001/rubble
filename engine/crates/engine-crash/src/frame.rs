@@ -390,8 +390,9 @@ impl Frames {
     }
 
     /// Make each body harder to turn by `more` (kg m²) than it is by itself: before the first
-    /// step they keep their spin, later their angular momentum.
-    pub fn weigh_down(&mut self, more: &[f64], started: bool) {
+    /// step they keep their spin, later their angular momentum. The energy of motion that takes (J).
+    pub fn weigh_down(&mut self, more: &[f64], started: bool) -> f64 {
+        let mut slowed = 0.0;
         for (p, &more) in self.parts.iter_mut().zip(more) {
             p.extra = more;
         }
@@ -400,12 +401,15 @@ impl Frames {
                 let parts = &self.parts;
                 f.weigh(f.bodies.iter().map(|&b| parts[b as usize].extra).sum());
                 if started {
+                    let was = f.spin;
                     f.spin = f.answer(f.whirl);
+                    slowed += 0.5 * f.whirl.dot(was - f.spin);
                 } else {
                     f.whirl = f.stand() * f.spin;
                 }
             }
         }
+        slowed
     }
 
     /// Push body `b` with `force`, and turn it by `torque` about its frame's centre.
@@ -460,7 +464,7 @@ impl Frames {
         v: &mut [DVec3],
         was: &mut [DVec3],
         gravity: DVec3,
-        dt: f64,
+        [push, dt]: [f64; 2],
         pull: impl Fn(usize) -> DVec3 + Sync,
         crew: &Crew,
     ) {
@@ -486,8 +490,8 @@ impl Frames {
                 torque += arm[i].cross(p);
             }
             if f.inv > 0.0 {
-                f.v += (force * f.inv + gravity) * dt;
-                f.whirl += torque * dt;
+                f.v += (force * f.inv + gravity) * push;
+                f.whirl += torque * push;
                 f.spin = f.answer(f.whirl);
             }
             f.next.1 = 0.0;

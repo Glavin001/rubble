@@ -90,7 +90,7 @@ pub(super) fn ring<W: Wide>(b: &Block) -> (W, W) {
 
 /// Altitudes and thickness of the shape at rest.
 #[inline(always)]
-fn measure<W: Wide>(b: &mut Block) {
+pub(super) fn measure<W: Wide>(b: &mut Block) {
     let q = b.q.each_ref().map(|q| W::load(q));
     // The rest edges are the columns of q⁻¹; twice the area is 1/det.
     let det = (q[0] * q[3] - q[1] * q[2]).abs();
@@ -117,7 +117,7 @@ fn measure<W: Wide>(b: &mut Block) {
 /// The most stiffness a step can carry whose limit is `most` (1/s²), in bending and in stretching
 /// (Pa); `sharp`: its sharpest crease (1/m²).
 #[inline(always)]
-fn room<W: Wide>(b: &Block, sharp: W, most: f32) -> [W; 2] {
+pub(super) fn room<W: Wide>(b: &Block, sharp: W, most: f32) -> [W; 2] {
     let (stretch, bend) = ring::<W>(b);
     let t = W::load(&b.half) * 2.0;
     let bend = bend.max(t * t * sharp);
@@ -130,7 +130,7 @@ fn room<W: Wide>(b: &Block, sharp: W, most: f32) -> [W; 2] {
 }
 
 #[inline(always)]
-fn keep<W: Wide>(b: &mut Block, c: W, stretch: W) {
+pub(super) fn keep<W: Wide>(b: &mut Block, c: W, stretch: W) {
     let one = W::all(1.0);
     // An empty lane has none of either.
     let firm = W::pick(c.gt(W::zero()), stretch / c.max(W::all(NOTHING)), one);

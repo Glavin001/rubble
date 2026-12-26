@@ -29,6 +29,7 @@ use crate::wide;
 use glam::DVec3;
 
 mod flow;
+mod refit;
 use flow::{curl, drawn, redraw, ring, Before};
 
 /// Depths through the thickness: Gauss points, as a fraction of the half thickness, and weights.
@@ -290,6 +291,16 @@ impl Block {
         let mut at = F8::ZERO;
         sharpest::<Plain>(self, sharp).store(&mut at);
         flow::fit(self, at, most);
+    }
+
+    /// The same once it is strained, at the positions and folds now: what it holds stays. The
+    /// energy that rounding let go of (J).
+    pub fn refit(&mut self, x: &[Grid], angle: &[f32], sharp: &[f32], most: f32) -> f64 {
+        let edges = [1, 2].map(|k| Plain::between(x, &self.v[0], &self.v[k]));
+        let fold = self.edge.each_ref().map(|e| Plain::gather(angle, e));
+        let at = sharpest::<Plain>(self, sharp);
+        let let_go = refit::refit(self, edges, &fold, at, most);
+        (let_go * Plain::load(&self.vol)).sum() as f64
     }
 
     /// Its corners.

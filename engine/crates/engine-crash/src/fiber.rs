@@ -202,6 +202,57 @@ impl Slice {
         1.0 - (-all.fold(0.0, f32::max)).exp()
     }
 
+    /// Its metal is `stiff` times as stiff as it is, now and before, and folds and turns had `left`
+    /// that much of it; `short` as in [`Span`](crate::span::Span). Its strips hold what they held,
+    /// but for what they would have to spring too far for: that, for each m³ and over the
+    /// stiffness `young`.
+    pub fn refit(
+        &mut self,
+        strips: &[Strips],
+        stiff: [f64; 2],
+        left: [f64; 2],
+        short: f64,
+        shear: f32,
+    ) -> f64 {
+        let mut let_go = 0.0;
+        for (f, c) in self.fibers.iter_mut().zip(strips) {
+            for i in 0..L {
+                let (long, was) = (f.stretch.0[i], f.firm.0[i]);
+                let more = (left[1] / left[0]).max(1.0) as f32;
+                let firm = (was * more).min(long * long).min((left[1] * short) as f32);
+                let (k0, k1) = (stiff[0] as f32 * was, stiff[1] as f32 * firm);
+                // Shear is as hard on it as √3 times the pull.
+                let (e, t) = (f.give.0[i], f.skew.0[i]);
+                let hard = (e * e + 3.0 * (shear * t).powi(2)).sqrt();
+                let by = (k0 / k1).sqrt().min(SPRINGY / hard.max(f32::MIN_POSITIVE));
+                let held = 0.5 * (e * e + shear * t * t) * c.share.0[i];
+                let_go += (held * (k0 - k1 * by * by)) as f64;
+                f.firm.0[i] = firm;
+                (f.give.0[i], f.skew.0[i]) = (e * by, t * by);
+                let less = k1 * by / k0;
+                (f.pull.0[i], f.rub.0[i]) = (f.pull.0[i] * less, f.rub.0[i] * less);
+            }
+        }
+        let_go
+    }
+    /// In the pose it has settled in, for each m³: the work a change of `stretch`, `by_z` and
+    /// `by_y` takes, and how fast that rises with them while it springs. `young`: of its metal.
+    pub fn stands(&self, strips: &[Strips], young: f64) -> ([f64; 3], [[f64; 3]; 3]) {
+        let (mut push, mut stiff) = ([0.0; 3], [[0.0; 3]; 3]);
+        for (f, c) in self.fibers.iter().zip(strips) {
+            for i in 0..L {
+                let of = |v: &F8| v.0[i] as f64;
+                let at = [1.0, of(&c.z), of(&c.y)].map(|b| b / of(&f.stretch));
+                let k = young * of(&f.firm) - of(&f.pull);
+                for a in 0..3 {
+                    push[a] += of(&c.share) * of(&f.pull) * at[a];
+                    (0..3).for_each(|b| stiff[a][b] += of(&c.share) * k * at[a] * at[b]);
+                }
+            }
+        }
+        (push, stiff)
+    }
+
     /// What it would answer in a new pose, and in `now` what that would make of its strips.
     /// Nothing is settled until [`Slice::settle`].
     #[inline(always)]

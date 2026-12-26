@@ -58,6 +58,10 @@ pub struct Span {
     off: Four,
     /// The part of the webs' shear that yielded.
     slipped: [f64; 2],
+    /// Where the spring in line with it and the walls' own twisting are slack: not at nothing once
+    /// a step of another length has changed their stiffness.
+    slack: f64,
+    wound: f64,
     /// Both places' stretch and bending by the six numbers alone, and the twist, a step ago.
     outer: [[f64; 3]; 2],
     twist: f64,
@@ -129,6 +133,8 @@ impl Span {
             inside: [0.0; 4],
             off: [0.0; 4],
             slipped: [0.0; 2],
+            slack: 0.0,
+            wound: 0.0,
             outer: [[1.0, 0.0, 0.0]; 2],
             twist: 0.0,
             own: [0.0; 4],
@@ -163,6 +169,53 @@ impl Span {
     pub fn soften(&mut self, stiff: f64, firm: f64) {
         (self.stiff, self.firm) = (stiff, firm);
         self.ready(1.0);
+    }
+
+    /// The same in mid-crash, for a step of another length, and what is `left` of that as it is
+    /// bent. All that springs in it holds what it held, but for what it would have to spring too
+    /// far for: that, and what they let go of as they find their balance again (J).
+    pub fn refit(&mut self, [stiff, firm]: [f64; 2], [left, sway]: [f64; 2]) -> f64 {
+        let u = self.inside;
+        let (was, own) = ([self.stiff, self.left], self.own);
+        let spring = own[1] * (u[1] - self.slack);
+        let webs = [0, 1].map(|k| self.web(k, &u));
+        (self.stiff, self.firm, self.left, self.sway) = (stiff, firm, left, sway);
+        self.ready(self.outer[0][0]);
+        self.worn = [self.left, self.short, self.sway];
+        // What pulled `held`, as stiff as `then`, is as stiff as `now`.
+        let back = |held: f64, then: f64, now: f64| held * (now / then).sqrt();
+        self.slack = u[1] - back(spring, own[1], self.own[1]) / self.own[1];
+        let mut let_go = 0.0;
+        for k in 0..2 {
+            let (held, then, now) = (webs[k], own[2 + k], self.own[2 + k]);
+            let most = self.most_web(k);
+            let pull = back(held, then, now).clamp(-most, most);
+            self.slipped[k] = u[2 + k] - pull / now;
+            let_go += 0.5 * (held * held / then - pull * pull / now);
+        }
+        let by = (was[0] * was[1] / (stiff * left)).sqrt();
+        self.wound = self.twist - (self.twist - self.wound) * by;
+        let shear = (self.shear / self.young) as f32;
+        for s in &mut self.slices {
+            let (stiff, left) = ([was[0], stiff], [was[1], left]);
+            let gone = s.refit(&self.strips, stiff, left, self.short, shear);
+            let_go += 0.5 * self.volume * self.young * gone;
+        }
+        // Not all of it changed alike, so it pulls on itself.
+        let young = self.young * self.stiff;
+        let at = self
+            .slices
+            .each_ref()
+            .map(|s| s.stands(&self.strips, young));
+        let own = [
+            0.0,
+            self.own[1] * (u[1] - self.slack),
+            self.web(0, &u),
+            self.web(1, &u),
+        ];
+        self.off = add(&self.felt(&at.map(|a| a.0)), &own, 1.0);
+        let gives = inverse(self.together(&at.map(|a| a.1), self.own));
+        let_go + 0.5 * dot(&self.off, &times(&gives, &self.off))
     }
 
     /// The parts' stiffness, and the walls' share in the answer while they spring.
@@ -258,7 +311,8 @@ impl Span {
             let a = self.slices[k].try_out::<W>(&self.strips, &pose, &mut now[k]);
             (each[k], f[k]) = (a, [a.pull, a.by_z, a.by_y]);
         }
-        let own = [0.0, self.own[1] * u[1], self.web(0, u), self.web(1, u)];
+        let spring = self.own[1] * (u[1] - self.slack);
+        let own = [0.0, spring, self.web(0, u), self.web(1, u)];
         (each, add(&self.felt(&f), &own, 1.0))
     }
 
@@ -349,7 +403,7 @@ impl Span {
 
         // What the step's spring lets go of as it softens, like the webs below.
         let mut heat = if self.own[1] != old[1] {
-            0.5 * (old[1] - self.own[1]) * before[1] * u[1]
+            0.5 * (old[1] - self.own[1]) * (before[1] - self.slack) * (u[1] - self.slack)
         } else {
             0.0
         };
@@ -364,10 +418,11 @@ impl Span {
             heat += now * by;
         }
         let flat = shear * worn * self.flat / l0;
-        let ribbon = 0.5 * flat * twist * twist;
+        let wound = twist - self.wound;
+        let ribbon = 0.5 * flat * wound * wound;
         heat += ribbon * (was / worn - 1.0);
         let mut elastic = ribbon
-            + 0.5 * self.own[1] * u[1] * u[1]
+            + 0.5 * self.own[1] * (u[1] - self.slack).powi(2)
             + 0.5
                 * (0..2)
                     .map(|k| web[k] * web[k] / self.own[2 + k])
@@ -390,7 +445,7 @@ impl Span {
         ];
         let push = [
             (g.pull + h.pull) * to,
-            (g.twist + h.twist) * half + flat * twist,
+            (g.twist + h.twist) * half + flat * wound,
             s_push[0] - c_push[0],
             s_push[1] - c_push[1],
             s_push[0] + c_push[0],

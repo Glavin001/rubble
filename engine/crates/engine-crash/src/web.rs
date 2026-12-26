@@ -129,7 +129,9 @@ pub fn fit(all: &mut [Held], frames: &Frames, most: f64) {
         let new = if give > 0.0 { SHARE * most / give } else { 0.0 };
         // What it holds stays.
         if h.stiff > 0.0 && new > 0.0 {
-            h.rest = h.now - (h.now - h.rest) * (h.stiff / new).sqrt();
+            let less = (new / h.stiff).sqrt();
+            h.rest = h.now - (h.now - h.rest) / less;
+            h.load *= less;
         }
         h.stiff = new;
     }

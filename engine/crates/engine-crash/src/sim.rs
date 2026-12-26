@@ -56,6 +56,8 @@ pub struct Sim {
     grid: Vec<Grid>,
     /// The step the triangles' stiffness suits.
     fitted: f64,
+    /// How long the last step was (s); 0 before the first.
+    last: f64,
     /// What the sheets and creases push on each point (N), in all and as each piece of the work
     /// adds it up; and the torques the triangles ask of the creases.
     force: Vec<[f32; 4]>,
@@ -144,6 +146,7 @@ impl Sim {
             contact,
             grid,
             fitted: 0.0,
+            last: 0.0,
         };
         s.frames.finish(&mut s.v, &s.crew);
         s.open();
@@ -238,15 +241,30 @@ impl Sim {
     /// Fit everything's stiffness to a step before the first one of its length. The first step
     /// does it; before that, it settles what a member's stations weigh when they turn, and so
     /// the energy and spin the run starts with.
+    ///
+    /// A run may go on with a longer or a shorter step whenever it likes: metal, mounts and
+    /// surfaces that press hold what they held.
     pub fn fit(&mut self, dt: f64) {
         if self.fitted != dt {
             self.fitted = dt;
-            let sharp = &self.creases.sharp;
-            self.blocks.iter_mut().for_each(|b| b.fit(sharp, most(dt)));
             let started = self.steps > 0;
+            let mut let_go = 0.0;
+            if started {
+                self.place();
+                self.creases.measure(&self.grid, &self.crew);
+                self.frames.swing(&self.crew);
+            }
+            let (sharp, angle) = (&self.creases.sharp, &self.creases.angle);
+            for b in &mut self.blocks {
+                if started {
+                    let_go += b.refit(&self.grid, angle, sharp, most(dt));
+                } else {
+                    b.fit(sharp, most(dt));
+                }
+            }
             let most = most(dt) as f64;
             let taken = web::shares(&self.webs, self.frames.parts.len());
-            self.beams.fit(&mut self.frames, most, &taken, started);
+            let_go += (self.beams).fit(&mut self.frames, most, &taken, started);
             web::fit(&mut self.webs, &self.frames, most);
             let mut members = vec![false; self.frames.parts.len()];
             let beams = self.beams.all.iter().map(|b| b.ends);
@@ -256,6 +274,7 @@ impl Sim {
             if !started {
                 self.open();
             }
+            self.ledger.plastic += let_go;
         }
     }
 
@@ -356,20 +375,24 @@ impl Sim {
     pub fn step_with(&mut self, dt: f64, drive: impl FnOnce(&[DVec3], &mut [DVec3])) {
         self.clock.start();
         let tally = self.metal(dt);
+        // Speeds are those half way between places, so a force acts from the middle of the last
+        // step to the middle of this one.
+        let last = std::mem::replace(&mut self.last, dt);
+        let push = 0.5 * (dt + if last > 0.0 { last } else { dt });
         let was = Split::new(&mut self.was);
         self.crew.chunks(&mut self.v, POINTS, |k, some| {
             let own = k * POINTS..k * POINTS + some.len();
             unsafe { was.range(own) }.copy_from_slice(some);
             for (i, v) in (k * POINTS..).zip(some) {
                 if self.inv[i] > 0.0 {
-                    *v += (wide(self.force[i]) * self.inv[i] + self.gravity) * dt;
+                    *v += (wide(self.force[i]) * self.inv[i] + self.gravity) * push;
                 }
             }
         });
         let pull = |i: usize| wide(self.force[i]);
         let (v, was) = (&mut self.v, &mut self.was);
         self.frames
-            .begin(&self.x, v, was, self.gravity, dt, pull, &self.crew);
+            .begin(&self.x, v, was, self.gravity, [push, dt], pull, &self.crew);
         drive(&self.x, &mut self.v);
         self.clock.lap(Stage::Move);
         let clock = &mut self.clock;
@@ -441,9 +464,9 @@ impl Sim {
             .contact
             .settle(&self.was, &self.v, &self.inv, &self.frames, &self.crew);
         self.clock.lap(Stage::Settle);
-        self.account(dt, tally, met);
+        self.account(push, tally, met);
         self.clock.lap(Stage::Account);
-        self.tear(dt);
+        self.tear(push);
         self.clock.lap(Stage::Joints);
         self.steps += 1;
         self.time += dt;
@@ -627,3 +650,6 @@ fn mesh(m: &Model, metal: &[u32], x: &[DVec3], grid: &[Grid]) -> (Creases, Vec<S
         .collect();
     (creases, seeds)
 }
+
+#[cfg(test)]
+mod steps;

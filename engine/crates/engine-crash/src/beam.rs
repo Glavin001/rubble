@@ -178,8 +178,11 @@ impl Beams {
     /// Turning goes first: a station may be made harder to turn, which leaves every member as
     /// stiff as its metal and hardly slows a car's own turning. What is left over softens.
     ///
-    /// `taken`: the share of that which other things have at each body.
-    pub fn fit(&mut self, frames: &mut Frames, most: f64, taken: &[f64], started: bool) {
+    /// `taken`: the share of that which other things have at each body. Once `started`, what
+    /// they hold stays, and no station gets easier to turn: it would have to turn faster, with
+    /// energy from nowhere. The energy let go of for it (J).
+    pub fn fit(&mut self, frames: &mut Frames, most: f64, taken: &[f64], started: bool) -> f64 {
+        let mut let_go = 0.0;
         let share = shares(&self.all, frames);
         let mut more = vec![0.0; frames.parts.len()];
         for b in &mut self.all {
@@ -207,9 +210,19 @@ impl Beams {
             let bend = ring.bend(extra);
             let stiff = (room / bend).min(1.0);
             let firm = ((most - stiff * bend) / (stiff * ring.stretch())).min(1.0);
-            b.span.soften(stiff, firm);
             b.most = most;
-            b.seen = b.pose;
+            if started {
+                let l = b.look(frames);
+                let worn = b.worn(&l, [stiff, firm], [1.0, 1.0]);
+                b.seen = l.pose;
+                let_go += b.span.refit([stiff, firm], worn);
+            } else {
+                b.span.soften(stiff, firm);
+                b.seen = b.pose;
+            }
+        }
+        for (more, p) in more.iter_mut().zip(&frames.parts).filter(|_| started) {
+            *more = more.max(p.extra);
         }
         for b in &mut self.all {
             for (s, &k) in b.shares.iter_mut().zip(&b.ends) {
@@ -217,7 +230,7 @@ impl Beams {
                     DMat3::from_diagonal(DVec3::splat(more[k as usize] / share[k as usize]));
             }
         }
-        frames.weigh_down(&more, started);
+        let_go + frames.weigh_down(&more, started)
     }
 
     /// The largest squared frequency any member rings at with its metal's true stiffness.
@@ -287,21 +300,51 @@ impl Beam {
         let slopes = ring::straight(&self.axes, self.span.length, &self.shares);
         Ring::new(&self.span, &self.shares, &slopes)
     }
-    /// It is no longer the shape its stiffness was fitted to a step for: how much of that it can
-    /// keep. `stands`: its two frames; the rest as in [`one`].
+    /// How it lies between its two frames.
+    #[inline(always)]
+    fn look<'a>(&mut self, frames: &'a Frames) -> Look<'a> {
+        let on = |k: usize| frames.parts[self.ends[k] as usize].frame as usize;
+        let (fa, fb) = (&frames.all[on(0)], &frames.all[on(1)]);
+        let arms = [
+            fa.stands * (self.home[0] - fa.home),
+            fb.stands * (self.home[1] - fb.home),
+        ];
+        let line = (fb.x + arms[1]) - (fa.x + arms[0]);
+        let long = line.length();
+        let e = line / long;
+        let [a, c] = [fa, fb].map(|f| {
+            let m = f.stands * self.axes;
+            [m.x_axis, m.y_axis, m.z_axis]
+        });
+        let [ta, tb] = &mut self.turned;
+        let (ea, eb) = (ta.end(a, e), tb.end(c, e));
+        let (twist, by_twist) = self.twisted.between(a, c);
+        let pose = [long, twist, ea.turn[0], ea.turn[1], eb.turn[0], eb.turn[1]];
+        Look {
+            stands: [&fa.stands, &fb.stands],
+            arms,
+            e,
+            long,
+            on: [ea, eb],
+            by_twist,
+            pose,
+        }
+    }
+    /// It is no longer the shape its stiffness, `stiff` and `firm` as [`Span::soften`] has them,
+    /// was fitted to a step for: how much of that it can keep, and sideways, of what it had.
     #[cold]
-    fn wear(&mut self, stands: [&DMat3; 2], e: DVec3, long: f64, on: [&End; 2], by_twist: DVec3) {
+    fn worn(&self, l: &Look, [stiff, firm]: [f64; 2], [left, sway]: [f64; 2]) -> [f64; 2] {
         let zero = DVec3::ZERO;
         let turns = |k: usize, i: usize| -> Slope {
-            let lean = on[k].by_line[i];
-            let push = (lean - e * lean.dot(e)) / long;
+            let lean = l.on[k].by_line[i];
+            let push = (lean - l.e * lean.dot(l.e)) / l.long;
             let mut turn = [zero; 2];
-            turn[k] = on[k].by_frame[i];
+            turn[k] = l.on[k].by_frame[i];
             [[-push, push], turn]
         };
         let mut slopes = [
-            [[-e, e], [zero, zero]],
-            [[zero, zero], [-by_twist, by_twist]],
+            [[-l.e, l.e], [zero, zero]],
+            [[zero, zero], [-l.by_twist, l.by_twist]],
             turns(0, 0),
             turns(0, 1),
             turns(1, 0),
@@ -309,22 +352,34 @@ impl Beam {
         ];
         for [pull, turn] in &mut slopes {
             for k in 0..2 {
-                let own = stands[k].transpose();
+                let own = l.stands[k].transpose();
                 turn[k] = own * turn[k] + self.shares[k].arm.cross(own * pull[k]);
             }
         }
         let ring = Ring::new(&self.span, &self.shares, &slopes);
-        let [bend, sway] = ring.apart();
-        let s = &mut self.span;
+        let [bend, sways] = ring.apart();
         // Pushed sideways it rings faster the shorter it gets, and that alone must soften:
         // packed metal still has to hold what presses on its ends.
-        let (all, room) = (s.stiff * (bend + s.firm * ring.stretch()), 0.75 * self.most);
-        s.left = s.left.min(room / all);
-        let short = (long / s.length).powi(2).min(1.0);
-        s.sway = s
-            .sway
-            .min((self.most - s.left * all) / (s.stiff * s.left * short * sway));
+        let (all, room) = (stiff * (bend + firm * ring.stretch()), 0.75 * self.most);
+        let left = left.min(room / all);
+        let short = (l.long / self.span.length).powi(2).min(1.0);
+        [
+            left,
+            sway.min((self.most - left * all) / (stiff * left * short * sways)),
+        ]
     }
+}
+
+/// How a member lies: from its frames' middles to its ends, the way from one end to the other and
+/// how far that is, how its ends lean on that and what twists it; its six numbers.
+struct Look<'a> {
+    stands: [&'a DMat3; 2],
+    arms: [DVec3; 2],
+    e: DVec3,
+    long: f64,
+    on: [End; 2],
+    by_twist: DVec3,
+    pose: Six,
 }
 
 /// How many members share each body's mass.
@@ -373,25 +428,12 @@ fn one<W: Wide>(
     tally: &mut Tally,
     now: &mut Tried,
 ) -> [[DVec3; 2]; 2] {
-    let on = |k: usize| frames.parts[b.ends[k] as usize].frame as usize;
-    let (fa, fb) = (&frames.all[on(0)], &frames.all[on(1)]);
-    let arms = [
-        fa.stands * (b.home[0] - fa.home),
-        fb.stands * (b.home[1] - fb.home),
-    ];
-    let line = (fb.x + arms[1]) - (fa.x + arms[0]);
-    let long = line.length();
-    let e = line / long;
-    let [a, c] = [fa, fb].map(|f| {
-        let m = f.stands * b.axes;
-        [m.x_axis, m.y_axis, m.z_axis]
-    });
-    let [ta, tb] = &mut b.turned;
-    let (ea, eb) = (ta.end(a, e), tb.end(c, e));
-    let (twist, by_twist) = b.twisted.between(a, c);
-    let pose = [long, twist, ea.turn[0], ea.turn[1], eb.turn[0], eb.turn[1]];
+    let l = b.look(frames);
+    let (pose, long, e) = (l.pose, l.long, l.e);
     if ring::changed(&b.seen, &pose) {
-        b.wear([&fa.stands, &fb.stands], e, long, [&ea, &eb], by_twist);
+        let s = &b.span;
+        let worn = b.worn(&l, [s.stiff, s.firm], [s.left, s.sway]);
+        [b.span.left, b.span.sway] = worn;
         b.seen = pose;
     }
     let (push, elastic, heat) = b.span.answer::<W>(&pose, materials, dt, now);
@@ -409,6 +451,12 @@ fn one<W: Wide>(
     (b.pose, b.push) = (pose, push);
     tally.damped += 0.5 * heat;
 
+    let Look {
+        on: [ea, eb],
+        arms,
+        by_twist,
+        ..
+    } = l;
     let [pull, twist, a2, a3, b2, b3] = all;
     let lean = ea.by_line[0] * a2 + ea.by_line[1] * a3 + eb.by_line[0] * b2 + eb.by_line[1] * b3;
     let force = -(e * pull + (lean - e * lean.dot(e)) / long);
