@@ -279,7 +279,7 @@ What it changes in the head-on, eight runs each way, one second long:
 | | Throughout | While it is quiet |
 |---|---|---|
 | Crush, hardest push, time to stop | 1.356 m, 65 g, 96 ms | the same to the last digit |
-| Bent and struck flat (kJ) | 955 ± 17 | 961 ± 16 |
+| Bent and struck flat (kJ) | 955 ± 13 | 961 ± 13 |
 | Rubbed (kJ) | 250 ± 13 | 251 ± 12 |
 | Still moving after 1 s (kJ of 1,308) | 1.1 ± 0.3 | 1.4 ± 0.6 |
 | Energy unaccounted for | 0.07 % | 0.07 % |
