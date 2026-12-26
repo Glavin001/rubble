@@ -66,6 +66,14 @@ pub struct Lost {
     pub points: BTreeSet<u32>,
 }
 
+impl Lost {
+    pub fn add(&mut self, more: Lost) {
+        self.faces.extend(more.faces);
+        self.edges.extend(more.edges);
+        self.points.extend(more.points);
+    }
+}
+
 impl Panes {
     /// `metal` is which triangle each lane of the blocks is.
     pub fn new(tris: &[Tri], materials: &[Material], metal: &[u32]) -> Self {

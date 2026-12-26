@@ -2,7 +2,7 @@
 
 use engine_crash::{
     crossing::{standing, Before},
-    model::{Anchor, Body, Mount, Spot, Tie},
+    model::{Anchor, Body, Mount, Spot, Tie, Tri},
     Material, Model, Sim,
 };
 use glam::DVec3;
@@ -315,4 +315,79 @@ fn a_test_piece_stretches_as_its_grade_does() {
         all.iter().all(|[a, b]| (a / b - 1.0).abs() < 1.0 / 7.0),
         "{all:?}"
     );
+}
+
+/// A sheet is drawn until it tears, and again with a speck of tiny triangles in one of its cells.
+/// The step is far too long for those and they are weaker than their metal, so they are drawn like a
+/// hole. The metal is the same all over, and so the sheet should stretch as far as it did. It does
+/// but for a speck so small that much of the cell round it is weak too: that costs a third, and
+/// judged by its own strain alone it would cost two.
+#[test]
+fn a_speck_of_small_triangles_does_not_tear_a_sheet() {
+    let (n, cell) = (6, 0.2);
+    let stretch = |speck: Option<f64>, step: Option<f64>| {
+        let mut m = Model::default();
+        let (steel, part) = (m.material(Material::mild()), m.part("sheet"));
+        let mut grid = Vec::new();
+        for j in 0..=n {
+            for i in 0..=n {
+                // Narrowest in the middle, for it has to part somewhere.
+                let out = (i as f64 / n as f64 - 0.5).abs();
+                let across = (j as f64 / n as f64 - 0.5) * (1.0 + 0.1 * out);
+                grid.push(m.point([i as f64 * cell, across * n as f64 * cell, 0.0]));
+            }
+        }
+        m.grid(&grid, n, n, false, 1e-3, steel, part);
+        if let Some(side) = speck {
+            // Two cells from the middle, where the sheet is not the first to go.
+            let at = |i: usize, j: usize| grid[j * (n + 1) + i];
+            let corners = [at(1, 2), at(2, 2), at(2, 3), at(1, 3)];
+            m.tris.retain(|t| !t.v.iter().all(|i| corners.contains(i)));
+            let middle: DVec3 = corners
+                .iter()
+                .map(|&i| DVec3::from(m.points[i as usize]) / 4.0)
+                .sum();
+            let round = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
+            let inner = round.map(|[x, y]| m.point((middle + side * DVec3::new(x, y, 0.0)).into()));
+            let mut add = |v: [u32; 3]| {
+                m.tris.push(Tri {
+                    v,
+                    thick: 1e-3,
+                    material: steel,
+                    part,
+                })
+            };
+            add([inner[0], inner[1], inner[2]]);
+            add([inner[0], inner[2], inner[3]]);
+            for k in 0..4 {
+                let next = (k + 1) % 4;
+                add([corners[k], corners[next], inner[next]]);
+                add([corners[k], inner[next], inner[k]]);
+            }
+        }
+        let mut s = Sim::new(&m);
+        let dt = step.unwrap_or(0.9 * s.stable_step());
+        let ends: Vec<[u32; 2]> = grid.chunks(n + 1).map(|r| [r[0], r[n]]).collect();
+        while s.tears.all.is_empty() {
+            assert!(s.time < 0.05, "it never tears");
+            s.step_with(dt, |_, v| {
+                for [a, b] in &ends {
+                    (v[*a as usize], v[*b as usize]) = (DVec3::ZERO, DVec3::X * 20.0);
+                }
+            });
+        }
+        let long = s.x[ends[0][1] as usize].x - s.x[ends[0][0] as usize].x;
+        let most = s.strain().into_iter().fold(0.0, f32::max);
+        println!(
+            "tears at {:.1} % longer, the most strained {most:.2}",
+            100.0 * (long / (n as f64 * cell) - 1.0)
+        );
+        (long, dt)
+    };
+    let (whole, dt) = stretch(None, Some(1.0 / 16e3));
+    for (side, within) in [(0.03, 0.1), (0.012, 0.35)] {
+        let (specked, _) = stretch(Some(side), Some(dt));
+        let off = (specked - whole) / (whole - n as f64 * cell);
+        assert!(off.abs() < within, "{side} m: {off}");
+    }
 }

@@ -1,7 +1,8 @@
 //! What a tear asks of a triangle, and does to it: see [`crate::tear`].
 
 use super::flow::{self, curl};
-use super::{Block, ZETA};
+use super::{Block, WEIGHT, ZETA};
+use crate::material::{Flow, SPRINGY};
 use crate::simd::{Plain, Wide, F8};
 use glam::{DMat2, DVec2, DVec3};
 
@@ -62,6 +63,15 @@ impl Block {
         ];
         let (mid, r) = (0.5 * (e[0] + e[1]), (0.5 * (e[0] - e[1])).hypot(e[2]));
         [mid + r, mid - r]
+    }
+
+    /// Whether lane `i`, softened for the step, still bears all that its metal does, which yields
+    /// like `flow`.
+    pub fn bears_all(&self, i: usize, flow: &Flow) -> bool {
+        let yields = self.depth.iter().zip(WEIGHT);
+        let yields: f32 = yields.map(|(d, w)| flow.at(d.sum.0[i]).0 * w).sum();
+        let yields = yields * flow.rate_factor(self.rate.0[i]);
+        self.c.0[i] * self.firm.0[i] * SPRINGY >= yields
     }
 
     /// What stretching pulls each corner of lane `i` with, whose edges are these (N).

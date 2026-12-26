@@ -43,6 +43,13 @@ than that would hold energy like rubber. Whatever a cell lets go when that chang
 heat, and none comes back. Strain is worked out from the edges themselves, not from products of
 their lengths, because a sliver half a metre long and a hair wide loses its width in those.
 
+How stiff a cell may be depends on the mass that it has to move, and the metal at a point can be shared
+out between the cells there in any way (`portion.rs`, after Irons 1971). The usual third of its own leaves
+a small cell among large ones with next to nothing, though it moves what they brought too. Shared out by
+mass and by how fast each rings, which is the split that softens the sheet as a whole the least, the steel of a car
+is 9 to 16 % less soft at the same step, and 10 to 27 % fewer of its cells are weaker than their metal.
+It costs nothing while the car crashes.
+
 **Bending** (`crease.rs`). The curvature of a triangle comes from the fold angles at its three
 edges. It is exact for a cylinder on a regular mesh, and a coarse mesh folds at its edges with
 the same work as a real hinge line.
@@ -118,6 +125,11 @@ place between them, so momentum, spin and energy stay what they were.
   With the first rule alone a crack stopped where it began, and the force on a torn plate hardly fell. So an
   open crack goes on where opening the next edge gives more energy than the neck there takes (virtual crack
   closure, Rybicki and Kanninen 1977).
+- *A cell that the step makes weaker than its metal* gives way like a hole, and what it is drawn says nothing of
+  its metal. That was an eighth of the car's cells, slivers on the doors' flanges with one per cent of its
+  sheet, and in the side test every tear but a few began in one: 24 to 29 points tore, where with four times the
+  steps 2 did. Such a cell is judged by how far the sheet round it was drawn as a whole, which its outline
+  tells. Then none tears there.
 - Each side is drawn back by half of what the neck was, so the two do not touch as they part. A point goes only
   where that crosses nothing. From then on they are surfaces to each other like any others.
 
@@ -129,7 +141,7 @@ of the steel as it was measured, nothing fitted:
 |---|---|---|---|
 | Tears after | 203 mm | 204 mm | 213 mm |
 | Most force | 1500 kN | 1516 kN | 1572 kN |
-| Force once torn | 670 kN | 368 kN | 586 kN |
+| Force once torn | 670 kN | 352 kN | 774 kN |
 
 A standard test piece of mild steel (20 mm wide, marks 80 mm apart) is drawn by 38 to 40 % when it parts; [its data
 sheet](https://www.ssab.com/products/brands/ssab-form-deep-drawing-steel/products/ssab-form-04) asks for 38 at least.
@@ -174,6 +186,11 @@ however short its lengths, so they always have their best length. And metal that
 buckles hardens, so it squashes evenly until folding is cheaper; then *one* fold takes the rest
 while the metal round it springs back. That is why a hinge is one fold long and does not depend on
 how the member is cut up.
+
+Inside a sharp bend a strip's place can leave it no length at all, or less than none. Where its folds are
+packed it still has 27 %, and from there its strain goes on evenly, so whatever it pushes with, squashing it has
+paid for. It was once held at 2 % instead, and pushed without being paid: one bent rail made 40 kJ in a
+190 km/h wall crash.
 
 | Square tube, cut into 2 to 10 lengths | Members | Right answer |
 |---|---|---|
@@ -426,10 +443,12 @@ same mesh needed 128 kHz: metal that folds pushes back far more softly than meta
 hides less behind a soft step.
 
 **The step may change as a run goes on** (`Sim::fit`). Metal, webs, mounts and pressed surfaces go on
-holding the energy they held, so none appears and what cannot be kept is booked. Two rules make that
+holding the energy they held, so none appears and what cannot be kept is booked. Three rules make that
 true. What a member's station weighs when it turns is settled once, for the shortest step to come: a
 station that got lighter would have to spin up on energy from nowhere. And forces act from the middle of
-one step to the middle of the next, however long each is.
+one step to the middle of the next, however long each is. And its first half is the end of the last step, so
+there it is the metal as it was then that pushes; stiffer or softer metal begins half way. Changing every
+millisecond of a crash without that third rule put its books out by 1.5 %, and with it by 0.1 %.
 
 `pace.rs` uses that, for whoever asks (`calm=2000` in `--example crash`; it is off otherwise). Nearly all
 bending is over within 160 ms, and what goes on after it, sliding and rocking, does not need stiff metal.
@@ -532,7 +551,12 @@ cargo test --release -p engine-crash -p engine-crash-lab
   and loses nothing, an engine's pitch on its mounts, a door on its hinges, a mount that yields and
   breaks, and a panel that peels off a rail and is then hit by it. All against exact answers.
 - `engine-crash/tests/tear.rs`: a strip that tears in flight keeps its mass, momentum, spin and energy; a
-  hood's lining tears off along the fold; a test piece stretches as its data sheet says.
+  hood's lining tears off along the fold; a test piece stretches as its data sheet says; and a sheet with a
+  speck of tiny cells stretches nearly as far as one without.
+- `engine-crash/src/portion.rs`: no metal is counted on twice, and a sheet with a speck does not ring up in a step
+  100 times too long. Counting on twice the metal, it does.
+- `engine-crash/src/span.rs`: a length crushed flat and bent double books all that is done to it.
+- `engine-crash/src/sim/steps.rs`: a crash whose step changes every millisecond keeps its books to 0.1 %.
 - `engine-crash-lab/tests/plate.rs`: the cone through a plate, on two meshes, against the real test.
 - `engine-crash/tests/extremes.rs`: splinters, slivers, torn triangles and stubs thrown about far
   harder than a crash does, a ring spun round a post, and a splinter rattling between two plates.

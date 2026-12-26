@@ -75,8 +75,9 @@ pub(super) fn curl<W: Wide>(q: &[W; 4], h: &[W; 3], fold: &[W; 3]) -> [W; 3] {
     [k[0], k[1], k[2] + k[2]]
 }
 
-/// Squared frequency per unit of stiffness: for stretching, exact (the top eigenvalue of
-/// B·Bᵀ·D, B giving strains from motions and D stresses), and bending's as a share of that.
+/// Squared frequency per unit of stiffness, with a third of its own metal at each corner: for
+/// stretching, exact (the top eigenvalue of B·Bᵀ·D, B giving strains from motions and D stresses),
+/// and bending's as a share of that.
 #[inline(always)]
 pub(super) fn ring<W: Wide>(b: &Block) -> (W, W) {
     let q = b.q.each_ref().map(|q| W::load(q));
@@ -129,11 +130,14 @@ pub(super) fn room<W: Wide>(b: &Block, sharp: W, most: f32) -> [W; 2] {
     let (stretch, bend) = ring::<W>(b);
     let t = W::load(&b.half) * 2.0;
     let bend = bend.max(t * t * sharp);
-    let room = W::all(most) / stretch.max(W::all(1e-30));
+    let portion = W::load(&b.portion);
+    let own = W::all(most) / stretch.max(W::all(1e-30));
+    let room = own * portion;
     // Bending has what it needs up to half of the room, stretching the rest: next to a crushed
-    // neighbour bending may be left with less than stretching.
+    // neighbour bending may be left with less than stretching. It moves other points too, so it
+    // only counts on what the triangle brought.
     let most = W::load(&b.true_c);
-    let c = most.min(room * 0.5 / bend.max(W::all(1e-30)));
+    let c = most.min(own * portion.min(W::all(1.0)) * 0.5 / bend.max(W::all(1e-30)));
     [c, most.min(room - c * bend)]
 }
 

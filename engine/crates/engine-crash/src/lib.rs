@@ -31,6 +31,7 @@ pub mod pace;
 pub mod pane;
 pub mod pivot;
 mod place;
+mod portion;
 mod ring;
 mod room;
 pub mod section;

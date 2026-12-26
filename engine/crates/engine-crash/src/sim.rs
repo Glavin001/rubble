@@ -167,6 +167,8 @@ impl Sim {
             last: 0.0,
         };
         s.tears = s.whole();
+        s.portion();
+
         s.frames.finish(&mut s.v, &s.crew);
         s.start();
         s
@@ -394,6 +396,32 @@ impl Sim {
         t
     }
 
+    /// The metal's forces for a step of `dt`, from the middle of the last one.
+    fn forces(&mut self, dt: f64) -> Tally {
+        let last = self.last;
+        if self.fitted == dt || last == 0.0 {
+            return self.metal(dt);
+        }
+        // The last one ends by the metal as it was, and only then is it another: what moved until
+        // now paid for the forces that it met.
+        let first = self.metal(self.fitted);
+        let force = self.force.clone();
+        let parts = self.frames.parts.iter().map(|p| [p.force, p.torque]);
+        let parts: Vec<_> = parts.collect();
+        let mut t = self.metal(dt);
+        t.plastic += first.plastic;
+        t.damped += first.damped;
+        let by = last / (last + dt);
+        for (now, then) in self.force.iter_mut().zip(force) {
+            (0..4).for_each(|k| now[k] += (then[k] - now[k]) * by as f32);
+        }
+        for (p, [force, torque]) in self.frames.parts.iter_mut().zip(parts) {
+            p.force = p.force.lerp(force, by);
+            p.torque = p.torque.lerp(torque, by);
+        }
+        t
+    }
+
     /// What the sheets push their points with.
     fn sheets(&mut self, dt: f64) -> Tally {
         let by = self.damping as f32;
@@ -447,8 +475,9 @@ impl Sim {
     fn glass(&mut self, tally: &mut Tally) {
         let (panes, blocks) = (&mut self.panes, &mut self.blocks);
         panes.look(blocks, &self.materials, self.time, tally);
-        self.lost = panes.lost(&self.tris);
-        let Some(lost) = &self.lost else { return };
+        let Some(lost) = panes.lost(&self.tris) else {
+            return;
+        };
         let (cut, free) = (self.creases.cut(&lost.faces), self.creases.free_slot());
         for b in blocks {
             for (c, i) in (0..3).flat_map(|c| (0..L).map(move |i| (c, i))) {
@@ -457,6 +486,7 @@ impl Sim {
                 }
             }
         }
+        self.lost.get_or_insert_default().add(lost);
     }
 
     /// Advance by `dt`.
@@ -468,7 +498,7 @@ impl Sim {
     /// press, a clamp). Its work counts as put in from outside.
     pub fn step_with(&mut self, dt: f64, drive: impl FnOnce(&[DVec3], &mut [DVec3])) {
         self.clock.start();
-        let tally = self.metal(dt);
+        let tally = self.forces(dt);
         // Speeds are those half way between places, so a force acts from the middle of the last
         // step to the middle of this one.
         let last = std::mem::replace(&mut self.last, dt);

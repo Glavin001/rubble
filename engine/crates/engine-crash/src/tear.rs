@@ -45,16 +45,19 @@ use crate::model::SKIN;
 use crate::pane::{face, Face};
 use crate::sheet::Block;
 use crate::sim::{Sim, BLOCKS};
-use crate::simd::{to_grid, F8, L};
+use crate::simd::{to_grid, L};
 use glam::DVec3;
+use limit::{Limit, NECK};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// What a neck is drawn out by before it parts, as a share of the gauge.
-const NECK: f64 = 0.54;
+mod limit;
+
 /// A cut whose sides would have to be drawn back by more than so many times that to clear it by as
 /// much, or by more than this share of a triangle, is not made.
 const SLANTS: f64 = 3.0;
 const SHARE: f64 = 0.25;
+/// A triangle that did not tear for its surroundings is looked at again once it is thinner by this.
+const LATER: f32 = 0.995;
 
 /// One point of a sheet became two.
 #[derive(Clone, Debug)]
@@ -69,22 +72,11 @@ pub struct Tear {
     pub by: DVec3,
 }
 
-/// What tells when eight triangles tear.
-#[derive(Clone, Copy, Debug)]
-struct Limit {
-    /// The inverse of their shape at rest as they were made, and half their gauge then (m).
-    first: [F8; 4],
-    half: F8,
-    /// How far they may be drawn before they neck, kept from narrowing, and what the neck adds.
-    most: F8,
-    neck: F8,
-    /// None can be drawn so far while it is thicker than this (half, m).
-    thin: F8,
-}
-
 #[derive(Clone, Debug, Default)]
 pub struct Tears {
     limits: Vec<Limit>,
+    /// Where each point was when it was made.
+    made: Vec<DVec3>,
     /// The triangles round each point, by their places among the metal.
     fans: Vec<Vec<u32>>,
     /// Points of members' skins, which stay as they are.
@@ -133,44 +125,6 @@ struct Cut {
 /// The triangles round a point that have each other point.
 type Spokes = BTreeMap<u32, Vec<u32>>;
 
-impl Limit {
-    fn new(b: &Block, necks: impl Fn(usize) -> Option<f64>) -> Limit {
-        let mut l = Limit {
-            first: b.at_rest(),
-            half: b.half,
-            most: F8::all(f32::MAX),
-            neck: F8::ZERO,
-            thin: F8::ZERO,
-        };
-        for i in (0..L).filter(|i| b.used >> i & 1 == 1) {
-            let Some(n) = necks(i) else { continue };
-            let half = b.half.0[i];
-            // As long as it would be were it square.
-            let long = (b.vol.0[i] / half).sqrt();
-            l.neck.0[i] = NECK as f32 * 2.0 * half / long;
-            l.most.0[i] = n as f32;
-            l.thin.0[i] = half * (-l.most.0[i]).exp();
-        }
-        l
-    }
-    /// How far lane `i` of `b` has been drawn before it necked, for what makes it neck; and what
-    /// one neck takes of that.
-    fn drawn(&self, b: &Block, i: usize) -> [f64; 2] {
-        let [most, across] = b.drawn(i, &self.first);
-        // The more it narrows the less a neck thins it.
-        let neck = self.neck.0[i] as f64 * (1.0 + across.min(0.0) / most.max(1e-9)).max(0.0);
-        [most - (0.5 * across).max(-across) - neck, neck]
-    }
-    /// It has necked, and does not again before it is drawn as much further as that takes.
-    fn necked(&mut self, b: &Block, i: usize) {
-        if self.thin.0[i] > 0.0 {
-            let [now, neck] = self.drawn(b, i).map(|v| v as f32);
-            self.most.0[i] = self.most.0[i].max(now) + neck;
-            self.thin.0[i] = self.half.0[i] * (-self.most.0[i]).exp();
-        }
-    }
-}
-
 /// Where a block's triangles and creases push.
 pub(crate) fn gathers(n: usize, blocks: &[Block], creases: &Creases) -> [Gather; 2] {
     let corners: Vec<[u32; L]> = blocks.iter().flat_map(Block::corners).collect();
@@ -194,6 +148,7 @@ impl Sim {
     /// Ready to tear: what a simulation starts with.
     pub(crate) fn whole(&self) -> Tears {
         let mut s = Tears {
+            made: self.x.clone(),
             fans: vec![Vec::new(); self.x.len()],
             skin: vec![false; self.x.len()],
             ..Default::default()
@@ -206,13 +161,8 @@ impl Sim {
             v.iter().for_each(|&i| s.fans[i as usize].push(l));
         }
         s.holds = self.materials.iter().map(Material::most_held).collect();
-        s.limits = (0..)
-            .zip(&self.blocks)
-            .map(|(n, b)| {
-                let of = |i: usize| self.tris[self.metal[n * L + i] as usize].material;
-                Limit::new(b, |i| self.materials[of(i) as usize].necks)
-            })
-            .collect();
+        let of = |l: usize| self.tris[self.metal[l] as usize].material;
+        s.limits = limit::all(&self.blocks, &self.materials, of);
         s
     }
 
@@ -221,12 +171,20 @@ impl Sim {
         let mut over: Vec<(f64, u32)> = Vec::new();
         for (n, (b, l)) in self.blocks.iter().zip(&self.tears.limits).enumerate() {
             for i in (0..L).filter(|&i| b.half.0[i] < l.thin.0[i]) {
-                let past = l.drawn(b, i)[0] - l.most.0[i] as f64;
-                if past > 0.0 {
-                    over.push((past, (n * L + i) as u32));
+                if l.is_past(b, i) {
+                    over.push((0.0, (n * L + i) as u32));
                 }
             }
         }
+        // Those the step makes weaker than their metal are drawn by what others would have borne.
+        for (past, l) in &mut over {
+            let (n, i) = (*l as usize / L, *l as usize % L);
+            *past = self.drawn(*l)[0] - self.tears.limits[n].most.0[i] as f64;
+            if *past <= 0.0 {
+                self.tears.limits[n].thin.0[i] = self.blocks[n].half.0[i] * LATER;
+            }
+        }
+        over.retain(|o| o.0 > 0.0);
         let runs = self.running();
         if over.is_empty() && runs.is_empty() && self.tears.hinges.is_empty() {
             return;
@@ -239,7 +197,6 @@ impl Sim {
         }
         over.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
         for (_, l) in over {
-            let (b, i) = (l as usize / L, l as usize % L);
             if self.corners(l).iter().any(|i| near.contains(i)) {
                 continue;
             }
@@ -247,12 +204,15 @@ impl Sim {
                 Some(cut) => {
                     // Those beside the cut have their neck there.
                     if !cut.to.iter().any(|k| self.corners(l).contains(k)) {
-                        self.tears.limits[b].necked(&self.blocks[b], i);
+                        self.necked(l);
                     }
                     self.open(cut, &mut near);
                 }
                 // Nothing pulls it apart, or there is no room: not before it is thinner.
-                None => self.tears.limits[b].thin.0[i] = self.blocks[b].half.0[i],
+                None => {
+                    let (n, i) = (l as usize / L, l as usize % L);
+                    self.tears.limits[n].thin.0[i] = self.blocks[n].half.0[i];
+                }
             }
         }
         for way in runs {
@@ -320,7 +280,7 @@ impl Sim {
         (gives > takes).then_some(best)
     }
 
-    fn corners(&self, l: u32) -> [u32; 3] {
+    pub(crate) fn corners(&self, l: u32) -> [u32; 3] {
         self.blocks[l as usize / L].v.map(|v| v[l as usize % L])
     }
     /// The two edges of a triangle from its first corner, where its points are `at`.
@@ -329,7 +289,7 @@ impl Sim {
         [b - a, c - a]
     }
     /// The triangles round a point that are whole.
-    fn fan(&self, i: u32) -> impl Iterator<Item = u32> + '_ {
+    pub(crate) fn fan(&self, i: u32) -> impl Iterator<Item = u32> + '_ {
         let all = self.tears.fans[i as usize].iter().copied();
         all.filter(|&l| !self.panes.fell(self.metal[l as usize] as usize))
     }
@@ -343,7 +303,7 @@ impl Sim {
         all
     }
     /// The metal a point has of a triangle (kg).
-    fn third(&self, l: u32) -> f64 {
+    pub(crate) fn third(&self, l: u32) -> f64 {
         let (b, i) = (&self.blocks[l as usize / L], l as usize % L);
         b.vol.0[i] as f64 * b.metal(i) / 3.0
     }
@@ -595,7 +555,7 @@ impl Sim {
                 let fold = *folds.entry(e).or_insert_with(|| self.creases.open(e));
                 self.blocks[b].let_go(n, c, fold, free);
             }
-            self.tears.limits[b].necked(&self.blocks[b], n);
+            self.necked(l);
         }
     }
 
@@ -643,6 +603,8 @@ impl Sim {
         }
         self.tears.fans.push(gone.clone());
         self.tears.skin.push(false);
+        [i, new].into_iter().for_each(|k| self.portion_less(k));
+        self.tears.made.push(self.tears.made[old]);
 
         // Two points that move as the one did.
         let was = self.x[old];

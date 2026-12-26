@@ -28,7 +28,12 @@ pub struct Strips {
 /// Eight strips as they are now: what every step needs.
 #[derive(Clone, Copy, Debug)]
 struct Fibers {
-    /// Length now over length at rest, and how much of its stiffness folding has left it.
+    /// Length now over length at rest by its place, and how much of its stiffness folding has
+    /// left it.
+    ///
+    /// Inside a sharp bend a strip's place may leave it less than no length. From where its folds
+    /// are packed its strain goes on evenly, so what it pushes with is always what squashing it
+    /// takes. Were it held at that length instead, it would push and never be paid for it.
     ///
     /// A strip folded to a quarter would be 16 times as stiff for its rest length, and no step
     /// could carry it. Its folds spring instead, so it is never stiffer than it began.
@@ -116,6 +121,9 @@ pub struct Pose {
     /// The most of them that is left of each strip's.
     pub worn: f32,
 }
+
+/// How long a strip is, of its length at rest, once its folds are packed.
+const PACKED: f32 = 1.0 - fold::PACKED as f32;
 
 /// What a slice answers, for each m³ of metal: the work a change of `stretch`, `by_z`, `by_y`
 /// and twist takes; and whether any strip flowed or folded.
@@ -217,7 +225,7 @@ impl Slice {
         let mut let_go = 0.0;
         for (f, c) in self.fibers.iter_mut().zip(strips) {
             for i in 0..L {
-                let (long, was) = (f.stretch.0[i], f.firm.0[i]);
+                let (long, was) = (f.stretch.0[i].max(PACKED), f.firm.0[i]);
                 let more = (left[1] / left[0]).max(1.0) as f32;
                 let firm = (was * more).min(long * long).min((left[1] * short) as f32);
                 let (k0, k1) = (stiff[0] as f32 * was, stiff[1] as f32 * firm);
@@ -242,7 +250,8 @@ impl Slice {
         for (f, c) in self.fibers.iter().zip(strips) {
             for i in 0..L {
                 let of = |v: &F8| v.0[i] as f64;
-                let at = [1.0, of(&c.z), of(&c.y)].map(|b| b / of(&f.stretch));
+                let long = of(&f.stretch).max(PACKED as f64);
+                let at = [1.0, of(&c.z), of(&c.y)].map(|b| b / long);
                 let k = young * of(&f.firm) - of(&f.pull);
                 for a in 0..3 {
                     push[a] += of(&c.share) * of(&f.pull) * at[a];
@@ -268,9 +277,11 @@ impl Slice {
         for (k, (f, n)) in self.fibers.iter().zip(now).enumerate() {
             let c = &strips[k];
             let (y, z) = (W::load(&c.y), W::load(&c.z));
-            let long = (z * p.by_z + y * p.by_y + p.stretch).max(W::all(0.02));
-            let was = W::load(&f.stretch);
-            let give = W::load(&f.give) + (long - was) * 2.0 / (long + was);
+            let packed = W::all(PACKED);
+            let (was, to) = (W::load(&f.stretch), z * p.by_z + y * p.by_y + p.stretch);
+            let (from, long) = (was.max(packed), to.max(packed));
+            let squashed = (to.min(packed) - was.min(packed)) * (1.0 / PACKED);
+            let give = W::load(&f.give) + (long - from) * 2.0 / (long + from) + squashed;
             let skew = W::load(&f.skew) + W::load(&c.shear) * p.twist;
             let firm = W::load(&f.firm).min(long * long).min(W::all(p.worn));
             let (young, shear) = (firm * p.young, firm * p.shear);
@@ -316,7 +327,7 @@ impl Slice {
                 skew.store(&mut n.skew);
                 (s, t)
             };
-            long.store(&mut n.stretch);
+            to.store(&mut n.stretch);
             firm.store(&mut n.firm);
             s.store(&mut n.pull);
             t.store(&mut n.rub);
@@ -351,7 +362,7 @@ impl Slice {
         let mut sums = [zero; 6];
         for (c, n) in strips.iter().zip(now) {
             let (y, z) = (W::load(&c.y), W::load(&c.z));
-            let long = W::load(&n.stretch);
+            let long = W::load(&n.stretch).max(W::all(PACKED));
             let whole = W::load(&n.firm) * young;
             let k = (whole * W::load(&n.left) - W::load(&n.pull)).max(whole * least);
             let k = k * W::load(&c.share) / (long * long);

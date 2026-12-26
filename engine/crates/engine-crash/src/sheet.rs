@@ -63,6 +63,9 @@ pub struct Block {
     /// How much softer than `c` it stretches, and 1 over that.
     soft: F8,
     firm: F8,
+    /// The metal it may count on at each corner, over the third of its own that is there
+    /// ([`crate::portion`]).
+    pub(crate) portion: F8,
     /// ν; 1/density.
     nu: F8,
     light: F8,
@@ -205,6 +208,7 @@ impl Block {
             c: zero,
             soft: one,
             firm: one,
+            portion: one,
             nu: zero,
             light: zero,
             depth: [depth; DEPTHS],
@@ -288,12 +292,14 @@ impl Block {
         b
     }
 
-    /// The largest squared frequency (1/s²) each lane can ring at on its own: with the
-    /// triangle's own mass in thirds at its corners no assembled mesh rings faster.
+    /// The largest squared frequency (1/s²) each lane can ring at on its own, with its portion of
+    /// the metal at its corners: no assembled mesh rings faster.
     pub fn stiffest(&self) -> F8 {
         let mut r = F8::ZERO;
         let (stretch, bend) = ring::<Plain>(self);
-        (stretch * (bend + 1.0) * Plain::load(&self.true_c)).store(&mut r);
+        let (one, portion) = (Plain::all(1.0), Plain::load(&self.portion));
+        let all = one / portion + bend / portion.min(one);
+        (stretch * all * Plain::load(&self.true_c)).store(&mut r);
         r
     }
 

@@ -490,13 +490,15 @@ mod tests {
 
     /// Whatever shape a length has been drawn or crushed to, as it rings there it holds and heats
     /// by what was done to it. Its two places share its shape out afresh every step; left even a
-    /// little short of balance they feed the ringing, and a wreck shook for ever.
+    /// little short of balance they feed the ringing, and a wreck shook for ever. Crushed flat and
+    /// bent double, its inner strips are shorter than nothing by their place: one that pushes
+    /// there and is not paid for it gave a wall crash 40 kJ.
     #[test]
     fn a_ringing_length_books_all_that_is_done_to_it() {
         let steel = [Material::steel("s", 340e6, 450e6)];
         let (dt, l) = (1.0 / 16e3, 0.12);
         let shape = Shape::new(&Section::boxed(0.06, 0.09, 1.6e-3), &steel[0], 0.5 * l);
-        for to in [0.6, 0.9, 1.1, 1.3] {
+        for (to, by) in [(0.6, 1.0), (0.9, 1.0), (1.1, 1.0), (1.3, 1.0), (0.2, 10.0)] {
             let mut s = Span::new(&shape, &steel[0], 0, l);
             // As a car's are, to be carried by its steps.
             s.soften(0.77, 0.15);
@@ -506,11 +508,11 @@ mod tests {
                 let (there, t) = ((i as f64 / 400.0).min(1.0), i as f64);
                 let pose = [
                     l * (1.0 + (to - 1.0) * there + 0.004 * (1.1 * t).sin()),
-                    0.2 * there + 0.01 * (0.7 * t).sin(),
-                    0.1 * there + 0.004 * (0.9 * t).sin(),
+                    0.2 * by * there + 0.01 * (0.7 * t).sin(),
+                    0.1 * by * there + 0.004 * (0.9 * t).sin(),
                     0.004 * (1.3 * t).sin(),
-                    -0.15 * there + 0.004 * (1.7 * t).sin(),
-                    0.05 * there,
+                    -0.15 * by * there + 0.004 * (1.7 * t).sin(),
+                    0.05 * by * there,
                 ];
                 let (push, holds, heat) = s.answer::<Plain>(&pose, &steel, dt, &mut now);
                 let work = |k: usize| 0.5 * (push[k] + met[k]) * (pose[k] - was[k]);
