@@ -19,6 +19,7 @@ use crate::material::Material;
 use crate::model::{Model, Tri, SKIN};
 use crate::mount::{self, Held};
 use crate::movers::Movers;
+use crate::pane::{Lost, Panes};
 use crate::pivot::Pivots;
 use crate::sheet::{self, Block, Seed, Tally};
 use crate::simd::{to_grid, Grid, L, SPAN};
@@ -52,6 +53,9 @@ pub struct Sim {
     /// The triangles solved as metal, eight to a block: see [`metal`].
     metal: Vec<u32>,
     pub creases: Creases,
+    pub panes: Panes,
+    /// What fell to dice in this step.
+    lost: Option<Lost>,
     pub frames: Frames,
     pub beams: Beams,
     pub joints: Joints,
@@ -147,6 +151,8 @@ impl Sim {
             time: 0.0,
             ledger: Ledger::default(),
             blocks,
+            panes: Panes::new(&m.tris, &m.materials, &metal),
+            lost: None,
             metal,
             creases,
             joints: Joints::new(m, &frames, beams.all.iter().map(Beam::brace).collect()),
@@ -404,11 +410,29 @@ impl Sim {
         self.tallies.iter().for_each(|t| all.add(t));
         let turns = self.turns.as_flattened();
         all.damped += self.creases.push(turns, creased, by, &self.crew);
+        self.glass(&mut all);
         self.crew.chunks(&mut self.force, POINTS, |k, some| {
             some.fill([0.0; 4]);
             self.pushes.iter().for_each(|p| p.sum(k * POINTS, some));
         });
         all
+    }
+
+    /// Panes break under what they carry now. One that falls to dice leaves what was joined to it
+    /// at an edge with a free one.
+    fn glass(&mut self, tally: &mut Tally) {
+        let (panes, blocks) = (&mut self.panes, &mut self.blocks);
+        panes.look(blocks, &self.materials, self.time, tally);
+        self.lost = panes.lost(&self.tris);
+        let Some(lost) = &self.lost else { return };
+        let (cut, free) = (self.creases.cut(&lost.faces), self.creases.free_slot());
+        for b in blocks {
+            for (c, i) in (0..3).flat_map(|c| (0..L).map(move |i| (c, i))) {
+                if let Some(&fold) = cut.get(&b.edge[c][i]) {
+                    b.let_go(i, c, fold, free);
+                }
+            }
+        }
     }
 
     /// Advance by `dt`.
@@ -520,6 +544,11 @@ impl Sim {
 
     /// Let go what its load has drawn open.
     fn tear(&mut self, dt: f64) {
+        if let Some(lost) = self.lost.take() {
+            let held = |i: &&u32| self.frames.on[**i as usize] != FREE;
+            self.joints.loose.extend(lost.points.iter().filter(held));
+            self.contact.shatter(lost);
+        }
         let (force, contact) = (&self.force, &self.contact);
         let points = Points {
             pull: &|i| wide(force[i]),

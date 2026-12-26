@@ -18,6 +18,7 @@ use crate::crew::{Crew, Split};
 use crate::frame::Frames;
 use crate::model::Model;
 use crate::movers::Movers;
+use crate::pane::Lost;
 use crate::simd::{Wide, F8, L, V3};
 use crate::wide;
 use glam::DVec3;
@@ -346,6 +347,21 @@ impl Watches {
         }
         // Nothing measured before is where the points are now.
         self.moves += 1;
+    }
+
+    /// These triangles and edges are gone, and so are their pairs.
+    pub fn lose(&mut self, lost: &Lost) {
+        let points = lost.faces.iter().flatten();
+        let which: BTreeSet<u32> = points
+            .flat_map(|&i| &self.uses[i as usize])
+            .copied()
+            .collect();
+        for &p in &which {
+            self.patches.all[p as usize].lose(lost);
+        }
+        self.parted.extend(which);
+        self.parted.sort_unstable();
+        self.parted.dedup();
     }
 
     /// These points are carried by another frame now, or by none: what was one thing may be two,

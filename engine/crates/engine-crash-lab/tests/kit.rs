@@ -127,6 +127,37 @@ fn nothing_in_it_is_a_crumb() {
     assert!(least > 1e-4, "a corner of {least} kg");
 }
 
+/// Its windows are as thick as a car's, only the windscreen has a layer that holds it, and each is
+/// one pane that would fall to dice whole.
+#[test]
+fn its_windows_are_glass() {
+    let m = &CAR.0;
+    let mut panes = 0;
+    for (p, name) in m.parts.iter().enumerate() {
+        let own: Vec<_> = m.tris.iter().filter(|t| t.part as usize == p).collect();
+        if own.is_empty() || !name.starts_with("glass") {
+            continue;
+        }
+        panes += 1;
+        for t in &own {
+            let holds = m.materials[t.material as usize].breaks.unwrap().film > 0.0;
+            assert_eq!(holds, name.starts_with("glass_windshield"), "{name}");
+            assert!((2.5e-3..6e-3).contains(&t.thick), "{name}: {} m", t.thick);
+        }
+        let mut pane: std::collections::BTreeSet<u32> = own[0].v.into();
+        for _ in &own {
+            let next = own.iter().filter(|t| t.v.iter().any(|i| pane.contains(i)));
+            let next: Vec<u32> = next.flat_map(|t| t.v).collect();
+            pane.extend(next);
+        }
+        assert!(
+            own.iter().all(|t| pane.contains(&t.v[0])),
+            "{name} is in pieces"
+        );
+    }
+    assert!(panes >= 6, "{panes}");
+}
+
 /// Nothing hangs so that it can turn freely: a boot lid's brackets were hung on the car by a hinge
 /// each and joined to no lid, and a battery could roll about the line between its two bolts.
 #[test]

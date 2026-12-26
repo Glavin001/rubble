@@ -2,8 +2,10 @@
 
 use crate::crew::{Crew, Split};
 use crate::gather::Gather;
+use crate::pane::{face, Face};
 use crate::simd::{atan2, Grid, Wide, F8, L, V3};
 use crate::wide;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Eight edges a–b, with the far corners c and d of the two triangles.
 #[derive(Clone, Debug)]
@@ -32,6 +34,8 @@ pub struct Creases {
     /// added (1/m²).
     pub sharp: Vec<f32>,
     count: usize,
+    /// A place among the torques asked for that holds none.
+    none: u32,
     heat: Vec<f64>,
 }
 
@@ -44,6 +48,7 @@ impl Creases {
             angle: vec![0.0; slots],
             sharp: vec![0.0; slots],
             count: edges.len(),
+            none: 0,
             heat: Vec::new(),
         };
         for group in edges.chunks(L) {
@@ -89,6 +94,7 @@ impl Creases {
     /// The triangles ask these edges for torque, in order; a place after them all holds none.
     pub fn asked(&mut self, edges: impl ExactSizeIterator<Item = u32> + Clone) {
         let none = edges.len() as u32;
+        self.none = none;
         self.blocks
             .iter_mut()
             .for_each(|b| b.asked = [[none; L]; 2]);
@@ -98,6 +104,20 @@ impl Creases {
             assert!(to[e as usize % L] == none, "an edge has two triangles");
             to[e as usize % L] = k as u32;
         }
+    }
+    /// These triangles are gone: which edges had one, and what each was folded by. They ask for
+    /// nothing any more.
+    pub fn cut(&mut self, gone: &BTreeSet<Face>) -> BTreeMap<u32, f32> {
+        let mut cut = BTreeMap::new();
+        for e in 0..self.count {
+            let (b, i) = (&mut self.blocks[e / L], e % L);
+            let [p, q, r, s] = b.v.map(|v| v[i]);
+            if gone.contains(&face([p, q, r])) || gone.contains(&face([p, q, s])) {
+                b.asked.iter_mut().for_each(|a| a[i] = self.none);
+                cut.insert(e as u32, self.angle[e]);
+            }
+        }
+        cut
     }
     /// The points the edges push on, four eights to an eight of edges, and how many eights each
     /// piece of [`Creases::push`] pushes on.

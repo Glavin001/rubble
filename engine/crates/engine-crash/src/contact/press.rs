@@ -18,6 +18,7 @@ use crate::dues::{pay, Dues};
 use crate::frame::{Frames, FREE};
 use crate::grip::Grip;
 use crate::movers::{Gift, Line, Movers};
+use crate::pane::{face, Lost};
 use glam::DVec3;
 
 /// A pair's points and kind, always written the same way: springs are kept and used in this
@@ -425,6 +426,26 @@ impl Springs {
         self.shelves.iter().map(|s| s.all.len()).sum()
     }
 
+    /// These triangles and edges are gone. What their springs held has crushed them.
+    pub fn lose(&mut self, lost: &Lost) {
+        let edge = |a: u32, b: u32| lost.edges.contains(&[a.min(b), a.max(b)]);
+        for s in &mut self.shelves {
+            s.sort();
+            s.all.retain(|p| {
+                let ([a, b, c, d], kind) = p.name;
+                let gone = match kind {
+                    Kind::Face => lost.faces.contains(&face([b, c, d])),
+                    Kind::Edge => edge(a, b) || edge(c, d),
+                };
+                if gone {
+                    s.left += p.bank.max(0.0);
+                }
+                !gone
+            });
+            s.sorted = s.all.len();
+        }
+    }
+
     /// A pair that holds nothing only stops, unless it has come much too close: were it to open too,
     /// an edge squeezed in a fold would make energy with every step it is held there. That goes for
     /// one that owes nothing either: of several that hold one thing up it would open what others
@@ -572,7 +593,9 @@ impl Contact {
         self.springs.square(crew);
         self.done.clear();
         let (holds, lean) = (&self.holds, &self.lean);
-        let stiff = |i: u32| frames.loose(i) || !frames.movable(i, inv);
+        let dice = &self.dice;
+        let stiff =
+            |i: u32| frames.loose(i) || !frames.movable(i, inv) || dice.binary_search(&i).is_ok();
         crew.chunks(&mut self.springs.shelves, 1, |_, s| {
             s[0].close(holds, lean, stiff)
         });

@@ -64,6 +64,8 @@ pub struct Recording {
     t: Vec<f64>,
     x: Vec<Vec<DVec3>>,
     strain: Vec<Vec<f32>>,
+    /// The shown triangles of glass that broke, when (s), and whether they fell to dice.
+    broke: Vec<(usize, f64, bool)>,
     energy: Vec<Ledger>,
     /// Facts to print beside it.
     pub facts: Vec<(String, String)>,
@@ -97,6 +99,7 @@ impl Recording {
             t: Vec::new(),
             x: Vec::new(),
             strain: Vec::new(),
+            broke: Vec::new(),
             energy: Vec::new(),
             facts: Vec::new(),
             marks: Vec::new(),
@@ -109,6 +112,12 @@ impl Recording {
         let strain = s.strain();
         self.strain
             .push(self.shown.iter().map(|&k| strain[k]).collect());
+        let broke = self
+            .shown
+            .iter()
+            .map(|&k| (s.panes.since[k], s.panes.fell(k)));
+        let broke = broke.enumerate().filter(|(_, (at, _))| at.is_finite());
+        self.broke = broke.map(|(k, (at, dice))| (k, at, dice)).collect();
         self.energy.push(s.ledger);
     }
     /// These points of the model are one car's.
@@ -181,6 +190,7 @@ impl Recording {
             "points": self.x[0].len(), "tris": self.tris.concat(), "part": self.part,
             "paint": self.paint, "still": self.still, "ground": self.ground, "cars": self.cars,
             "t": self.t.iter().map(|t| (t * 1e7).round() / 1e7).collect::<Vec<_>>(),
+            "broke": self.broke.iter().map(|b| json!([b.0, (b.1 * 1e5).round() / 1e5, b.2 as u8])).collect::<Vec<_>>(),
             "origin": lo.to_array(), "unit": unit, "pos": packed(&pos), "strain": packed(&strain),
             "energy": {
                 "motion": each(|l| l.kinetic), "bending": each(|l| l.plastic), "springing": each(|l| l.elastic + l.pressed),

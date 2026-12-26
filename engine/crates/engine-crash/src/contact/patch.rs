@@ -3,6 +3,7 @@
 use super::hull::{ids, Ids};
 use crate::frame::FREE;
 use crate::model::{Model, Tri};
+use crate::pane::{face, Lost};
 use crate::simd::{F8, L};
 use std::collections::BTreeMap;
 
@@ -115,6 +116,26 @@ impl Patches {
 }
 
 impl Patch {
+    /// The points of its things that are given by `of` places.
+    fn all<const N: usize, const R: usize>(&self, of: &[[[u8; L]; N]; R], n: u8) -> Vec<[u8; N]> {
+        let one = |k: usize| std::array::from_fn(|c| of[k / L][c][k % L]);
+        (0..n as usize).map(one).collect()
+    }
+    /// It loses these triangles and edges; its corners stay.
+    pub fn lose(&mut self, lost: &Lost) {
+        let (mut faces, mut edges) = (
+            self.all(&self.faces, self.n[1]),
+            self.all(&self.edges, self.n[0]),
+        );
+        let id = |k: u8| self.ids[k as usize];
+        faces.retain(|f| !lost.faces.contains(&face(f.map(id))));
+        edges.retain(|e| {
+            let [a, b] = e.map(id);
+            !lost.edges.contains(&[a.min(b), a.max(b)])
+        });
+        (self.n[0], self.n[1]) = (edges.len() as u8, faces.len() as u8);
+        (self.faces, self.edges) = (rows(&faces), rows(&edges));
+    }
     /// Points are carried by these frames now.
     pub fn carried(&mut self, on: &[u32]) {
         self.on = self.ids.map(|i| on[i as usize]);

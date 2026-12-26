@@ -497,7 +497,7 @@ impl<'a> Build<'a> {
             for (x, &t) in cut.x.iter_mut().zip(&to) {
                 *x = self.m.points[t as usize].into();
             }
-            let made = material(&p.material);
+            let made = p.stuff();
             let stuff = self.stuff(made);
             // Corners that two places became one of leave triangles without area.
             cut.t.retain(|t| {

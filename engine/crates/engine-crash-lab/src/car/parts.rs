@@ -89,6 +89,16 @@ fn long(p: &Piece) -> f64 {
     lo.distance(hi)
 }
 
+/// How thick a part's sheet is (m). The Kit gives a screen the mean gauge of the layers it was
+/// measured in and lets the rest of its mass ride on it. Bent as fast as in a crash they go as one
+/// pane, as thick as it is heavy.
+fn gauge(p: &Piece) -> f64 {
+    match p.material {
+        Kit::Glass => p.gauge * (1.0 + p.mass / p.own_mass()),
+        _ => p.gauge,
+    }
+}
+
 /// The Kit thins or thickens a fitted part's sheet until what is drawn of it weighs what it should.
 /// A weld holds as well as the real sheet: at least as thick as measured, and thicker where one
 /// wall stands for several with welds of their own.
@@ -131,7 +141,7 @@ impl Parts {
                 role: p.role,
                 shape,
                 material: p.material,
-                gauge: p.gauge,
+                gauge: gauge(p),
                 held: held(p),
                 mesh: mesh(p),
                 mass: p.own_mass(),
@@ -261,10 +271,20 @@ pub fn material(m: &Kit) -> Material {
                 ..Material::steel(&format!("{mpa} MPa"), yield_pa, most)
             }
         }
-        Kit::Glass => Material::glass(),
+        Kit::Glass => Material::tempered(),
         Kit::Plastic => Material::plastic(),
     }
 }
+impl Part {
+    /// What its sheet is made of: the Kit has one kind of glass, and a car two.
+    pub fn stuff(&self) -> Material {
+        match self.material {
+            Kit::Glass if self.name.starts_with("glass_windshield") => Material::laminated(),
+            _ => material(&self.material),
+        }
+    }
+}
+
 /// The stress a fastener has to tear it at (Pa).
 pub fn ultimate(m: &Kit) -> f64 {
     match *m {

@@ -230,8 +230,9 @@ fn harden_one(b: &mut Block, materials: &[Material], i: usize, flowed: f32, dt: 
         b.rate.0[i] = 0.0;
     }
     let lift = flow.rate_factor(b.rate.0[i]);
+    let film = b.film(materials, i);
     for depth in &mut b.depth {
-        let (y, slope) = flow.at(depth.sum.0[i]);
+        let (y, slope) = film.map_or_else(|| flow.at(depth.sum.0[i]), |y| (y, 0.0));
         depth.yield_pa.0[i] = y * lift;
         depth.slope.0[i] = slope * lift;
     }

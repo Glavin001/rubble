@@ -213,12 +213,15 @@ impl Metal {
         let here = region(&d.name);
         let across = runs_across(&d.name);
         let side = d.name.chars().last().unwrap_or(' ');
+        // Glass falls to dice: only what is drawn of the pane itself goes with it.
+        let pane = |name: &str| name.starts_with("glass");
+        let like = |k: usize| pane(&self.part[k]) == pane(&d.name);
         let around = self.find(|k| {
             let r = &self.region[k];
-            r == &here || across && r.starts_with("door") && r.ends_with(side)
+            like(k) && (r == &here || across && r.starts_with("door") && r.ends_with(side))
         });
         let around = if around.is_empty() {
-            self.find(|k| self.region[k] == "body")
+            self.find(|k| like(k) && self.region[k] == "body")
         } else {
             around
         };
@@ -259,7 +262,7 @@ impl Metal {
                 *made.entry((c, with)).or_insert_with(|| {
                     let (corner, mut tri) = (d.corners[c as usize], first[c as usize]);
                     if self.piece[tri as usize] != with {
-                        let there = || self.find(|k| self.piece[k] == with);
+                        let there = || self.find(|k| like(k) && self.piece[k] == with);
                         let there = pieces.entry(with).or_insert_with(there);
                         tri = self.close(there, corner.at.as_dvec3()).unwrap().1;
                     }
@@ -345,6 +348,44 @@ mod tests {
         assert_eq!(at(3.0, -1.0), [1.0, 0.0]);
     }
 
+    /// A window's seal lies on the glass and must not fall to dice with it.
+    #[test]
+    fn a_seal_stays_when_the_window_goes() {
+        let mut m = Model::default();
+        for (x, name) in [(0.0, "glass_rear_c"), (1.0, "roof_panel_c")] {
+            let part = m.part(name);
+            m.sheet(
+                [x, 0.0, 0.0],
+                [0.99, 0.0, 0.0],
+                [0.0, 0.0, 1.0],
+                2,
+                2,
+                1e-3,
+                0,
+                part,
+            );
+        }
+        let at = [[0.4, 0.0, 0.4], [0.5, 0.0, 0.4], [0.4, 0.0, 0.5]];
+        let corners = at.map(|at| Corner {
+            at: at.into(),
+            normal: glam::Vec3::Y,
+            tint: [255; 4],
+        });
+        let mut metal = Metal::new(&m);
+        for (name, on) in [("window_seal_c", 1), ("glass_rear_c", 0)] {
+            let d = Drawn {
+                name: name.into(),
+                corners: corners.into(),
+                tris: vec![[0, 1, 2]],
+                look: Vec::new(),
+            };
+            let (all, _) = metal.carry(&d);
+            assert!(
+                all.iter().all(|t| m.tris[t.tri as usize].part == on),
+                "{name}"
+            );
+        }
+    }
     /// Three sheets side by side, of which two are one part, wide trim over all, and a seat.
     #[test]
     fn a_drawing_lies_where_it_was_and_tears_with_the_metal() {

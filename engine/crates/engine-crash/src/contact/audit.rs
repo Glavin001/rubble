@@ -24,7 +24,8 @@ impl Contact {
     }
 
     /// Every pair within touching distance at `x` that is in no watch the next push goes by,
-    /// and its gap: there should be none after a step. Asked of all pairs, without the lists;
+    /// and its gap: there should be none after a step. Asked of all pairs, without the lists, but
+    /// of a pane that broke only for its points ([`Contact::awake`]);
     /// `on` is what carried each point as the step began. Slow; for tests.
     pub fn overlooked(&self, tris: &[[u32; 3]], on: &[u32], x: &[DVec3]) -> Vec<([u32; 4], f64)> {
         let name = |kind: Kind, [a, b, c, d]: [u32; 4]| {
@@ -51,6 +52,10 @@ impl Contact {
         crate::crossing::within(tris, x, reach, |a, b| {
             let (p, q) = (tris[a as usize], tris[b as usize]);
             let mut ask = |kind: Kind, e: &[u32], f: &[u32]| {
+                let point = |e: &[u32]| e.len() > 1 && e[0] == e[1];
+                if point(e) || point(f) {
+                    return;
+                }
                 let all = || e.iter().chain(f);
                 let one =
                     all().all(|&i| on[i as usize] != FREE && on[i as usize] == on[e[0] as usize]);

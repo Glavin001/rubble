@@ -52,8 +52,14 @@ impl Hold {
     pub fn of(m: &Material, volume: f64) -> Hold {
         let (hemmed, nu) = ((1.0 - m.nu) / (1.0 - 2.0 * m.nu), m.nu);
         let yields = m.flow.at(0.0).0 as f64;
+        // What is brittle chips instead: pressed by p, the rim of the circle is pulled by
+        // (1−2ν)p/2 (Hertz again).
+        let p = match m.breaks {
+            Some(b) => 2.0 * b.pa / (1.0 - 2.0 * nu),
+            None => 3.0 * yields,
+        };
         // Both sides give as much.
-        let (p, both) = (3.0 * yields, m.e / (2.0 * (1.0 - nu * nu)));
+        let both = m.e / (2.0 * (1.0 - nu * nu));
         Hold {
             yields: yields * hemmed,
             gives: volume * (1.0 + nu) / (m.e * hemmed),

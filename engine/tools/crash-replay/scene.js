@@ -48,6 +48,21 @@ vec3 surface(vec3 p, vec3 n, vec3 base, float metal, float rough, float coat) {
 }
 vec3 heat(float t) { return t < .33 ? mix(vec3(.62, .64, .62), vec3(1., .74, .12), t / .33) : t < .66 ? mix(vec3(1., .74, .12), vec3(.86, .16, .04), (t - .33) / .33) : mix(vec3(.86, .16, .04), vec3(.22, .01, .05), (t - .66) / .34); }
 `;
+// Cracks in a windscreen: the edges of cells a few centimetres wide, and the haze between them.
+const CRACKS = `
+vec2 grain(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
+float cracks(vec2 p) {
+  float all = .2;
+  // Long ones, and a web of short ones in some places.
+  for (int k = 0; k < 2; k++) {
+    vec2 q = p * (k == 0 ? 6.5 : 31.) + .18 * sin(p.yx * 40.), c = floor(q); float a = 9., b = 9.;
+    for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) { vec2 o = c + vec2(i, j); float d = length(o + grain(o) - q); if (d < a) { b = a; a = d; } else b = min(b, d); }
+    float thin = k == 0 ? .012 : .05, wide = thin + .8 * max(fwidth(q.x), fwidth(q.y));
+    float where = k == 0 ? 1. : smoothstep(-.35, .75, sin(p.x * 7. + 1.3) * sin(p.y * 9. + .4) + .5 * sin(p.x * 17. - p.y * 13.));
+    all += where * (1. - smoothstep(0., wide, b - a)) * min(1., 1.6 * thin / wide + .25);
+  }
+  return min(1., all);
+}`;
 const HEAD = '#version 300 es\nprecision highp float;precision highp int;precision highp sampler2D;\n';
 
 // The paint: three corners of a triangle of metal carry each of its own.
@@ -56,11 +71,14 @@ in uint tri; in vec2 on; in vec3 off; in vec2 fold; in vec4 tint;
 uniform sampler2D place, turn, built; uniform int first; uniform float unit, round_; uniform mat4 m;
 vec3 spin(vec4 q, vec3 v) { return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 ivec2 cell(int k) { return ivec2(k & 1023, k >> 10); }
+vec3 here;
+// A triangle's strain, and 2 more once it has cracked or 4 once it has fallen to dice: of those nothing is drawn.
+bool gone(float strain) { return strain > 3.; }
 vec3 carry(out vec3 n, out float strain) {
   vec3 w = vec3(1. - on.x - on.y, on), p = vec3(0.), a[3];
   vec3 own = vec3(fold, 1. - abs(fold.x) - abs(fold.y)); if (own.z < 0.) own.xy = (1. - abs(own.yx)) * vec2(own.x < 0. ? -1. : 1., own.y < 0. ? -1. : 1.);
   own = normalize(own); n = vec3(0.);
-  int t = int(tri) * 3; vec3 here = vec3(0.);
+  int t = int(tri) * 3; here = vec3(0.);
   for (int k = 0; k < 3; k++) { a[k] = texelFetch(built, cell(t + k), 0).xyz; here += a[k] * w[k]; }
   t += first * 3;
   for (int k = 0; k < 3; k++) {
@@ -77,7 +95,7 @@ export class Scene {
     this.metal = this.program(`in vec3 p;in vec3 c;in float s;uniform mat4 m;out vec3 w,col,b;out float strain;
       void main(){w=p;col=c;strain=s;int k=gl_VertexID%3;b=vec3(k==0,k==1,k==2);gl_Position=m*vec4(p,1.);}`, LIGHT + `
       in vec3 w,col,b;in float strain;uniform float mesh,dents;out vec4 o;
-      void main(){vec3 n=normalize(cross(dFdx(w),dFdy(w)));vec3 base=mix(col*col,heat(clamp(strain,0.,1.)),dents);if(!gl_FrontFacing&&dents<.5)base*=.55;
+      void main(){vec3 n=normalize(cross(dFdx(w),dFdy(w)));bool cracked=strain>1.5;vec3 base=mix(cracked?vec3(.62,.66,.66):col*col,heat(clamp(cracked?strain-2.:strain,0.,1.)),dents);if(!gl_FrontFacing&&dents<.5)base*=.55;
       vec3 c=surface(w,n,base,0.,.55,.15);vec3 e=b/fwidth(b);float line=1.-smoothstep(.6,1.5,min(e.x,min(e.y,e.z)));
       o=vec4(mix(film(c),vec3(.05),line*mesh*.75),1.);}`);
     this.floor = this.program(`in vec3 p;uniform mat4 m;out vec3 w;void main(){w=p;gl_Position=m*vec4(p,1.);}`, LIGHT + `
@@ -88,24 +106,32 @@ export class Scene {
       vec3 v=normalize(eye-w),c=(vec3(.215,.212,.20)+grain)*(ambient(vec3(0.,1.,0.))*open+vec3(1.75,1.7,1.6)*max(sun.y,0.)*bright);
       c=mix(c,c*.55,line*.7);c+=(.03+.5*pow(1.-max(v.y,0.),5.))*hall(reflect(-v,vec3(0.,1.,0.)),.45)*open;
       float far=1.-exp(-pow(length(w.xz-mid.xz)/size,2.));o=vec4(film(mix(c,vec3(.075,.078,.075),far)),1.);}`);
-    const vert = CARRY + `uniform vec3 eye;uniform float under[16];out vec3 w,nn;flat out int look;out vec4 col;out float strain;
-      void main(){w=carry(nn,strain);look=int(tint.a*255.+.5);col=vec4(tint.rgb,1.);gl_Position=m*vec4(w,1.);
+    const vert = CARRY + `uniform vec3 eye;uniform float under[16];out vec3 w,nn;flat out int look;out vec4 col;out float strain;out vec2 pane;
+      void main(){w=carry(nn,strain);pane=vec2(here.x,here.y*2.);look=int(tint.a*255.+.5);col=vec4(tint.rgb,1.);gl_Position=m*vec4(w,1.);
       // Structure lies under the paint: a hair further off, so that it does not show through a crumpled panel.
-      if(under[look]>0.){vec4 q=m*vec4(w+normalize(w-eye)*under[look],1.);gl_Position.z=q.z/q.w*gl_Position.w;}}`;
-    this.paint = this.program(vert, LIGHT + `
-      in vec3 w,nn;flat in int look;in vec4 col;in float strain;uniform vec4 colors[16],ways[16];uniform vec3 body;uniform float dents,clear;out vec4 o;
+      if(under[look]>0.){vec4 q=m*vec4(w+normalize(w-eye)*under[look],1.);gl_Position.z=q.z/q.w*gl_Position.w;}if(gone(strain))gl_Position=vec4(2.,2.,2.,1.);}`;
+    this.paint = this.program(vert, LIGHT + CRACKS + `
+      in vec3 w,nn;flat in int look;in vec4 col;in float strain;in vec2 pane;uniform vec4 colors[16],ways[16];uniform vec3 body;uniform float dents,clear;out vec4 o;
       void main(){vec3 n=normalize(nn),g=cross(dFdx(w),dFdy(w));vec3 v=normalize(eye-w);if(dot(g,v)<0.)g=-g;bool back=dot(n,g)<0.;if(back)n=-n;
       vec4 c=colors[look]*col,k=ways[look];bool painted=k.w>1.5;if(painted)c.rgb=back?body*.35:body;
       if(clear>.5){float nv=abs(dot(n,v)),f=.045+.955*pow(1.-nv,5.);vec3 r=hall(reflect(-v,n),.03);float a=clamp(c.a+f,0.,.94);
-        vec3 h=normalize(v+sun);o=vec4(film((r*f+c.rgb*c.a*ambient(n)+pow(max(dot(n,h),0.),900.)*6.)/a),a);return;}
+        vec3 h=normalize(v+sun);o=vec4(film((r*f+c.rgb*c.a*ambient(n)+pow(max(dot(n,h),0.),900.)*6.)/a),a);
+        float k=smoothstep(1.2,1.8,strain);if(k>0.){k*=cracks(pane);o=mix(o,vec4(film(vec3(.75,.80,.79)*(.35+ambient(n))),1.),k*.85);}return;}
       vec3 base=mix(c.rgb,heat(clamp(strain,0.,1.)),painted?dents:dents*.0);
       o=vec4(film(surface(w,n,base,k.x*(1.-dents*float(painted)),k.y,painted?.9:k.z)),1.);}`);
-    this.dark = this.program(CARRY + `void main(){vec3 n;float s;gl_Position=m*vec4(carry(n,s),1.);}`, 'uniform vec3 id;out vec4 o;void main(){o=vec4(id,1.);}');
+    this.dark = this.program(CARRY + `void main(){vec3 n;float s;gl_Position=m*vec4(carry(n,s),1.);if(gone(s))gl_Position=vec4(2.,2.,2.,1.);}`, 'uniform vec3 id;out vec4 o;void main(){o=vec4(id,1.);}');
     this.dim = this.program(`in vec3 p;uniform mat4 m;void main(){gl_Position=m*vec4(p,1.);}`, 'void main(){}');
+    this.dice = this.program(`in vec4 p;uniform mat4 m;uniform float tall;flat out float seed;out vec3 w;out float thin;
+      void main(){w=p.xyz;seed=p.w;gl_Position=m*vec4(w,1.);float px=.012*tall/gl_Position.w;thin=min(1.,px*px/2.);gl_PointSize=max(1.4,px);}`, LIGHT + `
+      flat in float seed;in vec3 w;in float thin;out vec4 o;
+      void main(){vec3 r=fract(seed*vec3(917.3,531.7,277.9));float t=r.x*6.283;vec2 c=mat2(cos(t),sin(t),-sin(t),cos(t))*(gl_PointCoord-.5);if(max(abs(c.x),abs(c.y))>.42)discard;
+      vec3 n=normalize(r*2.-1.+vec3(0.,.4,0.)),v=normalize(eye-w);n*=sign(dot(n,v)+1e-4);float f=.08+.92*pow(1.-dot(n,v),3.);
+      o=vec4(film(vec3(.42,.52,.49)*ambient(n)*mix(.4,1.,lit(shade1,from1,w+n*.01,.02,.0012))+f*hall(reflect(-v,n),.1)),thin);}`);
     this.maps = [4096, 1024].map(n => this.map(n));
-    this.buf = Object.fromEntries('pcsf'.split('').map(k => [k, gl.createBuffer()]));
+    this.buf = Object.fromEntries('pcsfd'.split('').map(k => [k, gl.createBuffer()]));
     this.vao = this.vertex(this.metal, [['p', 'p', 3], ['c', 'c', 3], ['s', 's', 1]]);
     this.vaoDim = this.vertex(this.dim, [['p', 'p', 3]]);
+    this.vaoDice = this.vertex(this.dice, [['p', 'd', 4]]);
     this.vaoFloor = this.vertex(this.floor, [['p', 'f', 3]]);
   }
   program(v, f) {
@@ -188,6 +214,8 @@ export class Scene {
     this.clothed = 3 * (this.cars.length * (T || 0));
     for (const k of ['place', 'turn']) { if (this[k]) gl.deleteTexture(this[k].t); this[k] = this.cars.length ? this.numbers(Math.ceil(3 * this.cars.length * w.all / 1024)) : null }
   }
+  /// The dice of the panes that have shattered: `n` of them, each at four of these numbers.
+  strew(place, n) { const gl = this.gl; this.strewn = n; if (n) { gl.bindBuffer(gl.ARRAY_BUFFER, this.buf.d); gl.bufferData(gl.ARRAY_BUFFER, place, gl.DYNAMIC_DRAW, 0, 4 * n) } }
   get dressed() { return this.cars?.length > 0 }
 
   /// Where every corner of the metal is now, and how strained: `v` and `s` are filled in.
@@ -265,11 +293,13 @@ export class Scene {
       this.set(this.floor, { ...all, mid, cell: see.size > 3 ? 1 : .1, size: see.size * 1.9 }); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     gl.bindVertexArray(this.vao); this.set(this.metal, all); gl.drawArrays(gl.TRIANGLES, rest, n - rest);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    if (this.strewn) { gl.enable(gl.BLEND); gl.bindVertexArray(this.vaoDice); this.set(this.dice, { ...all, tall: cv.height / Math.tan(.25) / 2 }); gl.drawArrays(gl.POINTS, 0, this.strewn); gl.disable(gl.BLEND) }
     if (!on) return;
     const w = this.wear; gl.bindVertexArray(w.vao.paint);
     const car = (c, clear) => this.set(this.paint, { ...all, ...this.carried(c), colors: w.colors, ways: w.ways, under: w.under, body: body[c % body.length], clear });
     this.cars.forEach((_, c) => { car(c, 0); gl.drawElements(gl.TRIANGLES, 3 * w.h.solid, gl.UNSIGNED_INT, 0) });
-    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+    gl.enable(gl.BLEND); gl.depthMask(false);
     this.cars.forEach((_, c) => { car(c, 1); gl.drawElements(gl.TRIANGLES, 3 * w.h.clear, gl.UNSIGNED_INT, 12 * w.h.solid) });
     gl.depthMask(true); gl.disable(gl.BLEND);
   }

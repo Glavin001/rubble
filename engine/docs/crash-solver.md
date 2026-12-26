@@ -75,6 +75,34 @@ when pressed slowly (0.74 at 4 m/s). Learned on the way:
   it for the wide tube at 16 m/s.
 - A plain mesh needs about three cells to half a fold before it can be used as a reference.
 
+**Glass** (`pane.rs`, `sheet/brittle.rs`, `Material::breaks`). A sheet that springs until its surface
+is pulled harder than it takes, and then breaks. Which way depends on how it is made:
+
+- *A windscreen*, two panes with a layer between them, cracks at
+  [50 MPa](https://research.chalmers.se/en/publication/177358), triangle by triangle. A cracked one is as
+  strong as its layer, 0.76 mm of PVB at [20 MPa](https://pmc.ncbi.nlm.nih.gov/articles/PMC10976227): it
+  stays, bends easily, stays bent, and leaves its load to its neighbours. So cracks run. The layer does not
+  tear yet.
+- *Every other window* is tempered. Its surface is pressed together by about 100 MPa when it is made, so it
+  takes 150. Where one spot is pulled harder than that, the whole pane falls to dice.
+
+A crack crosses a pane in less than a millisecond, so the whole pane goes in one step. Its points fly on by
+themselves, each with its share of the glass, so momentum and spin stay exactly what they were. What the
+pane held springs once more at half its force and is then heat, which keeps the books right to the square of the
+step. Dice have no surface, but every point still lands on every surface it meets, and what the pane shared
+with other metal stays as it was. Dice bounce little: on hard ground a glass corner yields where its rim
+is pulled apart, at a pressure of 2σ/(1 − 2ν) (Hertz).
+
+| Checked by `tests/glass.rs` | |
+|---|---|
+| A strip bent slowly breaks at | 0.97 (tempered) and 0.96 (windscreen) of the load that beam theory gives |
+| A block goes through a free pane at 20 m/s | momentum and spin kept to rounding, energy to 0.02 %, nothing crossed |
+| A pane joined to steel and tied to a post shatters | the steel keeps its shape and the post its weight; energy to 0.08 % in one step of 1/16,000 s, less with shorter ones |
+| Dice fall 1 m on the road | come back 3 cm and lie still |
+
+What this leaves out: cracks do not start at a flaw or an edge's notch, so there is one strength and no
+scatter; a cracked windscreen cannot be pierced; and how small the dice are is only drawn.
+
 **Positions** (`simd.rs`). The elements read positions as whole numbers of 1.9 nm, wrapped to
 32 bits. Steel is so stiff that 32-bit floating positions a car's length from their origin
 make it hum; whole numbers subtract exactly.
@@ -428,6 +456,9 @@ fast a wreck shakes, they feel 2.6 g, and with even steps 2.7 g.
   [measured at about 0.76](http://mfes.com/friction.html), and
   [0.6 to 0.8](https://assets.noviams.com/novi-file-uploads/ndaa3/pdfs-and-documents/publications_videos/Crash-Reconstruction-Basics.pdf)
   is what investigators go by. Metal's 0.3 let a car that was hit from the side slide away too fast.
+- **Windows are as thick as they are heavy** (`parts.rs`). The Kit gives a windscreen the mean gauge of the
+  layers it was measured in, 1.8 mm, and lets the rest of its mass ride on it. It has 5.2 mm of glass now, the
+  rear window 3.7, front doors 3.2 and rear doors 4.3.
 - **Blocks are cut back** (`boxes.rs`) only on the side where something else reaches into them.
 - **It is loaded as the tested cars were** (`laden.rs`, off with `empty=1`): riders on their seats'
   beams who swing at 7 Hz (assumed: that stops them within 0.2 to 0.3 m), and ballast in the boot up
@@ -626,7 +657,11 @@ once, and `tools/crash-replay/scene.js` moves it.
 - **Left out**: the undersides of the two bumper covers, which the metal does not have.
 - **What it cannot show**: a thing drawn without metal of its own (the steering wheel, a seat's back)
   touches nothing, and may stick out through a panel. "Collision metal" on the page shows what the
-  solver has. Glass does not shatter yet.
+  solver has.
+- **Glass** (`glass.js`). A pane goes when the solver breaks it, and dice are drawn between the pane's points: while
+  they fly near each other a die is where it was among them, and later beside the nearest. How they spread round
+  the points, and the pattern of a windscreen's cracks, is the drawing's alone; which triangles are cracked is
+  the solver's. Trim is tied to the metal round a window, never to the glass.
 
 ```bash
 # From engine/: the drawing (some minutes, once), the car, its paint, a crash, and the page's folder.

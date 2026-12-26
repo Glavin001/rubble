@@ -99,6 +99,19 @@ pub struct Material {
     /// Poisson's ratio.
     pub nu: f64,
     pub flow: Flow,
+    /// What is brittle breaks long before it would flow.
+    #[serde(default)]
+    pub breaks: Option<Breaks>,
+}
+
+/// How a sheet of something brittle breaks: at once, where its surface is pulled too hard.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Breaks {
+    /// The pull it breaks at (Pa).
+    pub pa: f64,
+    /// What a layer in it goes on holding the pieces with (N for each metre across), and it stays
+    /// one sheet. If there is none a whole pane falls to dice.
+    pub film: f64,
 }
 
 impl Material {
@@ -115,6 +128,7 @@ impl Material {
             e: 210e9,
             nu: 0.3,
             flow: Flow::swift(yield_pa, ultimate_pa, n, rate),
+            breaks: None,
         }
     }
     /// Mild steel, the usual body panel.
@@ -129,6 +143,7 @@ impl Material {
             e: 70e9,
             nu: 0.33,
             flow: Flow::swift(140e6, 240e6, 0.22, 0.0),
+            breaks: None,
         }
     }
     /// Vulcanised rubber: soft and fully elastic.
@@ -139,17 +154,34 @@ impl Material {
             e: 10e6,
             nu: 0.45,
             flow: Flow::elastic(),
+            breaks: None,
         }
     }
-    /// Window glass. It does not crack yet: it bends and springs back.
-    pub fn glass() -> Self {
+    /// Window glass that breaks as `breaks` says.
+    fn glass(name: &str, breaks: Breaks) -> Self {
         Material {
-            name: "glass".into(),
+            name: name.into(),
             density: 2500.0,
             e: 70e9,
             nu: 0.22,
             flow: Flow::elastic(),
+            breaks: Some(breaks),
         }
+    }
+    /// A windscreen: two sheets of glass and a layer of polyvinyl butyral between them. It cracks
+    /// at 50 MPa, which is what fits heads thrown at real ones best (Peng and others 2013). The
+    /// layer, 0.76 mm of it, yields at 8 to 19 MPa and breaks at 25 to 30 at the rates of a crash
+    /// (Elkilani and others 2024), and only once it is more than twice as long: 20 MPa here.
+    pub fn laminated() -> Self {
+        let (pa, film) = (50e6, 20e6 * 0.76e-3);
+        Self::glass("laminated glass", Breaks { pa, film })
+    }
+    /// A side or rear window. Quenching it leaves its surface squeezed by 90 to 150 MPa, and that
+    /// has to be undone before it is pulled at all: 100 MPa more than plain glass. Once a crack is
+    /// through that skin nothing stops it, and the pane is dice within a millisecond.
+    pub fn tempered() -> Self {
+        let (pa, film) = (150e6, 0.0);
+        Self::glass("tempered glass", Breaks { pa, film })
     }
     /// The filled polypropylene of bumper covers and trim: stretches a long way past yield.
     pub fn plastic() -> Self {
@@ -159,6 +191,7 @@ impl Material {
             e: 1.8e9,
             nu: 0.4,
             flow: Flow::perfect(25e6),
+            breaks: None,
         }
     }
     /// Expanded polystyrene board (30 kg/m³): crushes at about 0.2 MPa and stays crushed.
@@ -169,6 +202,7 @@ impl Material {
             e: 8e6,
             nu: 0.1,
             flow: Flow::perfect(0.2e6),
+            breaks: None,
         }
     }
     /// The stress to reckon folding work with: midway between yield and ultimate, as the tube

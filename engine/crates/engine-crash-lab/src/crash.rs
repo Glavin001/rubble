@@ -156,6 +156,8 @@ pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
             let across = line([-2.5, 2.5], &mut cells(-1.0, 16));
             let up = line([0.0, 2.0], &mut cells(0.08, 8));
             wall(&mut model, "wall", &across, &up);
+            // What its load cells stand on.
+            slab(&mut model, "wall_block", [0.0, 1.0, 0.505], [5.0, 2.0, 1.0]);
             barrier = Some("wall");
             let title = format!("Into a rigid wall at {kmh:.0} km/h");
             let view = json!({"yaw": 1.9, "pitch": 0.2, "far": 9.5, "mid": [0.0, 0.6, -1.6]});

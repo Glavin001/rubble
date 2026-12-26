@@ -28,6 +28,7 @@ pub mod model;
 pub mod mount;
 mod movers;
 pub mod pace;
+pub mod pane;
 pub mod pivot;
 mod place;
 mod ring;

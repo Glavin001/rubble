@@ -13,6 +13,7 @@ fn steel(flow: Flow) -> Material {
         e: STEEL,
         nu: 0.3,
         flow,
+        breaks: None,
     }
 }
 

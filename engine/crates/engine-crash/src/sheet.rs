@@ -28,6 +28,7 @@ use crate::simd::{Grid, Plain, Wide, F8, L, SPAN, V3};
 use crate::wide;
 use glam::DVec3;
 
+mod brittle;
 mod flow;
 mod refit;
 use flow::{curl, drawn, redraw, ring, Before};
@@ -50,6 +51,8 @@ pub struct Block {
     h: [F8; 3],
     /// Volume of metal (m³): plastic flow keeps it.
     pub vol: F8,
+    /// The volume it pushes with: that, or half in its last step before it falls to dice.
+    push: F8,
     /// Half the thickness now (m).
     pub half: F8,
     /// E/(1 − ν²) as the metal has it, and as used: lower only where a triangle is crushed so
@@ -70,6 +73,8 @@ pub struct Block {
     material: [u16; L],
     /// Lanes holding a triangle; the rest have no stiffness and point at corner 0.
     pub used: u8,
+    /// Those that have cracked, and are held by the layer in them.
+    cracked: u8,
 }
 
 /// One depth's plastic state: strain past the rest shape's own (11, 22, 2·12), the strain
@@ -193,6 +198,7 @@ impl Block {
             q: [one, zero, zero, one],
             h: [one; 3],
             vol: zero,
+            push: zero,
             half: zero,
             true_c: zero,
             c: zero,
@@ -221,6 +227,7 @@ impl Block {
             rate: zero,
             material: [0; L],
             used: 0,
+            cracked: 0,
         };
         for (i, s) in seeds.iter().enumerate() {
             let p = s.v.map(|k| glam::DVec3::from(x[k as usize]));
@@ -275,6 +282,7 @@ impl Block {
             b.used |= 1 << i;
         }
         b.c = b.true_c;
+        b.push = b.vol;
         flow::fit(&mut b, F8::ZERO, f32::MAX);
         b
     }
@@ -672,11 +680,12 @@ fn one<W: Wide>(
     let stretched = stretched * soft;
     tally.elastic += ((stretched + bent) * vol).sum() as f64;
 
-    let s = push_forward(&q, n, vol);
+    let push_by = W::load(&b.push);
+    let s = push_forward(&q, n, push_by);
     let (drag, heat) = b.ring.damp(edges, s, damping);
     tally.damped += 0.5 * heat.sum() as f64;
     let s = [s[0] + drag[0], s[1] + drag[1], s[2] + drag[2]];
-    let t = push_forward(&q, m, vol);
+    let t = push_forward(&q, m, push_by);
     let f1 = -(e1.scale(s[0]) + e2.scale(s[2]));
     let f2 = -(e1.scale(s[2]) + e2.scale(s[1]));
     W::scatter_add(-(f1 + f2), push, &at[0]);

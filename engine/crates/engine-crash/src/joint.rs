@@ -57,7 +57,7 @@ pub struct Joints {
     pub torn: [u32; 2],
     /// Seams that lost a spot in this step, and points that came free.
     hurt: Vec<u32>,
-    loose: Vec<u32>,
+    pub loose: Vec<u32>,
     felt: Vec<Felt>,
 }
 
@@ -207,7 +207,7 @@ impl Joints {
                     // A point is in one frame.
                     let hold_on = unsafe { &mut holds.at(hold as usize).grip };
                     if hold_on.carry(need, kg, dt) {
-                        loose.push(hold);
+                        loose.push(i as u32);
                     }
                 }
             }
@@ -251,8 +251,7 @@ impl Joints {
         let mut changed = Vec::new();
         // The frames whose joints changed, and whether they may have come apart.
         let mut hit = BTreeMap::new();
-        for h in self.loose.drain(..) {
-            let i = self.holds[h as usize].point;
+        for i in self.loose.drain(..) {
             hit.insert(frames.on[i as usize], true);
             (frames.by[i as usize], self.hold[i as usize]) = (FREE, FREE);
         }

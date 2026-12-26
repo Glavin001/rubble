@@ -370,6 +370,30 @@ impl<'a> Run<'a> {
             println!("  {at:6.1} ms at {x:5.2} {y:5.2} {z:5.2}: {a} | {b}");
         }
     }
+    /// Each pane that broke, when it first did, and how much of it.
+    fn glass(&self, touch: f64) {
+        let (m, panes) = (&self.set.model, &self.s.panes);
+        let mut all: BTreeMap<u16, (f64, f64, f64, bool)> = BTreeMap::new();
+        for (k, t) in m.tris.iter().enumerate() {
+            if (m.materials.get(t.material as usize)).is_some_and(|m| m.breaks.is_some()) {
+                let [a, b, c] = t.v.map(|i| DVec3::from(m.points[i as usize]));
+                let area = 0.5 * (b - a).cross(c - a).length();
+                let of = all.entry(t.part).or_insert((f64::MAX, 0.0, 0.0, false));
+                of.1 += area;
+                if panes.since[k].is_finite() {
+                    *of = (of.0.min(panes.since[k]), of.1, of.2 + area, panes.fell(k));
+                }
+            }
+        }
+        for (part, (at, whole, broke, fell)) in all.into_iter().filter(|(_, a)| a.2 > 0.0) {
+            let (name, at) = (&m.parts[part as usize], (at - touch) * 1e3);
+            let how = if fell { "fell to dice" } else { "cracked" };
+            println!(
+                "  {name}: {:.0} % {how}, from {at:.1} ms",
+                100.0 * broke / whole
+            );
+        }
+    }
     /// How fast some parts went forwards and how far (m/s, m), at [`PRINT`].
     fn tracks(&self, touch: f64) {
         println!(
@@ -555,6 +579,7 @@ impl<'a> Run<'a> {
             touch * 1e3,
             r.peak_at * 1e3
         );
+        self.glass(touch);
         if let Some(out) = self.set.struck {
             let w = self.wrecks();
             let facing = self.facing(out.cross(DVec3::Y));

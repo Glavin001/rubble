@@ -38,6 +38,7 @@ use crate::frame::{Frames, FREE};
 use crate::grip::Grip;
 use crate::model::Model;
 use crate::movers::Movers;
+use crate::pane::{face, Face, Lost};
 use block::{Block, Close};
 use glam::DVec3;
 use hold::Hold;
@@ -46,6 +47,7 @@ use press::{Name, Springs};
 use rough::Rough;
 use shape::{clearance, meet, near};
 use solve::{Solver, Stop};
+use std::collections::BTreeSet;
 use watch::Watches;
 
 /// Counts for reports.
@@ -96,6 +98,9 @@ pub struct Contact {
     started: bool,
     /// What each block would have cross.
     finds: Vec<Finds>,
+    /// The panes that fell to dice, and the points that are left of them, in order.
+    gone: BTreeSet<Face>,
+    dice: Vec<u32>,
 }
 
 /// Tells what is in a list for the first time.
@@ -189,6 +194,8 @@ impl Contact {
             threats: Vec::new(),
             started: false,
             finds: Vec::new(),
+            gone: BTreeSet::new(),
+            dice: Vec::new(),
         }
     }
 
@@ -199,10 +206,22 @@ impl Contact {
         self.lean.resize(frames.on.len() + frames.all.len(), 0.0);
     }
 
-    /// Those of these triangles that anything can touch: all but the stand-ins that sleep.
+    /// Panes fell to dice.
+    pub fn shatter(&mut self, lost: Lost) {
+        self.watches.lose(&lost);
+        self.springs.lose(&lost);
+        self.dice.extend(&lost.points);
+        self.dice.sort_unstable();
+        self.gone.extend(lost.faces);
+    }
+
+    /// Those of these triangles that anything can touch: all but the stand-ins that sleep and the
+    /// panes that broke. What is left of those are points, each given as a triangle of three times
+    /// the same.
     pub fn awake(&self, tris: &[[u32; 3]]) -> Vec<[u32; 3]> {
-        let all = tris.iter().filter(|t| !self.watches.sleeps(t));
-        all.copied().collect()
+        let whole = |t: &&[u32; 3]| !self.gone.contains(&face(**t)) && !self.watches.sleeps(t);
+        let dice = self.dice.iter().map(|&i| [i; 3]);
+        tris.iter().filter(whole).copied().chain(dice).collect()
     }
 
     /// Lists of close pairs made, and measured, so far.
