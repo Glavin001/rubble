@@ -40,14 +40,18 @@ pub struct Report {
 pub const CELL: f64 = 0.25;
 pub const RATE: f64 = 16_000.0;
 
+/// Whatever cells of this size give a shape of its own keeps it in larger ones too (m): what is
+/// left out to be quicker is detail within a part, never a door.
+const SHOWN: f64 = 0.5;
+
 /// A car of the Kit, cut into cells of about `cell` (m), standing on y = 0.
 pub fn kit(name: &str, cell: f64) -> Result<(Model, Report), String> {
     let w = whole(name).ok_or_else(|| format!("the Kit has no {name}"))?;
     let a = (w.build)(hang::KIT)?;
     let r = a.resolve()?;
-    let mut parts = parts::Parts::new(&a, &r, cell);
+    let mut parts = parts::Parts::new(&a, &r, cell.min(SHOWN));
     cradle::open(&mut parts);
-    hollow::split(&mut parts, cell);
+    hollow::split(&mut parts, cell.min(SHOWN));
     hang::hang(&mut parts);
     let b = Build::new(&mut parts, cell);
     let report = Report {

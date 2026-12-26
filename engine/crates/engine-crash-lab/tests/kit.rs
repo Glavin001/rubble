@@ -78,14 +78,31 @@ fn boxes_in_panels_are_members() {
 }
 
 /// Where cells are so coarse that some panels are one solid piece each, every piece still has
-/// something to hold on to, and the car its weight.
+/// something to hold on to, and the car its weight. Beyond half a metre it loses no part for it:
+/// doors, hood and all are as large.
 #[test]
 fn a_coarse_car_is_whole() {
-    let (m, _) = kit("kit_midsize", 0.35).unwrap();
-    let w = weigh(&m);
-    assert!((w.kg - 1458.0).abs() < 5.0, "{w:?}");
-    // This refuses bodies that nothing gives any mass.
-    Sim::new(&m);
+    let metal = |cell: f64| {
+        let (m, _) = kit("kit_midsize", cell).unwrap();
+        let w = weigh(&m);
+        assert!((w.kg - 1458.0).abs() < 5.0, "{w:?}");
+        // This refuses bodies that nothing gives any mass.
+        Sim::new(&m);
+        let at = |i: u32| DVec3::from(m.points[i as usize]);
+        let own = m.tris.iter().filter(|t| t.material != SKIN);
+        own.map(|t| {
+            0.5 * (at(t.v[1]) - at(t.v[0]))
+                .cross(at(t.v[2]) - at(t.v[0]))
+                .length()
+        })
+        .sum::<f64>()
+    };
+    let [_, half, more] = std::thread::scope(|s| {
+        [0.35, 0.5, 0.7]
+            .map(|cell| s.spawn(move || metal(cell)))
+            .map(|t| t.join().unwrap())
+    });
+    assert!((more / half - 1.0).abs() < 0.05, "{half} m² and {more} m²");
 }
 
 /// Cutting overlaps out of the panels leaves no splinter or loose flap: next to nothing in

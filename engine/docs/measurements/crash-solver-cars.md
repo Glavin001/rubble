@@ -248,6 +248,8 @@ one core of this machine for each second that is simulated:
 - **50 cm cells at 8,000 steps a second** are as near to real cars as the finest setting is: what
   is left is the car's fault, not the mesh's. They are further from the finest solution, so that will
   not stay true as the car gets better. It is the setting to make real time with.
+- **Coarser still is not worth it.** Cars in 60 and 70 cm cells keep all their parts, crush as far
+  (1.2 m each at 100 km/h, 0.6 m at the wall), and are only 3 to 10 % quicker.
 - **Fewer steps hardly save anything in a head-on**, where contact costs the most: what it costs goes by how
   far surfaces move past each other, not by how many steps that takes.
 
