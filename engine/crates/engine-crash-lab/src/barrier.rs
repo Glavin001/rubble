@@ -446,7 +446,10 @@ fn face(m: &mut Model, on: u32, blocks: &[Block]) {
                 let behind = last.bodies[last.index(i, j)];
                 let front = column(m, b, behind, at, [w, h]);
                 let point = m.point(at);
-                m.ties.push(Tie::new(point, front));
+                m.ties.push(Tie {
+                    glued: true,
+                    ..Tie::new(point, front)
+                });
                 sheet.points.push(point);
                 // To tip one half of it has to be crushed by the other half.
                 let tips = [h, w].map(|s| 0.25 * b.crush * w * h * s);

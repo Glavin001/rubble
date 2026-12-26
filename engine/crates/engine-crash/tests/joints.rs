@@ -408,9 +408,8 @@ fn a_panel_peels_off_a_rail() {
         hold.open = [0.8e-3; 2];
         let point = ids[i];
         m.ties.push(Tie {
-            point,
-            body,
             hold: Some(hold),
+            ..Tie::new(point, body)
         });
     }
     let hammer = m.part("hammer");

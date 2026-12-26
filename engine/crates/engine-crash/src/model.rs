@@ -155,6 +155,10 @@ pub struct Tie {
     pub body: u32,
     #[serde(default)]
     pub hold: Option<Spot>,
+    /// Glued to the sheet all round the point. Elsewhere it is one spot, and the sheet has to bend
+    /// round that for the body to turn about it (`pivot.rs`).
+    #[serde(default)]
+    pub glued: bool,
 }
 
 impl Tie {
@@ -163,6 +167,7 @@ impl Tie {
             point,
             body,
             hold: None,
+            glued: false,
         }
     }
 }

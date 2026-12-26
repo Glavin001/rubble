@@ -94,8 +94,8 @@ impl Fan {
 
 impl Pivots {
     pub fn new(m: &Model) -> Self {
-        let mut fans: BTreeMap<u32, Fan> =
-            m.ties.iter().map(|t| (t.point, Fan::default())).collect();
+        let spots = m.ties.iter().filter(|t| !t.glued);
+        let mut fans: BTreeMap<u32, Fan> = spots.map(|t| (t.point, Fan::default())).collect();
         for t in m.tris.iter().filter(|t| t.material != SKIN) {
             for i in t.v {
                 if let Some(f) = fans.get_mut(&i) {

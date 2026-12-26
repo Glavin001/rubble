@@ -517,9 +517,8 @@ impl<'a> Build<'a> {
                 continue;
             };
             self.m.ties.push(Tie {
-                point: self.held[h],
-                body,
                 hold: together(&self.holds.spots(h)),
+                ..Tie::new(self.held[h], body)
             });
         }
     }

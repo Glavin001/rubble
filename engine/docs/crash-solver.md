@@ -275,6 +275,10 @@ missing, so some bounced and spun for as long as anyone looked:
   0.8 mm of steel. The 21 is computed, the least dissipation over all ways of bending by von Mises'
   rule, and hardly depends on how wide the sheet is. A piece that spins stops after ½Iω² over that
   couple, within 3 % (`tests/pivots.rs`). Three corners or more hold a thing by themselves.
+  What counts is a piece's own spots, whatever it is joined to: three side panels in a chain, each on
+  a spot of its own, swung by 0.3 m for as long as anyone looked when only the chain as a whole was asked.
+  What is glued to the sheet all round a corner is no spot, and the model says so (`Tie::glued`): the
+  barriers' honeycomb.
 - *A corner that lands* (`hold.rs`). A rigid piece that hangs on nothing came off the ground as fast as it
   met it. It lands on a corner, which yields: dropped from a metre it now comes back some centimetres.
   This holds only where nothing on either side can bend. Given to every pair instead, it took 61 kJ of a
@@ -282,8 +286,9 @@ missing, so some bounced and spun for as long as anyone looked:
 - *Air* (`air.rs`, `Sim::air`). A light bracket that spins flat on the ground has tips at 30 m/s, and the
   drag on it is some ten times its friction. It is reckoned for loose pieces only.
 
-Two to four seconds after a head-on crash at 100 km/h what the frames still had fell from 45 to 160 J to
-7 to 43 J, and the crash itself stayed the same within the scatter of eight runs.
+Four seconds after a head-on crash at 100 km/h the frames had 45 to 160 J, and now they have 7 to 24 J,
+nearly all of it in one loose bracket that spins on the ground. The crash itself stayed the same within the
+scatter of eight runs.
 
 **Several cores** (`crew.rs`, `gather.rs`). Work is cut into the same pieces however many cores there
 are, and each point adds up its pushes in the same order. So one, two or four cores end a crash
