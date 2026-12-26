@@ -590,6 +590,21 @@ and a member of 3 lengths), and `bend=50` bends them instead. `--example bench` 
 2.1 GHz core a triangle takes 50 ns and 74 ns while crushing, and a separate length of member with
 its two stations and its skin 1.2 µs and 1.9 µs.
 
+How far your own computer is from real time with one, two and four cars crashing:
+
+```bash
+cargo run --release -p engine-crash-lab --example live
+```
+
+It takes a minute or two, and gives for each crash and number of cores how long a second of it takes, at its
+hardest and once it is quiet. ([Here](measurements/crash-solver-cars.md#speed) is what it says on the machine
+that all of this was measured on.)
+
+**Eight numbers at a time** (`simd.rs`). Metal and pairs are worked on in eights: in one register with AVX2, in two
+on 64-bit ARM (Apple's processors among them), and as plain arrays elsewhere. A test holds what each
+machine uses to the plain arrays, operation by operation and bit by bit. The ARM version passes it and
+the solver's other unit tests under an emulator; it has not been timed on a real ARM machine.
+
 ## The paint
 
 The solver never sees any of this: it is the Kit's own drawing (`kit_midsize.glb`: body panels, glass,
