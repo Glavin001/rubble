@@ -85,6 +85,9 @@ CUDA implementation and qualification, or explicit backend work.
   Gaps in the collision skin defeat prevention (no triangle to stop a node), so close them in
   the generator (`collision_skin_open_edges` ratchet). Evidence:
   `docs/continuous-contact-design.md`, "Do the cars back apart?"; guard `continuous_backs_apart`.
+- The new CPU crash solver (`engine/crates/engine-crash`, owner's decisions of 2026-12-24): read
+  `engine/docs/crash-solver.md` and "The new crash solver" in the `deciding-tradeoffs` skill
+  before changing it. Nothing in it is tuned to a crash, and it knows nothing about vehicles.
 - Destruction is forward-only. Fracture is decided before or within a step and
   never by re-simulating one: no save-and-restore of the rigid engine and no
   "internal correction" pass that undoes a step and solves it again (PhysX's

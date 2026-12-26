@@ -4,6 +4,7 @@
 #   host-tests.sh rest             every host-tested crate but the two soft-body ones
 #   host-tests.sh softbody N M     shard N of M of engine-softbody and
 #                                  engine-softbody-authoring (host-test-shards.py)
+#   host-tests.sh crash            the CPU crash solver and its lab
 #
 # Together the jobs run what one command ran before:
 #   cargo test --release -p engine-schema -p engine-exec -p engine-scenes -p engine-vehicle
@@ -18,7 +19,7 @@
 set -uo pipefail
 
 scripts="$(cd "$(dirname "$0")" && pwd)"
-group="${1:?usage: host-tests.sh rest | softbody N M}"
+group="${1:?usage: host-tests.sh rest | softbody N M | crash}"
 log=host-tests.log
 : > "$log"
 code=0
@@ -34,6 +35,9 @@ case "$group" in
   rest)
     run test "${flags[@]}" --no-fail-fast -p engine-schema -p engine-exec -p engine-scenes \
       -p engine-vehicle -p engine-fracture -p engine-vehiclegen
+    ;;
+  crash)
+    run test "${flags[@]}" --no-fail-fast -p engine-crash -p engine-crash-lab
     ;;
   softbody)
     # engine-softbody, engine-softbody-authoring (the vehicle authoring split out of it,
@@ -70,7 +74,7 @@ case "$group" in
     done
     ;;
   *)
-    echo "usage: host-tests.sh rest | softbody N M" >&2
+    echo "usage: host-tests.sh rest | softbody N M | crash" >&2
     exit 1
     ;;
 esac

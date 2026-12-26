@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Crash replays</title>
+<meta name="claude:search" content="A viewer for recorded crash simulations of whole cars. Two cars in red and blue paint crash into each other or into a wall; orbit around them, scrub or play in slow motion, switch between the painted bodies and the bare collision metal, colour it by how far the metal has been strained, and read where the energy went. A bright test hall on a dark page; a crash lab replay.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@600;800&family=Sofia+Sans:wght@400;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#20211f;--ink:#f3f0e8;--dim:#b9b5a8;--line:#45463f;--a:#ff6a1f;--b:#4aa3e8;--key:#ffd23f}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Sofia Sans",system-ui,sans-serif;display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
+header{display:flex;flex-wrap:wrap;gap:4px 20px;align-items:baseline;padding:12px 16px 8px}
+h1{font:800 clamp(24px,4vw,38px)/1.05 "Sofia Sans Condensed",sans-serif;margin:0}
+#note{margin:0;color:var(--dim)}
+main{position:relative}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#facts{position:absolute;right:12px;top:8px;max-width:calc(100% - 24px);border-collapse:collapse;font-size:14px;line-height:1.3;text-align:right;pointer-events:none;background:#20211fd9;border-radius:6px;font-variant-numeric:tabular-nums}
+#facts th,#facts td{padding:2px 10px;font-weight:600;white-space:nowrap}#facts tr>:first-child{font-weight:400;color:#dcd8cc}#facts th{color:var(--dim);font-weight:400}
+#facts tr:first-child>*{padding-top:8px}#facts tr:last-child>*{padding-bottom:8px}#facts:empty{display:none}
+#clock{background:#0007;padding:4px 10px;border-radius:4px;position:absolute;left:16px;top:4px;font:800 34px/1 "Sofia Sans Condensed",sans-serif;font-variant-numeric:tabular-nums;pointer-events:none}
+#part{position:absolute;left:16px;top:44px;color:var(--key);pointer-events:none}
+#clock small{font:400 15px "Sofia Sans",sans-serif;color:var(--dim)}
+footer{padding:6px 16px 14px;display:grid;gap:6px}
+#time{width:100%;height:32px;margin:0;accent-color:var(--key)}
+#bars{display:flex;height:26px;border-radius:4px;overflow:hidden;font-size:13px;font-weight:600;color:#14150f}
+#bars span{display:block;overflow:hidden;white-space:nowrap;padding:4px 0 0 6px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select{font:600 16px "Sofia Sans",sans-serif;color:var(--ink);background:#33342f;border:1px solid var(--line);border-radius:6px;min-height:44px;padding:0 14px;cursor:pointer}
+select{max-width:100%}
+button[aria-pressed=true]{background:var(--key);color:#1a1a12;border-color:var(--key)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--key);outline-offset:2px}
+@media(max-width:560px){#facts{font-size:12px;top:44px}#facts th,#facts td{padding:1px 5px}#clock{background:#0007;padding:4px 10px;border-radius:4px;font-size:26px}footer{padding-inline:12px}}
+</style>
+</head>
+<body>
+<header><h1 id="title">Crash replays</h1><p id="note">Loading</p></header>
+<main>
+<canvas id="view" aria-label="The crash. Drag to look around, scroll or pinch to zoom, right-drag to move."></canvas>
+<div id="clock">0<small id="unit"> ms</small></div>
+<div id="part" aria-live="polite"></div>
+<table id="facts"></table>
+</main>
+<footer>
+<div id="bars" role="img" aria-label="Where the energy is"></div>
+<input id="time" type="range" min="0" max="1000" value="0" aria-label="Moment">
+<div class="row">
+<select id="pick" aria-label="Crash"></select>
+<button id="play" aria-pressed="false">Play</button>
+<span id="marks" class="row"></span>
+<select id="speed" aria-label="Speed"><option value="both" selected>Real speed, then slow</option><option value="0">Slow, then faster</option><option value="0.2">1/5 speed</option><option value="0.05">1/20 speed</option><option value="0.01">1/100 speed</option><option value="0.003">1/300 speed</option><option value="1">Real speed</option></select>
+<button id="bare" aria-pressed="false">Collision metal</button>
+<button id="mesh" aria-pressed="false">Mesh</button>
+<button id="dents" aria-pressed="false">Strain</button>
+<button id="numbers" aria-pressed="false" aria-controls="facts">Numbers</button>
+<button id="home">Reset view</button>
+</div>
+</footer>
+<script type="module">
+import{Scene}from'./scene.js';import{Glass}from'./glass.js';
+const $=i=>document.getElementById(i),cv=$('view');let scene;
+// Text to bytes; and what was packed (zlib) in them.
+const bytes=s=>{const t=atob(s),b=new Uint8Array(t.length);for(let i=0;i<t.length;i++)b[i]=t.charCodeAt(i);return b};
+const unpack=async s=>new Uint8Array(await new Response(new Blob([bytes(s)]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+// `at` is a share of the pictures, not of the time: they are taken ever further apart, as a crash is over in a tenth of a second and its wrecks lie still seconds later.
+let R=null,at=0,early=0,going=false,opt={mesh:0,dents:0,bare:0},cam={};
+const PAINT=[[1,.42,.12],[.29,.62,.92],[.62,.63,.60],[.93,.80,.35],[.55,.78,.55],[.80,.55,.75],[.85,.85,.82],[.50,.49,.46],[.10,.10,.10],[.16,.24,.30],[.52,.54,.56],[.24,.25,.27]];
+// The paint of the first car and of the second.
+const BODY=[[.46,.02,.012],[.02,.11,.36],[.62,.62,.60],[.70,.36,.02]];
+// Where the points are: how far each has gone since the moment before, its low bytes and then its high ones.
+function places(b,n,frames){const P=new Uint16Array(n*frames),k=n*2;for(let f=0;f<frames;f++)for(let i=0;i<n;i++)P[f*n+i]=(f?P[(f-1)*n+i]:0)+b[f*k+i]+256*b[f*k+n+i];return P}
+async function use(r){
+ const[pos,strain]=await Promise.all([unpack(r.pos),unpack(r.strain)]);R=r;R.P=places(pos,3*r.points,r.t.length);R.S=strain;R.glass=new Glass(r);const n=r.tris.length,c=new Float32Array(n*3);
+ for(let i=0;i<n;i++){const k=PAINT[(r.paint?r.paint[r.part[i/3|0]]:r.part[i/3|0])%PAINT.length];c.set(k,i*3)}
+ scene.use(r,c);$('bare').disabled=!scene.dressed;
+ $('title').textContent=r.title;$('note').textContent=r.note||'';
+ // What was read: a row a number, with what several crashes and real cars gave beside it.
+ const wide=Math.max(2,...[r.heads||[],...(r.facts||[])].map(f=>f.length)),line=(cells,kind)=>{const tr=document.createElement('tr');cells.forEach((c,i)=>{const td=document.createElement(kind);td.textContent=c;if(i==cells.length-1)td.colSpan=wide-i;tr.append(td)});return tr};
+ $('facts').replaceChildren(...(r.heads?[line(r.heads,'th')]:[]),...(r.facts||[]).map(f=>line(f,'td')));
+ const marks=r.marks||[];$('marks').replaceChildren(...(marks.length?[[0,'Crash'],...marks]:[]).map(([t,l])=>{const b=document.createElement('button');b.textContent=l;b.onclick=()=>{early=0;live=false;at=place(t);show()};return b}));
+ $('part').textContent='';at=early=0;home();show()}
+// The moment (s) of a share of the pictures, and back.
+const when=a=>{const i=a*(R.t.length-1),f=Math.min(R.t.length-2,i|0);return R.t[f]+(R.t[f+1]-R.t[f])*(i-f)};
+const place=T=>{const t=R.t,n=t.length;let f=0;while(f<n-2&&t[f+1]<=T)f++;return Math.min(1,(f+(T-t[f])/(t[f+1]-t[f]||1))/(n-1))};
+function box(f){const lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9],n=R.points,on=R.moving??=[...new Set(R.tris.filter((_,k)=>!(R.still||[]).includes(R.part[k/3|0])))];for(const i of on)for(let k=0;k<3;k++){const v=R.origin[k]+R.P[(f*n+i)*3+k]*R.unit;lo[k]=Math.min(lo[k],v);hi[k]=Math.max(hi[k],v)}return[lo,hi]}
+function home(){const F=R.t.length,[a,b]=box(0),[c,d]=box(F>>1);const lo=a.map((v,k)=>Math.min(v,c[k])),hi=b.map((v,k)=>Math.max(v,d[k]));
+ cam={yaw:-.6,pitch:.3,mid:lo.map((v,k)=>(v+hi[k])/2),size:Math.hypot(...hi.map((v,k)=>v-lo[k])),low:R.ground?0:Math.min(a[1],c[1])};cam.far=cam.size*1.7;Object.assign(cam,R.view||{})}
+// Where the middle of all cars has gone by picture `f`, and how much further apart they are than at first: a pile-up rolls out of
+// any one view. The middle of a car is that of most of its corners, whatever flew off it.
+function gone(f){const all=R.gone??=[];if(all[f])return all[f];const c=R.cars,n=R.points,half=a=>a.sort((p,q)=>p-q)[a.length>>1];
+ const at=c.map((a,i)=>[0,2].map(k=>{const to=c[i+1]??R.tris.length/3,own=[];for(let t=a;t<to;t+=23)own.push(R.origin[k]+R.P[(f*n+R.tris[3*t])*3+k]*R.unit);return half(own)}));
+ const mid=[0,1].map(k=>{const own=at.map(p=>p[k]);return(Math.min(...own)+Math.max(...own))/2}),wide=2.6+Math.max(...at.map(p=>Math.hypot(p[0]-mid[0],p[1]-mid[1])));return all[f]=[...mid,wide]}
+// How each part came in, before the first picture: with its car, or with the barrier and the cart it is on, its wheels rolling.
+function came(){const n=R.points,by=[],near=Math.min(3,R.t.length-1),dt=R.t[near]-R.t[0],at=(f,i,k)=>R.P[(f*n+i)*3+k]*R.unit,of=[];
+ const T=R.tris.length/3;let car=-1;for(let t=0;t<T;t++){const p=R.part[t];while(R.cars&&t>=R.cars[car+1])car++;(by[p]??=new Set).add(R.tris[3*t]).add(R.tris[3*t+1]).add(R.tris[3*t+2]);of[p]=/^(barrier|cart)/.test(R.parts[p])?'cart':car}
+ const mid=(own,f)=>[0,1,2].map(k=>own.reduce((a,i)=>a+at(f,i,k),0)/own.length),all=[],ways={};
+ by.forEach((set,p)=>{const own=[...set],a=mid(own,0),v=mid(own,near).map((b,k)=>(b-a[k])/dt),still=(R.still||[]).includes(p);
+  const way=still&&of[p]!=='cart'?{v:[0,0,0]}:ways[of[p]]??={all:[]};if(way.all)way.all.push([v,own.length]);if(still)way.still=1;
+  let spin=0;if(/^wheel_[fr][lr]/.test(R.parts[p])){let up=0,down=0;for(const i of own){const[y,z,b,c]=[at(0,i,1)-a[1],at(0,i,2)-a[2],at(near,i,1)-at(0,i,1)-v[1]*dt,at(near,i,2)-at(0,i,2)-v[2]*dt];up+=y*c-z*b;down+=y*y+z*z}spin=up/down/dt}
+  all[p]={way,spin,mid:a.map((v,k)=>v+R.origin[k])}});
+ // As fast as most of it goes, so that what has already met something does not tell for the rest; nothing sinks or climbs.
+ for(const w of Object.values(ways)){const most=k=>{const s=w.all.map(([v,n])=>[v[k],n]).sort((a,b)=>a[0]-b[0]);let half=s.reduce((a,b)=>a+b[1],0)/2;for(const[v,n]of s)if((half-=n)<=0)return v};w.v=w.still?[0,0,0]:[most(0),0,most(2)];if(Math.hypot(...w.v)<.5)w.v=[0,0,0]}
+ return all}
+let posed='',see=null;
+function show(){
+ if(!R)return;const w=cv.clientWidth*devicePixelRatio|0,h=cv.clientHeight*devicePixelRatio|0;if(!w||!h)return;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+ const F=R.t.length,T=when(at)+early,f=Math.min(F-2,at*(F-1)|0),u=at*(F-1)-f,n=R.points,N=R.tris.length,P=R.P,now=[R.title,at,early,opt.bare].join();
+ if(posed!==now){posed=now;const{v,s}=scene;
+  for(let i=0;i<N;i++){const a=(f*n+R.tris[i])*3,b=a+n*3,t=i/3|0,m=N/3;for(let k=0;k<3;k++)v[i*3+k]=R.origin[k]+(P[a+k]+(P[b+k]-P[a+k])*u)*R.unit;s[i]=(R.S[f*m+t]+(R.S[(f+1)*m+t]-R.S[f*m+t])*u)/255;if(T>=R.glass.when[t]){s[i]+=R.glass.fell[t]?4:2;if(R.glass.fell[t]&&i%3)for(let k=0;k<3;k++)v[i*3+k]=v[(t*3)*3+k]}}
+  scene.strew(R.glass.place,R.glass.now(T));
+  if(early<0){const all=R.came??=came();for(let i=0;i<N;i++){const c=all[R.part[i/3|0]],g=c.way.v;if(c.spin){const y=v[i*3+1]-c.mid[1],z=v[i*3+2]-c.mid[2],C=Math.cos(c.spin*early),S=Math.sin(c.spin*early);v[i*3+1]=c.mid[1]+y*C-z*S;v[i*3+2]=c.mid[2]+z*C+y*S}v[i*3]+=g[0]*early;v[i*3+2]+=g[2]*early}}
+  scene.pose(!opt.bare,T)}
+ let mid=cam.mid,off=cam.far;if(cam.follow&&R.cars){const[a,b,c]=[0,f,f+1].map(gone),now=b.map((v,k)=>v+(c[k]-v)*u);mid=[mid[0]+now[0]-a[0],mid[1],mid[2]+now[1]-a[1]];off*=Math.max(.7,now[2]/a[2])}
+ const e=[mid[0]+off*Math.cos(cam.pitch)*Math.sin(cam.yaw),mid[1]+off*Math.sin(cam.pitch),mid[2]+off*Math.cos(cam.pitch)*Math.cos(cam.yaw)];
+ const sub=(a,b)=>a.map((v,i)=>v-b[i]),cr=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],nm=a=>{const l=Math.hypot(...a);return a.map(v=>v/l)},dt=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+ const z=nm(sub(e,mid)),x=nm(cr([0,1,0],z)),y=cr(z,x),q=1/Math.tan(.25)*Math.min(1,w/h/1.2),near=off*.04,far=off*20,A=(far+near)/(near-far),C=2*far*near/(near-far),s=q*h/w;
+ cam.x=x;cam.y=y;const V=[[...x,-dt(x,e)],[...y,-dt(y,e)],[...z,-dt(z,e)]];
+ const M=new Float32Array(16);for(let c=0;c<4;c++){M[c*4]=s*V[0][c];M[c*4+1]=q*V[1][c];M[c*4+2]=A*V[2][c]+(c===3?C:0);M[c*4+3]=-V[2][c]}
+ see={m:M,eye:e,mid,size:cam.size,low:cam.low-(R.ground?0:.01*cam.size)};scene.draw(see,{painted:!opt.bare,mesh:opt.mesh,dents:opt.dents},BODY);
+ $('clock').firstChild.data=T<1?Math.abs(T*1e3).toFixed(Math.abs(T)<.1?1:0):T.toFixed(2);const slow=(R.t[f+1]-R.t[f])*EVEN;$('unit').textContent=(T<1?' ms':' s')+(early<0?' before they touch':pace()===1?', real speed':pace()?'':slow>.95?', real speed':`, 1/${(1/slow).toPrecision(1)*1} speed`);$('time').value=at*1000;
+ const E=R.energy,rows=[['motion','Moving','#e9e5d8'],['bending','Bent metal','#ff6a1f'],['denting','Struck flat','#e0604f'],['rubbing','Friction','#c79a5b'],['springing','Springing','#4aa3e8'],['ringing','Ringing','#8fa08a']],all=rows.filter(([k])=>E[k]).reduce((a,[k])=>a+Math.max(0,E[k][f]),0)||1;
+ $('bars').innerHTML=rows.filter(([k])=>E[k]).map(([k,l,c])=>{const p=100*Math.max(0,E[k][f])/all;return`<span style="width:${p}%;background:${c}">${p>9?l+' '+p.toFixed(0)+'%':''}</span>`}).join('')}
+// Pictures a second when it plays slowly at first and then faster; it never goes faster than the crash did.
+const EVEN=30;
+// Whether it plays at real speed before it plays slowly; and how fast it plays now, 0 for slowly at first and then faster.
+let live=false,held=0;const pace=()=>$('speed').value==='both'?+live:+$('speed').value;
+let last=0;function tick(t){if(!going)return;const d=Math.min(.1,(t-last)/1e3);last=t;const by=pace();if(early<0&&by){early=Math.min(0,early+d*by);show();return requestAnimationFrame(tick)}early=0;at=by?place(when(at)+d*by):at+d*EVEN/(R.t.length-1);if(at>=1){if(live&&$('speed').value==='both'){at=1;if((held+=d)>.7){live=false;at=held=0}}else{at=1;play(false)}}show();requestAnimationFrame(tick)}
+function play(on){going=on;$('play').textContent=on?'Pause':'Play';$('play').setAttribute('aria-pressed',on);if(on){if(at>=1)at=0;live=at===0;if(live&&pace()===1)early=-1;last=performance.now();requestAnimationFrame(tick)}}
+const numbers=on=>{$('numbers').setAttribute('aria-pressed',on);$('facts').hidden=!on};numbers(innerWidth>700);$('numbers').onclick=()=>numbers($('facts').hidden);
+$('play').onclick=()=>play(!going);$('time').oninput=e=>{play(false);early=0;live=false;at=e.target.value/1000;show()};$('speed').onchange=show;
+for(const k of['mesh','dents','bare'])$(k).onclick=()=>{opt[k]=1-opt[k];if(k==='mesh'&&opt.mesh&&scene.dressed)opt.bare=1;if(k==='bare'&&!opt.bare)opt.mesh=0;for(const j of['mesh','dents','bare'])$(j).setAttribute('aria-pressed',!!opt[j]);show()};
+$('home').onclick=()=>{home();show()};
+// The part under a pixel of the canvas.
+function part(x,y){if(opt.bare||!scene.dressed)return null;const p=scene.at(see,x,y);show();return p}
+let still=null;cv.addEventListener('pointerdown',e=>{still=[e.clientX,e.clientY]});
+cv.addEventListener('pointerup',e=>{if(!still||Math.hypot(e.clientX-still[0],e.clientY-still[1])>4||going)return;const b=cv.getBoundingClientRect(),p=part((e.clientX-b.left)*devicePixelRatio|0,(e.clientY-b.top)*devicePixelRatio|0);$('part').textContent=p?p[0].replace(/_(l|r|c)(?=_|$)/g,(_,k)=>({l:' left',r:' right',c:''})[k]).replace(/_/g,' '):''});
+const F=new Map;cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);F.set(e.pointerId,[e.clientX,e.clientY])};cv.onpointerup=cv.onpointercancel=e=>F.delete(e.pointerId);cv.oncontextmenu=e=>e.preventDefault();
+let due=false;const soon=()=>{if(!due&&!going){due=true;requestAnimationFrame(()=>{due=false;show()})}};
+cv.onpointermove=e=>{const o=F.get(e.pointerId);if(!o||!R)return;const d=[e.clientX-o[0],e.clientY-o[1]];if(F.size===2){const[p,q]=[...F.values()],a=Math.hypot(p[0]-q[0],p[1]-q[1]);F.set(e.pointerId,[e.clientX,e.clientY]);const[r,s]=[...F.values()];cam.far*=a/Math.max(1,Math.hypot(r[0]-s[0],r[1]-s[1]))}
+ else if(e.buttons&2||e.shiftKey){const k=cam.far*.51/cv.clientHeight;cam.mid=cam.mid.map((v,i)=>v-cam.x[i]*d[0]*k+cam.y[i]*d[1]*k)}else{cam.yaw-=d[0]*.008;cam.pitch=Math.max(-1.5,Math.min(1.5,cam.pitch+d[1]*.008))}
+ F.set(e.pointerId,[e.clientX,e.clientY]);soon()};
+cv.addEventListener('wheel',e=>{e.preventDefault();cam.far*=Math.exp(e.deltaY*.001);soon()},{passive:false});
+addEventListener('keydown',e=>{if(e.target.tagName==='SELECT')return;if(e.key===' '&&e.target.tagName!=='BUTTON'){e.preventDefault();play(!going)}});
+// A file, telling how much of it has come.
+const get=async(f,what)=>{const r=await fetch(f);if(!r.ok)throw Error(f);const all=[],from=r.body.getReader();let n=0;for(;;){const{done,value}=await from.read();if(done)break;all.push(value);n+=value.length;$('note').textContent=`Loading ${what}: ${(n/1e6).toFixed(1)} MB`}return JSON.parse(await new Blob(all).text())};
+const load=async f=>use(await get(f,'the crash'));
+window.replay={use,load,set:o=>{Object.assign(cam,o);if('at'in o)[at,early]=[o.at,0];if('time'in o)[at,early]=[place(Math.max(0,o.time)),Math.min(0,o.time)];for(const k in opt)if(k in o)opt[k]=o[k];show()},cam:()=>cam,at:part};
+try{
+ scene=new Scene(cv);new ResizeObserver(show).observe(cv);
+ const l=await(await fetch('list.json')).json();
+ // The drawing of the car, if there is one beside the page.
+ await get('car.json','the car').then(c=>scene.dress(bytes(c.paint).buffer)).catch(e=>console.warn('No paint:',e.message));
+ $('pick').replaceChildren(...l.map(([f,t])=>new Option(t,f)));$('pick').onchange=e=>{play(false);load(e.target.value)};
+ await load(l[0][0]);document.body.dataset.ready=1;
+}catch(e){$('note').textContent=scene?'No recordings beside this page (list.json).':'This browser cannot draw it (WebGL 2 is off).';console.error(e)}
+</script>
+</body>
+</html>
