@@ -14,6 +14,7 @@ pub mod mend;
 pub mod mounts;
 pub mod net;
 pub mod parts;
+pub mod people;
 pub mod remesh;
 pub mod rod;
 pub mod scale;

@@ -5,15 +5,16 @@
 //! and is then pushed on by them.
 
 use super::mounts::G;
+use super::people::{sit, slips, Place};
 use super::scale::weigh;
-use engine_crash::model::{Anchor, Body, Model, Mount};
+use engine_crash::model::{Anchor, Model, Mount};
 use glam::DVec3;
 
 /// A car as it is tested (kg).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Load {
-    /// The driver, on the left, and who sits beside.
-    pub riders: [f64; 2],
+    /// Who is in it, and where.
+    pub riders: Vec<(f64, Place)>,
     /// All in all. What the car and its riders lack of it is ballast in the boot.
     pub all: f64,
 }
@@ -22,23 +23,17 @@ pub struct Load {
 /// 40 to 50 g. Assumed: and give back a third of their speed.
 const SWING: f64 = 7.0;
 const DAMPED: f64 = 0.3;
-/// A seat is this much stiffer upright than belts are, and a rider's middle so far above its feet
-/// (m). Their upper body, which is held by the pillar and the bag, is taken to be down there too.
+/// A seat is this much stiffer upright than belts are.
 const UPRIGHT: f64 = 10.0;
-const HIGH: f64 = 0.2;
-/// How far from their middle a rider's mass is (m).
-const ROUND: f64 = 0.25;
 
 /// Seats and loads a car. It stands as high as before: its springs are set for the load.
 pub fn laden(mut m: Model, load: &Load) -> Model {
     let empty = weigh(&m);
     let mut added = Vec::new();
-    for (kg, side) in load.riders.into_iter().zip([1.0, -1.0]) {
-        if kg > 0.0 {
-            added.push((seat(&mut m, kg, side), kg));
-        }
+    for &(kg, place) in &load.riders {
+        added.push((seat(&mut m, kg, place), kg));
     }
-    let ballast = load.all - empty.kg - load.riders.iter().sum::<f64>();
+    let ballast = load.all - empty.kg - load.riders.iter().map(|r| r.0).sum::<f64>();
     assert!(ballast >= 0.0, "it weighs {} kg empty", empty.kg);
     let boot = boot(&m);
     let each = ballast / boot.len() as f64;
@@ -59,35 +54,26 @@ fn along<'a>(m: &'a Model, name: &'a str) -> impl Iterator<Item = (u32, DVec3)> 
     across.flat_map(|l| l.ends.into_iter().zip(l.at.map(DVec3::from)))
 }
 
-/// Puts a rider on the two members that cross the floor under a front seat; returns where.
-fn seat(m: &mut Model, kg: f64, side: f64) -> DVec3 {
-    let mut on: Vec<(u32, DVec3)> = along(m, "floor_cross_member")
-        .filter(|(_, p)| p.x * side > 0.0)
-        .collect();
+/// Puts someone on the members that cross the floor under a seat; returns where.
+fn seat(m: &mut Model, kg: f64, place: Place) -> DVec3 {
+    let under = match place {
+        Place::Rear => "heel_kick",
+        _ => "floor_cross_member",
+    };
+    let side = if place == Place::Right { -1.0 } else { 1.0 };
+    let mut on: Vec<(u32, DVec3)> = along(m, under).filter(|(_, p)| p.x * side > 0.0).collect();
     on.sort_by_key(|o| o.0);
     on.dedup_by_key(|o| o.0);
-    assert!(on.len() > 3, "no members to put a seat on");
-    let span = |c: usize| {
-        let all = || on.iter().map(|o| o.1[c]);
-        (all().fold(f64::MAX, f64::min) + all().fold(f64::MIN, f64::max)) / 2.0
-    };
-    let (x, z) = (span(0), span(2));
+    assert!(on.len() > 1, "no members to put a seat on");
+    let (rider, at) = sit(m, kg, place);
+    let z = on.iter().map(|o| o.1.z);
+    let z = 0.5 * (z.clone().fold(f64::MAX, f64::min) + z.fold(f64::MIN, f64::max));
     let mut feet = Vec::new();
     for rear in [false, true] {
         let mut row: Vec<_> = on.iter().filter(|o| (o.1.z < z) == rear).collect();
-        row.sort_by(|a, b| (a.1.x - x).abs().total_cmp(&(b.1.x - x).abs()));
+        row.sort_by(|a, b| (a.1.x - at.x).abs().total_cmp(&(b.1.x - at.x).abs()));
         feet.extend(row.into_iter().take(2).copied());
     }
-    let mid = feet.iter().map(|f| f.1).sum::<DVec3>() / feet.len() as f64;
-    let at = mid + DVec3::Y * HIGH;
-    let turns = kg * ROUND * ROUND;
-    m.bodies.push(Body {
-        at: at.into(),
-        mass: kg,
-        inertia: [turns, turns, turns, 0.0, 0.0, 0.0],
-        ..Default::default()
-    });
-    let rider = m.bodies.len() as u32 - 1;
     let fast = std::f64::consts::TAU * SWING;
     let (stiff, drag) = (kg * fast * fast, 2.0 * DAMPED * kg * fast);
     let share = 1.0 / feet.len() as f64;
@@ -97,7 +83,8 @@ fn seat(m: &mut Model, kg: f64, side: f64) -> DVec3 {
         let ends = [Anchor::Body(body), Anchor::Body(rider)];
         m.mounts.push(Mount {
             stiff: [k, UPRIGHT * k, k, 0.0, 0.0, 0.0],
-            drag: [c, c, c, 0.0, 0.0, 0.0],
+            drag: [0.0, c, c, 0.0, 0.0, 0.0],
+            most: [slips(kg) * share, F, F, F, F, F],
             ..Mount::rubber(ends, foot.into(), k, F, F)
         });
     }

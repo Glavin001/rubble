@@ -1,7 +1,10 @@
 //! Whole cars, thrown at things.
 
 use crate::barrier;
-use crate::car::laden::Load;
+use crate::car::{
+    laden::Load,
+    people::Place::{Left, Rear, Right},
+};
 use crate::record::GROUND;
 use crate::shapes::{post, slab, wall};
 use crate::tyre::turn;
@@ -93,18 +96,17 @@ const AXLES: [f64; 2] = [0.0, -2.79];
 const CRAB: f64 = 27.0;
 
 /// What a car carries in each of them (kg). NHTSA's are as heavy as the cars most like the Kit's
-/// were: with a man and a small woman, or two men where a cart meets the front, or a small woman
-/// alone beside a pole. Elsewhere it is Euro NCAP's, two men and their luggage, on a car of
-/// 1456 kg.
+/// were: with a man and a small woman beside him or, struck from the side, behind him; two men
+/// where a cart meets the front; a small woman alone beside a pole. Elsewhere it is Euro NCAP's,
+/// two men and their luggage, on a car of 1456 kg.
 pub fn load(name: &str) -> Load {
     const MAN: f64 = 78.0;
-    const WOMAN: f64 = 49.0;
     let (riders, all) = match name {
-        "wall" => ([MAN, WOMAN], 1663.0),
-        "side" | "square" => ([MAN, WOMAN], 1645.0),
-        "pole" => ([WOMAN, 0.0], 1566.0),
-        "corner" => ([MAN, MAN], 1746.0),
-        _ => ([MAN, MAN], 1648.0),
+        "wall" => (vec![(MAN, Left), (49.0, Right)], 1663.0),
+        "side" | "square" => (vec![(72.4, Left), (44.1, Rear)], 1645.0),
+        "pole" => (vec![(44.1, Left)], 1566.0),
+        "corner" => (vec![(MAN, Left), (MAN, Right)], 1746.0),
+        _ => (vec![(MAN, Left), (MAN, Right)], 1648.0),
     };
     Load { riders, all }
 }

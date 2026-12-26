@@ -518,8 +518,22 @@ fast a wreck shakes, they feel 2.6 g, and with even steps 2.7 g.
   rear window 3.7, front doors 3.2 and rear doors 4.3.
 - **Blocks are cut back** (`boxes.rs`) only on the side where something else reaches into them.
 - **It is loaded as the tested cars were** (`laden.rs`, off with `empty=1`): riders on their seats'
-  beams who swing at 7 Hz (assumed: that stops them within 0.2 to 0.3 m), and ballast in the boot up
+  beams who swing to and fro at 7 Hz (assumed: that stops them within 0.2 to 0.3 m), and ballast in the boot up
   to the test's weight.
+- **Riders have bodies** (`people.rs`), as wide and heavy as crash-test dummies ([a
+  man](https://www.humaneticsgroup.com/sites/default/files/2020-11/es-2-tps.pdf), [a small
+  woman](https://www.humaneticsgroup.com/sites/default/files/2020-06/sid-iis-tps.pdf)): a stiff trunk, and on
+  either side a leg, and an arm with ribs, that go in at the loads the dummies are checked with ([49 CFR 572.184 to
+  572.188](https://www.law.cornell.edu/cfr/text/49/part-572/subpart-U)). A side crash needs them. The doors meet them
+  within 30 ms and their weight pushes back; until then the car goes from under them, held to them by no more
+  than the friction of a seat's cloth (0.4, assumed). In the cart's side test (eight runs of each) they took the dent
+  at the hip from 0.292 to 0.249 m and in mid-door from 0.326 to 0.289, where two real cars had 0.24 and 0.27. Assumed
+  too: how far from the car's middle they sit (0.38 m), and that arms add 5 cm to her chest on the side where
+  its maker leaves one off. Left out: heads, and what the seats and the doors' trim would add. From front to back they
+  cannot be squashed, and at 190 km/h into a wall that shows. The cabin is gone by then, the riders are between the
+  dashboard and the floor behind them, and the car crushes 1.97 m where it was 2.39. Some of that is real, for people
+  take up room. How much is not known. It is not their weight (2.33 m when that is let go early), nor how long their
+  thighs are (2.01 when those give way at the 10 kN a thigh is allowed to bear).
 
 ### What the wall feels, and when
 

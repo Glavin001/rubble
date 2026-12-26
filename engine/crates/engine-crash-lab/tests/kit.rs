@@ -299,7 +299,9 @@ fn a_loaded_car_stands_as_high() {
     slab(&mut m, "ground", [0.0, -0.1 - 1e-4, -1.4], [6.0, 0.2, 9.0]);
     let mut s = Sim::new(&m);
     s.gravity.y = -9.81;
-    let riders = s.frames.parts.len() as u32 - 3..s.frames.parts.len() as u32 - 1;
+    // Each a trunk, two legs and two arms; the ground came last.
+    let last = s.frames.parts.len() - 1;
+    let riders = [last - 10..last - 5, last - 5..last];
     let high = |s: &Sim| {
         let all = s.x[..CAR.0.points.len()].iter().map(|p| p.y);
         all.sum::<f64>() / CAR.0.points.len() as f64
@@ -311,9 +313,10 @@ fn a_loaded_car_stands_as_high() {
     println!("{w:?}, stands {:.1} mm lower", (was - high(&s)) * 1e3);
     assert!((was - high(&s)).abs() < 5e-3);
     assert_eq!(s.joints.torn, [0, 0], "its load pulls it apart");
-    for r in riders {
-        let f = &s.frames.all[s.frames.parts[r as usize].frame as usize];
-        assert!([49.0, 78.0].contains(&f.mass.round()), "{} kg", f.mass);
-        assert!(f.v.length() < 0.05, "a rider goes at {}", f.v);
+    for (r, kg) in riders.into_iter().zip([78.0, 49.0]) {
+        let of = r.map(|p| &s.frames.all[s.frames.parts[p].frame as usize]);
+        assert!(of.clone().all(|f| f.v.length() < 0.05), "a rider goes");
+        let all: f64 = of.map(|f| f.mass).sum();
+        assert!((all - kg).abs() < 1e-3, "{all} kg");
     }
 }
