@@ -1,17 +1,16 @@
 //! Nothing crosses and contact takes nothing, however hard things meet. Every step's motion is
 //! asked by the checker in `engine_crash::crossing`, which shares no method with the solver.
 
-use engine_crash::{crossing::in_step, Material, Model, Sim};
+use engine_crash::{crossing::Before, Material, Model, Sim};
 use engine_crash_lab::scenes::scene;
 
 fn run(name: &str, kmh: f64, ms: f64) {
     let set = scene(name, kmh / 3.6, 1, Material::mild());
     let mut s = Sim::new(&set.model);
     let dt = 0.95 * s.stable_step();
-    let tris: Vec<[u32; 3]> = s.tris.iter().map(|t| t.v).collect();
     let (p0, l0) = s.momentum();
     while s.time < ms / 1e3 {
-        let (from, on) = (s.x.clone(), s.frames.on.clone());
+        let (was, tears) = (Before::of(&s), s.tears.all.len());
         let splits = s.contact.tally.splits;
         let halt = set
             .press_gap
@@ -22,15 +21,15 @@ fn run(name: &str, kmh: f64, ms: f64) {
                 v[n - 18..].fill(glam::DVec3::ZERO);
             }
         });
-        let missed = s.contact.overlooked(&tris, &on, &s.x);
+        let missed = was.overlooked(&s);
         assert!(
             missed.is_empty(),
             "{name} at {kmh} km/h, {:.3} ms: overlooked {:?}",
             s.time * 1e3,
             missed[0]
         );
-        if s.contact.tally.splits == splits {
-            let dipped = s.contact.dipped(&from, &s.x);
+        if s.contact.tally.splits == splits && s.tears.all.len() == tears {
+            let dipped = s.contact.dipped(&was.x, &s.x);
             assert!(
                 dipped.is_empty(),
                 "{name} at {kmh} km/h, {:.3} ms: too near {:?}",
@@ -38,7 +37,7 @@ fn run(name: &str, kmh: f64, ms: f64) {
                 dipped[0]
             );
         }
-        let c = in_step(&tris, &from, &s);
+        let c = was.crossed(&s);
         assert!(
             c.is_empty(),
             "{name} at {kmh} km/h, {:.3} ms: {:?}",
@@ -108,7 +107,6 @@ fn crushed_tubes_pull_apart() {
     let m = &set.model;
     let mut s = Sim::new(m);
     let dt = 0.95 * s.stable_step();
-    let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
     while s.time < 0.03 {
         s.step(dt);
     }
@@ -133,7 +131,7 @@ fn crushed_tubes_pull_apart() {
             "still {:.0} mm into each other",
             overlap(&s) * 1e3
         );
-        let from = s.x.clone();
+        let was = Before::of(&s);
         s.step_with(dt, |_, v| {
             for (ends, to) in [(left, -8.0), (right, 8.0)] {
                 ends.iter()
@@ -141,7 +139,7 @@ fn crushed_tubes_pull_apart() {
             }
         });
         if s.steps.is_multiple_of(4) {
-            let c = in_step(&tris, &from, &s);
+            let c = was.crossed(&s);
             assert!(c.is_empty(), "crossed while parting: {:?}", c[0]);
         }
     }
@@ -174,17 +172,16 @@ fn a_squeeze_that_never_ends() {
     m.lumps.extend(press.iter().map(|&i| (i, 100.0)));
     let mut s = Sim::new(&m);
     let dt = 0.9 * s.stable_step();
-    let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
     let mut thin = Vec::new();
     for k in 0..20_000 {
-        let from = s.x.clone();
+        let was = Before::of(&s);
         s.step_with(dt, |_, v| {
             press
                 .iter()
                 .for_each(|&i| v[i as usize] = glam::DVec3::NEG_Y);
         });
         if k % 50 == 0 {
-            assert!(in_step(&tris, &from, &s).is_empty(), "crossed at step {k}");
+            assert!(was.crossed(&s).is_empty(), "crossed at step {k}");
         }
         if k % 4000 == 3999 {
             thin.push(s.contact.tally.thinnest);
@@ -218,11 +215,10 @@ fn a_wall_of_two_large_triangles() {
     }
     let mut s = Sim::new(&m);
     let dt = 0.9 * s.stable_step();
-    let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
     while s.time < 0.012 {
-        let from = s.x.clone();
+        let was = Before::of(&s);
         s.step(dt);
-        let c = in_step(&tris, &from, &s);
+        let c = was.crossed(&s);
         assert!(c.is_empty(), "{:.2} ms: {:?}", s.time * 1e3, c[0]);
     }
     let through = s.x[4..].iter().filter(|p| p.x > 0.0).count();

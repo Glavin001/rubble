@@ -1,6 +1,6 @@
 //! Glass: when it breaks, and that nothing is lost or made when it does.
 
-use engine_crash::{crossing::in_step, Material, Model, Sim};
+use engine_crash::{crossing::Before, Material, Model, Sim};
 use glam::DVec3;
 
 /// A pane `size` (m) square in the plane z = 0, `n` cells a side, and its points.
@@ -26,9 +26,6 @@ impl Worst {
         let gap = s.ledger.gap().abs();
         self.1 = self.1.max(gap.min(std::mem::replace(&mut self.0, gap)));
     }
-}
-fn tris(m: &Model) -> Vec<[u32; 3]> {
-    m.tris.iter().map(|t| t.v).collect()
 }
 
 /// A clamped strip whose tip is pressed down slowly breaks where a beam's surface at the clamp
@@ -80,18 +77,14 @@ fn a_shattered_pane_keeps_all_it_had() {
     ball(&mut m, 3.0, 20.0);
     m.lumps.push((glass[3], 0.2));
     let mut s = Sim::new(&m);
-    let tris = tris(&m);
     let (p, l) = s.momentum();
     let (mut worst, mut broke) = (Worst::default(), 0.0);
     while s.time < 0.05 {
-        let (from, on) = (s.x.clone(), s.frames.on.clone());
-        let whole = s.contact.awake(&tris);
+        let was = Before::of(&s);
         s.step(1.0 / 16000.0);
-        assert!(in_step(&whole, &from, &s).is_empty());
-        let left = s.contact.awake(&tris);
-        assert!(s.contact.overlooked(&left, &on, &s.x).is_empty());
+        assert!(was.crossed(&s).is_empty() && was.overlooked(&s).is_empty());
         worst.read(&s);
-        if broke == 0.0 && left.len() != tris.len() {
+        if broke == 0.0 && s.contact.awake(&s.faces()).len() != m.tris.len() {
             broke = s.time;
         }
     }
@@ -118,12 +111,11 @@ fn a_cracked_pane_stays_whole() {
         .extend((0..glass.len()).filter(rim).map(|k| glass[k]));
     ball(&mut m, 4.5, 11.0);
     let mut s = Sim::new(&m);
-    let tris = tris(&m);
     let mut worst = Worst::default();
     while s.time < 0.06 {
-        let from = s.x.clone();
+        let was = Before::of(&s);
         s.step(1.0 / 16000.0);
-        assert!(in_step(&tris, &from, &s).is_empty());
+        assert!(was.crossed(&s).is_empty());
         worst.read(&s);
     }
     let cracked = s.panes.since.iter().filter(|t| t.is_finite()).count();

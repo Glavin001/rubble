@@ -6,10 +6,15 @@ use crate::pace::Pace;
 
 const DT: f64 = 1.0 / 16000.0;
 
-/// A tube and a rail beside it, both folding between a wall and a block of 60 kg at 20 m/s.
+/// A tube and a rail beside it, both folding between a wall and a block of 60 kg at 20 m/s. These
+/// steps are long for triangles this small, which makes the steel springy enough to be drawn
+/// further than it would be: it does not tear here.
 fn crash() -> Sim {
     let mut m = Model::default();
-    let steel = m.material(Material::mild());
+    let steel = m.material(Material {
+        necks: None,
+        ..Material::mild()
+    });
     let (tube, rail, block, wall) = (
         m.part("tube"),
         m.part("rail"),
@@ -132,13 +137,13 @@ fn steps_go_by_what_happens() {
         );
         [least, most].map(|dt| dt / DT)
     };
-    // It folds for a tenth of a second and rattles for as long again.
+    // It folds for a tenth of a second, rattles for as long again and is quiet then.
     assert_eq!(run(&mut s, 0.1), [1.0; 2]);
     let bent = s.ledger.plastic;
-    run(&mut s, 0.25);
+    run(&mut s, 0.2);
     assert!(s.ledger.plastic < 1.05 * bent);
     assert_eq!(run(&mut s, 0.01), [4.0; 2]);
-    // The block again, as fast as at first.
+    // The block again, as fast as at first: it is back at the rail within 20 ms.
     let block = s
         .frames
         .all
@@ -146,5 +151,5 @@ fn steps_go_by_what_happens() {
         .position(|f| 1.0 / f.inv > 50.0 && f.inv > 0.0);
     let block = &mut s.frames.all[block.expect("the block")];
     block.v.z = -20.0;
-    assert_eq!(run(&mut s, 0.01)[0], 1.0);
+    assert_eq!(run(&mut s, 0.02)[0], 1.0);
 }

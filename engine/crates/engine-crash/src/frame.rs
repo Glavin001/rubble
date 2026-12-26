@@ -45,6 +45,10 @@ pub struct Frame {
     /// Its velocity and spin a step ago.
     pub was: (DVec3, DVec3),
     whirled: DVec3,
+    /// What everything but contact gave it since (N s, N m s).
+    kick: (DVec3, DVec3),
+    /// The energy it turns with (J), as it stood at the last of the step's pushes.
+    whirls: f64,
     /// It hangs on nothing.
     pub loose: bool,
     /// What its bodies' members and mounts do to it this step (N, N m).
@@ -391,6 +395,40 @@ impl Frames {
         }
     }
 
+    /// A new point takes `kg` of point `i` and is carried as that is; they are put `by` so far
+    /// from where that was, which leaves their common centre there.
+    pub fn share(&mut self, i: u32, kg: f64, by: [DVec3; 2]) {
+        let (i, new) = (i as usize, self.on.len() as u32);
+        let f = self.on[i];
+        let back = match self.all.get(f as usize) {
+            Some(f) => f.stands.transpose(),
+            None => DMat3::ZERO,
+        };
+        self.on.push(f);
+        self.by.push(self.by[i]);
+        self.kg.push(kg);
+        self.kg[i] -= kg;
+        self.home.push(self.home[i] + back * by[1]);
+        self.home[i] += back * by[0];
+        self.arm.push(self.arm[i] + by[1]);
+        self.arm[i] += by[0];
+        if let Some(f) = self.all.get_mut(f as usize) {
+            f.points.push(new);
+        }
+    }
+    /// The points tied to a body for good are these now.
+    pub fn retie(&mut self, body: u32, points: &[u32]) {
+        let point = |&i: &u32| Mass::point(self.kg[i as usize], self.home[i as usize]);
+        let all: Vec<Mass> = points.iter().map(point).collect();
+        let p = &mut self.parts[body as usize];
+        p.sheet = if all.is_empty() {
+            Mass::point(0.0, p.mass.at)
+        } else {
+            Mass::sum(&all)
+        };
+        p.firm = Mass::sum(&[p.mass, p.sheet]);
+    }
+
     /// Before the first step: make each body harder to turn by `more` (kg m²) than it is by itself.
     pub fn weigh_down(&mut self, more: &[f64]) {
         for (p, &more) in self.parts.iter_mut().zip(more) {
@@ -489,8 +527,9 @@ impl Frames {
                 torque += arm[i].cross(p);
             }
             if f.inv > 0.0 {
-                f.v += (force * f.inv + gravity) * push;
-                f.whirl += torque * push;
+                f.kick = ((force + gravity * f.mass) * push, torque * push);
+                f.v += f.kick.0 * f.inv;
+                f.whirl += f.kick.1;
                 f.spin = f.answer(f.whirl);
             }
             f.next.1 = 0.0;
@@ -556,6 +595,8 @@ impl Frames {
 
     /// End a step: each point's own velocity, as its frame has it where the step's forces met it.
     pub fn finish(&mut self, v: &mut [DVec3], crew: &Crew) {
+        let turning = |f: &Frame| 0.5 * f.spin.dot(f.whirl);
+        self.all.iter_mut().for_each(|f| f.whirls = turning(f));
         if !self.first.is_empty() {
             self.arm = std::mem::take(&mut self.first);
             for (f, stood) in self.all.iter_mut().zip(self.stood.drain(..)) {
@@ -578,21 +619,25 @@ impl Frames {
         own.map(|f| 0.5 * (f.mass * f.v.length_squared() + f.spin.dot(f.whirl)))
             .sum()
     }
-    /// For the books: the energy of motion as the step's middle has it, the work that changed
-    /// the frames' motion over the last step, and how much of it their own forces did.
-    pub fn change(&self, dt: f64) -> [f64; 3] {
-        self.all.iter().fold([0.0; 3], |[k, w, m], f| {
+    /// For the books: the energy of motion after contact and half of what else pushed, the work
+    /// that changed the frames' motion over the last step, how much of it their own forces did,
+    /// and what contact took besides: its work is reckoned from how they stood at first, and one
+    /// that spins fast had turned by when some of it was done.
+    pub fn change(&self, dt: f64) -> [f64; 4] {
+        self.all.iter().fold([0.0; 4], |[k, w, m, t], f| {
             let ((v0, s0), (v1, s1)) = (f.was, (f.v, f.spin));
             let m = m + 0.5 * dt * (f.force.dot(v0 + v1) + f.torque.dot(s0 + s1));
             if f.inv == 0.0 {
-                return [k, w, m];
+                return [k, w, m, t];
             }
             let push = (v1 - v0) * f.mass;
             let twist = f.whirl - f.whirled;
+            let own = 0.5 * (f.kick.0.dot(v1) + f.kick.1.dot(s1));
             [
-                k + 0.5 * (f.mass * v0.dot(v1) + s0.dot(f.whirl)),
+                k + 0.5 * f.mass * v1.length_squared() + f.whirls - own,
                 w + 0.5 * (push.dot(v0 + v1) + twist.dot(s0 + s1)),
                 m,
+                t + 0.5 * s1.dot(f.whirl) - f.whirls,
             ]
         })
     }
@@ -626,6 +671,8 @@ impl Frame {
             aim: 0.0,
             was: (v, spin),
             whirled: DVec3::ZERO,
+            kick: (DVec3::ZERO, DVec3::ZERO),
+            whirls: 0.0,
             loose: false,
             force: DVec3::ZERO,
             torque: DVec3::ZERO,

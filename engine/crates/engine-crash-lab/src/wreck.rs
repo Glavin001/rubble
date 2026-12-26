@@ -26,14 +26,15 @@ impl Wreck {
         // Everything has a number: points, then frames.
         let n = s.x.len() as u32;
         let frame = |b: u32| n + s.frames.parts[b as usize].frame;
-        let points = car.points.start as u32..car.points.end as u32;
-        let sheet = m.tris.iter().filter(|t| t.material != SKIN);
+        let own = |i: &u32| car.points.contains(&(s.made(*i) as usize));
+        let points: Vec<u32> = (0..n).filter(own).collect();
+        let sheet = s.tris.iter().filter(|t| t.material != SKIN);
         let mut pairs: Vec<[u32; 2]> = sheet
-            .filter(|t| points.contains(&t.v[0]))
+            .filter(|t| own(&t.v[0]))
             .flat_map(|t| [[t.v[0], t.v[1]], [t.v[1], t.v[2]]])
             .collect();
         let on = |i: u32| Some(s.frames.on[i as usize]).filter(|&f| f < s.frames.all.len() as u32);
-        pairs.extend(points.clone().filter_map(|i| on(i).map(|f| [i, n + f])));
+        pairs.extend(points.iter().filter_map(|&i| on(i).map(|f| [i, n + f])));
         let own = |b: &u32| car.bodies.contains(b);
         let lengths = m.members.iter().map(|l| l.ends).filter(|e| own(&e[0]));
         pairs.extend(lengths.map(|e| e.map(frame)));
@@ -44,7 +45,7 @@ impl Wreck {
             Anchor::Body(b) => frame(b),
         };
         let mine = |a: &Anchor| match a {
-            Anchor::Point(i) => points.contains(i),
+            Anchor::Point(i) => car.points.contains(&(*i as usize)),
             Anchor::Body(b) => own(b),
         };
         let held = s
@@ -53,7 +54,7 @@ impl Wreck {
             .filter(|h| !h.broken && mine(&h.what.ends[0]));
         pairs.extend(held.map(|h| h.what.ends.map(end)));
         let frames = car.bodies.clone().map(frame);
-        let all = points.chain(frames);
+        let all = points.into_iter().chain(frames);
         let weigh = |g: &Vec<u32>| {
             let of = |&i: &u32| match i.checked_sub(n) {
                 Some(f) => s.frames.all[f as usize].mass,
@@ -99,7 +100,7 @@ impl Wreck {
         const SIDE: f64 = 0.2;
         let mut has = vec![false; s.x.len()];
         self.points.iter().for_each(|&i| has[i as usize] = true);
-        let home = |i: usize| DVec3::from(m.points[i]);
+        let home = |i: usize| DVec3::from(m.points[s.made(i as u32) as usize]);
         let all: Vec<(DVec3, DVec3)> = (self.points.iter())
             .map(|&i| (home(i as usize), s.x[i as usize]))
             .collect();
@@ -113,7 +114,7 @@ impl Wreck {
             let body = !["mirror", "wheel", "tyre"].iter().any(|n| name.contains(n));
             body && t.v.iter().all(|&i| has[i as usize])
         };
-        let tris: Vec<(u16, [[DVec3; 3]; 2])> = (m.tris.iter().filter(whose))
+        let tris: Vec<(u16, [[DVec3; 3]; 2])> = (s.tris.iter().filter(whose))
             .map(|t| {
                 let v = t.v.map(|i| i as usize);
                 let back = |i: usize| axes(from + turn.transpose() * (s.x[i] - to));

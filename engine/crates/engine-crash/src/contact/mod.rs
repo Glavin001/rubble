@@ -21,6 +21,7 @@ mod hull;
 mod lie;
 mod patch;
 mod press;
+pub mod rip;
 mod rough;
 mod see;
 pub mod shape;

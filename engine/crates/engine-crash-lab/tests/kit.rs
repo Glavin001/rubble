@@ -1,7 +1,7 @@
 //! The Kit's car, as the solver gets it.
 
 use engine_crash::{
-    crossing::{in_step, standing},
+    crossing::{standing, Before},
     model::{Anchor, SKIN},
     Model, Sim,
 };
@@ -229,16 +229,14 @@ fn two_cars_meet_at_200() {
     let set = crash("headon", &CAR.0, 200.0, 0);
     let m = &set.model;
     let mut s = Sim::new(m);
-    let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
     // What two engines have in a blow is not on the books until it is over, a step later.
     let mut gap = 0.0f64;
     for k in 0..400 {
-        let from = (k % 16 == 0).then(|| (s.x.clone(), s.frames.on.clone()));
+        let was = (k % 16 == 0).then(|| Before::of(&s));
         s.step(1.0 / RATE);
-        if let Some((from, on)) = from {
-            let tris = s.contact.awake(&tris);
-            assert!(in_step(&tris, &from, &s).is_empty());
-            assert!(s.contact.overlooked(&tris, &on, &s.x).is_empty());
+        if let Some(was) = was {
+            assert!(was.crossed(&s).is_empty() && was.overlooked(&s).is_empty());
+            assert!(standing(&s.contact.awake(&s.faces()), &s.x).is_empty());
         }
         let l = s.ledger;
         let was = std::mem::replace(&mut gap, l.gap());
@@ -262,7 +260,6 @@ fn crushed_cars_come_apart() {
     let m = &set.model;
     let mut s = Sim::new(m);
     let dt = 1.0 / RATE;
-    let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
     (0..1440).for_each(|_| s.step(dt));
     let wrecks: Vec<Wreck> = set.cars.iter().map(|c| Wreck::of(&s, m, c)).collect();
     let lost: Vec<f64> = wrecks.iter().map(|w| w.lost).collect();
@@ -277,11 +274,11 @@ fn crushed_cars_come_apart() {
         );
         let was = leaving(&s);
         for k in 0..steps {
-            let at = (k % 16 == 0).then(|| s.x.clone());
+            let was = (k % 16 == 0).then(|| Before::of(&s));
             tow(&mut s, &wrecks, pull, dt);
             s.step(dt);
-            if let Some(at) = at {
-                assert!(in_step(&s.contact.awake(&tris), &at, &s).is_empty());
+            if let Some(was) = was {
+                assert!(was.crossed(&s).is_empty());
             }
         }
         gains.push(leaving(&s) - was);

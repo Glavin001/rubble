@@ -31,6 +31,7 @@ use glam::DVec3;
 mod brittle;
 mod flow;
 mod refit;
+mod tear;
 use flow::{curl, drawn, redraw, ring, Before};
 
 /// Depths through the thickness: Gauss points, as a fraction of the half thickness, and weights.
@@ -479,7 +480,8 @@ fn tuck<W: Wide>(b: &mut Tucks, c: W, nu: W, soft: W, [sum, dif, shear, radius]:
         now[i].store(&mut b.gone[i]);
     }
     let [.., area] = drawn(real);
-    (W::load(&b.shown) * area).store(&mut b.shown);
+    let shown = W::load(&b.shown);
+    (shown + shown * area).store(&mut b.shown);
     // Next time, the most folded way through it gives first.
     let d = (now[0] - now[1]) * 0.5;
     let most = (d * d + now[2] * now[2]).sqrt() - (now[0] + now[1]) * 0.5;

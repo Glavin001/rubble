@@ -1,6 +1,6 @@
 //! Rigid bodies against exact answers, and against sheets.
 
-use engine_crash::{crossing::in_step, Material, Model, Sim};
+use engine_crash::{crossing::Before, Material, Model, Sim};
 use glam::{DQuat, DVec3};
 
 /// A spinning plate's axis circles its steady angular momentum at the textbook rate L/I₁.
@@ -133,12 +133,11 @@ fn blocks_and_sheets_at_speed() {
     }
     let mut s = Sim::new(&m);
     let dt = 0.9 * s.stable_step();
-    let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
     let (p0, l0) = s.momentum();
     while s.time < 0.02 {
-        let from = s.x.clone();
+        let was = Before::of(&s);
         s.step(dt);
-        let c = in_step(&tris, &from, &s);
+        let c = was.crossed(&s);
         assert!(c.is_empty(), "{:.3} ms: {:?}", s.time * 1e3, c[0]);
     }
     let l = s.ledger;

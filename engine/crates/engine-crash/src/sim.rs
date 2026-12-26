@@ -23,6 +23,7 @@ use crate::pane::{Lost, Panes};
 use crate::pivot::Pivots;
 use crate::sheet::{self, Block, Seed, Tally};
 use crate::simd::{to_grid, Grid, L, SPAN};
+use crate::tear::{gathers, Tears};
 use crate::web;
 use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
@@ -51,11 +52,12 @@ pub struct Sim {
     pub eased: f64,
     pub blocks: Vec<Block>,
     /// The triangles solved as metal, eight to a block: see [`metal`].
-    metal: Vec<u32>,
+    pub(crate) metal: Vec<u32>,
     pub creases: Creases,
     pub panes: Panes,
     /// What fell to dice in this step.
     lost: Option<Lost>,
+    pub tears: Tears,
     pub frames: Frames,
     pub beams: Beams,
     pub joints: Joints,
@@ -67,24 +69,24 @@ pub struct Sim {
     pub contact: Contact,
     /// The cores that work on it. How many makes no difference to the result.
     pub crew: Crew,
-    grid: Vec<Grid>,
+    pub(crate) grid: Vec<Grid>,
     /// The step the triangles' stiffness suits.
     fitted: f64,
     /// How long the last step was (s); 0 before the first.
     last: f64,
     /// What the sheets and creases push on each point (N), in all and as each piece of the work
     /// adds it up; and the torques the triangles ask of the creases.
-    force: Vec<[f32; 4]>,
-    pushes: [Gather; 2],
+    pub(crate) force: Vec<[f32; 4]>,
+    pub(crate) pushes: [Gather; 2],
     turns: Vec<[f32; L]>,
     tallies: Vec<Tally>,
     sums: Vec<[f64; 3]>,
-    was: Vec<DVec3>,
+    pub(crate) was: Vec<DVec3>,
     /// Where the points were each time contact split the last step: between these they moved
     /// evenly.
     pub bends: Vec<Vec<DVec3>>,
     /// How fast each point moved over all of that step, if it was split.
-    went: Vec<DVec3>,
+    pub(crate) went: Vec<DVec3>,
     /// Where the time went.
     pub clock: Clock,
 }
@@ -121,15 +123,9 @@ impl Sim {
             .collect();
         let edges: Vec<u32> = blocks.iter().flat_map(Block::edges).collect();
         creases.asked(edges.iter().copied());
-        let corners: Vec<[u32; L]> = blocks.iter().flat_map(Block::corners).collect();
-        let points: Vec<[u32; L]> = creases.points().collect();
-        let pushes = [
-            Gather::new(n, &corners, blocks.chunks(BLOCKS).map(|b| 3 * b.len())),
-            Gather::new(n, &points, creases.pieces()),
-        ];
         let mut s = Sim {
             crew: Crew::default(),
-            pushes,
+            pushes: gathers(n, &blocks, &creases),
             turns: vec![[0.0; L]; edges.len() / L + 1],
             tallies: Vec::new(),
             sums: Vec::new(),
@@ -153,6 +149,7 @@ impl Sim {
             blocks,
             panes: Panes::new(&m.tris, &m.materials, &metal),
             lost: None,
+            tears: Tears::default(),
             metal,
             creases,
             joints: Joints::new(m, &frames, beams.all.iter().map(Beam::brace).collect()),
@@ -169,12 +166,13 @@ impl Sim {
             fitted: 0.0,
             last: 0.0,
         };
+        s.tears = s.whole();
         s.frames.finish(&mut s.v, &s.crew);
-        s.open();
+        s.start();
         s
     }
     /// The books as the run starts.
-    fn open(&mut self) {
+    fn start(&mut self) {
         self.ledger.kinetic = self.kinetic();
         self.ledger.elastic = self.mounts.iter().map(|m| m.holds()).sum();
         self.ledger.start = self.ledger.kinetic + self.ledger.elastic;
@@ -191,6 +189,10 @@ impl Sim {
             .map(|i| 0.5 * self.mass[i] * self.v[i].length_squared())
             .sum::<f64>()
             + self.frames.kinetic()
+    }
+    /// The points of every triangle now: a tear gives some of them others.
+    pub fn faces(&self) -> Vec<[u32; 3]> {
+        self.tris.iter().map(|t| t.v).collect()
     }
     /// Momentum, and angular momentum about the world's origin, of everything that can move.
     pub fn momentum(&self) -> (DVec3, DVec3) {
@@ -283,21 +285,42 @@ impl Sim {
                     b.fit(sharp, most(dt));
                 }
             }
-            let most = most(dt) as f64;
-            let taken = web::shares(&self.webs, self.frames.parts.len());
-            let_go += (self.beams).fit(&mut self.frames, most, &taken, started);
-            web::fit(&mut self.webs, &self.frames, most);
-            let mut members = vec![false; self.frames.parts.len()];
-            let beams = self.beams.all.iter().map(|b| b.ends);
-            let webs = self.webs.iter().map(|w| w.bodies);
-            (beams.chain(webs).flatten()).for_each(|b| members[b as usize] = true);
-            mount::fit(&mut self.mounts, &self.frames, &members, &self.mass, dt);
+            let_go += self.fit_members(dt, started);
             if !started {
-                self.open();
+                self.start();
             }
             self.ledger.plastic += let_go;
             self.eased += let_go;
         }
+        // What tore is lighter in places.
+        if std::mem::take(&mut self.tears.loosened) {
+            self.frames.swing(&self.crew);
+            self.ledger.plastic += self.fit_members(dt, true);
+        }
+    }
+    /// The same for the triangles that a tear made narrower, once they have flowed as far as the
+    /// step drew them: until then they are strained further than metal holds, and to let go of
+    /// that would make heat that nothing paid for.
+    fn fit_torn(&mut self, dt: f64, t: &mut Tally) {
+        let (sharp, angle) = (&self.creases.sharp, &self.creases.angle);
+        for b in std::mem::take(&mut self.tears.unfit) {
+            let let_go = self.blocks[b as usize].refit(&self.grid, angle, sharp, most(dt));
+            t.plastic += let_go;
+            t.elastic -= let_go;
+        }
+    }
+    /// The same for members, webs and mounts. The energy they let go of (J).
+    fn fit_members(&mut self, dt: f64, started: bool) -> f64 {
+        let most = most(dt) as f64;
+        let taken = web::shares(&self.webs, self.frames.parts.len());
+        let let_go = (self.beams).fit(&mut self.frames, most, &taken, started);
+        web::fit(&mut self.webs, &self.frames, most);
+        let mut members = vec![false; self.frames.parts.len()];
+        let beams = self.beams.all.iter().map(|b| b.ends);
+        let webs = self.webs.iter().map(|w| w.bodies);
+        (beams.chain(webs).flatten()).for_each(|b| members[b as usize] = true);
+        mount::fit(&mut self.mounts, &self.frames, &members, &self.mass, dt);
+        let_go
     }
 
     fn place(&mut self) {
@@ -314,6 +337,7 @@ impl Sim {
         self.creases.measure(&self.grid, &self.crew);
         self.fit(dt);
         let mut t = self.sheets(dt);
+        self.fit_torn(dt, &mut t);
         self.clock.lap(Stage::Sheets);
         self.frames.swing(&self.crew);
         let b = self.beams.forces(
@@ -555,10 +579,9 @@ impl Sim {
             given: &|i| contact.given[i],
             mass: &self.mass,
         };
-        if self
-            .joints
-            .feel(&self.frames, &points, self.gravity, dt, &self.crew)
-        {
+        (self.joints).feel(&self.frames, &points, self.gravity, dt, &self.crew);
+        self.rip();
+        if self.joints.is_due() {
             let changed = self.joints.part(&mut self.frames, &mut self.v, &self.crew);
             for i in changed.iter().map(|&i| i as usize) {
                 if self.frames.on[i] == FREE {
@@ -582,31 +605,36 @@ impl Sim {
                 if self.inv[i] > 0.0 {
                     kinetic += 0.5 * self.mass[i] * a.dot(b);
                     change += self.mass[i] * (b - a).dot(mean);
-                }
-                // That is the motion half way through what the metal did, which is what its own
-                // energy goes with. Contact's work is counted in full, so the motion is that
-                // after it.
-                if self.frames.movable(i as u32, &self.inv) {
-                    let met = self.contact.given[i];
-                    kinetic += 0.5 * met.dot(b);
+                    // That is the motion half way through what the metal did, which is what its
+                    // own energy goes with. Contact's work is counted in full, so the motion is
+                    // that after it.
+                    kinetic += 0.5 * self.contact.given[i].dot(b);
                 }
             }
             sum[0] = [kinetic, metal, change];
         });
         let all = |c: usize| self.sums.iter().map(|s| s[c]).sum::<f64>();
         let [mut kinetic, mut metal, mut change] = [0, 1, 2].map(all);
-        let [still, more, own] = self.frames.change(dt);
+        let [still, more, own, turned] = self.frames.change(dt);
         kinetic += still;
         change += more;
         metal += own;
+        // Rubbing and denting took more by that, or less. Were it less than nothing, contact made it.
+        let took = met.dented - met.rubbed;
+        let more = if took > 0.0 {
+            (turned / took).max(-1.0)
+        } else {
+            0.0
+        };
+        let [rubbed, dented] = [-met.rubbed, met.dented].map(|e| e * more);
         let l = &mut self.ledger;
         l.kinetic = kinetic;
         l.metal_work += metal;
         l.pressed = met.held;
-        l.push_work += met.pushed;
+        l.push_work += met.pushed + rubbed - turned;
         l.damping += tally.damped;
-        l.friction -= met.rubbed;
-        l.dented += met.dented;
+        l.friction += rubbed - met.rubbed;
+        l.dented += met.dented + dented;
         l.contact = -l.push_work - l.pressed - l.dented;
         // Whatever else changed the motion came from outside: gravity, clamps, moving walls.
         l.outside += change - metal - met.pushed - met.rubbed;
@@ -617,7 +645,7 @@ impl Sim {
 
 /// Points, and blocks of triangles, that one core takes at a time.
 const POINTS: usize = 512;
-const BLOCKS: usize = 16;
+pub(crate) const BLOCKS: usize = 16;
 /// Angle a triangle may ring through in a step. Leapfrog carries 2, less what the damping and
 /// the contact springs need.
 pub(crate) const RING: f64 = 1.7;

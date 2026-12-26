@@ -102,6 +102,10 @@ pub struct Material {
     /// What is brittle breaks long before it would flow.
     #[serde(default)]
     pub breaks: Option<Breaks>,
+    /// How far a sheet of it is drawn, kept from narrowing, before it necks (true strain): the
+    /// exponent n of its hardening. Then it tears ([`crate::tear`]). Nothing here: it never does.
+    #[serde(default)]
+    pub necks: Option<f64>,
 }
 
 /// How a sheet of something brittle breaks: at once, where its surface is pulled too hard.
@@ -129,6 +133,7 @@ impl Material {
             nu: 0.3,
             flow: Flow::swift(yield_pa, ultimate_pa, n, rate),
             breaks: None,
+            necks: Some(n),
         }
     }
     /// Mild steel, the usual body panel.
@@ -144,6 +149,7 @@ impl Material {
             nu: 0.33,
             flow: Flow::swift(140e6, 240e6, 0.22, 0.0),
             breaks: None,
+            necks: Some(0.22),
         }
     }
     /// Vulcanised rubber: soft and fully elastic.
@@ -155,6 +161,7 @@ impl Material {
             nu: 0.45,
             flow: Flow::elastic(),
             breaks: None,
+            necks: None,
         }
     }
     /// Window glass that breaks as `breaks` says.
@@ -166,6 +173,7 @@ impl Material {
             nu: 0.22,
             flow: Flow::elastic(),
             breaks: Some(breaks),
+            necks: None,
         }
     }
     /// A windscreen: two sheets of glass and a layer of polyvinyl butyral between them. It cracks
@@ -192,6 +200,7 @@ impl Material {
             nu: 0.4,
             flow: Flow::perfect(25e6),
             breaks: None,
+            necks: None,
         }
     }
     /// Expanded polystyrene board (30 kg/m³): crushes at about 0.2 MPa and stays crushed.
@@ -203,6 +212,7 @@ impl Material {
             nu: 0.1,
             flow: Flow::perfect(0.2e6),
             breaks: None,
+            necks: None,
         }
     }
     /// The stress to reckon folding work with: midway between yield and ultimate, as the tube
@@ -216,6 +226,14 @@ impl Material {
             .map(|(i, &s)| s as f64 * (-strain(i) as f64).exp())
             .fold(0.0, f64::max);
         0.5 * (self.flow.pa[0] as f64 + top)
+    }
+    /// The most a sheet of it holds when it is drawn and kept from narrowing, for its gauge as it
+    /// was made (Pa).
+    pub fn most_held(&self) -> f64 {
+        let wide = 2.0 / 3f64.sqrt();
+        let all = (0..500).map(|i| i as f64 * 2e-3);
+        all.map(|e| wide * self.flow.at((wide * e) as f32).0 as f64 * (-e).exp())
+            .fold(0.0, f64::max)
     }
     /// Speed of a stretching wave in a thin sheet (m/s).
     pub fn sheet_wave(&self) -> f64 {

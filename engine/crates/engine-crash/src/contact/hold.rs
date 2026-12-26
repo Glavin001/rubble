@@ -74,6 +74,16 @@ impl Hold {
         }
     }
 
+    /// Take this share of it away, for another point.
+    pub fn part(&mut self, share: f64) -> Hold {
+        let gives = self.gives;
+        self.gives = gives * (1.0 - share);
+        Hold {
+            gives: gives * share,
+            ..*self
+        }
+    }
+
     /// What there is at each point of a model.
     pub fn all(m: &Model) -> Vec<Hold> {
         let mut all = vec![Hold::NOTHING; m.points.len()];

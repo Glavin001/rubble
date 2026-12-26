@@ -103,6 +103,44 @@ is pulled apart, at a pressure of 2σ/(1 − 2ν) (Hertz).
 What this leaves out: cracks do not start at a flaw or an edge's notch, so there is one strength and no
 scatter; a cracked windscreen cannot be pierced; and how small the dice are is only drawn.
 
+**Tears** (`tear.rs`, `sheet/tear.rs`, `contact/rip.rs`, `Material::necks`). Sheet metal parts along the edges
+of its triangles. Nothing is taken away: one point becomes two, which have its mass, its velocity and its
+place between them, so momentum, spin and energy stay what they were.
+
+- *When.* A sheet kept from narrowing necks when it is drawn by its hardening exponent n (Hill), later when it may
+  narrow or is drawn both ways (Keeler, Goodwin). In the neck it is drawn on by 0.54 of its gauge before it parts,
+  the rule that ships' plates are judged by ([Storheim 2016, p. 73 and
+  103](https://www.ntnu.edu/documents/20587845/701457412/Storheim_PhD_Thesis_NTNU_2016.pdf)). A triangle is longer
+  than a neck, so the larger it is the less it bears. That is what makes coarse and fine meshes agree.
+- *Where.* At the corner of the triangle that is over its limit, along the two edges (or one, at a border)
+  that most pulls on for their length and gauge.
+- *How it runs on.* Metal is drawn hardest right at the end of a crack, and a large triangle shows only the mean.
+  With the first rule alone a crack stopped where it began, and the force on a torn plate hardly fell. So an
+  open crack goes on where opening the next edge gives more energy than the neck there takes (virtual crack
+  closure, Rybicki and Kanninen 1977).
+- Each side is drawn back by half of what the neck was, so the two do not touch as they part. A point goes only
+  where that crosses nothing. From then on they are surfaces to each other like any others.
+
+The proof is a cone of 60° pushed through a 6 mm plate until it tears ([Alsos and Amdahl
+2009](http://www.ciar.org/ttk/mbt/papers/ijie02/armor.x.ijie.vol36.pp799-807.on_the_resistance_to_penetration_of_stiffened_plates__part_1_experiments.alsos_amdahl.2008.pdf)),
+of the steel as it was measured, nothing fitted:
+
+| | Test | 60 mm cells | 40 mm cells |
+|---|---|---|---|
+| Tears after | 203 mm | 204 mm | 213 mm |
+| Most force | 1500 kN | 1516 kN | 1572 kN |
+| Force once torn | 670 kN | 368 kN | 586 kN |
+
+A standard test piece of mild steel (20 mm wide, marks 80 mm apart) is drawn by 38 to 40 % when it parts; [its data
+sheet](https://www.ssab.com/products/brands/ssab-form-deep-drawing-steel/products/ssab-form-04) asks for 38 at least.
+
+What this leaves out:
+
+- **Strong steel tears too late.** The same piece of a 980 MPa grade is drawn by 25 %, and real ones by about half
+  of that. The sheets of the Kit are mild steel and up to 360 MPa; what is stronger there is a member.
+- Members do not tear.
+- Cracks do not begin at holes or at sharp folds, which a mesh this coarse has not got.
+
 **Positions** (`simd.rs`). The elements read positions as whole numbers of 1.9 nm, wrapped to
 32 bits. Steel is so stiff that 32-bit floating positions a car's length from their origin
 make it hum; whole numbers subtract exactly.
@@ -493,6 +531,9 @@ cargo test --release -p engine-crash -p engine-crash-lab
 - `engine-crash/tests/joints.rs`: a weld's load and the load it tears at, a ring that flies apart
   and loses nothing, an engine's pitch on its mounts, a door on its hinges, a mount that yields and
   breaks, and a panel that peels off a rail and is then hit by it. All against exact answers.
+- `engine-crash/tests/tear.rs`: a strip that tears in flight keeps its mass, momentum, spin and energy; a
+  hood's lining tears off along the fold; a test piece stretches as its data sheet says.
+- `engine-crash-lab/tests/plate.rs`: the cone through a plate, on two meshes, against the real test.
 - `engine-crash/tests/extremes.rs`: splinters, slivers, torn triangles and stubs thrown about far
   harder than a crash does, a ring spun round a post, and a splinter rattling between two plates.
   Their energy has to stay accounted for, and rigid things have to keep their shape.
@@ -648,6 +689,8 @@ once, and `tools/crash-replay/scene.js` moves it.
 - **No drawn triangle spans two pieces of metal**: sheets that share corners, or one member. A part cut from
   several sheets is several pieces. Where they come apart the drawing tears; tied to both, it was stretched
   between them into threads metres long.
+- **Where the metal tears the drawing is cut** (`torn.js`): a drawn triangle over the crack goes in pieces, each with
+  the side it lies on, from the moment the solver parted them.
 - **What keeps its shape** (seats, dashboard, wheel, mirrors, handles) moves as one, with the best fit
   of all the metal round its foot.
 - **Dents are round and folds sharp**: a corner turns with the triangles round it that have turned

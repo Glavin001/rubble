@@ -160,16 +160,25 @@ impl Joints {
         }
     }
 
-    /// What every joint carried over the step just taken, and what that did to it. Whether
-    /// anything let go: then [`Joints::part`] is due.
-    pub fn feel(
-        &mut self,
-        frames: &Frames,
-        p: &Points,
-        gravity: DVec3,
-        dt: f64,
-        crew: &Crew,
-    ) -> bool {
+    /// There is a new point, which goes free unless it is `free` already: with it goes what a
+    /// tied one had of a sheet on its side of a tear.
+    pub fn grow(&mut self, free: bool) {
+        if !free {
+            self.loose.push(self.hold.len() as u32);
+        }
+        self.hold.push(FREE);
+    }
+    /// Whether a point's tie never lets go.
+    pub fn is_glued(&self, i: u32, frames: &Frames) -> bool {
+        frames.by[i as usize] != FREE && self.hold[i as usize] == FREE
+    }
+
+    /// Whether anything let go: then [`Joints::part`] is due.
+    pub fn is_due(&self) -> bool {
+        !self.hurt.is_empty() || !self.loose.is_empty()
+    }
+    /// What every joint carried over the step just taken, and what that did to it.
+    pub fn feel(&mut self, frames: &Frames, p: &Points, gravity: DVec3, dt: f64, crew: &Crew) {
         let (seams, holds) = (Split::new(&mut self.seams), Split::new(&mut self.holds));
         let one = |f: &Frame, g: &Group, to: &mut Felt| {
             let Felt {
@@ -242,7 +251,6 @@ impl Joints {
             self.torn[0] += f.spots;
             self.torn[1] += f.loose.len() as u32;
         }
-        !hurt.is_empty() || !loose.is_empty()
     }
 
     /// Take apart what no longer holds together; freed points get their velocity in `v`.

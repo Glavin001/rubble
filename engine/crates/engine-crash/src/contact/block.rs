@@ -97,11 +97,11 @@ pub const PATCHES: usize = L;
 
 #[derive(Clone, Debug, Default)]
 pub struct Block {
-    first: u32,
+    pub(super) first: u32,
     /// For each of its patches, the neighbours from itself on, in order, and their pairs.
-    of: Vec<Vec<(u32, u32)>>,
+    pub(super) of: Vec<Vec<(u32, u32)>>,
     /// For each patch there is, which of the block's have it for a neighbour.
-    met: Vec<u8>,
+    pub(super) met: Vec<u8>,
     pairs: Vec<Pair>,
     lists: Waits,
     cells: Vec<Cell>,

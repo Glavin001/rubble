@@ -8,6 +8,7 @@ pub mod door;
 pub mod paint;
 pub mod press;
 pub mod pulse;
+pub mod punch;
 pub mod record;
 pub mod scenes;
 pub mod shapes;

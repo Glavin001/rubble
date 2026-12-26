@@ -40,6 +40,7 @@ pub mod sim;
 pub mod simd;
 pub mod span;
 mod swing;
+pub mod tear;
 pub mod tube;
 mod tumble;
 pub mod web;

@@ -63,6 +63,11 @@ pub struct Recording {
     still: Vec<usize>,
     t: Vec<f64>,
     x: Vec<Vec<DVec3>>,
+    /// The points there are besides those of the model, each by the one it was torn off: until then
+    /// it is where that is. So the triangles are what they are in the end from the start.
+    torn: Vec<u32>,
+    /// When each was (s).
+    tore: Vec<f64>,
     strain: Vec<Vec<f32>>,
     /// The shown triangles of glass that broke, when (s), and whether they fell to dice.
     broke: Vec<(usize, f64, bool)>,
@@ -98,6 +103,8 @@ impl Recording {
             shown,
             t: Vec::new(),
             x: Vec::new(),
+            torn: Vec::new(),
+            tore: Vec::new(),
             strain: Vec::new(),
             broke: Vec::new(),
             energy: Vec::new(),
@@ -109,6 +116,11 @@ impl Recording {
     pub fn frame(&mut self, s: &Sim) {
         self.t.push(s.time);
         self.x.push(s.x.clone());
+        if s.tears.all.len() > self.torn.len() {
+            self.torn = s.tears.all.iter().map(|t| t.from).collect();
+            self.tore = s.tears.all.iter().map(|t| t.time).collect();
+            self.tris = self.shown.iter().map(|&k| s.tris[k].v).collect();
+        }
         let strain = s.strain();
         self.strain
             .push(self.shown.iter().map(|&k| strain[k]).collect());
@@ -139,6 +151,14 @@ impl Recording {
     pub fn mark(&mut self, t: f64, name: &str) {
         self.marks.push((t, name.into()));
     }
+    /// Where all points are at a moment, those that are not yet torn off too.
+    fn whole(&self, x: &[DVec3]) -> Vec<DVec3> {
+        let mut all = x.to_vec();
+        for &from in &self.torn[all.len() - self.x[0].len()..] {
+            all.push(all[from as usize]);
+        }
+        all
+    }
     /// The room that all of what is shown needs, but no more than [`FAR`] from where it began: a
     /// door that flies off for a hundred metres would leave the cars steps of millimetres. What
     /// goes further stays at the edge.
@@ -147,9 +167,9 @@ impl Recording {
             let all = self.tris.iter().flatten().map(|&i| x[i as usize]);
             all.fold((DVec3::MAX, DVec3::MIN), |(l, h), p| (l.min(p), h.max(p)))
         };
-        let (l, h) = of(&self.x[0]);
+        let (l, h) = of(&self.whole(&self.x[0]));
         let (near, far) = ((l + h) / 2.0 - FAR, (l + h) / 2.0 + FAR);
-        let all = self.x.iter().map(|x| of(x));
+        let all = self.x.iter().map(|x| of(&self.whole(x)));
         let (lo, hi) = all.fold((l, h), |a, b| (a.0.min(b.0), a.1.max(b.1)));
         (lo.max(near), hi.min(far))
     }
@@ -160,11 +180,13 @@ impl Recording {
         // How far each has gone since the moment before, low bytes first and then high ones: that
         // packs to half the size.
         let step = |v: f64| v.round() as u16;
-        let mut last = vec![0u16; 3 * self.x[0].len()];
+        let points = self.x[0].len() + self.torn.len();
+        let mut last = vec![0u16; 3 * points];
         let mut pos = Vec::new();
         for x in &self.x {
-            let now = x
-                .iter()
+            let now = self
+                .whole(x)
+                .into_iter()
                 .flat_map(|p| ((p.clamp(lo, hi) - lo) / unit).to_array().map(step));
             let gone: Vec<[u8; 2]> = now
                 .zip(&mut last)
@@ -187,7 +209,7 @@ impl Recording {
         };
         json!({
             "title": self.title, "note": self.note, "parts": self.part_names, "facts": self.facts, "marks": self.marks, "view": self.view,
-            "points": self.x[0].len(), "tris": self.tris.concat(), "part": self.part,
+            "points": points, "torn": self.torn, "tore": self.tore.iter().map(|t| (t * 1e5).round() / 1e5).collect::<Vec<_>>(), "tris": self.tris.concat(), "part": self.part,
             "paint": self.paint, "still": self.still, "ground": self.ground, "cars": self.cars,
             "t": self.t.iter().map(|t| (t * 1e7).round() / 1e7).collect::<Vec<_>>(),
             "broke": self.broke.iter().map(|b| json!([b.0, (b.1 * 1e5).round() / 1e5, b.2 as u8])).collect::<Vec<_>>(),

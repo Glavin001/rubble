@@ -12,7 +12,7 @@
 use engine_crash::{
     contact::Tally,
     crew::Crew,
-    crossing::{in_step, standing},
+    crossing::{standing, Before},
     model::{Anchor, Tri},
     pace::Pace,
     Ledger, Model, Sim,
@@ -57,7 +57,7 @@ struct Checked {
     crossed: usize,
     missed: usize,
     /// Pairs built into one another, as an engine and its mounts; and those that have stood
-    /// through each other since, from when on (s).
+    /// through each other since, from when on (s). Triangles go by the points they were made of.
     joined: BTreeSet<[[u32; 3]; 2]>,
     through: BTreeMap<[[u32; 3]; 2], f64>,
     moments: usize,
@@ -65,9 +65,12 @@ struct Checked {
 
 impl Checked {
     /// What stands through what now?
-    fn stand(&mut self, tris: &[[u32; 3]], s: &Sim) {
-        for p in stand(tris, &s.x).filter(|p| !self.joined.contains(p)) {
-            self.through.entry(p).or_insert(s.time);
+    fn stand(&mut self, s: &Sim) {
+        for p in stand(&s.contact.awake(&s.faces()), &s.x) {
+            let p = p.map(|t| t.map(|i| s.made(i)));
+            if !self.joined.contains(&p) {
+                self.through.entry(p).or_insert(s.time);
+            }
         }
         self.moments += 1;
     }
@@ -88,7 +91,8 @@ struct Run<'a> {
     pace: Pace,
     long: f64,
     had: Option<usize>,
-    tris: Vec<[u32; 3]>,
+    /// How many points there were after the last step.
+    torn: usize,
     film: Recording,
     pulse: Pulse,
     /// The books as the wrecks began to be dragged apart, which is no part of the crash.
@@ -201,7 +205,7 @@ impl<'a> Run<'a> {
             pace: Pace::new(dt, dt.max(1.0 / o.num("calm", f64::MAX))),
             long: dt,
             had: None,
-            tris,
+            torn: set.model.points.len(),
             film,
         }
     }
@@ -209,7 +213,7 @@ impl<'a> Run<'a> {
         self.film.frame(&self.s);
         let c = &mut self.checked;
         if c.every > 0 {
-            c.stand(&self.s.contact.awake(&self.tris), &self.s);
+            c.stand(&self.s);
         }
     }
     /// How many readings there have been before now.
@@ -230,7 +234,7 @@ impl<'a> Run<'a> {
             self.cart.iter_mut().flatten().for_each(|p| p.read(s));
         }
         let dt = self.long;
-        let from = look.then(|| (s.x.clone(), s.frames.on.clone()));
+        let was = look.then(|| Before::of(s));
         let t = Instant::now();
         s.step(dt);
         self.spent += t.elapsed().as_secs_f64();
@@ -273,12 +277,21 @@ impl<'a> Run<'a> {
                 *gone = Some(s.time);
             }
         }
-        if let Some((from, on)) = from {
+        let torn = s.x.len() - self.torn;
+        if let Some(was) = was {
             c.steps += 1;
-            let tris = s.contact.awake(&self.tris);
-            c.crossed += in_step(&tris, &from, s).len();
-            c.missed += s.contact.overlooked(&tris, &on, &s.x).len();
-            c.stand(&tris, s);
+            c.crossed += was.crossed(s).len();
+            c.missed += was.overlooked(s).len();
+        }
+        if torn > 0 {
+            self.torn = s.x.len();
+            let new = s.tears.all.iter().rev().take(torn);
+            let ours = new.filter(|t| self.barrier.contains(&s.made(t.from)));
+            self.barrier
+                .extend(ours.map(|t| t.new).collect::<Vec<u32>>());
+        }
+        if look {
+            c.stand(s);
         }
         let l = s.ledger;
         self.worst = self.worst.max(l.gap().abs());
@@ -393,6 +406,30 @@ impl<'a> Run<'a> {
                 100.0 * broke / whole
             );
         }
+    }
+    /// The parts whose sheets tore, when they first did, and at how many points.
+    fn tears(&self, touch: f64) {
+        let m = &self.set.model;
+        let mut all: BTreeMap<u16, (f64, usize)> = BTreeMap::new();
+        for t in &self.s.tears.all {
+            let part = m.tris[t.tris[0] as usize].part;
+            all.entry(part).or_insert((t.time, 0)).1 += 1;
+        }
+        let mut all: Vec<_> = all.into_iter().collect();
+        all.sort_by_key(|b| std::cmp::Reverse(b.1 .1));
+        let line = |(p, (at, n)): (u16, (f64, usize))| {
+            format!(
+                "{} {n} from {:.0} ms",
+                m.parts[p as usize],
+                (at - touch) * 1e3
+            )
+        };
+        let all: Vec<String> = all.into_iter().map(line).collect();
+        println!(
+            "  torn at {} points: {}",
+            self.s.tears.all.len(),
+            all.join(", ")
+        );
     }
     /// How fast some parts went forwards and how far (m/s, m), at [`PRINT`].
     fn tracks(&self, touch: f64) {
@@ -580,6 +617,7 @@ impl<'a> Run<'a> {
             r.peak_at * 1e3
         );
         self.glass(touch);
+        self.tears(touch);
         if let Some(out) = self.set.struck {
             let w = self.wrecks();
             let facing = self.facing(out.cross(DVec3::Y));
@@ -661,7 +699,13 @@ impl<'a> Run<'a> {
         }
         for (&pair, at) in self.checked.through.iter().take(20) {
             let [p, q] = pair.map(|v| {
-                let t = s.tris.iter().find(|t| t.v == v).expect("it is one of them");
+                let t = self
+                    .set
+                    .model
+                    .tris
+                    .iter()
+                    .find(|t| t.v == v)
+                    .expect("it is one of them");
                 format!("{} {v:?}", self.set.model.parts[t.part as usize])
             });
             println!("  {p} stood through {q} from {:.1} ms", at * 1e3);

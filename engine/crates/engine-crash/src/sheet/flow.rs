@@ -11,34 +11,42 @@ use crate::material::{Material, SMOOTH, SPRINGY};
 use crate::simd::{Plain, Wide, F8, L};
 use glam::{DVec2, DVec3};
 
-/// The stretch (11, 22, 12, and its determinant) whose Green strain `d` (11, 22, 12) is:
-/// √(1 + 2d). However far a triangle flows in a step, its rest shape goes just as far.
+/// The stretch whose Green strain `d` (11, 22, 12) is, √(1 + 2d), and its determinant, less those
+/// of no stretch: 11, 22, 12 and the determinant. However far a triangle flows in a step, its rest
+/// shape goes just as far.
+///
+/// A step's flow may be a hundred-thousandth, and beside a 1 its last digits are lost, always more
+/// to one side: over 25,000 steps that made a hundredth of all heat from nothing.
 #[inline(always)]
 pub(super) fn drawn<W: Wide>(d: [W; 3]) -> [W; 4] {
     let one = W::all(1.0);
-    let least = W::all(0.05);
-    let (a, b) = (
-        (d[0] + d[0] + one).max(least),
-        (d[1] + d[1] + one).max(least),
-    );
+    let least = W::all(0.05 - 1.0);
+    let (a, b) = ((d[0] + d[0]).max(least), (d[1] + d[1]).max(least));
     let o = d[2] + d[2];
-    let det = (a * b - o * o).max(a * b * 0.02).sqrt();
-    let by = one / (a + b + det + det).sqrt();
-    [(a + det) * by, (b + det) * by, o * by, det]
+    // What √(1 + x) is more than 1.
+    let root = |x: W| x / (one + (one + x).sqrt());
+    let area = a + b + a * b;
+    let det = root((area - o * o).max((one + area) * 0.02 - one));
+    // The sum of its two ways less 2.
+    let sum = root((a + b + det + det) * 0.25) * 2.0;
+    let by = one / (sum + W::all(2.0));
+    [(a + det - sum) * by, (b + det - sum) * by, o * by, det]
 }
 
 /// `q`·u⁻¹ and u⁻¹·e·u⁻¹ (11, 22, 12): the shape at rest, and the strain left, once a triangle
-/// at rest is drawn by `u`.
+/// at rest is drawn by `u`, given as [`drawn`] has it.
 #[inline(always)]
 pub(super) fn redraw<W: Wide>(u: [W; 4], q: &[W; 4], e: [W; 3]) -> ([W; 4], [W; 3]) {
-    let by = W::all(1.0) / u[3];
-    let (a, d, o) = (u[1] * by, u[0] * by, -u[2] * by);
+    let one = W::all(1.0);
+    let by = one / (one + u[3]);
+    let (a, d, o) = ((u[1] - u[3]) * by, (u[0] - u[3]) * by, -u[2] * by);
     let q = [
-        q[0] * a + q[1] * o,
-        q[0] * o + q[1] * d,
-        q[2] * a + q[3] * o,
-        q[2] * o + q[3] * d,
+        q[0] + (q[0] * a + q[1] * o),
+        q[1] + (q[0] * o + q[1] * d),
+        q[2] + (q[2] * a + q[3] * o),
+        q[3] + (q[2] * o + q[3] * d),
     ];
+    let (a, d) = (a + one, d + one);
     let (x, y) = (
         [a * e[0] + o * e[2], a * e[2] + o * e[1]],
         [o * e[0] + d * e[2], o * e[2] + d * e[1]],
@@ -513,7 +521,8 @@ mod tests {
             let e = [0.003f32, -0.001, 0.0012].map(Plain::all);
             let (q, s0) = (load(&b), stiff(&b));
             // Its edges as they are, strained so from the shape at rest.
-            let u = drawn(e);
+            let mut u = drawn(e);
+            u[..2].iter_mut().for_each(|u| *u = *u + Plain::all(1.0));
             let det = q[0] * q[3] - q[1] * q[2];
             let rest = [[q[3], -q[1]], [-q[2], q[0]]].map(|r| r.map(|v| v / det));
             let edge = |c: usize| V3 {

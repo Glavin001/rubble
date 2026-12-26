@@ -279,6 +279,10 @@ impl Held {
     pub(crate) fn home(&self) -> DVec3 {
         self.home
     }
+    /// Whether it hangs on this point of a sheet.
+    pub(crate) fn is_at(&self, i: u32) -> bool {
+        matches!(self.other, Anchor::Point(k) if k == i)
+    }
     pub(crate) fn axes(&self) -> DMat3 {
         self.axes
     }

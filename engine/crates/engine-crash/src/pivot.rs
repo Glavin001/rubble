@@ -174,6 +174,29 @@ impl Pivots {
         old.values().map(Pivot::holds).sum()
     }
 
+    /// A sheet tore at point `i`, and `j` has what is on the other side. So much of the sheet round
+    /// `i` is `kept`, and `round` says which points are round one now.
+    pub fn rip(&mut self, [i, j]: [u32; 2], kept: f64, round: impl Fn(u32) -> Vec<u32>) {
+        for (&p, &k) in &self.whose {
+            let fan = &mut self.fans[k as usize];
+            if p == i {
+                (fan.stiff, fan.most) = (fan.stiff * kept, fan.most * kept);
+            } else if !fan.ring.contains(&i) {
+                continue;
+            }
+            // Each was where the one was that it came of.
+            let of = |n: u32| {
+                let of = if n == j { i } else { n };
+                fan.ring.iter().position(|&r| r == of).map(|at| (n, at))
+            };
+            let now: Vec<(u32, usize)> = round(p).into_iter().filter_map(of).collect();
+            for q in self.all.iter_mut().filter(|q| q.fan == k) {
+                q.ring = now.iter().map(|&(_, at)| q.ring[at]).collect();
+            }
+            fan.ring = now.into_iter().map(|n| n.0).collect();
+        }
+    }
+
     /// Add what the sheets do to the frames that can turn, and the opposite to the corners round
     /// about. A step carries a squared frequency of `most` (1/s²).
     pub fn forces(

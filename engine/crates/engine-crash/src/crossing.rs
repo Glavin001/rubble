@@ -14,40 +14,72 @@ pub struct Crossing {
     pub at: f64,
 }
 
-/// Everything that crossed in a simulation's last step, which began with its points at `from`.
-pub fn in_step(tris: &[[u32; 3]], from: &[DVec3], s: &Sim) -> Vec<Crossing> {
-    let mut stops = vec![from];
-    stops.extend(s.bends.iter().map(|b| &b[..]));
-    stops.push(&s.x);
-    stops
-        .windows(2)
-        .flat_map(|w| crossings(tris, w[0], w[1]))
-        .collect()
+/// What there is before a step, to ask afterwards whether anything went wrong in it.
+#[derive(Clone, Debug)]
+pub struct Before {
+    tris: Vec<[u32; 3]>,
+    pub x: Vec<DVec3>,
+    on: Vec<u32>,
+}
+
+impl Before {
+    pub fn of(s: &Sim) -> Self {
+        Before {
+            tris: s.faces(),
+            x: s.x.clone(),
+            on: s.frames.on.clone(),
+        }
+    }
+    /// Everything that crossed in the step. What tore did so once all had moved.
+    pub fn crossed(&self, s: &Sim) -> Vec<Crossing> {
+        let mut end = s.x[..self.x.len()].to_vec();
+        let last = s.tears.all.iter().rev();
+        for t in last.take_while(|t| t.step + 1 == s.steps) {
+            if let Some(x) = end.get_mut(t.from as usize) {
+                *x -= t.by;
+            }
+        }
+        let mut stops = vec![&self.x[..]];
+        stops.extend(s.bends.iter().map(|b| &b[..]));
+        stops.push(&end);
+        let tris = s.contact.awake(&self.tris);
+        let part = |w: &[&[DVec3]]| crossings(&tris, w[0], w[1]);
+        stops.windows(2).flat_map(part).collect()
+    }
+    /// Every pair that touches and that contact does not know of ([`crate::contact::Contact::overlooked`]).
+    /// Not after a step in which something tore: what is near that is looked for as the next begins.
+    pub fn overlooked(&self, s: &Sim) -> Vec<([u32; 4], f64)> {
+        if s.x.len() > self.x.len() {
+            return Vec::new();
+        }
+        let tris = s.contact.awake(&self.tris);
+        s.contact.overlooked(&tris, &self.on, &s.x)
+    }
 }
 
 /// Which triangles pass through each other as they stand. Two that share a side do not count.
 pub fn standing(tris: &[[u32; 3]], x: &[DVec3]) -> Vec<[u32; 2]> {
-    let at = |t: u32| tris[t as usize].map(|i| x[i as usize]);
     let mut out = Vec::new();
     near(tris, x, x, |a, b| {
         let (p, q) = (tris[a as usize], tris[b as usize]);
-        // One of the six sides goes through the other triangle.
-        let shared: Vec<usize> = (0..3).filter(|&c| q.contains(&p[c])).collect();
-        if shared.len() > 1 {
-            return;
-        }
-        let hit = |a: u32, b: u32| {
-            let (s, t) = (tris[a as usize], at(b));
-            let ends = |c: usize| [s[c], s[(c + 1) % 3]];
-            let own = |c: usize| ends(c).iter().any(|i| tris[b as usize].contains(i));
-            let place = |i: u32| x[i as usize];
-            (0..3).any(|c| !own(c) && through(t, place(ends(c)[0]), place(ends(c)[1])))
-        };
-        if hit(a, b) || hit(b, a) {
+        if cut_through([p, q], |i| x[i as usize]) {
             out.push([a, b]);
         }
     });
     out
+}
+
+/// Whether a side of one of two triangles goes through the other, if they do not share a side.
+pub(crate) fn cut_through([p, q]: [[u32; 3]; 2], at: impl Fn(u32) -> DVec3) -> bool {
+    if p.iter().filter(|i| q.contains(i)).count() > 1 {
+        return false;
+    }
+    let hit = |p: [u32; 3], q: [u32; 3]| {
+        let ends = |c: usize| [p[c], p[(c + 1) % 3]];
+        let own = |c: usize| ends(c).iter().any(|i| q.contains(i));
+        (0..3).any(|c| !own(c) && through(q.map(&at), at(ends(c)[0]), at(ends(c)[1])))
+    };
+    hit(p, q) || hit(q, p)
 }
 
 /// Whether the line from `a` to `b` goes through a triangle.

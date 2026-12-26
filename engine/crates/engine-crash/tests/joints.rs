@@ -1,7 +1,7 @@
 //! What holds things together: its load, its strength, and what happens when it lets go.
 
 use engine_crash::model::{Anchor, Mount, Section, Spot, Tie, Weld};
-use engine_crash::{crossing::in_step, Material, Model, Sim};
+use engine_crash::{crossing::Before, Material, Model, Sim};
 use glam::DVec3;
 
 const DT: f64 = 1.0 / 16000.0;
@@ -418,12 +418,11 @@ fn a_panel_peels_off_a_rail() {
     let mut s = Sim::new(&m);
     let dt = 0.9 * s.stable_step();
     s.fit(dt);
-    let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
     let ((p0, l0), mut torn) = (s.momentum(), 0);
     while s.time < 0.015 {
-        let from = s.x.clone();
+        let was = Before::of(&s);
         s.step(dt);
-        let c = in_step(&tris, &from, &s);
+        let c = was.crossed(&s);
         assert!(c.is_empty(), "{:.3} ms: {:?}", s.time * 1e3, c[0]);
         if s.joints.torn[1] != torn {
             torn = s.joints.torn[1];

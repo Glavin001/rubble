@@ -426,17 +426,20 @@ impl Springs {
         self.shelves.iter().map(|s| s.all.len()).sum()
     }
 
-    /// These triangles and edges are gone. What their springs held has crushed them.
+    /// These triangles and edges are gone.
     pub fn lose(&mut self, lost: &Lost) {
         let edge = |a: u32, b: u32| lost.edges.contains(&[a.min(b), a.max(b)]);
+        self.drop(|([a, b, c, d], kind)| match kind {
+            Kind::Face => lost.faces.contains(&face([b, c, d])),
+            Kind::Edge => edge(a, b) || edge(c, d),
+        });
+    }
+    /// Some pairs are none any more. What their springs held has crushed them.
+    pub fn drop(&mut self, gone: impl Fn(Name) -> bool) {
         for s in &mut self.shelves {
             s.sort();
             s.all.retain(|p| {
-                let ([a, b, c, d], kind) = p.name;
-                let gone = match kind {
-                    Kind::Face => lost.faces.contains(&face([b, c, d])),
-                    Kind::Edge => edge(a, b) || edge(c, d),
-                };
+                let gone = gone(p.name);
                 if gone {
                     s.left += p.bank.max(0.0);
                 }

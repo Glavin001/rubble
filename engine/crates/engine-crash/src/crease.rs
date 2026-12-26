@@ -5,6 +5,7 @@ use crate::gather::Gather;
 use crate::pane::{face, Face};
 use crate::simd::{atan2, Grid, Wide, F8, L, V3};
 use crate::wide;
+use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Eight edges a–b, with the far corners c and d of the two triangles.
@@ -119,6 +120,29 @@ impl Creases {
         }
         cut
     }
+    /// The sheet parts along this edge: its two triangles ask it for nothing any more. What it was
+    /// folded by.
+    pub fn open(&mut self, e: u32) -> f32 {
+        let (b, i) = (&mut self.blocks[e as usize / L], e as usize % L);
+        b.asked.iter_mut().for_each(|a| a[i] = self.none);
+        self.angle[e as usize]
+    }
+    /// What an edge had of point `i` it has of point `j` now.
+    pub fn rename(&mut self, e: u32, i: u32, j: u32) {
+        let (b, l) = (&mut self.blocks[e as usize / L], e as usize % L);
+        let all = b.v.iter_mut().map(|v| &mut v[l]);
+        all.filter(|v| **v == i).for_each(|v| *v = j);
+    }
+    /// Its points are put from where they `were` to where they `are`: that does not fold it.
+    pub fn shift(&mut self, e: u32, were: impl Fn(u32) -> DVec3, are: impl Fn(u32) -> DVec3) {
+        let (b, i) = (&mut self.blocks[e as usize / L], e as usize % L);
+        let v = b.v.map(|v| v[i]);
+        let by = between(v.map(are)) - between(v.map(were));
+        let turn = std::f64::consts::TAU;
+        let by = (by - turn * (by / turn).round()) as f32;
+        b.rest.0[i] += by;
+        b.now.0[i] += by;
+    }
     /// The points the edges push on, four eights to an eight of edges, and how many eights each
     /// piece of [`Creases::push`] pushes on.
     pub fn points(&self) -> impl Iterator<Item = [u32; L]> + '_ {
@@ -153,6 +177,13 @@ impl Creases {
         to.rows = rows;
         self.heat.iter().sum()
     }
+}
+
+/// The angle at an edge a–b between the triangles that c and d are the far corners of.
+fn between([a, b, c, d]: [DVec3; 4]) -> f64 {
+    let e = b - a;
+    let (n1, n2) = (e.cross(c - a), (d - a).cross(e));
+    (-n1.cross(n2).dot(e) / e.length()).atan2(n1.dot(n2))
 }
 
 /// Eights of edges that one core takes at a time.

@@ -1,7 +1,7 @@
 //! Violent small scenes, every step's motion asked by the independent checker whether anything
 //! crossed: `clash [scene ...] [speed=KMH] [rate=HZ] [ms=T] [fine=N] [check=0] [law=0] [out=DIR]`.
 //! The speed is each side's own; the rate defaults to what the sheets are stable at.
-use engine_crash::{crossing::in_step, Material, Sim};
+use engine_crash::{crossing::Before, Material, Sim};
 use engine_crash_lab::{
     record::Recording,
     scenes::{scene, NAMES},
@@ -40,12 +40,11 @@ fn main() {
         let dt = opt("rate").map_or(0.8 * s.stable_step(), |r| 1.0 / r);
         let time = opt("ms").map_or(set.time, |t| t / 1e3);
         let mut film = Recording::new(&set.title, set.note, m);
-        let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
         let (mut crossed, mut spent) = (0, 0.0);
         let mut worst_gap: f64 = 0.0;
         let mut film_at = 0.0;
         while s.time < time {
-            let from: Vec<DVec3> = s.x.clone();
+            let was = Before::of(&s);
             let splits = s.contact.tally.splits;
             let t = Instant::now();
             // The presses stop before the stack is thinner than its metal.
@@ -64,7 +63,7 @@ fn main() {
             });
             spent += t.elapsed().as_secs_f64();
             if opt("check") != Some(0.0) {
-                let c = in_step(&tris, &from, &s);
+                let c = was.crossed(&s);
                 if crossed == 0 && !c.is_empty() {
                     let split = s.contact.tally.splits - splits;
                     eprintln!(

@@ -38,6 +38,16 @@ pub struct Rooms {
     up: [F8; 3],
 }
 
+/// Every one is out of its box at first.
+const NOWHERE: Boxes = Boxes {
+    lo: [F8::all(f32::MAX); 3],
+    hi: [F8::all(f32::MIN); 3],
+};
+const NO_ROOM: Rooms = Rooms {
+    down: [F8::all(f32::NEG_INFINITY); 3],
+    up: [F8::all(f32::NEG_INFINITY); 3],
+};
+
 /// Eights of patches, and things that have come to move otherwise, that one core takes at a time.
 const EIGHTS: usize = 6;
 const THINGS: usize = 16;
@@ -53,7 +63,7 @@ pub struct Watches {
     boxes: Vec<Boxes>,
     rooms: Vec<Rooms>,
     /// Which patches use each point.
-    uses: Vec<Vec<u32>>,
+    pub(super) uses: Vec<Vec<u32>>,
     /// The patches whose motion was last reckoned anew, those with new boxes, those that have
     /// gone too far to be reckoned with, and those that have a new frame, or none.
     anew: Vec<AtomicBool>,
@@ -61,7 +71,9 @@ pub struct Watches {
     /// Those that go so much further than when last asked that all about them must be again.
     wild: Vec<u32>,
     far: Vec<u32>,
-    parted: Vec<u32>,
+    pub(super) parted: Vec<u32>,
+    /// There are new ones, which have not been looked for yet.
+    grown: bool,
     /// How many are in use: all but those of stand-ins at the end that sleep. Which sleep, and
     /// which of those are called for.
     pub used: usize,
@@ -75,7 +87,7 @@ pub struct Watches {
     pub less: BTreeSet<u32>,
     moves: u32,
     /// After how many moves the points were as `lies` has them.
-    lain: Option<u32>,
+    pub(super) lain: Option<u32>,
     look: Look,
     desks: Vec<[Vec<u32>; 2]>,
 }
@@ -84,15 +96,6 @@ impl Watches {
     pub fn new(m: &Model, frames: &Frames) -> Self {
         let patches = Patches::new(m, &frames.on);
         let n = patches.all.len();
-        let none = Boxes {
-            lo: [F8::all(f32::MAX); 3],
-            hi: [F8::all(f32::MIN); 3],
-        };
-        // Every one is out of its box.
-        let no_room = Rooms {
-            down: [F8::all(f32::NEG_INFINITY); 3],
-            up: [F8::all(f32::NEG_INFINITY); 3],
-        };
         let mut uses = vec![Vec::new(); frames.on.len()];
         for (k, ids) in patches.ids.iter().enumerate() {
             for &i in ids {
@@ -106,8 +109,8 @@ impl Watches {
             lies: vec![Lie::default(); n],
             ways: Ways::new(n),
             asked: vec![[0.0; 4]; n + 1],
-            boxes: vec![none; n.div_ceil(L)],
-            rooms: vec![no_room; n.div_ceil(L)],
+            boxes: vec![NOWHERE; n.div_ceil(L)],
+            rooms: vec![NO_ROOM; n.div_ceil(L)],
             uses,
             anew: (0..n).map(|_| AtomicBool::new(true)).collect(),
             asleep: (0..n).map(|p| p >= patches.real).collect(),
@@ -126,6 +129,20 @@ impl Watches {
         let (all, from) = (self.patches.all.len(), self.blocks.len() * PATCHES);
         let new = (from..n).step_by(PATCHES).map(|k| Block::new(k, all));
         self.blocks.extend(new);
+    }
+    /// There are more patches than there were, and all of them are in use.
+    pub fn grow(&mut self) {
+        let n = self.patches.all.len();
+        self.lies.resize(n, Lie::default());
+        self.ways.grow(n);
+        self.asked.resize(n + 1, [0.0; 4]);
+        self.boxes.resize(n.div_ceil(L), NOWHERE);
+        self.rooms.resize(n.div_ceil(L), NO_ROOM);
+        self.anew.resize_with(n, || AtomicBool::new(true));
+        self.asleep.resize(n, false);
+        self.blocks.iter_mut().for_each(|b| b.room_for(n));
+        self.use_up_to(n);
+        self.grown = true;
     }
     /// The patches with point `i`.
     pub fn uses(&self, i: u32) -> &[u32] {
@@ -184,7 +201,7 @@ impl Watches {
         crew: &Crew,
         say: impl Fn(usize, &Block) + Sync,
     ) {
-        if self.moves == 0 {
+        if self.moves == 0 || std::mem::take(&mut self.grown) {
             self.look(x, v, dt, 0.0, crew, |_, _| {});
         }
         self.lay(x, crew);

@@ -74,6 +74,7 @@ fn alloy(name: &str, yields: f64, most: f64) -> Material {
     Material {
         name: name.into(),
         flow: Flow::swift(yields * 1e6, most * 1e6, 0.1, 0.0),
+        necks: Some(0.1),
         ..Material::aluminium()
     }
 }
@@ -217,7 +218,7 @@ pub fn pressed(s: &Sim, home: &[[f64; 3]], face: &[u32], cart: u32, way: DVec3) 
     let f = &s.frames.all[s.frames.parts[cart as usize].frame as usize];
     let left = DVec3::Y.cross(way);
     let each = face.iter().map(|&i| {
-        let at = DVec3::from(home[i as usize]);
+        let at = DVec3::from(home[s.made(i) as usize]);
         let now = f.stands.transpose() * (s.x[i as usize] - f.x);
         let was = at - f.home;
         [(was - now).dot(way), at.y, was.dot(left)]

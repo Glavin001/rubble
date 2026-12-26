@@ -3,7 +3,7 @@
 use super::hull::{ids, Ids};
 use crate::frame::FREE;
 use crate::model::{Model, Tri};
-use crate::pane::{face, Lost};
+use crate::pane::{face, Edge, Lost};
 use crate::simd::{F8, L};
 use std::collections::BTreeMap;
 
@@ -41,7 +41,7 @@ pub struct Patches {
     /// Their points once more, for what needs nothing else.
     pub ids: Vec<Ids>,
     /// Half the sheet's gauge at each point, and the most of any (m).
-    half: Vec<f32>,
+    pub(super) half: Vec<f32>,
     pub thickest: f64,
     /// How many come before those of what stands in for a surface.
     pub real: usize,
@@ -75,35 +75,22 @@ impl Patches {
         let real = clusters(&real, &m.points);
         s.real = real.len();
         for (group, points) in real.into_iter().chain(clusters(&spare, &m.points)) {
-            let place = |i: u32| points.iter().position(|&p| p == i).unwrap() as u8;
-            let (mut faces, mut edges, mut corners) = (Vec::new(), Vec::new(), Vec::new());
-            for t in group {
-                faces.push(t.map(place));
+            let (mut edges, mut corners) = (Vec::new(), Vec::new());
+            for t in &group {
                 for c in 0..3 {
                     let (a, b) = (t[c], t[(c + 1) % 3]);
                     if !std::mem::replace(&mut point_taken[a as usize], true) {
-                        corners.push([place(a)]);
+                        corners.push(a);
                     }
                     let e = [a.min(b), a.max(b)];
                     if edge_taken.insert(e) {
-                        edges.push(e.map(place));
+                        edges.push(e);
                     }
                 }
             }
-            let ids = ids(&points);
-            let half = ids.map(|i| s.half[i as usize]);
-            s.ids.push(ids);
-            s.all.push(Patch {
-                ids,
-                half: F8(half),
-                n: [edges.len(), faces.len(), corners.len()].map(|n| n as u8),
-                edges: rows(&edges),
-                faces: rows(&faces),
-                corners: rows::<1, 1>(&corners)[0][0],
-                on: [FREE; L],
-                frame: FREE,
-                thick: half.into_iter().fold(0.0, f32::max),
-            });
+            let p = Patch::new(&points, &group, &edges, &corners, &s.half);
+            s.ids.push(p.ids);
+            s.all.push(p);
         }
         s.all.iter_mut().for_each(|p| p.carried(on));
         s
@@ -116,6 +103,59 @@ impl Patches {
 }
 
 impl Patch {
+    /// Of these points, triangles, and edges and corners that it answers for; `half` the gauge at
+    /// each point there is. No frame carries it.
+    pub fn new(
+        points: &[u32],
+        faces: &[[u32; 3]],
+        edges: &[Edge],
+        corners: &[u32],
+        half: &[f32],
+    ) -> Patch {
+        let place = |i: u32| points.iter().position(|&p| p == i).unwrap() as u8;
+        let faces: Vec<_> = faces.iter().map(|t| t.map(place)).collect();
+        let edges: Vec<_> = edges.iter().map(|e| e.map(place)).collect();
+        let corners: Vec<_> = corners.iter().map(|&c| [place(c)]).collect();
+        let ids = ids(points);
+        let half = ids.map(|i| half[i as usize]);
+        Patch {
+            ids,
+            half: F8(half),
+            n: [edges.len(), faces.len(), corners.len()].map(|n| n as u8),
+            edges: rows(&edges),
+            faces: rows(&faces),
+            corners: rows::<1, 1>(&corners)[0][0],
+            on: [FREE; L],
+            frame: FREE,
+            thick: half.into_iter().fold(0.0, f32::max),
+        }
+    }
+    /// Its points, each once.
+    pub fn points(&self) -> Vec<u32> {
+        let mut all = Vec::new();
+        for i in self.ids {
+            if !all.contains(&i) {
+                all.push(i);
+            }
+        }
+        all
+    }
+    /// The points of its triangles, and of the edges and the corners it answers for.
+    pub fn triangles(&self) -> impl Iterator<Item = [u32; 3]> + '_ {
+        let all = self.all(&self.faces, self.n[1]).into_iter();
+        all.map(|f| f.map(|k| self.ids[k as usize]))
+    }
+    pub fn sides(&self) -> impl Iterator<Item = Edge> + '_ {
+        let all = self.all(&self.edges, self.n[0]).into_iter();
+        all.map(|e| {
+            let [a, b] = e.map(|k| self.ids[k as usize]);
+            [a.min(b), a.max(b)]
+        })
+    }
+    pub fn tips(&self) -> impl Iterator<Item = u32> + '_ {
+        let all = &self.corners[..self.n[2] as usize];
+        all.iter().map(|&k| self.ids[k as usize])
+    }
     /// The points of its things that are given by `of` places.
     fn all<const N: usize, const R: usize>(&self, of: &[[[u8; L]; N]; R], n: u8) -> Vec<[u8; N]> {
         let one = |k: usize| std::array::from_fn(|c| of[k / L][c][k % L]);

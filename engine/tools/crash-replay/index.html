@@ -110,7 +110,7 @@ function show(){
   for(let i=0;i<N;i++){const a=(f*n+R.tris[i])*3,b=a+n*3,t=i/3|0,m=N/3;for(let k=0;k<3;k++)v[i*3+k]=R.origin[k]+(P[a+k]+(P[b+k]-P[a+k])*u)*R.unit;s[i]=(R.S[f*m+t]+(R.S[(f+1)*m+t]-R.S[f*m+t])*u)/255;if(T>=R.glass.when[t]){s[i]+=R.glass.fell[t]?4:2;if(R.glass.fell[t]&&i%3)for(let k=0;k<3;k++)v[i*3+k]=v[(t*3)*3+k]}}
   scene.strew(R.glass.place,R.glass.now(T));
   if(early<0){const all=R.came??=came();for(let i=0;i<N;i++){const c=all[R.part[i/3|0]],g=c.way.v;if(c.spin){const y=v[i*3+1]-c.mid[1],z=v[i*3+2]-c.mid[2],C=Math.cos(c.spin*early),S=Math.sin(c.spin*early);v[i*3+1]=c.mid[1]+y*C-z*S;v[i*3+2]=c.mid[2]+z*C+y*S}v[i*3]+=g[0]*early;v[i*3+2]+=g[2]*early}}
-  scene.pose(!opt.bare)}
+  scene.pose(!opt.bare,T)}
  let mid=cam.mid,off=cam.far;if(cam.follow&&R.cars){const[a,b,c]=[0,f,f+1].map(gone),now=b.map((v,k)=>v+(c[k]-v)*u);mid=[mid[0]+now[0]-a[0],mid[1],mid[2]+now[1]-a[1]];off*=Math.max(.7,now[2]/a[2])}
  const e=[mid[0]+off*Math.cos(cam.pitch)*Math.sin(cam.yaw),mid[1]+off*Math.sin(cam.pitch),mid[2]+off*Math.cos(cam.pitch)*Math.cos(cam.yaw)];
  const sub=(a,b)=>a.map((v,i)=>v-b[i]),cr=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],nm=a=>{const l=Math.hypot(...a);return a.map(v=>v/l)},dt=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];

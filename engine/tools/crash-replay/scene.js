@@ -5,6 +5,8 @@
 // was built is worked out here, evened out over neighbours that have turned alike, so that dents
 // are round and folds stay sharp. The rest is the graphics card's.
 
+import { Torn, cuts } from './torn.js';
+
 const LIGHT = `
 uniform vec3 eye, sun; uniform highp sampler2DShadow shade0, shade1; uniform mat4 from0, from1;
 float lit(highp sampler2DShadow map, mat4 from, vec3 p, float wide, float slack) {
@@ -108,11 +110,13 @@ export class Scene {
       float far=1.-exp(-pow(length(w.xz-mid.xz)/size,2.));o=vec4(film(mix(c,vec3(.075,.078,.075),far)),1.);}`);
     const vert = CARRY + `uniform vec3 eye;uniform float under[16];out vec3 w,nn;flat out int look;out vec4 col;out float strain;out vec2 pane;
       void main(){w=carry(nn,strain);pane=vec2(here.x,here.y*2.);look=int(tint.a*255.+.5);col=vec4(tint.rgb,1.);gl_Position=m*vec4(w,1.);
-      // Structure lies under the paint: a hair further off, so that it does not show through a crumpled panel.
-      if(under[look]>0.){vec4 q=m*vec4(w+normalize(w-eye)*under[look],1.);gl_Position.z=q.z/q.w*gl_Position.w;}if(gone(strain))gl_Position=vec4(2.,2.,2.,1.);}`;
+      // Structure lies under the paint, and the back of a sheet behind its front: a hair further off, so that neither shows
+      // through a crumpled panel.
+      float deep=under[look]+(dot(nn,eye-w)<0.?.01:0.);if(deep>0.){vec4 q=m*vec4(w+normalize(w-eye)*deep,1.);gl_Position.z=q.z/q.w*gl_Position.w;}if(gone(strain))gl_Position=vec4(2.,2.,2.,1.);}`;
+    // Its back is seen where it faces away as a whole: a small triangle in a crease may have turned over alone.
     this.paint = this.program(vert, LIGHT + CRACKS + `
       in vec3 w,nn;flat in int look;in vec4 col;in float strain;in vec2 pane;uniform vec4 colors[16],ways[16];uniform vec3 body;uniform float dents,clear;out vec4 o;
-      void main(){vec3 n=normalize(nn),g=cross(dFdx(w),dFdy(w));vec3 v=normalize(eye-w);if(dot(g,v)<0.)g=-g;bool back=dot(n,g)<0.;if(back)n=-n;
+      void main(){vec3 n=normalize(nn),g=cross(dFdx(w),dFdy(w));vec3 v=normalize(eye-w);if(dot(g,v)<0.)g=-g;bool back=dot(n,g)<0.&&dot(n,v)<0.;if(back)n=-n;
       vec4 c=colors[look]*col,k=ways[look];bool painted=k.w>1.5;if(painted)c.rgb=back?body*.35:body;
       if(clear>.5){float nv=abs(dot(n,v)),f=.045+.955*pow(1.-nv,5.);vec3 r=hall(reflect(-v,n),.03);float a=clamp(c.a+f,0.,.94);
         vec3 h=normalize(v+sun);o=vec4(film((r*f+c.rgb*c.a*ambient(n)+pow(max(dot(n,h),0.),900.)*6.)/a),a);
@@ -166,23 +170,48 @@ export class Scene {
   }
   fill(x) { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, x.t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1024, x.rows, gl.RGBA, gl.FLOAT, x.v) }
 
-  /// The Kit's drawing, for cars built of the same metal as `bytes` was made for.
-  dress(bytes) {
-    const gl = this.gl, dv = new DataView(bytes), long = dv.getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 4, long)));
-    let at = 4 + long; const take = (T, n) => { const a = new T(bytes, at, n); at += a.byteLength; return a };
-    const points = take(Float32Array, 3 * h.points), tris = take(Uint32Array, 3 * h.tris), corners = take(Uint8Array, 20 * h.corners), ids = take(Uint32Array, 3 * (h.solid + h.clear));
-    const w = this.wear = { h, points, tris }, vb = gl.createBuffer(), ib = gl.createBuffer(); w.vao = {};
-    gl.bindVertexArray(null);
-    gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, corners, gl.STATIC_DRAW);
+  store(d) { const gl = this.gl, b = gl.createBuffer(); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); return b }
+  /// The corners in `vb` as the triangles `ids`, for the paint and for its shadow.
+  cloth(vb, ids) {
+    const gl = this.gl, ib = gl.createBuffer(), vao = {};
     for (const k of ['paint', 'dark']) {
-      const a = w.vao[k] = gl.createVertexArray(); gl.bindVertexArray(a); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
-      if (k === 'paint') gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ids, gl.STATIC_DRAW);
+      const a = vao[k] = gl.createVertexArray(); gl.bindVertexArray(a); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+      if (k === 'paint') gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ids, gl.DYNAMIC_DRAW);
       for (const [name, n, type, from] of [['on', 2, gl.UNSIGNED_SHORT, 2], ['off', 3, gl.SHORT, 6], ['fold', 2, gl.SHORT, 12], ['tint', 4, gl.UNSIGNED_BYTE, 16]]) {
         const l = gl.getAttribLocation(this[k].p, name); if (l < 0) continue; gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, type, true, 20, from);
       }
       const l = gl.getAttribLocation(this[k].p, 'tri'); gl.enableVertexAttribArray(l); gl.vertexAttribIPointer(l, 1, gl.UNSIGNED_SHORT, 20, 0);
     }
-    gl.bindVertexArray(null);
+    gl.bindVertexArray(null); return { vb, ib, vao };
+  }
+  /// Each car's own drawing, cut where its metal tears: the triangles there are, and after them the pieces.
+  tear(torn) {
+    const gl = this.gl, w = this.wear, more = [];
+    if (this.cut) { gl.deleteBuffer(this.cut[0].vb); for (const c of this.cut) { gl.deleteBuffer(c.ib); Object.values(c.vao).forEach(a => gl.deleteVertexArray(a)) } }
+    this.cut = null; if (!this.cars.length || !torn.from.length) return;
+    const all = this.cars.map(car => cuts(w, this.r, torn, car, w.h.corners + more.length, more)), corners = new Uint8Array(w.corners.length + 20 * more.length);
+    corners.set(w.corners); more.forEach((b, k) => corners.set(b, w.corners.length + 20 * k)); const vb = this.store(corners);
+    this.cut = all.map(cut => { const n = cut.reduce((n, c) => n + c.pieces.length, 0), ids = new Uint32Array(w.ids.length + n); ids.set(w.ids); return { ...this.cloth(vb, ids), cut, ids, n, done: 0 } });
+  }
+  /// The pieces there are at the time `T`, in place of what they are pieces of.
+  rend(T) {
+    const gl = this.gl, w = this.wear; if (!this.cut) return;
+    for (const c of this.cut) {
+      let n = 0; while (n < c.cut.length && c.cut[n].when <= T) n++; if (n === c.done) continue;
+      let at = w.ids.length; c.cut.forEach(({ k, pieces }, j) => { const cut = j < n; for (let i = 0; i < 3; i++) c.ids[3 * k + i] = cut ? 0 : w.ids[3 * k + i]; pieces.forEach(i => c.ids[at++] = cut ? i : 0) });
+      c.done = n; gl.bindVertexArray(null); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, c.ib); gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, c.ids);
+    }
+  }
+  worn(c) { return this.cut?.[c] ?? this.wear }
+  /// Everything of a car that is not clear.
+  solid(c, k) { const gl = this.gl, w = this.worn(c); gl.bindVertexArray(w.vao[k]); gl.drawElements(gl.TRIANGLES, 3 * this.wear.h.solid, gl.UNSIGNED_INT, 0); if (w.n) gl.drawElements(gl.TRIANGLES, w.n, gl.UNSIGNED_INT, 4 * this.wear.ids.length) }
+
+  /// The Kit's drawing, for cars built of the same metal as `bytes` was made for.
+  dress(bytes) {
+    const gl = this.gl, dv = new DataView(bytes), long = dv.getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 4, long)));
+    let at = 4 + long; const take = (T, n) => { const a = new T(bytes, at, n); at += a.byteLength; return a };
+    const points = take(Float32Array, 3 * h.points), tris = take(Uint32Array, 3 * h.tris), corners = take(Uint8Array, 20 * h.corners), ids = take(Uint32Array, 3 * (h.solid + h.clear));
+    const w = this.wear = { h, points, tris, corners, ids }; Object.assign(w, this.cloth(this.store(corners), ids));
     w.colors = new Float32Array(64); w.ways = new Float32Array(64); w.under = new Float32Array(16);
     h.looks.forEach((l, i) => { w.colors.set(l.color, 4 * i); w.ways.set([l.metallic, l.rough, l.coat, l.name === 'paint' ? 2 : 0], 4 * i); w.under[i] = l.name === 'metal_bare' ? .015 : 0 });
     const all = w.all = h.tris + h.whole.length; w.built = this.numbers(Math.ceil(3 * all / 1024)); w.base = new Float32Array(9 * h.tris); w.area = new Float32Array(h.tris);
@@ -208,21 +237,23 @@ export class Scene {
   use(r, colors) {
     const gl = this.gl, n = r.tris.length; this.r = r; this.v = new Float32Array(3 * n); this.s = new Float32Array(n);
     for (const [b, d, how] of [['c', colors, gl.STATIC_DRAW], ['p', this.v, gl.DYNAMIC_DRAW], ['s', this.s, gl.DYNAMIC_DRAW]]) { gl.bindBuffer(gl.ARRAY_BUFFER, this.buf[b]); gl.bufferData(gl.ARRAY_BUFFER, d, how) }
-    const w = this.wear, T = w && w.h.tris, cars = r.cars || [];
+    const w = this.wear, T = w && w.h.tris, cars = r.cars || [], torn = new Torn(r), was = k => torn.root(r.tris[k]);
     // Dressed only if every car is built as the drawing's was.
-    this.cars = w && cars.length && cars.every(c => { for (let k = 0; k < 3 * T; k += 97) if (r.tris[3 * c + k] - r.tris[3 * c] !== w.tris[k] - w.tris[0]) return false; return 3 * (c + T) <= n }) ? cars : [];
+    this.cars = w && cars.length && cars.every(c => { for (let k = 0; k < 3 * T; k += 97) if (was(3 * c + k) - was(3 * c) !== w.tris[k] - w.tris[0]) return false; return 3 * (c + T) <= n }) ? cars : [];
     this.clothed = 3 * (this.cars.length * (T || 0));
     for (const k of ['place', 'turn']) { if (this[k]) gl.deleteTexture(this[k].t); this[k] = this.cars.length ? this.numbers(Math.ceil(3 * this.cars.length * w.all / 1024)) : null }
+    this.tear(torn);
   }
   /// The dice of the panes that have shattered: `n` of them, each at four of these numbers.
   strew(place, n) { const gl = this.gl; this.strewn = n; if (n) { gl.bindBuffer(gl.ARRAY_BUFFER, this.buf.d); gl.bufferData(gl.ARRAY_BUFFER, place, gl.DYNAMIC_DRAW, 0, 4 * n) } }
   get dressed() { return this.cars?.length > 0 }
 
-  /// Where every corner of the metal is now, and how strained: `v` and `s` are filled in.
-  pose(painted) {
+  /// Where every corner of the metal is at a `time`, and how strained: `v` and `s` are filled in.
+  pose(painted, time) {
     const gl = this.gl;
     for (const [b, d] of [['p', this.v], ['s', this.s]]) { gl.bindBuffer(gl.ARRAY_BUFFER, this.buf[b]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, d) }
     if (!painted || !this.dressed) return;
+    this.rend(time);
     const w = this.wear, T = w.h.tris, now = this.now ??= new Float32Array(9), P = this.place.v, Q = this.turn.v, A = w.all, q = w.q ??= new Float32Array(4 * T);
     this.cars.forEach((car, c) => {
       for (let t = 0; t < T; t++) {
@@ -252,9 +283,10 @@ export class Scene {
 
   /// The name of the part drawn at a pixel of the canvas, and which car's it is: every part once more, each in a colour of its own.
   at(see, x, y) {
-    const gl = this.gl, { h, vao } = this.wear, p = new Uint8Array(4);
-    gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.bindVertexArray(vao.dark);
+    const gl = this.gl, { h } = this.wear, p = new Uint8Array(4);
+    gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     this.cars.forEach((_, c) => {
+      gl.bindVertexArray(this.worn(c).vao.dark);
       this.set(this.dark, { ...this.carried(c), m: see.m });
       h.meshes.reduce((from, [, to], k) => { const id = 1 + c * h.meshes.length + k; gl.uniform3f(this.dark.at.id, (id & 255) / 255, (id >> 8) / 255, 0); gl.drawElements(gl.TRIANGLES, 3 * (to - from), gl.UNSIGNED_INT, 12 * from); return to }, 0);
     });
@@ -282,7 +314,7 @@ export class Scene {
     gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(true);
     this.maps.forEach((map, k) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, map.f); gl.viewport(0, 0, map.n, map.n); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2);
-      if (on) { gl.bindVertexArray(this.wear.vao.dark); this.cars.forEach((_, c) => { this.set(this.dark, { ...this.carried(c), m: from[k] }); gl.drawElements(gl.TRIANGLES, 3 * this.wear.h.solid, gl.UNSIGNED_INT, 0) }) }
+      if (on) this.cars.forEach((_, c) => { this.set(this.dark, { ...this.carried(c), m: from[k] }); this.solid(c, 'dark') });
       gl.bindVertexArray(this.vaoDim); this.set(this.dim, { m: from[k] }); gl.drawArrays(gl.TRIANGLES, rest, n - rest); gl.disable(gl.POLYGON_OFFSET_FILL);
     });
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cv.width, cv.height); gl.clearColor(.298, .305, .298, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -296,11 +328,11 @@ export class Scene {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     if (this.strewn) { gl.enable(gl.BLEND); gl.bindVertexArray(this.vaoDice); this.set(this.dice, { ...all, tall: cv.height / Math.tan(.25) / 2 }); gl.drawArrays(gl.POINTS, 0, this.strewn); gl.disable(gl.BLEND) }
     if (!on) return;
-    const w = this.wear; gl.bindVertexArray(w.vao.paint);
+    const w = this.wear;
     const car = (c, clear) => this.set(this.paint, { ...all, ...this.carried(c), colors: w.colors, ways: w.ways, under: w.under, body: body[c % body.length], clear });
-    this.cars.forEach((_, c) => { car(c, 0); gl.drawElements(gl.TRIANGLES, 3 * w.h.solid, gl.UNSIGNED_INT, 0) });
+    this.cars.forEach((_, c) => { car(c, 0); this.solid(c, 'paint') });
     gl.enable(gl.BLEND); gl.depthMask(false);
-    this.cars.forEach((_, c) => { car(c, 1); gl.drawElements(gl.TRIANGLES, 3 * w.h.clear, gl.UNSIGNED_INT, 12 * w.h.solid) });
+    this.cars.forEach((_, c) => { car(c, 1); gl.bindVertexArray(this.worn(c).vao.paint); gl.drawElements(gl.TRIANGLES, 3 * w.h.clear, gl.UNSIGNED_INT, 12 * w.h.solid) });
     gl.depthMask(true); gl.disable(gl.BLEND);
   }
 }

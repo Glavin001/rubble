@@ -20,7 +20,7 @@ const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--ena
 const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: scale });
 page.on('pageerror', e => console.error(String(e)));
 const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8').replace(/<link rel="stylesheet"[^>]*>/, '');
-const files = { '/': ['text/html', html], '/list.json': ['application/json', '[["rec.json","x"]]'], '/rec.json': ['application/json', readFileSync(rec)], ...Object.fromEntries(['scene.js', 'glass.js'].map(f => [`/${f}`, ['text/javascript', readFileSync(new URL(f, import.meta.url))]])) };
+const files = { '/': ['text/html', html], '/list.json': ['application/json', '[["rec.json","x"]]'], '/rec.json': ['application/json', readFileSync(rec)], ...Object.fromEntries(['scene.js', 'glass.js', 'torn.js'].map(f => [`/${f}`, ['text/javascript', readFileSync(new URL(f, import.meta.url))]])) };
 if (o.car) files['/car.json'] = ['application/json', readFileSync(o.car)];
 await page.route('**/*', r => { const f = files[new URL(r.request().url()).pathname]; return f ? r.fulfill({ contentType: f[0], body: f[1] }) : r.fulfill({ status: 404, body: '' }) });
 await page.goto('http://replay.test/');

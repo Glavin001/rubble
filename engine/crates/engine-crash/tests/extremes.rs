@@ -2,7 +2,7 @@
 //! made for: the books still balance and nothing is touched that should not be.
 
 use engine_crash::model::{Body, Section, Tie, Tri, SKIN};
-use engine_crash::{crossing::in_step, Material, Model, Sim};
+use engine_crash::{crossing::Before, Material, Model, Sim};
 use glam::DVec3;
 
 const DT: f64 = 1.0 / 16000.0;
@@ -213,11 +213,10 @@ fn a_ring_spins_round_a_post() {
     bush(flat - 6e-4, 5.0, 0.0);
     bush(0.1, 5.0, 4000.0);
     let mut s = Sim::new(&m);
-    let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
     for _ in 0..40 {
-        let from = s.x.clone();
+        let was = Before::of(&s);
         s.step(DT);
-        assert_eq!(in_step(&tris, &from, &s).len(), 0, "{:.3} ms", s.time * 1e3);
+        assert_eq!(was.crossed(&s).len(), 0, "{:.3} ms", s.time * 1e3);
     }
     let l = s.ledger;
     println!("{} parts of steps, {l:?}", s.contact.tally.splits);
@@ -227,9 +226,10 @@ fn a_ring_spins_round_a_post() {
 
 /// A rigid thing keeps its shape however fast it spins, however hard it is struck and into
 /// however many parts that splits its steps: its corners stay where it has them. A splinter's
-/// once strayed by millimetres, for good, and split every step of the crash.
+/// once strayed by millimetres, for good, and split every step of the crash. And its books are kept:
+/// a part of a step's pushes meets it turned, which was once booked as if it stood as before.
 #[test]
-fn a_rattling_splinter_keeps_its_shape() {
+fn a_rattling_splinter_keeps_its_shape_and_books() {
     let mut m = Model::default();
     let part = m.part("all");
     let mut brick = |half: [f64; 3], kg: f64, v: [f64; 3], spin: [f64; 3], at: [f64; 3]| {
@@ -271,19 +271,21 @@ fn a_rattling_splinter_keeps_its_shape() {
     let whirl = [900.0, 300.0, 2500.0];
     brick([0.02, 0.004, 0.007], 0.05, [2.0, 60.0, 1.0], whirl, still);
     let mut s = Sim::new(&m);
-    let tris: Vec<[u32; 3]> = m.tris.iter().map(|t| t.v).collect();
-    let mut most = 0.0f64;
+    let (mut most, mut gap) = (0.0f64, 0.0f64);
     for _ in 0..800 {
-        let from = s.x.clone();
+        let was = Before::of(&s);
         s.step(DT);
-        assert_eq!(in_step(&tris, &from, &s).len(), 0, "{:.3} ms", s.time * 1e3);
+        assert_eq!(was.crossed(&s).len(), 0, "{:.3} ms", s.time * 1e3);
+        gap = gap.max((s.ledger.gap() / s.ledger.start).abs());
         for (f, i) in (s.frames.all.iter()).flat_map(|f| f.points.iter().map(move |&i| (f, i))) {
             let place = f.x + glam::DMat3::from_quat(f.turn) * (s.frames.home[i as usize] - f.home);
             most = most.max(s.x[i as usize].distance(place));
         }
     }
     let splits = s.contact.tally.splits;
-    println!("{splits} parts of steps, corners off by {most:.1e} m at most");
+    println!("{splits} parts of steps, corners off by {most:.1e} m at most, books by {gap:.1e}");
     assert!(splits > 0, "no step was split");
     assert!(most < 1e-12, "{most:e} m");
+    // So much is the way it tumbles between blows.
+    assert!(gap < 5e-4, "{gap:e}");
 }

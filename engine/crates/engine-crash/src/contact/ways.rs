@@ -32,6 +32,14 @@ impl Ways {
         }
     }
 
+    /// There are `n` now.
+    pub fn grow(&mut self, n: usize) {
+        self.far.resize(n, Default::default());
+        for all in [&mut self.gone, &mut self.goes, &mut self.next] {
+            all.resize(n + 1, [0.0; 4]);
+        }
+    }
+
     /// The step ahead is over. Says which of the first `n` patches have gone so far that all about
     /// them must be measured anew.
     pub fn went(&mut self, n: usize, far: &mut Vec<u32>) {
