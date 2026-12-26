@@ -65,6 +65,44 @@ fn what_is_jammed_does_not_walk() {
     assert!(far < 1e-3);
 }
 
+/// A heavy block is squeezed onto the floor so slowly that it sinks a little of the gap kept with
+/// every step, and a damper takes what it then swings with. Whatever holds it up may not work for
+/// that: opened again each time it had sunk, it made 4 W for as long as it was squeezed, and a pair
+/// in a wreck 400.
+#[test]
+fn what_is_squeezed_makes_nothing() {
+    let mut m = Model::default();
+    let floor = block(&mut m, [0.0, -0.1, 0.0], [4.0, 0.2, 4.0], 1.0);
+    m.bodies[floor as usize].fixed = true;
+    // It starts nearer than the gap that is kept, a tenth of a millimetre, and has given nothing.
+    let at = [0.0, 0.02503, 0.0];
+    let lies = block(&mut m, at, [0.1, 0.05, 0.1], 140.0);
+    let (soft, force) = (1e5, 14e3);
+    m.mounts.push(Mount {
+        stiff: [soft, soft, soft, 0.0, 0.0, 0.0],
+        drag: [1e4; 6],
+        slack: [0.0, force / soft, 0.0, 0.0, 0.0, 0.0],
+        ..Mount::rubber(
+            [Anchor::Body(lies), Anchor::Body(floor)],
+            at,
+            soft,
+            Mount::FIRM,
+            Mount::FIRM,
+        )
+    });
+    let mut s = Sim::new(&m);
+    let made: Vec<f64> = (0..5)
+        .map(|_| {
+            (0..1600).for_each(|_| s.step(DT));
+            -s.ledger.contact
+        })
+        .collect();
+    let gap = s.frames.all[1].x.y - 0.025;
+    println!("made {made:.4?} J, held {:.1} microns apart", gap * 1e6);
+    assert!(gap > 2e-5, "it sank");
+    assert!((made[4] - made[0]).abs() < 0.02, "{made:?}");
+}
+
 /// A car's corner dropped on its strut goes as far as that lets it, is thrown back by the stop,
 /// and settles; nothing is made or lost. A strut that is too weak for that lets go.
 #[test]

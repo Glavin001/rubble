@@ -469,13 +469,15 @@ impl Springs {
         });
     }
 
-    /// A pair that has given more than it took only stops, unless it has come much too close: were it
-    /// to open too, an edge squeezed in a fold would make energy with every step it is held there.
+    /// A pair that holds nothing only stops, unless it has come much too close: were it to open too,
+    /// an edge squeezed in a fold would make energy with every step it is held there. That goes for
+    /// one that owes nothing either: of several that hold one thing up it would open what others
+    /// pay for.
     pub fn afford(&self, s: &mut Stop) {
         let Shelf { all, sorted, .. } = &self.shelves[s.block as usize];
         let (known, name) = (&all[..*sorted], (s.grip.v, s.kind));
         let spring = known.binary_search_by_key(&name, |s| s.name);
-        if spring.is_ok_and(|k| known[k].bank < 0.0) {
+        if !spring.is_ok_and(|k| known[k].bank > 0.0) {
             s.part = s.part.min(s.owing);
         }
     }
@@ -732,7 +734,7 @@ mod tests {
 
     /// An edge squeezed in a fold: opening it further takes work, which must be there to spend.
     #[test]
-    fn who_owes_opens_no_further() {
+    fn who_holds_nothing_opens_no_further() {
         let mut springs = Springs::new(1);
         let shelf = &mut springs.shelves[0];
         let name = ([0, 1, 2, 3], Kind::Edge);
@@ -757,7 +759,7 @@ mod tests {
         };
         assert_eq!(
             [1.0, 0.0, -1.0].map(|bank| part(bank, 0.2, 0.0)),
-            [0.2, 0.2, 0.0]
+            [0.2, 0.0, 0.0]
         );
         // One that may close further still may, and one much too close opens as far as it must.
         assert_eq!(part(-1.0, -0.2, 0.0), -0.2);

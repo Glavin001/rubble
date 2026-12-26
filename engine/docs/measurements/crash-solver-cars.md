@@ -165,6 +165,11 @@ which change nothing of what is seen in the first 300 ms.)
 | 160 km/h | 2.21 m | 93 ms | 0.09 | 113 g | 0.00 kJ | 433 and 456 kg | 8.7 s |
 | 200 km/h | 2.29 m | 71 ms | 0.16 | 366 g | 0.01 kJ | 471 and 511 kg | not quite at 9 s |
 
+"Contact made" is what contact had added when the cars had come to a stop. As the fast wrecks then lay
+jammed it went on making about 400 W, 1.4 to 3.4 kJ in nine seconds, under 0.13 % of the crash. That
+was a fault and is repaired: at 130 km/h it had made 0.62 kJ after three seconds and now makes 0.01.
+The recordings are from before the repair, and it changes nothing that can be seen in them.
+
 In the 130 and 200 km/h wrecks something still swung on its last mount after nine seconds. Every pair came
 apart, and nothing was through anything at any look. From 130 km/h on the engines come off. The
 crush hardly grows from 160 to 200 km/h, because there is little left to crush in front of the seat that it

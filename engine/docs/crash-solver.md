@@ -212,12 +212,16 @@ equal and opposite pushes at points out of line would add spin from nowhere.
 
 A pair may dip a tenth closer than its kept gap in a step, because surfaces that slide and turn come
 closer along a curve; a stop opens it again by as much, so dips cannot add up. That opening takes work
-where something squeezes the pair, so one that owes energy only stops until it has paid. (An edge held
-in a tight fold with 600 kN made 1.3 kJ in a second while two 160 km/h wrecks were pulled apart; now
-0.07 kJ at the worst moment, of 3,400.) What a pair owes counts as made by contact until it is paid.
-It may sink to half the gap kept, and from there on it opens again whatever it owes. When it was never
-let open, its dips did add up: in one crash of a coarse car a pair came to 10⁻¹² m, and no part of
-the step was short enough to go on (`what_owes_sinks_to_a_floor`).
+where something squeezes the pair, so only one that holds energy opens; any other just stops. (An edge
+held in a tight fold with 600 kN made 1.3 kJ in a second while two 160 km/h wrecks were pulled apart;
+now 0.07 kJ at the worst moment, of 3,400.) What a pair owes counts as made by contact until it is paid.
+
+Pairs that only stop do sink, a tenth at a time: in one crash of a coarse car one came to 10⁻¹² m,
+and no part of the step was short enough to go on (`what_owes_sinks_to_a_floor`). So from half the gap
+kept on nothing dips any more, but for a hair, and a pair that has come there stays there. At first it
+was opened again there instead. Then the wrecks of fast head-ons made 400 W for as long as they lay
+still: squeezed with 14 kN, a pair sank, was opened against that, and sank again
+(`what_is_squeezed_makes_nothing`).
 
 `dipped` in `audit.rs` asks every close pair whether it kept to that, and the contact tests ask it at
 every step. That finds a hole long before anything is through it. Three were found so:

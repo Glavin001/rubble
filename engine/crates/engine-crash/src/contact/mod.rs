@@ -129,11 +129,15 @@ const FLOOR: f64 = 0.1;
 /// line does not see.
 const DIP: f64 = 0.1;
 /// What stops a pair closer than the gap kept also opens it by this share of what it lacks, so
-/// dips cannot add up. That takes work where something squeezes it: one that owes some opens no
-/// further than to this share of the gap kept until it has paid. (Not at all would let its dips add
-/// up, a tenth at a time: one came to 1e-12 m, and no step was short enough to part what was there.)
+/// dips cannot add up. That takes work where something squeezes it, so one that owes some is only
+/// stopped until it has paid. Its dips do add up, a tenth at a time: one came to 1e-12 m, and no
+/// step was short enough to part what was there. So below this share of the gap kept nothing dips
+/// any more, but for a hair (m/s). (To open what had come there made 400 W in a wreck that lay
+/// still: it dipped, was opened against all that squeezed it, and dipped again.) Only at half
+/// that is it opened whatever it owes.
 const OPEN: f64 = 0.1;
-const OWING: f64 = 0.5;
+const LAST: f64 = 0.5;
+const HAIR: f64 = 10.0 * FINE;
 
 impl Contact {
     pub fn new(m: &Model, frames: &Frames) -> Self {
@@ -380,17 +384,23 @@ fn check(
     let n = near(kind, &at);
     let keep = FLOOR * touch;
     let floor = (1.0 - DIP) * keep.min(n.gap);
-    if clearance(kind, &at, &go, n.n) > floor {
+    let comes_to = clearance(kind, &at, &go, n.n);
+    // What dips but a little is stopped if a push can do that, and needs no shorter way if not.
+    let little = n.gap < LAST * keep && comes_to > floor;
+    if comes_to > floor && !(little && comes_to < n.gap - HAIR * dt) {
         return None;
     }
-    let [part, owing] = [keep, OWING * keep].map(|to| OPEN * (to - n.gap).max(0.0) / dt);
-    let (t, n) = meet(kind, &at, &go, floor)?;
+    let [part, owing] = [keep, 0.5 * LAST * keep].map(|to| OPEN * (to - n.gap).max(0.0) / dt);
+    let (t, n) = match little {
+        true => (1.0, n),
+        false => meet(kind, &at, &go, floor)?,
+    };
     let grip = Grip::new(ids, n.w, x, m);
     // Turning, they go along arcs, and the straight way of a whole step cuts across: a ring's
     // corner through the post it spins round. If it does by more than the gap they keep, only a
     // shorter way tells whether they meet.
     let arc = (m.relative(&ids, &n.w) - m.parting(&grip)).length() * dt / 4.0;
-    if arc > keep {
+    if arc > keep && !little {
         return Some((0.5 * keep / arc, None));
     }
     // Along the straight ways they go in a step two things can close at another speed than they
@@ -402,7 +412,7 @@ fn check(
     let bend = m.relative(&ids, &n.w).dot(n.n) - felt;
     let [part, owing] = [part, owing].map(|p| p - bend.max(0.0));
     if felt > part.min(0.0) - FINE || m.weigh(&grip, n.n) == 0.0 {
-        return Some((t, None));
+        return (!little).then_some((t, None));
     }
     let stop = Stop {
         kind,
@@ -461,8 +471,9 @@ mod tests {
         assert!(gap > 0.0, "one goes through the other, {gap} m deep");
     }
 
-    /// A pair that owes energy may sink to half the gap kept, and no further: from there on it is
-    /// asked to open. Were it not, its dips would add up until no step were short enough.
+    /// A pair that owes energy may sink to half the gap kept and little further: from there on the
+    /// least dip is stopped, and at a quarter it is asked to open. Were it not, its dips would add
+    /// up until no step were short enough.
     #[test]
     fn what_owes_sinks_to_a_floor() {
         let (touch, dt) = (1e-3, 1e-4);
@@ -501,6 +512,7 @@ mod tests {
         };
         near(asked(1.0), (0.0, 0.0));
         near(asked(0.6), (0.04, 0.0));
-        near(asked(0.1), (0.09, 0.04));
+        near(asked(0.4), (0.06, 0.0));
+        near(asked(0.1), (0.09, 0.015));
     }
 }
