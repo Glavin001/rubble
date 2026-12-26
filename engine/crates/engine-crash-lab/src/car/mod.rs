@@ -15,10 +15,12 @@ pub mod mounts;
 pub mod net;
 pub mod parts;
 pub mod people;
+mod rack;
 pub mod remesh;
 pub mod rod;
 pub mod scale;
 pub mod sheets;
+mod tube;
 pub mod welds;
 
 use build::Build;
@@ -52,6 +54,7 @@ pub fn kit(name: &str, cell: f64) -> Result<(Model, Report), String> {
     let r = a.resolve()?;
     let mut parts = parts::Parts::new(&a, &r, cell.min(SHOWN));
     cradle::open(&mut parts);
+    rack::open(&mut parts);
     hollow::split(&mut parts, cell.min(SHOWN));
     hang::hang(&mut parts);
     let b = Build::new(&mut parts, cell);

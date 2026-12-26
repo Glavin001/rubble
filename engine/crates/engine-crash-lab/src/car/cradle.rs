@@ -12,22 +12,21 @@
 //! Steel Institute, Great Designs in Steel 2019); the tubes here come to about 14, and the arms,
 //! brackets and bushes on them are the rest.
 
-use super::net::Mesh;
-use super::parts::{Join, Part, Parts, Shape};
-use super::rod::{Rod, Run};
-use engine_vehiclegen::kit::{
-    asm::{Role, Swept},
-    join::JoinKind,
-    prim, Material,
-};
+use super::parts::{Join, Parts};
+use super::tube::Tube;
+use engine_vehiclegen::kit::join::JoinKind;
 use engine_vehiclegen::structure::Grade;
 use glam::DVec3;
 
 const NAME: &str = "lump_subframe_front";
-/// Its tubes, across and up, and their walls (m).
+/// Its tubes, across and up (m), and their walls.
 const WIDE: f64 = 0.07;
-const HIGH: f64 = 0.06;
-const GAUGE: f64 = 2.3e-3;
+const TUBE: Tube = Tube {
+    high: 0.06,
+    wide: WIDE,
+    gauge: 2.3e-3,
+    grade: Grade::Hsla,
+};
 
 /// Puts the frame in the block's place.
 pub fn open(of: &mut Parts) {
@@ -51,11 +50,11 @@ pub fn open(of: &mut Parts) {
     let across = [across[0] + way, across[1] - way];
     let long = |p: &[DVec3]| p.windows(2).map(|w| w[0].distance(w[1])).sum::<f64>();
     let share = kg / (long(&path) + long(&across));
-    let mut nose = tube(NAME, &path, share * long(&path));
+    let mut nose = TUBE.along(NAME, &path, share * long(&path));
     let old = &mut of.parts[k];
     (nose.even, nose.at) = (old.even, std::mem::take(&mut old.at));
     *old = nose;
-    let tail = tube(&format!("{NAME}_tail"), &across, share * long(&across));
+    let tail = TUBE.along(&format!("{NAME}_tail"), &across, share * long(&across));
     of.parts.push(tail);
     of.joins.push(Join {
         parts: [k, of.parts.len() - 1],
@@ -98,38 +97,6 @@ fn path(bolts: &[DVec3], middle: DVec3, most: f64) -> Option<[DVec3; 4]> {
         }
     }
     Some(round(near))
-}
-
-fn tube(name: &str, path: &[DVec3], mass: f64) -> Part {
-    let run = Run {
-        to: 0.0,
-        gauge: GAUGE,
-        sheets: 1.0,
-    };
-    let stations = prim::stations(path, DVec3::Y, |_, _| prim::rect(HIGH, WIDE));
-    let mesh = prim::sweep(&stations, true).expect("a path has stations");
-    let swept = Swept {
-        stations,
-        closed: true,
-        sheets: 1.0,
-    };
-    let mut rod = Rod::new(&swept, run);
-    rod.bends = path.iter().map(|&p| rod.nearest(p)).collect();
-    Part {
-        role: Role::Block,
-        name: name.into(),
-        shape: Shape::Rod(rod),
-        material: Material::Steel(Grade::Hsla),
-        gauge: GAUGE,
-        held: GAUGE,
-        mesh: Mesh {
-            x: mesh.0,
-            t: mesh.1,
-        },
-        mass,
-        even: 0.0,
-        at: Vec::new(),
-    }
 }
 
 #[cfg(test)]

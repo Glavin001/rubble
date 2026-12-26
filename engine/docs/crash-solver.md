@@ -460,9 +460,11 @@ Steps must not get long at once. Softer metal with the same energy in it pushes 
 place springs out: the seats jerked at 8 g. Growing by a tenth every 5 ms, which is slow against how
 fast a wreck shakes, they feel 2.6 g, and with even steps 2.7 g.
 
-**It stays off since metal can tear.** What a long step makes softer is also drawn further than the metal would
-be, and nothing tells that stretch from a real one. Two wrecks from 70 km/h each (35 cm cells, 1.5 s) tore at 65
-places after they had stopped with 2,000 steps a second, and nowhere with even ones.
+**It stays off since metal can tear.** Two wrecks from 70 km/h each (35 cm cells, 1.5 s) tore at 65 places after
+they had stopped with 2,000 steps a second, and nowhere with even ones. A long step softens metal so far that it holds
+next to nothing: at 2,000 steps 84 % of a car's sheet would have to be drawn a third longer before it yields, at
+16,000 only 1 % ([measured](measurements/crash-solver-cars.md#speed)). It is then drawn further than the metal would be, and
+nothing tells that stretch from a real one.
 
 ## The car, from the Kit
 
@@ -508,6 +510,14 @@ places after they had stopped with 2,000 steps a second, and nowhere with even o
   brackets and mass centre lie on a rectangle, so it is now four welded box tubes on those lines.
   Their 70 × 60 × 2.3 mm is an assumption: steel cradles of this class are pressed from 1.8 to
   3.1 mm sheet and weigh [15 to 35 kg](https://www.steel.org/wp-content/uploads/2021/02/02-Track-3-McKune.pdf).
+- **The steering is a rack on the subframe and a column on the dash** (`rack.rs`). The Kit has both as one solid
+  1.4 m across and 14 cm thick, bolted to both. It is that thick because the older solver takes no thinner
+  block (`LUMP_HALF` in `fit_lumps.py`), and that long because the rods to the wheels are in it. In a crash it
+  filled the gap between engine and firewall and held the dash off the subframe like a strut, up to 75 kN. It is a tube
+  45 mm thick and 625 mm long now, the size of [a rack that is sold for a
+  car](https://www.nws-rackbar.com/steering-rack-rebuild-kits/steering-rack-bar/steering-rack-bar-for-vw.html). The
+  column's 8.7 kg ride where it is bolted. Its shaft has joints and slides together, so it is not drawn. Nor are
+  the rods to the wheels, which their arms' mounts hold straight.
 - **The engine** keeps the Kit's mass and inertia and gets a skin 0.625 m deep. The Kit's box is the
   solid with that inertia, which is smaller than a real engine with its manifolds. Four-cylinder
   engines of about this size are 608 to 642 mm deep.
@@ -545,15 +555,42 @@ The wall is a grid of load cells like the laboratories', and the runner prints i
 over time. That is what found the subframe. Crush, stopping time and peak could all look right with
 the wrong parts carrying the load.
 
-Force at 56 km/h (kN), two real cars and two or three runs a little askew of each other at 32 kHz:
+Force at 56 km/h (kN), means over 5 ms. Ours is solved finely (15 cm cells, 48,000 steps), two runs:
 
-| After | Real cars | Subframe as a block | As a frame |
+| After | Two real cars | Ours, steering as a block | Ours, as a rack |
 |---|---|---|---|
-| 30 ms, the first hump | 829, 915 | 666, 677, 818 | 678, 712, 747 |
-| 40 ms, between the humps | 256, 276 | 360, 377, 443 | 323, 338, 442 |
-| 55 ms, engine and subframe pushed from behind | 582, 592 | 158, 167, 206 | 326, 342, 488 |
+| 10 to 15 ms, the rails begin to fold | 276, 224 | 338 | 339 |
+| 20 to 25 ms | 332, 409 | 638 | 625 |
+| 25 to 30 ms, the engine meets the wall | 697, 794 | 823 | 740 |
+| 35 to 40 ms, between the humps | 382, 367 | 321 | 357 |
+| 50 to 55 ms, engine and subframe pushed from behind | 539, 605 | 691 | 308 |
+| 65 to 70 ms | 295, 299 | 158 | 289 |
+| 80 to 85 ms | 116, 116 | 17 | 128 |
 
-The second hump is there now, and still lower than it should be.
+As a block the steering made the second hump too, but too hard and too short: the cabin stopped dead on a strut that no car has,
+with 72 g where real ones have 40 to 47. As a rack the slowing fits better (40 % off the mean of the real curves, which are 20 %
+off each other; it was 60 %), the car crushes 0.68 m like a real one (0.67; it was 0.59), and the second hump is half as high as it
+should be. The engine meets the firewall at the right time, 40 ms, so there is no gap too many. What stands behind the firewall
+gives way too easily.
+
+**The first hump is too early and too low down.** Our subframe's nose is too stiff. It meets the wall with 360 kN at 25 ms, where the
+real one's cells had 100 to 140. That jolt shears the two bolts at its rear, and it is no longer there to be pushed
+at 50 ms. Bolts as strong as an M14's own shank (72 kN for 56) go all the same, 4 ms later. The walls of its tubes are an
+assumption, so they are not what to turn until it fits: the shape of a real one has to be found first.
+
+### Where the engine and the cabin are, and when
+
+The real cars also had accelerometers on top of the engine, below it, and on the cross member under the rear seat.
+Summed up twice, they say how far each had gone (m). No part of the car was built from this:
+
+| After 56 km/h | 20 ms | 30 ms | 40 ms | 50 ms | 60 ms |
+|---|---|---|---|---|---|
+| Engine, two real cars | 0.31, 0.31 | 0.41, 0.40 | 0.41, 0.39 | 0.40, 0.39 | 0.39, 0.39 |
+| Engine, ours | 0.31 | 0.44 | 0.43 | 0.42 | 0.43 |
+| Engine, ours solved finely | 0.31 | 0.43 | 0.44 | 0.42 | 0.42 |
+| Cabin, two real cars | 0.29, 0.29 | 0.42, 0.42 | 0.53, 0.52 | 0.61, 0.60 | 0.66, 0.64 |
+| Cabin, ours | 0.29 | 0.41 | 0.52 | 0.60 | 0.65 |
+| Cabin, ours solved finely | 0.29 | 0.41 | 0.51 | 0.59 | 0.65 |
 
 ## Checking it
 
