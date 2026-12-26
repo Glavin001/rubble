@@ -41,6 +41,9 @@ pub struct Held {
     pose: Six,
     push: Six,
     drag: Six,
+    /// All that it pushed with then, and the energy it held (N, N m; J).
+    gave: Six,
+    held: f64,
     /// What else it loses.
     lag: Lag,
     turn: DQuat,
@@ -134,6 +137,8 @@ pub fn all(m: &Model, frames: &Frames) -> Vec<Held> {
             pose: [0.0; 6],
             push: [0.0; 6],
             drag: [0.0; 6],
+            gave: [0.0; 6],
+            held: 0.0,
             lag: Lag::default(),
             turn: DQuat::IDENTITY,
             worked: 0.0,
@@ -445,6 +450,7 @@ impl Held {
         let stopped = [0, 1, 2, 3, 4, 5].map(|k| self.past(k, pose[k]) != 0.0);
         let stiff: Six =
             std::array::from_fn(|k| self.stiff[k] + if stopped[k] { self.stop[k] } else { 0.0 });
+        let already = tally.plastic;
         if let Some(left) = yields(&push, &self.what.most, &stiff) {
             for k in 0..6 {
                 if stiff[k] > 0.0 {
@@ -453,7 +459,8 @@ impl Held {
                     self.slack[k] += slip;
                     self.shoved[k] += if stopped[k] { slip } else { 0.0 };
                     self.worked += push[k] * slip;
-                    tally.plastic += push[k] * slip;
+                    // The mean of its push before and after is what it took from the motion.
+                    tally.plastic += 0.5 * (self.push[k] + push[k]) * slip;
                 }
             }
         }
@@ -464,12 +471,15 @@ impl Held {
         tally.damped += heat;
         let holds = self.holds();
         if self.worked > self.what.tough {
-            // What it still held goes as the crack of its breaking.
+            // What it held goes as the crack of its breaking, and what it took from the motion since:
+            // its push has gone from what it was to nothing.
             self.broken = true;
             self.push = [0.0; 6];
-            tally.plastic += holds;
+            let took: f64 = (0..6).map(|k| 0.5 * self.gave[k] * moved[k]).sum();
+            tally.plastic = already + self.held + took - heat;
             return Push::default();
         }
+        self.held = holds;
         tally.elastic += holds;
         let mut all = [0.0; 6];
         for k in 0..6 {
@@ -484,6 +494,7 @@ impl Held {
             .what
             .air
             .map_or(0.0, |a| a.pushes(pose[0], self.least).0);
+        self.gave = all;
 
         // On the far side, and the opposite on the near one at the same place.
         let mut f = -(axes * DVec3::new(all[0], all[1], all[2]));

@@ -212,7 +212,7 @@ fn two_cars_meet_at_200() {
         let l = s.ledger;
         let was = std::mem::replace(&mut gap, l.gap());
         assert!(
-            was.abs().min(gap.abs()) < 0.001 * l.start,
+            was.abs().min(gap.abs()) < 0.0005 * l.start,
             "energy from nowhere: {l:?}"
         );
     }

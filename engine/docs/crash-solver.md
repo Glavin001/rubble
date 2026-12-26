@@ -316,6 +316,12 @@ and it takes 25 at 56 km/h. A belt is due when cars are to be driven. At 100 km/
 are, and each point adds up its pushes in the same order. So one, two or four cores end a crash
 with the same bits.
 
+**What metal books as heat is what it took from the motion**: the mean of its load before and after a
+step, times how far it gave. Booked at the load after alone, heat came out of nothing whenever a stress
+rose to its yield within a step (0.7 % of the sheets' heat in a 200 km/h head-on), and when a mount
+broke, whose load has gone to nothing by then. The books of that crash close to 0.01 % of its energy
+now, where they were 0.1 % off. Only the books changed: every crash ends with the same bits as before.
+
 **What has weight has a surface.** The solver holds up only what has one. A builder must see to it that
 everything that can come loose does: a hub, a bracket, a radiator's weight. The Kit's builder
 (`car/bare.rs`) gives a bare weight one triangle where it is, and leaves no point off the metal.

@@ -73,10 +73,11 @@ pub struct Block {
 }
 
 /// One depth's plastic state: strain past the rest shape's own (11, 22, 2·12), the strain
-/// accumulated, and the yield stress and hardening slope there.
+/// accumulated, the yield stress and hardening slope there, and the stress a step ago (Pa).
 #[derive(Clone, Copy, Debug)]
 struct Depth {
     ep: [F8; 3],
+    last: [F8; 3],
     sum: F8,
     yield_pa: F8,
     slope: F8,
@@ -181,6 +182,7 @@ impl Block {
         let one = F8::all(1.0);
         let depth = Depth {
             ep: [zero; 3],
+            last: [zero; 3],
             sum: zero,
             yield_pa: F8::all(f32::MAX),
             slope: zero,
@@ -650,8 +652,13 @@ fn one<W: Wide>(
             (W::load(&d.sum) + dsum).store(&mut d.sum);
             (limit + slope * dsum).store(&mut d.yield_pa);
             flowed = flowed + dsum * w;
-            lost = lost + (s[0] * dp[0] + s[1] * dp[1] + s[2] * dp[2]) * w;
+            // What it takes from the motion is the mean of its pull before and after, times how
+            // far it gives. At the stress after alone, heat was made of nothing whenever a stress
+            // rose to the yield or turned along it: a 250th of all heat in a hard crash.
+            let mean = |c: usize| (W::load(&d.last[c]) + s[c]) * 0.5;
+            lost = lost + (mean(0) * dp[0] + mean(1) * dp[1] + mean(2) * dp[2]) * w;
         }
+        (0..3).for_each(|c| s[c].store(&mut d.last[c]));
         held = held + (s[0] * el[0] + s[1] * el[1] + s[2] * el[2]) * (0.5 * w);
         for c in 0..3 {
             n[c] = n[c] + s[c] * w;
@@ -687,11 +694,9 @@ fn one<W: Wide>(
         bent,
     };
     if folds || W::any(flowed.gt(zero)) {
-        // Folding can drop the stress a long way within a step: its work is at the mean of
-        // before and after.
         let half_way = |c: usize| (W::load(&b.tucks.last[c]) + n[c]) * 0.5;
-        let common = (n[0] * mean[0] + n[1] * mean[1] + n[2] * mean[2]) * (soft - one)
-            + (half_way(0) * hid[0] + half_way(1) * hid[1] + half_way(2) * hid[2]) * soft;
+        let all = |c: usize| mean[c] * (soft - one) + hid[c] * soft;
+        let common = half_way(0) * all(0) + half_way(1) * all(1) + half_way(2) * all(2);
         tally.plastic += ((lost + common) * vol).sum() as f64;
         // The depths' common strain moves into the rest shape.
         let by = drawn([
