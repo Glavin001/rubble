@@ -440,7 +440,8 @@ impl Shelf {
         }
         for s in &mut self.all {
             s.booked = false;
-            self.sum.held += s.bank;
+            // What a pair owes it has given from nothing until it pays: no other's store hides it.
+            self.sum.held += s.bank.max(0.0);
         }
     }
 }
@@ -466,6 +467,17 @@ impl Springs {
                 near.extend(all.filter(|(_, p)| hit(p)).map(|(i, _)| i));
             }
         });
+    }
+
+    /// A pair that has given more than it took only stops: were it to open too, an edge squeezed in
+    /// a fold would make energy with every step, as long as it is held there.
+    pub fn afford(&self, s: &mut Stop) {
+        let Shelf { all, sorted, .. } = &self.shelves[s.block as usize];
+        let (known, name) = (&all[..*sorted], (s.grip.v, s.kind));
+        let spring = known.binary_search_by_key(&name, |s| s.name);
+        if spring.is_ok_and(|k| known[k].bank < 0.0) {
+            s.part = s.part.min(0.0);
+        }
     }
 
     /// These have come to move otherwise.
@@ -704,12 +716,45 @@ mod tests {
             shelf.sum = Settled::default();
             shelf.book(k, [work, 0.0], &grip, DVec3::ZERO, FREE);
             shelf.close(&holds, &[1.0; 4]);
-            (shelf.sum.dented, shelf.sum.held)
+            (shelf.sum.dented, shelf.sum.held, shelf.all[k].bank)
         };
         // It gives more than it has, is struck, and struck again.
-        assert_eq!(step(10.0 * most), (0.0, -10.0 * most));
-        assert_eq!(step(-4.0 * most), (0.0, -6.0 * most));
-        let (dented, held) = step(-9.0 * most);
+        assert_eq!(step(10.0 * most), (0.0, 0.0, -10.0 * most));
+        assert_eq!(step(-4.0 * most), (0.0, 0.0, -6.0 * most));
+        let (dented, held, bank) = step(-9.0 * most);
         assert!((held / most - 1.0).abs() < 1e-9 && (dented / most - 2.0).abs() < 1e-9);
+        assert_eq!(held, bank);
+    }
+
+    /// An edge squeezed in a fold: opening it further takes work, which must be there to spend.
+    #[test]
+    fn who_owes_opens_no_further() {
+        let mut springs = Springs::new(1);
+        let shelf = &mut springs.shelves[0];
+        let name = ([0, 1, 2, 3], Kind::Edge);
+        let k = shelf.of(name, 1e-3);
+        shelf.sort();
+        let mut part = |bank: f64, part: f64| {
+            springs.shelves[0].all[k].bank = bank;
+            let mut s = Stop {
+                kind: name.1,
+                block: 0,
+                grip: Grip::default(),
+                n: DVec3::Y,
+                touch: 1e-3,
+                part,
+                push: 0.0,
+                rub: DVec3::ZERO,
+            };
+            s.grip.v = name.0;
+            springs.afford(&mut s);
+            s.part
+        };
+        assert_eq!(
+            [part(1.0, 0.2), part(0.0, 0.2), part(-1.0, 0.2)],
+            [0.2, 0.2, 0.0]
+        );
+        // One that may close further still may.
+        assert_eq!(part(-1.0, -0.2), -0.2);
     }
 }

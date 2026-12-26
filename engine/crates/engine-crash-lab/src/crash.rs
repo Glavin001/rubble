@@ -224,7 +224,7 @@ pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
             model.join(&on.placed(-std::f64::consts::FRAC_PI_2, at.into()));
             (seat, barrier, struck) = (MIDDLE, Some("barrier"), Some(DVec3::X));
             let title = format!("A cart into its side at {kmh:.0} km/h");
-            let view = json!({"yaw": 0.6, "pitch": 0.4, "far": 10.0, "mid": [0.6, 0.6, -1.2]});
+            let view = json!({"yaw": 0.6, "pitch": 0.4, "far": 10.0, "mid": [0.6, 0.6, -1.2], "follow": true});
             (title, view)
         }
         "corner" => {
@@ -253,7 +253,7 @@ pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
             model.join(&on.placed(yaw, at.into()));
             (seat, barrier, struck) = (MIDDLE, Some("barrier"), Some(DVec3::Z));
             let title = format!("A cart into its corner at {kmh:.0} km/h");
-            let view = json!({"yaw": 0.95, "pitch": 0.4, "far": 12.0, "mid": [0.6, 0.6, 0.6]});
+            let view = json!({"yaw": 0.95, "pitch": 0.4, "far": 12.0, "mid": [0.6, 0.6, 0.6], "follow": true});
             (title, view)
         }
         "headon" | "half" => {
@@ -267,7 +267,7 @@ pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
                 "Head-on"
             };
             let title = format!("{how}, both at {kmh:.0} km/h");
-            let view = json!({"yaw": -1.05, "pitch": 0.24, "far": 11.5, "mid": [0.0, 0.6, 0.0]});
+            let view = json!({"yaw": -1.05, "pitch": 0.24, "far": 12.0, "mid": [0.0, 0.6, 0.0], "follow": true});
             (title, view)
         }
         "pile4" | "pile8" => {

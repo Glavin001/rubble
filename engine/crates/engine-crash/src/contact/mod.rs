@@ -113,7 +113,8 @@ const FLOOR: f64 = 0.1;
 /// line does not see.
 const DIP: f64 = 0.1;
 /// What stops a pair closer than the gap kept also opens it by this share of what it lacks, so
-/// dips cannot add up.
+/// dips cannot add up. That takes work where something squeezes it: one that owes some opens no
+/// further until it has paid.
 const OPEN: f64 = 0.1;
 
 impl Contact {
@@ -200,7 +201,10 @@ impl Contact {
             let mut first = self.stuck.iter().fold(1.0f64, |t, s| t.min(s.0));
             for (k, f) in self.finds.iter_mut().enumerate() {
                 first = first.min(f.first);
-                f.stops.iter_mut().for_each(|s| s.block = k as u32);
+                for s in &mut f.stops {
+                    s.block = k as u32;
+                    self.springs.afford(s);
+                }
                 self.stops.extend_from_slice(&f.stops);
                 self.stuck.extend_from_slice(&f.stuck);
             }
@@ -256,7 +260,9 @@ impl Contact {
             }
             for (block, name, touch) in self.threats.drain(..) {
                 if let Some((_, Some(s))) = check(name, touch, x, m, dt) {
-                    self.stops.push(Stop { block, ..s });
+                    let mut s = Stop { block, ..s };
+                    self.springs.afford(&mut s);
+                    self.stops.push(s);
                 }
             }
             if known == self.stops.len() && (turns == TURNS || !slid) {

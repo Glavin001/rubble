@@ -211,9 +211,13 @@ A push acts along one line for both sides (`grip.rs`). The two points are seldom
 equal and opposite pushes at points out of line would add spin from nowhere.
 
 A pair may dip a tenth closer than its kept gap in a step, because surfaces that slide and turn come
-closer along a curve; a stop opens it again by as much, so dips cannot add up. `dipped` in
-`audit.rs` asks every close pair whether it kept to that, and the contact tests ask it at every
-step. That finds a hole long before anything is through it. Three were found so:
+closer along a curve; a stop opens it again by as much, so dips cannot add up. That opening takes work
+where something squeezes the pair, so one that owes energy only stops until it has paid. (An edge held
+in a tight fold with 600 kN made 1.3 kJ in a second while two 160 km/h wrecks were pulled apart; now
+0.07 kJ at the worst moment, of 3,400.) What a pair owes counts as made by contact until it is paid.
+
+`dipped` in `audit.rs` asks every close pair whether it kept to that, and the contact tests ask it at
+every step. That finds a hole long before anything is through it. Three were found so:
 
 - Pairs whose way a push changed by less than a micron a step were not looked at again. A jam
   squeezes gaps to less than that, and a corner went through a window by 0.3 microns a step.
@@ -528,6 +532,12 @@ cargo run --release -p engine-crash-lab --example car -- 0.25 out/crash
 cargo run --release -p engine-crash-lab --example paint -- out/crash/kit.model.json out/gen/kit_midsize_new/kit_midsize/kit_midsize.glb out/crash/car.json
 cargo run --release -p engine-crash-lab --example crash -- out/crash/kit.model.json headon speed=100 ms=9000 rest=1 tow=1 check=320 out=out/crash
 node tools/crash-replay/stills.mjs out/crash/headon-100.json out/crash/still.png car=out/crash/car.json at=0,0.1,0.3,1
+```
+
+A film of one crash: at real speed, then slowly, close up, and as bare metal coloured by its strain:
+
+```bash
+python3 tools/crash-replay/film.py out/crash/headon-100.json out/crash/headon-100.mp4 car=out/crash/car.json title="Head-on, 100 km/h each"
 ```
 
 The paint fits only the car it was made for: another cell size needs its own.
