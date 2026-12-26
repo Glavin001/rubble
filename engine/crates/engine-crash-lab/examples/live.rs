@@ -1,5 +1,5 @@
 //! How far from real time this computer is with one, two and four cars crashing:
-//! `live [cell=0.5] [rate=8000] [calm=2000] [cores=4,8]`. Of each crash it gives how long a second
+//! `live [cell=0.35] [rate=16000] [calm=2000] [cores=4,8]`. Of each crash it gives how long a second
 //! of it takes: at its hardest 10 ms, over the blow, and once the wrecks are quiet. Real time is 1 s
 //! or less. How many cores makes no difference to the result.
 use engine_crash::{crew::Crew, pace::Pace, Sim};
@@ -26,7 +26,7 @@ fn main() {
         named.find(|(n, _)| *n == k).map(|(_, v)| v)
     };
     let num = |k: &str, d: f64| text(k).map_or(d, |v| v.parse().unwrap());
-    let (cell, rate) = (num("cell", 0.5), num("rate", 8000.0));
+    let (cell, rate) = (num("cell", 0.35), num("rate", 16_000.0));
     let calm = num("calm", 2000.0).min(rate);
     let has = available_parallelism().map_or(1, |n| n.get());
     let mut cores: Vec<usize> = match text("cores") {
