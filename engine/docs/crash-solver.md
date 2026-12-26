@@ -321,7 +321,11 @@ everything that can come loose does: a hub, a bracket, a radiator's weight. The 
 (`car/bare.rs`) gives a bare weight one triangle where it is, and leaves no point off the metal.
 Such a triangle is no surface that a car has, so it only stands in (`Model::stand_ins`,
 `contact/spare.rs`): it sleeps while anything welded to its body has a surface of its own, and wakes
-when that is lost, once nothing goes through it.
+when that is lost, once nothing goes through it. A radiator that breaks away with a strip of its
+support still has a surface, but not where its weight is: on that strip alone it swung about under the
+road for seconds. So a stand-in further from all that its piece has than it is wide wakes too, as soon
+as it comes within 3 cm of something that never moves. (Waking it at once cost 15 % more in the blow, for
+rubbing against crushed metal that no car has there.)
 
 **Damping.** Metal damps its own ringing in proportion to pitch. Each triangle damps the pull
 along its own edges, and each crease its own torque, so damping can neither push nor turn a

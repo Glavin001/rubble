@@ -19,6 +19,8 @@ const HINGE: f64 = 35e3;
 const LATCH: f64 = 18e3;
 /// How far a bolted bracket is drawn before it lets go (m).
 const DRAWN: f64 = 0.01;
+/// Half of an M10 bolt's head, across its flats (m): what it clamps has this lever to turn on.
+const HEAD: f64 = 8e-3;
 /// And a door's hinge: its straps stand off their plates by about so much, and fold until they lie
 /// in line with the pull before their bolts can shear. No hinge came out in NHTSA's side tests
 /// 7517, 7523, 8558 and 8560.
@@ -57,10 +59,21 @@ impl Build<'_> {
     /// Hinges, latches and what holds the blocks.
     pub fn mounts(&mut self) {
         let of = self.of;
+        // What holds a part: fewer than three let it turn, but for what each clamps.
+        let bolts = |k: usize| -> usize {
+            let its = of
+                .joins
+                .iter()
+                .filter(|j| mounted(of, j) && j.parts.contains(&k));
+            its.map(|j| j.points.len()).sum()
+        };
         for j in of.joins.iter().filter(|j| mounted(of, j)) {
             let [a, b] = j.parts;
             let (p, q) = (&of.parts[a], &of.parts[b]);
             let engine = [p, q].iter().any(|p| p.name == "lump_powertrain");
+            let few = [a, b]
+                .iter()
+                .any(|&k| of.parts[k].name.starts_with("lump_") && bolts(k) < 3);
             for &at in &j.points {
                 let ends = [self.end(a, at), self.end(b, at)];
                 let mount = match j.kind {
@@ -70,7 +83,13 @@ impl Build<'_> {
                     },
                     JoinKind::Bolt => {
                         let most = fastener(j.kind, at, DVec3::Y, p, q).shear;
-                        Mount::rubber(ends, at.to_array(), F, most, most * DRAWN)
+                        let mut on = Mount::rubber(ends, at.to_array(), F, most, most * DRAWN);
+                        if few {
+                            // Clamped down with about what shears the bolt.
+                            on.stiff = [F; 6];
+                            on.most[3..].fill(most * HEAD);
+                        }
+                        on
                     }
                     _ => {
                         let (most, far) = match j.kind {

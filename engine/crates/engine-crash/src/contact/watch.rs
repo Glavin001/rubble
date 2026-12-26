@@ -11,6 +11,7 @@ use super::hull::Box3;
 use super::lie::{go, lay, Lie};
 use super::patch::Patches;
 use super::press::Name;
+use super::spare::still;
 use super::wait::STRAY;
 use super::ways::{Ways, ROUND};
 use crate::crew::{Crew, Split};
@@ -20,6 +21,7 @@ use crate::movers::Movers;
 use crate::simd::{Wide, F8, L, V3};
 use crate::wide;
 use glam::DVec3;
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 /// How far a patch may go before its neighbours are looked for again (m), and for how many
@@ -64,6 +66,12 @@ pub struct Watches {
     pub used: usize,
     pub asleep: Vec<bool>,
     pub called: Vec<u32>,
+    /// Those with their weight outside of what their frame has, called for once they come near
+    /// what never moves; and the boxes that has.
+    pub outside: Vec<u32>,
+    pub still: Vec<[DVec3; 2]>,
+    /// The frames that came apart since, and those that came off them.
+    pub less: BTreeSet<u32>,
     moves: u32,
     /// After how many moves the points were as `lies` has them.
     lain: Option<u32>,
@@ -107,6 +115,7 @@ impl Watches {
         };
         s.use_up_to(s.patches.real);
         s.call(frames.all.len());
+        s.still = still(m, &s.patches);
         s
     }
 
@@ -347,9 +356,11 @@ impl Watches {
         self.parted.sort_unstable();
         self.parted.dedup();
         for &p in &self.parted {
-            self.patches.all[p as usize].carried(&frames.on);
+            let p = &mut self.patches.all[p as usize];
+            self.less.extend(p.on);
+            p.carried(&frames.on);
+            self.less.extend(p.on);
         }
-        self.call(frames.all.len());
     }
 }
 

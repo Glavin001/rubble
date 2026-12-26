@@ -282,6 +282,12 @@ pub fn hang_closures(a: &mut Assembly, catalog: &dyn Fn(&str) -> String, reach: 
         let side = n.rsplit('_').find(|s| matches!(*s, "l" | "r" | "c")).unwrap_or("c").to_string();
         (what, side)
     };
+    // (`closure_centre`: a lid in the middle of the car keeps the pieces of its two edges, which hung on hinges of their own)
+    let centre: std::collections::BTreeSet<String> = a.pieces.iter().filter(|p| p.role == Role::Closure && places["_centre"] == true).map(|p| key(&p.name)).filter(|k| k.1 == "c").map(|k| k.0).collect();
+    let key = |n: &str| match key(n) {
+        (what, _) if centre.contains(&what) => (what, "c".to_string()),
+        k => k,
+    };
     let mut groups: std::collections::BTreeMap<(String, String), Vec<usize>> = std::collections::BTreeMap::new();
     for (i, p) in a.pieces.iter().enumerate().filter(|(_, p)| p.role == Role::Closure) {
         groups.entry(key(&p.name)).or_default().push(i);
@@ -588,6 +594,7 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
     let cp = &p["closure_places"];
     let mut places = lumps.as_ref().filter(|_| cp.as_bool().unwrap_or(cp.is_array())).map_or(Value::Null, |l| match (cp.as_array(), l["closures"].as_object()) { (Some(k), Some(o)) => Value::Object(o.iter().filter(|(n, _)| k.iter().any(|x| x == *n)).map(|(n, v)| (n.clone(), v.clone())).collect()), _ => l["closures"].clone() });
     if p["side_hinges"] == true { if !places.is_object() { places = serde_json::json!({}); } places["_side"] = true.into(); } // (`side_hinges`, off: a hood or lid hinges at its sides)
+    if p["closure_centre"] == true { if !places.is_object() { places = serde_json::json!({}); } places["_centre"] = true.into(); } // (`closure_centre`, off: a lid's side pieces are the lid's)
     hang_closures(&mut a, &|n: &str| cats.get(n).cloned().unwrap_or_default(), p["closure_reach"].as_f64().unwrap_or(0.15), &places, &module)?;
     // (`cover_places_partners`, off: a cover's bolt place may also go to a piece of the catalog
     // parts the measured car fastens that cover to, its `fastened_to`; `lumps::bolt_covers`)

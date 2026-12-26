@@ -127,6 +127,51 @@ fn nothing_in_it_is_a_crumb() {
     assert!(least > 1e-4, "a corner of {least} kg");
 }
 
+/// Nothing hangs so that it can turn freely: a boot lid's brackets were hung on the car by a hinge
+/// each and joined to no lid, and a battery could roll about the line between its two bolts.
+#[test]
+fn nothing_in_it_can_spin() {
+    let m = &CAR.0;
+    let mut metal = vec![false; m.points.len()];
+    for t in m.tris.iter().filter(|t| t.material != SKIN) {
+        t.v.iter().for_each(|&i| metal[i as usize] = true);
+    }
+    // The pins of each body, and whether anything else holds it: a spot on a sheet is as stiff as it
+    // is wide (`pivot.rs`), but on one or two pins it rolls.
+    let mut held: Vec<(Vec<DVec3>, bool)> = vec![(Vec::new(), false); m.bodies.len()];
+    for t in m.ties.iter().filter(|t| metal[t.point as usize]) {
+        held[t.body as usize].1 = true;
+    }
+    for h in &m.mounts {
+        for e in h.ends {
+            if let Anchor::Body(b) = e {
+                held[b as usize].0.push(h.at.into());
+                held[b as usize].1 |= h.stiff[3..].iter().any(|&k| k > 0.0);
+            }
+        }
+    }
+    let joined = (m.members.iter().map(|l| l.ends))
+        .chain(m.webs.iter().map(|w| w.bodies))
+        .chain(m.welds.iter().map(|w| w.bodies));
+    for b in joined.flatten() {
+        held[b as usize].1 = true;
+    }
+    let pinned = |(_, h): &(usize, &(Vec<DVec3>, bool))| !h.1 && !h.0.is_empty();
+    for (b, (at, _)) in held.iter().enumerate().filter(pinned) {
+        let far = at.iter().map(|p| *p - at[0]);
+        let line = far
+            .max_by(|p, q| p.length().total_cmp(&q.length()))
+            .unwrap();
+        let off = |p: &DVec3| (*p - at[0]).reject_from(line).length() > 5e-3;
+        assert!(
+            line.length() > 5e-3 && at.iter().any(off),
+            "body {b} of {} kg at {:?} turns on {at:?}",
+            m.bodies[b].mass,
+            m.bodies[b].at
+        );
+    }
+}
+
 /// Its doors take what the law asks of every car's, without doing it by some means that makes
 /// energy: 49 CFR 571.214, S6.
 #[test]

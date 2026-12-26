@@ -8,8 +8,9 @@ use engine_vehiclegen::kit::asm::Role;
 /// deep pillar.
 const BEHIND: f64 = 0.15;
 
-/// The Kit's own settings, but for doors that hang where they were measured to.
-pub const KIT: &str = r#"{"closure_places": true}"#;
+/// The Kit's own settings, but for doors that hang where they were measured to, and lids that keep
+/// the pieces of their edges.
+pub const KIT: &str = r#"{"closure_places": true, "closure_centre": true}"#;
 
 /// Moves each hinge and latch from the sheet that it sits on to the member behind it.
 pub fn hang(of: &mut Parts) {
