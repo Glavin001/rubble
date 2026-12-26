@@ -32,8 +32,14 @@ const STIFF: f64 = 237e3;
 /// The rim, beside the height of its axle, and the room that the squashed tread takes on it (m).
 const RIM: f64 = 0.6;
 const FLAT: f64 = 0.02;
-/// The share of its load that it answers with against its motion: rubber's loss factor, about.
-const LOSS: f64 = 0.15;
+/// The share of its load that it answers with against its motion. Tyres that were struck lose 0.04 to
+/// 0.08 (2.1 to 4.2 % of critical damping), and with this alone one resists rolling as they do, with a
+/// hundredth of its load.
+const LOSS: f64 = 0.05;
+/// A real tread is a belt under tension, which leaves the road smoothly. A stave jumps off it and rings
+/// by itself, so it has a damper too, of this many seconds times its stiffness. That is what keeps the
+/// axle quiet, and half as much again to roll.
+const QUIET: f64 = 1e-4;
 
 /// Gives body `wheel` a tyre round `at`, on the ground below. Its axle is level and points along
 /// `axle`.
@@ -74,6 +80,7 @@ pub fn tyre(m: &mut Model, wheel: u32, at: DVec3, axle: DVec3, t: &Tyre, part: u
             m.mounts.push(Mount {
                 axes: [axle.into(), out.into()],
                 loss: LOSS,
+                drag: [0.0, stiff * QUIET, 0.0, 0.0, 0.0, 0.0],
                 slack: [off[0], off[1], off[2], 0.0, 0.0, 0.0],
                 travel: [f, r - rim - FLAT, f, f, f, f],
                 ..Mount::rubber(

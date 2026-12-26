@@ -304,7 +304,12 @@ ours went on for five seconds. Two losses were missing:
   which quotes 75 to 350 N a wheel from others. Ours is about 110 N.
 
 Both agree with the textbook's weight on a spring within 5 %, and their books are right to rounding
-(`tests/losses.rs`). At 100 km/h head-on and at 56 km/h into a wall no car as a whole moves faster than
+(`tests/losses.rs`). How much a tyre loses is not chosen by any crash: tyres that were struck
+[lose 0.04 to 0.08](https://arxiv.org/pdf/2606.10437), and with 0.05 one resists rolling with a hundredth
+of its load, as [those on sale](https://legislation.gov.uk/eur/2020/740/annex/I/part/1) do (6.5 N/kN and less
+to 10.6 and more). The tyre before took 46 at 30 km/h and 92 at 56. Ours has sixteen staves that would each
+ring by themselves where a real tread is one belt under tension; damping that costs it 5 N/kN more at low speed,
+and it takes 25 at 56 km/h. A belt is due when cars are to be driven. At 100 km/h head-on and at 56 km/h into a wall no car as a whole moves faster than
 7 mm/s from 2.5 s on, where that took 4 s and 5 s; how it crumples stayed the same within the scatter.
 
 **Several cores** (`crew.rs`, `gather.rs`). Work is cut into the same pieces however many cores there
