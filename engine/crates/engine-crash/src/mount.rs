@@ -7,7 +7,9 @@
 //! drawn apart the first is pushed with a lever as long as that, so the first is whichever is
 //! harder to turn; and a mount gets softer as its lever grows, for a step to carry it still.
 
-use crate::frame::Frames;
+use crate::between::{Push, Pushes};
+use crate::crew::Crew;
+use crate::frame::{Frame, Frames};
 use crate::model::{Air, Anchor, Model, Mount};
 use crate::room::{self, Want};
 use crate::sheet::Tally;
@@ -235,15 +237,25 @@ pub fn forces(
     frames: &mut Frames,
     x: &[DVec3],
     force: &mut [[f32; 4]],
-    dt: f64,
-    damping: f64,
+    [dt, damping]: [f64; 2],
+    pushes: &mut Pushes,
+    crew: &Crew,
 ) -> (Tally, bool) {
-    let (mut tally, mut broke) = (Tally::default(), false);
-    for h in all.iter_mut().filter(|h| !h.broken) {
-        h.one(frames, x, force, dt, damping, &mut tally);
-        broke |= h.broken;
+    let broken = |all: &[Held]| all.iter().filter(|h| h.broken).count();
+    let (had, still) = (broken(all), &*frames);
+    let of = |b: u32| &still.all[still.parts[b as usize].frame as usize];
+    let tally = pushes.of(all, crew, |h, tally| h.one(of, x, dt, damping, tally));
+    for (h, p) in all.iter().zip(pushes.each()).filter(|(h, _)| !h.broken) {
+        match h.other {
+            Anchor::Point(i) => {
+                let single = p.force.to_array().map(|c| c as f32);
+                (0..3).for_each(|c| force[i as usize][c] += single[c]);
+            }
+            Anchor::Body(b) => frames.push(b, p.force, p.turns[1]),
+        }
+        frames.push(h.body, -p.force, p.turns[0]);
     }
-    (tally, broke)
+    (tally, broken(all) > had)
 }
 
 impl Held {
@@ -354,22 +366,25 @@ impl Held {
         self.pose
     }
 
-    fn one(
+    /// What it pushes its other side with, where the frame of a body is `of` it.
+    fn one<'a>(
         &mut self,
-        frames: &mut Frames,
+        of: impl Fn(u32) -> &'a Frame,
         x: &[DVec3],
-        force: &mut [[f32; 4]],
         dt: f64,
         damping: f64,
         tally: &mut Tally,
-    ) {
-        let a = &frames.all[frames.parts[self.body as usize].frame as usize];
+    ) -> Push {
+        if self.broken {
+            return Push::default();
+        }
+        let a = of(self.body);
         let near = a.x + a.stands * (self.home - a.home);
         let axes = a.stands * self.axes;
         let (far, mut turn) = match self.other {
             Anchor::Point(i) => (x[i as usize], DQuat::IDENTITY),
             Anchor::Body(b) => {
-                let b = &frames.all[frames.parts[b as usize].frame as usize];
+                let b = of(b);
                 (
                     b.x + b.stands * (self.home - b.home),
                     a.turn.conjugate() * b.turn,
@@ -422,7 +437,7 @@ impl Held {
             self.broken = true;
             self.push = [0.0; 6];
             tally.plastic += holds;
-            return;
+            return Push::default();
         }
         tally.elastic += holds;
         let mut all = [0.0; 6];
@@ -444,21 +459,18 @@ impl Held {
         let v = a.stands * turn.xyz();
         let g = axes * DVec3::new(all[3], all[4], all[5]);
         let t = -(g * turn.w + v.cross(g));
-        let from_a = far - a.x;
-        match self.other {
-            Anchor::Point(i) => {
+        let other = match self.other {
+            Anchor::Point(_) => {
                 // The sheets' forces are 32-bit: both sides get the same number.
-                let to = &mut force[i as usize];
-                let single = f.to_array().map(|c| c as f32);
-                (0..3).for_each(|c| to[c] += single[c]);
-                f = DVec3::from(single.map(|c| c as f64));
+                f = DVec3::from(f.to_array().map(|c| c as f32 as f64));
+                DVec3::ZERO
             }
-            Anchor::Body(b) => {
-                let c = frames.all[frames.parts[b as usize].frame as usize].x;
-                frames.push(b, f, t + (far - c).cross(f));
-            }
+            Anchor::Body(b) => t + (far - of(b).x).cross(f),
+        };
+        Push {
+            force: f,
+            turns: [-t - (far - a.x).cross(f), other],
         }
-        frames.push(self.body, -f, -t - from_a.cross(f));
     }
 }
 

@@ -15,6 +15,8 @@
 //! Turned about the sheet's normal a spot holds about twice that; it is taken to hold as little.
 //! Where a thing has three corners or more this is nothing beside what those hold.
 
+use crate::between::{Push, Pushes};
+use crate::crew::Crew;
 use crate::frame::{spread, Frames, FREE};
 use crate::model::{Anchor, Model, SKIN};
 use crate::mount::Held;
@@ -115,7 +117,7 @@ impl Pivots {
     /// Find what can turn about its own spots, whatever else it is joined to, and what hangs on
     /// nothing: `joined` are the bodies that members and webs join.
     /// Returns what those that let go still held (J).
-    fn find(
+    pub fn find(
         &mut self,
         frames: &mut Frames,
         x: &[DVec3],
@@ -180,18 +182,27 @@ impl Pivots {
         x: &[DVec3],
         mass: &[f64],
         force: &mut [[f32; 4]],
-        mounts: &[Held],
-        joined: impl Iterator<Item = [u32; 2]>,
-        most: f64,
-        damping: f64,
+        [most, damping]: [f64; 2],
+        pushes: &mut Pushes,
+        crew: &Crew,
     ) -> Tally {
-        let mut tally = Tally::default();
-        if std::mem::take(&mut self.due) {
-            tally.plastic += self.find(frames, x, mounts, joined);
-        }
-        for p in &mut self.all {
-            let fan = &self.fans[p.fan as usize];
-            p.one(fan, frames, x, mass, force, most, damping, &mut tally);
+        let (still, fans) = (&*frames, &self.fans);
+        let tally = pushes.of(&mut self.all, crew, |p, tally| {
+            p.one(&fans[p.fan as usize], still, x, mass, most, damping, tally)
+        });
+        for (p, push) in self.all.iter().zip(pushes.each()) {
+            let [turns, own] = push.turns;
+            // The corners take the opposite, as they counted; and the spot what is left over.
+            let mut rest = [0.0f32; 3];
+            for (&j, r) in fans[p.fan as usize].ring.iter().zip(&p.ring) {
+                let one = (turns.cross(*r) / r.length_squared()).to_array();
+                for (c, one) in one.into_iter().enumerate() {
+                    force[j as usize][c] += one as f32;
+                    rest[c] -= one as f32;
+                }
+            }
+            (0..3).for_each(|c| force[p.point as usize][c] += rest[c]);
+            frames.push(p.body, DVec3::ZERO, own);
         }
         tally
     }
@@ -230,17 +241,17 @@ impl Pivot {
         }
     }
 
+    /// What turns the corners round about, and what turns its body.
     fn one(
         &mut self,
         fan: &Fan,
-        frames: &mut Frames,
+        frames: &Frames,
         x: &[DVec3],
         mass: &[f64],
-        force: &mut [[f32; 4]],
         most: f64,
         damping: f64,
         tally: &mut Tally,
-    ) {
+    ) -> Push {
         debug_assert!(frames.by[self.point as usize] != FREE);
         let f = &frames.all[frames.parts[self.body as usize].frame as usize];
         // How the sheet turned is what comes nearest to how each corner round it went, seen from
@@ -275,7 +286,7 @@ impl Pivot {
         }
         if stiff == 0.0 {
             (self.load, self.drag) = (DVec3::ZERO, DVec3::ZERO);
-            return;
+            return Push::default();
         }
         let back = all.inverse();
         let own = f.stands.transpose() * (turned - back * went);
@@ -290,17 +301,9 @@ impl Pivot {
         (self.load, self.drag) = (load, drag);
         tally.elastic += self.holds();
         let push = f.stands * (load + drag);
-        // The corners take the opposite, as they counted; and the spot what is left over.
-        let turns = back * -push;
-        let mut rest = [0.0f32; 3];
-        for (&j, r) in fan.ring.iter().zip(&self.ring) {
-            let one = (turns.cross(*r) / r.length_squared()).to_array();
-            for (c, one) in one.into_iter().enumerate() {
-                force[j as usize][c] += one as f32;
-                rest[c] -= one as f32;
-            }
+        Push {
+            force: DVec3::ZERO,
+            turns: [back * -push, push],
         }
-        (0..3).for_each(|c| force[self.point as usize][c] += rest[c]);
-        frames.push(self.body, DVec3::ZERO, push);
     }
 }

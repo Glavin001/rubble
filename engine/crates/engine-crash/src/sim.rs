@@ -5,6 +5,7 @@
 
 use crate::air::Air;
 use crate::beam::{Beam, Beams};
+use crate::between::Pushes;
 use crate::clock::{Clock, Stage};
 use crate::contact::{Contact, Settled};
 use crate::crease::Creases;
@@ -57,6 +58,7 @@ pub struct Sim {
     pub mounts: Vec<Held>,
     pub webs: Vec<web::Held>,
     pub pivots: Pivots,
+    between: Pushes,
     winds: Air,
     pub contact: Contact,
     /// The cores that work on it. How many makes no difference to the result.
@@ -151,6 +153,7 @@ impl Sim {
             mounts: mount::all(m, &frames),
             webs: web::all(m),
             pivots: Pivots::new(m),
+            between: Pushes::default(),
             winds: Air::new(m, &frames),
             frames,
             beams,
@@ -320,22 +323,32 @@ impl Sim {
             &mut self.frames,
             &self.x,
             &mut self.force,
-            dt,
-            self.damping,
+            [dt, self.damping],
+            &mut self.between,
+            &self.crew,
         );
-        let d = web::forces(&mut self.webs, &mut self.frames, dt, self.damping);
+        let d = web::forces(
+            &mut self.webs,
+            &mut self.frames,
+            [dt, self.damping],
+            &mut self.between,
+            &self.crew,
+        );
         self.pivots.due |= broke;
-        let due = self.pivots.due;
-        let beams = self.beams.all.iter().map(|b| b.ends);
+        let due = std::mem::take(&mut self.pivots.due);
+        if due {
+            let beams = self.beams.all.iter().map(|b| b.ends);
+            let joined = beams.chain(self.webs.iter().map(|w| w.bodies));
+            t.plastic += (self.pivots).find(&mut self.frames, &self.x, &self.mounts, joined);
+        }
         let e = self.pivots.forces(
             &mut self.frames,
             &self.x,
             &self.mass,
             &mut self.force,
-            &self.mounts,
-            beams.chain(self.webs.iter().map(|w| w.bodies)),
-            most(dt) as f64,
-            self.damping,
+            [most(dt) as f64, self.damping],
+            &mut self.between,
+            &self.crew,
         );
         self.clock.lap(Stage::Mounts);
         t.add(&b);

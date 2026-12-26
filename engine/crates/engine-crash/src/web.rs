@@ -10,6 +10,8 @@
 //! The forces are the slopes of an energy in where the first body's edge is, seen from the
 //! second, put on both at that one place: momentum and spin are exact.
 
+use crate::between::{Push, Pushes};
+use crate::crew::Crew;
 use crate::fold::{self, Law, PACKED};
 use crate::frame::Frames;
 use crate::material::{Flow, SMOOTH};
@@ -138,10 +140,18 @@ pub fn fit(all: &mut [Held], frames: &Frames, most: f64) {
 }
 
 /// Add every web's push to its two bodies.
-pub fn forces(all: &mut [Held], frames: &mut Frames, dt: f64, damping: f64) -> Tally {
-    let mut tally = Tally::default();
-    for h in all {
-        h.one(frames, dt, damping, &mut tally);
+pub fn forces(
+    all: &mut [Held],
+    frames: &mut Frames,
+    [dt, damping]: [f64; 2],
+    pushes: &mut Pushes,
+    crew: &Crew,
+) -> Tally {
+    let still = &*frames;
+    let tally = pushes.of(all, crew, |h, tally| h.one(still, dt, damping, tally));
+    for (h, p) in all.iter().zip(pushes.each()) {
+        frames.push(h.bodies[0], -p.force, p.turns[0]);
+        frames.push(h.bodies[1], p.force, p.turns[1]);
     }
     tally
 }
@@ -170,7 +180,8 @@ impl Held {
         [press, draw, self.hinge * lift / wide]
     }
 
-    fn one(&mut self, frames: &mut Frames, dt: f64, damping: f64, tally: &mut Tally) {
+    /// What it pushes its second body with.
+    fn one(&mut self, frames: &Frames, dt: f64, damping: f64, tally: &mut Tally) -> Push {
         let [fa, fb] = self
             .bodies
             .map(|b| &frames.all[frames.parts[b as usize].frame as usize]);
@@ -218,8 +229,9 @@ impl Held {
         tally.damped += 0.5 * (drag + self.drag).dot(now - self.now);
         (self.rest, self.now, self.load, self.drag) = (rest, now, load, drag);
         let push = fb.stands * (load + drag);
-        let arms = [edge - fa.x, edge - fb.x];
-        frames.push(self.bodies[0], -push, arms[0].cross(-push));
-        frames.push(self.bodies[1], push, arms[1].cross(push));
+        Push {
+            force: push,
+            turns: [(edge - fa.x).cross(-push), (edge - fb.x).cross(push)],
+        }
     }
 }
