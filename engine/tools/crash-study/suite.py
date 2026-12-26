@@ -191,8 +191,9 @@ def page(out, to, paint=None, more=None):
     listed = []
     if more:
         others = [(json.loads(f.read_text()), f) for f in Path(more).glob("*.json")]
-        speed = lambda f: int(re.search(r"(\d+)$", f.stem)[1])
-        for r, f in sorted(others, key=lambda o: speed(o[1])):
+        # Each kind of crash by its speed.
+        order = lambda f: (f.stem.rsplit("-", 1)[0], int(re.search(r"(\d+)$", f.stem)[1]))
+        for r, f in sorted(others, key=lambda o: order(o[1])):
             shutil.copy(f, to / f.name)
             listed.append([f.name, r["title"]])
     for test in TESTS:

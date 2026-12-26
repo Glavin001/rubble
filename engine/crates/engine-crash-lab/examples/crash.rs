@@ -13,7 +13,7 @@ use engine_crash::{
     crew::Crew,
     crossing::{in_step, standing},
     model::{Anchor, Tri},
-    Model, Sim,
+    Ledger, Model, Sim,
 };
 use engine_crash_lab::{
     barrier,
@@ -78,6 +78,8 @@ struct Run<'a> {
     tris: Vec<[u32; 3]>,
     film: Recording,
     pulse: Pulse,
+    /// The books as the wrecks began to be dragged apart, which is no part of the crash.
+    crashed: Option<Ledger>,
     /// How fast the cart goes the way it looks, if there is one, and the first car that way.
     cart: Option<[Pulse; 2]>,
     /// The points of what it is thrown at, and how hard that is pushed at each step (N).
@@ -163,6 +165,7 @@ impl<'a> Run<'a> {
                 ..Default::default()
             },
             pulse: Pulse::new(m, set.seat, -set.cars[0].back, dt).unwrap(),
+            crashed: None,
             cart: set.cart.map(|(body, way)| {
                 let car = Pulse::new(m, set.seat, way, dt).unwrap();
                 [Pulse::on(vec![body], way, dt), car]
@@ -195,8 +198,10 @@ impl<'a> Run<'a> {
     /// One step. False if energy came from nowhere.
     fn step(&mut self, k: usize) -> bool {
         let (s, c) = (&mut self.s, &mut self.checked);
-        self.pulse.read(s);
-        self.cart.iter_mut().flatten().for_each(|p| p.read(s));
+        if self.crashed.is_none() {
+            self.pulse.read(s);
+            self.cart.iter_mut().flatten().for_each(|p| p.read(s));
+        }
         let look = c.every > 0 && k.is_multiple_of(c.every);
         let from = look.then(|| (s.x.clone(), s.frames.on.clone()));
         let t = Instant::now();
@@ -397,6 +402,7 @@ impl<'a> Run<'a> {
                 if wrecks.is_empty() {
                     wrecks = self.wrecks();
                     self.film.mark(self.s.time, "Pulled apart");
+                    self.crashed = Some(self.s.ledger);
                 }
                 wreck::tow(&mut self.s, &wrecks, tow, self.dt);
             }
@@ -455,6 +461,7 @@ impl<'a> Run<'a> {
         // As long as it takes at a twentieth of that pull.
         let most = (2.0 * by / (0.05 * tow)).sqrt();
         self.film.mark(start, "Pulled apart");
+        self.crashed = Some(self.s.ledger);
         for k in 0.. {
             let gone = wrecks.iter().zip(&from).map(|(w, f)| w.backed(&self.s) - f);
             let gone = gone.fold(f64::MAX, f64::min);
@@ -615,7 +622,8 @@ impl<'a> Run<'a> {
             std::fs::write(to, each.collect::<String>()).unwrap();
         }
         if let Some(dir) = o.text("out") {
-            let (l, c, film) = (s.ledger, &self.checked, &mut self.film);
+            let l = self.crashed.unwrap_or(s.ledger);
+            let (c, film) = (&self.checked, &mut self.film);
             let share = |e: f64| format!("{:.0} %", 100.0 * e / l.start);
             film.fact("Bent metal", share(l.plastic));
             film.fact("Metal struck flat", share(l.dented));
