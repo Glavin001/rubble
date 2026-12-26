@@ -265,6 +265,26 @@ point through.
 **Spinning things** (`tumble.rs`). A splinter's axis wanders wildly. It is followed so that its spin
 is exact and its energy does not drift, at any speed.
 
+**Scrap comes to rest.** A crash leaves small rigid pieces, and three things that would stop them were
+missing, so some bounced and spun for as long as anyone looked:
+
+- *A piece on one spot* (`pivot.rs`). What hangs on one corner of a sheet, or on some in a line, could
+  turn there without any resistance: two pieces of 2 kg went round at 40 rad/s for seconds. In a car the
+  sheet has to bend round the spot. That is a plate with a rigid boss in it, which springs by a known
+  formula and holds a couple of 21·m₀·a, with m₀ = σt²/4 and a the spot's radius: about 2 N·m for
+  0.8 mm of steel. The 21 is computed, the least dissipation over all ways of bending by von Mises'
+  rule, and hardly depends on how wide the sheet is. A piece that spins stops after ½Iω² over that
+  couple, within 3 % (`tests/pivots.rs`). Three corners or more hold a thing by themselves.
+- *A corner that lands* (`hold.rs`). A rigid piece that hangs on nothing came off the ground as fast as it
+  met it. It lands on a corner, which yields: dropped from a metre it now comes back some centimetres.
+  This holds only where nothing on either side can bend. Given to every pair instead, it took 61 kJ of a
+  head-on crash that belongs in the metal.
+- *Air* (`air.rs`, `Sim::air`). A light bracket that spins flat on the ground has tips at 30 m/s, and the
+  drag on it is some ten times its friction. It is reckoned for loose pieces only.
+
+Two to four seconds after a head-on crash at 100 km/h what the frames still had fell from 45 to 160 J to
+7 to 43 J, and the crash itself stayed the same within the scatter of eight runs.
+
 **Several cores** (`crew.rs`, `gather.rs`). Work is cut into the same pieces however many cores there
 are, and each point adds up its pushes in the same order. So one, two or four cores end a crash
 with the same bits.

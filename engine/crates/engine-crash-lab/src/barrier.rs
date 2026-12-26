@@ -718,6 +718,7 @@ mod tests {
         crate::shapes::slab(&mut m, "ground", [0.0, -0.1 - 1e-4, 0.0], [40.0, 0.2, 40.0]);
         let mut s = Sim::new(&m);
         s.gravity.y = -9.81;
+        s.air = 1.2;
         let started = s.kinetic();
         while s.time < 0.1 {
             s.step(1.0 / 8000.0);

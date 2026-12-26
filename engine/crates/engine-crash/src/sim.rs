@@ -3,6 +3,7 @@
 //! Explicit leapfrog. Positions and velocities are 64-bit; the elements read positions as
 //! whole numbers ([`Grid`]) and do the rest in 32-bit.
 
+use crate::air::Air;
 use crate::beam::{Beam, Beams};
 use crate::clock::{Clock, Stage};
 use crate::contact::{Contact, Settled};
@@ -17,6 +18,7 @@ use crate::material::Material;
 use crate::model::{Model, Tri, SKIN};
 use crate::mount::{self, Held};
 use crate::movers::Movers;
+use crate::pivot::Pivots;
 use crate::sheet::{self, Block, Seed, Tally};
 use crate::simd::{to_grid, Grid, L, SPAN};
 use crate::web;
@@ -33,6 +35,8 @@ pub struct Sim {
     pub tris: Vec<Tri>,
     pub materials: Vec<Material>,
     pub gravity: DVec3,
+    /// How dense the air is that loose pieces fly in (kg/m³): 1.2 on earth, nothing unless set.
+    pub air: f64,
     /// How strongly metal damps its own ringing: the fraction of critical damping at the
     /// highest pitch the step can carry, falling in proportion to pitch (at 16,000 steps a
     /// second 0.05 is 1 % at 1 kHz and 0.1 % at 100 Hz, about what welded steel does).
@@ -52,6 +56,8 @@ pub struct Sim {
     pub joints: Joints,
     pub mounts: Vec<Held>,
     pub webs: Vec<web::Held>,
+    pub pivots: Pivots,
+    winds: Air,
     pub contact: Contact,
     /// The cores that work on it. How many makes no difference to the result.
     pub crew: Crew,
@@ -134,6 +140,7 @@ impl Sim {
             tris: m.tris.clone(),
             materials: m.materials.clone(),
             gravity: DVec3::ZERO,
+            air: 0.0,
             steps: 0,
             time: 0.0,
             ledger: Ledger::default(),
@@ -143,6 +150,8 @@ impl Sim {
             joints: Joints::new(m, &frames, beams.all.iter().map(Beam::brace).collect()),
             mounts: mount::all(m, &frames),
             webs: web::all(m),
+            pivots: Pivots::new(m),
+            winds: Air::new(m, &frames),
             frames,
             beams,
             contact,
@@ -306,7 +315,7 @@ impl Sim {
             &self.crew,
         );
         self.clock.lap(Stage::Beams);
-        let c = mount::forces(
+        let (c, broke) = mount::forces(
             &mut self.mounts,
             &mut self.frames,
             &self.x,
@@ -315,10 +324,30 @@ impl Sim {
             self.damping,
         );
         let d = web::forces(&mut self.webs, &mut self.frames, dt, self.damping);
+        self.pivots.due |= broke;
+        let due = self.pivots.due;
+        let beams = self.beams.all.iter().map(|b| b.ends);
+        let e = self.pivots.forces(
+            &mut self.frames,
+            &self.x,
+            &self.mass,
+            &mut self.force,
+            &self.mounts,
+            beams.chain(self.webs.iter().map(|w| w.bodies)),
+            most(dt) as f64,
+            self.damping,
+        );
         self.clock.lap(Stage::Mounts);
         t.add(&b);
         t.add(&c);
         t.add(&d);
+        t.add(&e);
+        if due {
+            self.winds.sort(&self.frames);
+        }
+        if self.air > 0.0 {
+            t.add(&self.winds.push(&mut self.frames, self.air, dt));
+        }
         t
     }
 
@@ -495,6 +524,7 @@ impl Sim {
                 }
             }
             self.contact.parted(&self.frames, &changed);
+            self.pivots.due = true;
         }
     }
 

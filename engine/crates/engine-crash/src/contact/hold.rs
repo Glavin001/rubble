@@ -12,9 +12,18 @@
 //! Rigid things need it most, because nothing in them shows a dent: an engine, or the section of
 //! a member. What has no metal given springs, however hard it is struck, as a tyre does.
 
+//!
+//! A rigid piece that hangs on nothing lands on the ground, or on another, with a corner, not flat,
+//! and nothing in either can bend for it. A corner of radius R sinks in at three times the yield
+//! stress, p, over a circle of radius a, which takes W = πpa⁴/4R. It gives back what it springs by
+//! at the end, as Hertz has it for a load P = πa²p on that circle: 3P²/10aE*. A sheet's edge is half
+//! as round as it is thick, so a steel bracket dropped from a metre comes back a centimetre or so.
+//! In every other pair there is metal that bends, and that is where a crash's energy goes.
+
 use crate::material::Material;
 use crate::model::{Model, SKIN};
 use glam::DVec3;
+use std::f64::consts::PI;
 
 /// What there is to squeeze at a point: the pressure it yields at (Pa), and how much smaller it
 /// gets by each pascal (m³/Pa).
@@ -22,6 +31,8 @@ use glam::DVec3;
 pub struct Hold {
     yields: f64,
     gives: f64,
+    /// What a corner of 1 m gives back of 1 J.
+    back: f64,
 }
 
 impl Hold {
@@ -29,24 +40,31 @@ impl Hold {
     const NOTHING: Hold = Hold {
         yields: f64::INFINITY,
         gives: 0.0,
+        back: f64::INFINITY,
     };
     /// Springs, however hard it is struck.
     const ALL: Hold = Hold {
         yields: f64::INFINITY,
         gives: f64::INFINITY,
+        back: f64::INFINITY,
     };
 
     pub fn of(m: &Material, volume: f64) -> Hold {
         let (hemmed, nu) = ((1.0 - m.nu) / (1.0 - 2.0 * m.nu), m.nu);
+        let yields = m.flow.at(0.0).0 as f64;
+        // Both sides give as much.
+        let (p, both) = (3.0 * yields, m.e / (2.0 * (1.0 - nu * nu)));
         Hold {
-            yields: m.flow.at(0.0).0 as f64 * hemmed,
+            yields: yields * hemmed,
             gives: volume * (1.0 + nu) / (m.e * hemmed),
+            back: 0.3 * (PI * p).powi(2) / both * (4.0 / (PI * p)).powf(0.75),
         }
     }
     fn and(self, b: Hold) -> Hold {
         Hold {
             yields: self.yields.min(b.yields),
             gives: self.gives + b.gives,
+            back: self.back.min(b.back),
         }
     }
 
@@ -108,8 +126,9 @@ impl Hold {
 
     /// The most that one pair can hold (J): what there is at each of its points, how much the
     /// pair leans on that point, and how much all pairs do. The same pressure is in both sides,
-    /// so it is the softer one that sets it.
-    pub fn most(at: impl Iterator<Item = (Hold, f64, f64)>) -> f64 {
+    /// so it is the softer one that sets it. `corner`: where one yields, how round it is and the
+    /// work of the blow so far (m, J).
+    pub fn most(at: impl Iterator<Item = (Hold, f64, f64)>, corner: Option<(f64, f64)>) -> f64 {
         let both = at
             .filter(|&(_, w, _)| w != 0.0)
             .fold(Hold::NOTHING, |sum, (h, w, lean)| {
@@ -121,6 +140,11 @@ impl Hold {
         if both.yields == f64::INFINITY {
             return f64::INFINITY;
         }
-        0.5 * both.yields * both.yields * both.gives
+        let flat = 0.5 * both.yields * both.yields * both.gives;
+        match corner {
+            // Hardly struck, it does not yield.
+            Some((round, work)) => flat.min(work.min(both.back * (round * work).powf(0.75))),
+            None => flat,
+        }
     }
 }

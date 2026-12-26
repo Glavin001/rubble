@@ -151,3 +151,35 @@ fn nothing_pushes_through_the_air() {
         assert!(turns > 2);
     }
 }
+
+/// A rigid piece that hangs on nothing lands on its corners, and they yield: from a metre up it
+/// comes back a few centimetres, and lies still soon. One that is held springs.
+#[test]
+fn scrap_does_not_bounce_for_ever() {
+    let mut m = Model::default();
+    let steel = m.material(Material::mild());
+    let (floor, part) = (m.part("floor"), m.part("scrap"));
+    let (ground, _) = m.block([0.0, 0.0, -0.05], [2.0, 2.0, 0.1], 1.0, 1e-3, floor);
+    m.bodies[ground as usize].fixed = true;
+    let (scrap, _) = m.block([0.0, 0.0, 1.0], [0.12, 0.08, 0.03], 0.25, 1e-3, part);
+    let b = &mut m.bodies[scrap as usize];
+    (b.spin, b.metal) = ([3.0, 5.0, 1.0], Some(steel));
+    let mut s = Sim::new(&m);
+    s.gravity = DVec3::new(0.0, 0.0, -10.0);
+    let (mut struck, mut high) = (false, 0.0f64);
+    while s.time < 1.5 {
+        s.step(DT);
+        let f = &s.frames.all[1];
+        struck |= f.v.z > 0.0;
+        high = if struck { high.max(f.x.z) } else { high };
+    }
+    let l = s.ledger;
+    println!(
+        "back up to {:.0} mm, {:.1e} J left; {l:?}",
+        high * 1e3,
+        l.kinetic
+    );
+    assert!(high < 0.15, "{high}");
+    assert!(l.kinetic < 1e-3, "{}", l.kinetic);
+    assert!(l.gap().abs() < 1e-3 * l.outside.abs() && l.contact.abs() < 1e-3);
+}

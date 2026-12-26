@@ -45,6 +45,8 @@ pub struct Frame {
     /// Its velocity and spin a step ago.
     pub was: (DVec3, DVec3),
     whirled: DVec3,
+    /// It hangs on nothing.
+    pub loose: bool,
     /// What its bodies' members and mounts do to it this step (N, N m).
     force: DVec3,
     torque: DVec3,
@@ -426,6 +428,12 @@ impl Frames {
         });
     }
 
+    /// Whether point `i` is on a rigid piece that hangs on nothing.
+    pub fn loose(&self, i: u32) -> bool {
+        let f = self.on[i as usize];
+        f != FREE && self.all[f as usize].loose
+    }
+
     /// Whether anything can push point `i` about.
     pub fn movable(&self, i: u32, inv: &[f64]) -> bool {
         match self.on[i as usize] {
@@ -618,6 +626,7 @@ impl Frame {
             aim: 0.0,
             was: (v, spin),
             whirled: DVec3::ZERO,
+            loose: false,
             force: DVec3::ZERO,
             torque: DVec3::ZERO,
             bodies: Vec::new(),

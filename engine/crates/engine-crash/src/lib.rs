@@ -6,6 +6,7 @@
 // Loops over matching parts of several arrays read better by index.
 #![allow(clippy::needless_range_loop, clippy::too_many_arguments)]
 
+mod air;
 pub mod beam;
 pub mod clock;
 pub mod contact;
@@ -25,6 +26,7 @@ pub mod model;
 pub mod mount;
 mod movers;
 pub mod pace;
+pub mod pivot;
 mod place;
 mod ring;
 mod room;

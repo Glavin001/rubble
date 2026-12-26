@@ -35,6 +35,8 @@ pub struct Spring {
     slack: f64,
     k: f64,
     pub bank: f64,
+    /// What its metal could not hold of it (J).
+    lost: f64,
     /// Its work this step is booked.
     booked: bool,
 }
@@ -162,6 +164,7 @@ impl Shelf {
             slack: touch,
             k: 0.0,
             bank: 0.0,
+            lost: 0.0,
             booked: false,
         });
         self.all.len() - 1
@@ -212,7 +215,8 @@ impl Shelf {
             let idle = n.gap >= p.slack && p.bank <= 0.0;
             let held = |c: usize| n.w[c] == 0.0 || !m.frames.movable(v[c], m.inv);
             if idle || (0..4).all(held) {
-                (p.slack, p.k, p.bank) = (p.touch.min(n.gap), 0.0, 0.0);
+                (p.slack, p.k) = (p.touch.min(n.gap), 0.0);
+                (p.bank, p.lost) = (0.0, 0.0);
             } else {
                 for c in (0..4).filter(|&c| n.w[c] != 0.0) {
                     self.leans.add(m.frames.owner(v[c]), n.w[c].abs());
@@ -385,16 +389,22 @@ impl Shelf {
     /// What a pair owes stays owed, and its next blow pays it before anything is a dent. Two parts
     /// pressed together dip and open again as they turn: were the dip a dent at once and the debt
     /// forgiven, they would make heat out of nothing each time.
-    fn close(&mut self, holds: &[Hold], leans: &[f64]) {
+    ///
+    /// Where every point is on something `stiff`, nothing on either side can bend for the blow: a
+    /// corner yields.
+    fn close(&mut self, holds: &[Hold], leans: &[f64], stiff: impl Fn(u32) -> bool) {
         for b in &self.books {
             let s = &mut self.all[b.spring as usize];
             let at = |c: usize| {
                 let i = s.name.0[c] as usize;
                 (holds[i], b.w[c], leans[i])
             };
-            let most = Hold::most((0..4).map(at));
-            self.sum.dented += (s.bank - most).max(0.0);
-            s.bank = s.bank.min(most);
+            let corner = (0..4).all(|c| b.w[c] == 0.0 || stiff(s.name.0[c]));
+            let corner = corner.then(|| (0.5 * s.touch, (s.bank + s.lost).max(0.0)));
+            let over = (s.bank - Hold::most((0..4).map(at), corner)).max(0.0);
+            self.sum.dented += over;
+            s.bank -= over;
+            s.lost += over;
         }
         for s in &mut self.all {
             s.booked = false;
@@ -562,7 +572,10 @@ impl Contact {
         self.springs.square(crew);
         self.done.clear();
         let (holds, lean) = (&self.holds, &self.lean);
-        crew.chunks(&mut self.springs.shelves, 1, |_, s| s[0].close(holds, lean));
+        let stiff = |i: u32| frames.loose(i) || !frames.movable(i, inv);
+        crew.chunks(&mut self.springs.shelves, 1, |_, s| {
+            s[0].close(holds, lean, stiff)
+        });
         let all = self.springs.shelves.iter().map(|s| s.sum);
         all.fold(Settled::default(), |a, b| Settled {
             held: a.held + b.held,
@@ -594,7 +607,7 @@ mod tests {
     #[test]
     fn a_debt_is_paid_before_anything_is_a_dent() {
         let holds = [Hold::of(&Material::mild(), 1e-6); 4];
-        let most = Hold::most(holds.iter().map(|&h| (h, 1.0, 1.0)));
+        let most = Hold::most(holds.iter().map(|&h| (h, 1.0, 1.0)), None);
         let mut shelf = Shelf::default();
         let k = shelf.of(([0, 1, 2, 3], Kind::Face), 1e-3);
         let mut grip = Grip::default();
@@ -603,7 +616,7 @@ mod tests {
             shelf.books.clear();
             shelf.sum = Settled::default();
             shelf.book(k, [work, 0.0], &grip, DVec3::ZERO, FREE);
-            shelf.close(&holds, &[1.0; 4]);
+            shelf.close(&holds, &[1.0; 4], |_| false);
             (shelf.sum.dented, shelf.sum.held, shelf.all[k].bank)
         };
         // It gives more than it has, is struck, and struck again.

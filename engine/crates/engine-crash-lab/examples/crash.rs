@@ -152,6 +152,7 @@ impl<'a> Run<'a> {
         let m = &set.model;
         let mut s = Sim::new(m);
         s.gravity.y = -9.81;
+        s.air = 1.2;
         s.crew = Crew::new(o.num("cores", 1.0) as usize);
         let dt = 1.0 / o.num("rate", RATE);
         s.fit(dt);

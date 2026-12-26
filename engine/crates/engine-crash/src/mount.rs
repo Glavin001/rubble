@@ -228,7 +228,8 @@ fn yields(load: &Six, most: &Six, stiff: &Six) -> Option<Six> {
     Some(std::array::from_fn(|k| load[k] / (1.0 + far * soft[k])))
 }
 
-/// Add every mount's forces to its body and to its other side: a body, or a point's `force`.
+/// Add every mount's forces to its body and to its other side: a body, or a point's `force`. Also
+/// whether any broke.
 pub fn forces(
     all: &mut [Held],
     frames: &mut Frames,
@@ -236,12 +237,13 @@ pub fn forces(
     force: &mut [[f32; 4]],
     dt: f64,
     damping: f64,
-) -> Tally {
-    let mut tally = Tally::default();
+) -> (Tally, bool) {
+    let (mut tally, mut broke) = (Tally::default(), false);
     for h in all.iter_mut().filter(|h| !h.broken) {
         h.one(frames, x, force, dt, damping, &mut tally);
+        broke |= h.broken;
     }
-    tally
+    (tally, broke)
 }
 
 impl Held {
