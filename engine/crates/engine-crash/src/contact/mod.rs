@@ -114,8 +114,10 @@ const FLOOR: f64 = 0.1;
 const DIP: f64 = 0.1;
 /// What stops a pair closer than the gap kept also opens it by this share of what it lacks, so
 /// dips cannot add up. That takes work where something squeezes it: one that owes some opens no
-/// further until it has paid.
+/// further than to this share of the gap kept until it has paid. (Not at all would let its dips add
+/// up, a tenth at a time: one came to 1e-12 m, and no step was short enough to part what was there.)
 const OPEN: f64 = 0.1;
+const OWING: f64 = 0.5;
 
 impl Contact {
     pub fn new(m: &Model, frames: &Frames) -> Self {
@@ -319,7 +321,7 @@ fn check(
     if clearance(kind, &at, &go, n.n) > floor {
         return None;
     }
-    let part = OPEN * (keep - n.gap).max(0.0) / dt;
+    let [part, owing] = [keep, OWING * keep].map(|to| OPEN * (to - n.gap).max(0.0) / dt);
     let (t, n) = meet(kind, &at, &go, floor)?;
     let grip = Grip::new(ids, n.w, x, m);
     // Turning, they go along arcs, and the straight way of a whole step cuts across: a ring's
@@ -336,7 +338,7 @@ fn check(
     // nothing, a shorter way is.
     let felt = m.parting(&grip).dot(n.n);
     let bend = m.relative(&ids, &n.w).dot(n.n) - felt;
-    let part = part - bend.max(0.0);
+    let [part, owing] = [part, owing].map(|p| p - bend.max(0.0));
     if felt > part.min(0.0) - FINE || m.weigh(&grip, n.n) == 0.0 {
         return Some((t, None));
     }
@@ -347,8 +349,60 @@ fn check(
         block: 0,
         touch,
         part,
+        owing: owing.max(0.0),
         push: 0.0,
         rub: DVec3::ZERO,
     };
     Some((t, Some(stop)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::material::Material;
+    use crate::model::Tri;
+    use shape::Kind;
+
+    /// A pair that owes energy may sink to half the gap kept, and no further: from there on it is
+    /// asked to open. Were it not, its dips would add up until no step were short enough.
+    #[test]
+    fn what_owes_sinks_to_a_floor() {
+        let (touch, dt) = (1e-3, 1e-4);
+        let keep = FLOOR * touch;
+        let asked = |share: f64| {
+            let mut m = Model::default();
+            let material = m.material(Material::steel("mild", 200e6, 350e6));
+            for x in [0.0, share * keep] {
+                let v = [[x, 0.0, 0.0], [x, 0.1, 0.0], [x, 0.0, 0.1]].map(|p| m.point(p));
+                m.tris.push(Tri {
+                    v,
+                    thick: touch,
+                    material,
+                    part: 0,
+                });
+            }
+            let (n, x) = (6, m.points.iter().map(|&p| p.into()).collect::<Vec<_>>());
+            let mut frames = Frames::new(&m, &[1.0; 6], &[]);
+            let mut v = vec![DVec3::ZERO; n];
+            v[3..].fill(DVec3::NEG_X);
+            let movers = Movers {
+                v: &mut v,
+                inv: &[1.0; 6],
+                frames: &mut frames,
+            };
+            let pair = ([3, 0, 1, 2], Kind::Face);
+            let (_, stop) = check(pair, touch, &x, &movers, dt).expect("they meet");
+            let s = stop.expect("a push can stop them");
+            (s.part * dt / keep, s.owing * dt / keep)
+        };
+        let near = |(a, b): (f64, f64), to: (f64, f64)| {
+            assert!(
+                (a - to.0).abs() < 1e-6 && (b - to.1).abs() < 1e-6,
+                "{a} {b}"
+            )
+        };
+        near(asked(1.0), (0.0, 0.0));
+        near(asked(0.6), (0.04, 0.0));
+        near(asked(0.1), (0.09, 0.04));
+    }
 }

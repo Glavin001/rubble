@@ -24,8 +24,9 @@ pub struct Stop {
     pub grip: Grip,
     pub n: DVec3,
     pub touch: f64,
-    /// The speed to part at (m/s): nothing, or a hair a step.
+    /// The speed to part at (m/s), nothing or a hair a step, and the most of it if the pair owes.
     pub part: f64,
+    pub owing: f64,
     /// The impulses so far: along n, and across.
     pub push: f64,
     pub rub: DVec3,

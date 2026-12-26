@@ -469,14 +469,14 @@ impl Springs {
         });
     }
 
-    /// A pair that has given more than it took only stops: were it to open too, an edge squeezed in
-    /// a fold would make energy with every step, as long as it is held there.
+    /// A pair that has given more than it took only stops, unless it has come much too close: were it
+    /// to open too, an edge squeezed in a fold would make energy with every step it is held there.
     pub fn afford(&self, s: &mut Stop) {
         let Shelf { all, sorted, .. } = &self.shelves[s.block as usize];
         let (known, name) = (&all[..*sorted], (s.grip.v, s.kind));
         let spring = known.binary_search_by_key(&name, |s| s.name);
         if spring.is_ok_and(|k| known[k].bank < 0.0) {
-            s.part = s.part.min(0.0);
+            s.part = s.part.min(s.owing);
         }
     }
 
@@ -734,7 +734,7 @@ mod tests {
         let name = ([0, 1, 2, 3], Kind::Edge);
         let k = shelf.of(name, 1e-3);
         shelf.sort();
-        let mut part = |bank: f64, part: f64| {
+        let mut part = |bank: f64, part: f64, owing: f64| {
             springs.shelves[0].all[k].bank = bank;
             let mut s = Stop {
                 kind: name.1,
@@ -743,6 +743,7 @@ mod tests {
                 n: DVec3::Y,
                 touch: 1e-3,
                 part,
+                owing,
                 push: 0.0,
                 rub: DVec3::ZERO,
             };
@@ -751,10 +752,11 @@ mod tests {
             s.part
         };
         assert_eq!(
-            [part(1.0, 0.2), part(0.0, 0.2), part(-1.0, 0.2)],
+            [1.0, 0.0, -1.0].map(|bank| part(bank, 0.2, 0.0)),
             [0.2, 0.2, 0.0]
         );
-        // One that may close further still may.
-        assert_eq!(part(-1.0, -0.2), -0.2);
+        // One that may close further still may, and one much too close opens as far as it must.
+        assert_eq!(part(-1.0, -0.2, 0.0), -0.2);
+        assert_eq!(part(-1.0, 0.2, 0.1), 0.1);
     }
 }
