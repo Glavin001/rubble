@@ -184,8 +184,8 @@ strut's tower and what holds the radiator. The finer one leaves them whole, and 
 firewall at most. It is the step. An earlier version of this car at 48,000 steps a second tore five places instead of 14, and none in that rail. At
 16,000 steps small triangles are made up to 500 times as stretchy as steel, or the step could not carry them, and next to a
 weld they are drawn too far. To judge such triangles only by the sheet round them was tried and is no cure: at 190 km/h it
-left 5 tears of 96. Cells of 35 cm, which are meant for real time, come much nearer to the finer solution: nothing at a
-wall at 40 km/h, 1 to 4 places at 56, 3 to 12 under the angled cart.
+left 5 tears of 96. Cells of 35 cm, which are meant for real time, come nearer to the finer solution in the upper rail, but
+tear the cowl instead: up to 4 places at a wall at 40 km/h, up to 12 at 56, 11 to 21 under the angled cart.
 
 In the Kit the left rail is thinner than the right, 1.2 mm to 1.4, and cut into more triangles. That is likely why only the left
 one tears. The reports of the real tests do not say which windows broke or what tore, so this is not checked against them.
@@ -374,13 +374,13 @@ of the wait is for things that hardly move.
 
 **35 cm cells at 16,000 steps a second is the setting to make real time with.** All eleven tests, eight crashes each (three at
 the finest). The distances are averages: from real cars over the 26 numbers which those have too, and from the finest
-setting over all 47. The cost is that of one core over the first 120 ms, as a share of the 35 cm car's:
+setting over all 47. In none of these 209 crashes did anything cross, and energy was off by 0.10 % at most. The cost is that of one core over the first 120 ms, as a share of the 35 cm car's:
 
 | Cells and steps | From real cars | From the finest | Cost, wall at 56 km/h | Cost, head-on at 100 km/h each |
 |---|---|---|---|---|
 | 15 cm, 48,000 a second | 17 % | | 4.2 | 5.0 |
-| 25 cm, 16,000 | 19 % | 15 % | 1.5 | 1.9 |
-| **35 cm, 16,000** | **20 %** | **19 %** | **1** | **1** |
+| 25 cm, 16,000 | 15 % | 20 % | 1.5 | 1.9 |
+| **35 cm, 16,000** | **19 %** | **19 %** | **1** | **1** |
 
 Before riders had bodies, glass broke and metal tore, more settings were tried, four crashes each:
 
