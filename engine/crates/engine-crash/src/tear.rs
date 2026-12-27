@@ -604,6 +604,7 @@ impl Sim {
         self.tears.fans.push(gone.clone());
         self.tears.skin.push(false);
         [i, new].into_iter().for_each(|k| self.portion_less(k));
+        fan.iter().for_each(|&l| self.portion_alone(l));
         self.tears.made.push(self.tears.made[old]);
 
         // Two points that move as the one did.

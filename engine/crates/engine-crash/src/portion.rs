@@ -12,12 +12,18 @@
 //! can carry given, Σ K f, that makes f go as √(V/K), and the portion K f as √(K V): as its mass
 //! times how fast it rings. Triangles that are all alike keep their thirds.
 
-use crate::sim::Sim;
+use crate::sim::{Sim, RING};
 use crate::simd::L;
 
 /// Rounds in which triangles that are short of metal at one corner leave the others what they
 /// cannot use there.
 const ROUNDS: usize = 9;
+/// A triangle that is joined to nothing counts on no more of its metal than this. One that rings as
+/// fast as the step can carry gives back all it took, over the steps that follow. But a loose scrap
+/// crumples and is slack, then snaps taut, or lets go at once of what it held; then one step is all
+/// there is, and its corners left up to that limit squared, near three, times as much energy as they
+/// brought. So that it is no more than once: one over that.
+const ALONE: f32 = (1.0 / (RING * RING)) as f32;
 
 impl Sim {
     /// Share out the metal at every point.
@@ -49,6 +55,7 @@ impl Sim {
             let lanes = b.portion.0.iter_mut().zip(p);
             lanes.for_each(|(to, p)| *to = *p as f32);
         }
+        (0..self.metal.len() as u32).for_each(|l| self.portion_alone(l));
     }
 
     /// Less of the metal that point `i` had is there now: what its triangles count on there is no
@@ -61,6 +68,13 @@ impl Sim {
         let by = has / all.iter().map(asked).sum::<f64>();
         for l in all.into_iter().filter(|_| by < 1.0) {
             self.blocks[at(l).0].portion.0[at(l).1] *= by as f32;
+        }
+    }
+    /// The same for a triangle that may have come loose from all others.
+    pub(crate) fn portion_alone(&mut self, l: u32) {
+        if self.corners(l).iter().all(|&i| self.fan(i).count() < 2) {
+            let to = &mut self.blocks[l as usize / L].portion.0[l as usize % L];
+            *to = to.min(ALONE);
         }
     }
 }
@@ -166,5 +180,47 @@ mod tests {
         let [_, most] = shaken(100.0, 2.0);
         println!("counting on twice the metal: {most:.1e} at most");
         assert!(most > 10.0);
+    }
+
+    /// Loose scraps of foil whose corners fly together and apart: each crumples, is slack and snaps
+    /// taut. What the books are off by is the step's own error (the worst is out by 6, 3 and 2 % at
+    /// 16, 32 and 64 thousand steps a second). Counting on all of its metal, one made 120 times what
+    /// it had.
+    #[test]
+    fn a_loose_scrap_makes_no_energy() {
+        let mut seed = 7u32;
+        let mut any = |most: f64| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            2.0 * most * (seed as f64 / u32::MAX as f64 - 0.5)
+        };
+        let made = |m: &Model, counts_on: Option<f32>| {
+            let mut s = Sim::new(m);
+            assert_eq!(s.blocks[0].portion.0[0], ALONE);
+            s.blocks[0].portion.0[0] = counts_on.unwrap_or(ALONE);
+            (0..160).for_each(|_| s.step(1.0 / 16e3));
+            s.ledger.gap() / s.ledger.start
+        };
+        let mut worst = [0.0f64; 2];
+        for _ in 0..100 {
+            let mut m = Model::default();
+            let (foil, part) = (m.material(Material::aluminium()), m.part("scrap"));
+            let at = [[0.0, 0.0], [0.11, 0.0], [0.05, 0.12]];
+            let v = at.map(|[x, y]| m.point([x, y, 0.0]));
+            m.tris.push(Tri {
+                v,
+                thick: 0.5e-3,
+                material: foil,
+                part,
+            });
+            let go = [(); 3].map(|_| DVec3::new(any(100.0), any(100.0), any(20.0)));
+            let mean = go.iter().sum::<DVec3>() / 3.0;
+            m.velocity = go.map(|v| (v - mean).to_array()).to_vec();
+            for (to, counts_on) in worst.iter_mut().zip([None, Some(1.0)]) {
+                *to = to.max(made(&m, counts_on));
+            }
+        }
+        let [ours, all] = worst;
+        println!("made {ours:.3} of what it had at most; counting on all {all:.3}");
+        assert!(ours < 0.1 && all > 1.0);
     }
 }
