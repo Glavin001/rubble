@@ -19,7 +19,13 @@ fn cap(x: f64, h: f64, d: f64, r: f64, mat: Mat) -> Mesh {
 }
 pub(super) fn draw(parts: &mut Parts) {
     use Mat::*;
+    // Off until it has been approved.
+    let bay = std::env::var("KIT_BAY").as_deref() == Ok("1");
     for (key, m) in parts {
+        if let Some(new) = bay.then(|| super::bay::drawn(key, m)).flatten() {
+            *m = new;
+            continue;
+        }
         *m = match key.as_str() {
             "lump_battery" => {
                 // Use the fitted lump's own centre. The axle datum is positive
