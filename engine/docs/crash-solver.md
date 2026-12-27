@@ -170,6 +170,11 @@ place is worked out anew from where the frame then turns to. A push once moved a
 corners along the arc they were on instead: they strayed from it by millimetres, and it split every
 step of a 160 km/h head-on for seconds.
 
+A few welded points in a line have next to no inertia about it, and what a step swings is square to
+that line only to within some 10⁻⁴. A body with a millionth of its inertia left there was spun up so,
+to more than a turn a step, and the sheet it hung on paid 500 kJ into the finest car's 190 and
+200 km/h crashes. Every frame now has at least a thousandth (`SLIM`), too little to be felt.
+
 **Members** (`beam.rs`, `span.rs`, `fiber.rs`, `section.rs`). Rails, pillars, sills. A chain of
 stations, each a frame, joined by lengths of real section: a list of thin walls with a gauge. A
 length's shape is six numbers (how long it is, its twist, and how far each end has turned from the

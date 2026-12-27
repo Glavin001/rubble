@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Crash replays</title>
-<meta name="claude:search" content="A viewer for recorded crash simulations of whole cars. Two cars in red and blue paint crash into each other or into a wall; orbit around them, scrub or play in slow motion, switch between the painted bodies and the bare collision metal, colour it by how far the metal has been strained, and read where the energy went. A bright test hall on a dark page; a crash lab replay.">
+<meta name="claude:search" content="A viewer for recorded crash simulations of whole cars. Two cars in red and blue paint crash into each other or into a wall; orbit around them, scrub or play in slow motion, switch between the painted bodies and the bare collision metal, colour it by how far the metal has been strained, and read where the energy went. Films show an older solver beside the new one. A bright test hall on a dark page; a crash lab replay.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@600;800&family=Sofia+Sans:wght@400;600&display=swap">
 <style>
@@ -32,6 +32,8 @@ select{max-width:100%}
 button[aria-pressed=true]{background:var(--key);color:#1a1a12;border-color:var(--key)}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--key);outline-offset:2px}
 @media(max-width:560px){#facts{font-size:12px;top:44px}#facts th,#facts td{padding:1px 5px}#clock{background:#0007;padding:4px 10px;border-radius:4px;font-size:26px}footer{padding-inline:12px}}
+#film{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--bg)}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -41,6 +43,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 <div id="clock">0<small id="unit"> ms</small></div>
 <div id="part" aria-live="polite"></div>
 <table id="facts"></table>
+<video id="film" controls playsinline preload="auto" hidden></video>
 </main>
 <footer>
 <div id="bars" role="img" aria-label="Where the energy is"></div>
@@ -144,15 +147,20 @@ cv.addEventListener('wheel',e=>{e.preventDefault();cam.far*=Math.exp(e.deltaY*.0
 addEventListener('keydown',e=>{if(e.target.tagName==='SELECT')return;if(e.key===' '&&e.target.tagName!=='BUTTON'){e.preventDefault();play(!going)}});
 // A file, telling how much of it has come.
 const get=async(f,what)=>{const r=await fetch(f);if(!r.ok)throw Error(f);const all=[],from=r.body.getReader();let n=0;for(;;){const{done,value}=await from.read();if(done)break;all.push(value);n+=value.length;$('note').textContent=`Loading ${what}: ${(n/1e6).toFixed(1)} MB`}return JSON.parse(await new Blob(all).text())};
-const load=async f=>use(await get(f,'the crash'));
+// A film, with its own controls: what belongs to a recording goes away while it is shown.
+const film=(f,t,note)=>{const v=$('film'),on=!!f;v.hidden=!on;for(const e of document.querySelectorAll('main>:not(#film),#bars,#time,.row>:not(#pick)'))if(e.id!=='facts')e.hidden=on;if(!on){v.pause();return v.removeAttribute('src')}
+ $('facts').hidden=true;$('title').textContent=t;$('note').textContent=note||'';v.onerror=()=>{$('note').textContent='This browser cannot play the film.'};v.src=f;v.play().catch(()=>{})};
+const load=async f=>{film();numbers($('numbers').getAttribute('aria-pressed')==='true');use(await get(f,'the crash'))};
 window.replay={use,load,set:o=>{Object.assign(cam,o);if('at'in o)[at,early]=[o.at,0];if('time'in o)[at,early]=[place(Math.max(0,o.time)),Math.min(0,o.time)];for(const k in opt)if(k in o)opt[k]=o[k];show()},cam:()=>cam,at:part};
 try{
  scene=new Scene(cv);new ResizeObserver(show).observe(cv);
  const l=await(await fetch('list.json')).json();
  // The drawing of the car, if there is one beside the page.
  await get('car.json','the car').then(c=>scene.dress(bytes(c.paint).buffer)).catch(e=>console.warn('No paint:',e.message));
- $('pick').replaceChildren(...l.map(([f,t])=>new Option(t,f)));$('pick').onchange=e=>{play(false);load(e.target.value)};
- await load(l[0][0]);document.body.dataset.ready=1;
+ const kinds=[['New solver',l.filter(([f])=>!f.endsWith('.mp4'))],['Old beside new (films)',l.filter(([f])=>f.endsWith('.mp4'))]].filter(([,own])=>own.length);
+ $('pick').replaceChildren(...kinds.map(([k,own])=>{const g=document.createElement('optgroup');g.label=k;g.append(...own.map(([f,t])=>new Option(t,f)));return g}));
+ $('pick').onchange=e=>{play(false);const f=e.target.value,of=l.find(o=>o[0]===f);f.endsWith('.mp4')?film(...of):load(f)};
+ await load(l.find(([f])=>!f.endsWith('.mp4'))[0]);document.body.dataset.ready=1;
 }catch(e){$('note').textContent=scene?'No recordings beside this page (list.json).':'This browser cannot draw it (WebGL 2 is off).';console.error(e)}
 </script>
 </body>

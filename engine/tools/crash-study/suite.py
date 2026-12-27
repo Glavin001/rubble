@@ -4,14 +4,15 @@
   python3 tools/crash-study/suite.py run  OUT [cell=0.25] [rate=16000] [calm=RATE] [jobs=4] [runs=1]
                                             [TEST ...]
   python3 tools/crash-study/suite.py show OUT [fine=OUT2]
-  python3 tools/crash-study/suite.py page OUT FOLDER [paint=CAR.json] [more=RECORDINGS]
+  python3 tools/crash-study/suite.py page OUT FOLDER [paint=CAR.json] [more=RECORDINGS] [films=FILMS]
 
 `run` builds what is missing (from `engine/`, with cargo), then crashes and films. No two real tests
 are quite alike, and one crash can read well by luck: with `runs=8` each is done eight times, the car
 a little to one side and askew every time but the first, and is given with its scatter. `show` prints a
 table: our answer, the same car solved finer if there is one, the real cars, and how much ours is of
 theirs. With `calm=2000` it takes that many steps a second while metal hardly bends. `page` puts the
-recordings into the folder that the replay page is served from.
+recordings into the folder that the replay page is served from. FILMS is a folder of films (mp4) with a
+`films.json`: the name of each, its title and a line about it.
 """
 import json
 import re
@@ -184,7 +185,7 @@ def show(out, fine=None):
               f"{made} kJ made by contact, at worst")
 
 
-def page(out, to, paint=None, more=None):
+def page(out, to, paint=None, more=None, films=None):
     to.mkdir(parents=True, exist_ok=True)
     for f in ("index.html", "scene.js", "glass.js", "torn.js"):
         shutil.copy(ROOT / "tools/crash-replay" / f, to / f)
@@ -214,6 +215,9 @@ def page(out, to, paint=None, more=None):
         r["facts"] = [*map(list, zip(*(cells for _, cells in columns)))] + r["facts"]
         (to / name).write_text(json.dumps(r, separators=(",", ":")))
         listed.append([name, test[3]])
+    for name, title, note in json.loads((Path(films) / "films.json").read_text()) if films else ():
+        shutil.copy(Path(films) / name, to / name)
+        listed.append([name, title, note])
     (to / "list.json").write_text(json.dumps(listed))
     print(f"{len(listed)} recordings in {to}")
 
