@@ -482,6 +482,12 @@ nothing tells that stretch from a real one.
   every 4 cm. Where the slices close, that stretch takes the outline found there and its own share of
   the panel's mass. The rest of the panel holds on to it as one piece of metal, with no weld to let go.
   A channel open on one side stays a sheet.
+- **Overlaps are cleared without losing parts** (`clear.rs`, `weave.rs`). Panels that the Kit draws through each other must
+  start apart. Cutting away what crossed took 0.46 m² of the car's 33 m² of sheet, the beam above the windscreen with it.
+  Now a sheet that weaves through another is first put on its own side of it as a whole, moved by a fifth of a cell at the
+  most. What still crosses is cut finer, and only the pieces that cross go: 0.15 m². `gaps.rs` counts the fasteners that hold
+  nothing within a cell of them, 29 of 429, and `tests/kit.rs` that no part is lost.
+- **What is rigid and long is held at both ends** (`build.rs`). A tail lamp hung on one end swung like a door.
 - **What is cut in two** (`rod.rs`). A closed or open section of four corners or more, at least 4 cm
   deep in the direction it can be hit from, and on average no more than 30 cm under the outside of
   the car. That finds the sills, the door pillars, the bumper beams and the beams that carry the
@@ -815,13 +821,23 @@ once, and `tools/crash-replay/scene.js` moves it.
 - **Tried and rejected**: sharper folds (all of it within 12 degrees, none beyond 40, or less). Hoods look less like pillows, but the
   drawing's triangles do not follow the metal's edges, so each fold becomes a ragged line.
 - **Still wrong**, by cause, from a review of stills and sequences of eight crashes:
-  - *Solver, mesh*: the trunk ripples too much. Its lid's faces turn by 26, 7 and 3 degrees (rms, from the lid's own best turn; 64 km/h
-    offset at 0.15 s) at 35, 25 and 15 cm. Three times the step rate changes nothing, nor does joining the lid's edge to its inner
-    panel all round. Hood, roof and bumper agree between 25 and 15 cm. Big folds look puffy, and reflections and lower edges polygonal,
-    also for want of finer metal.
-  - *Solver, material*: bumper covers crumple like foil at every mesh size. Their plastic yields for ever at 25 MPa, hardly springs back
-    and never cracks. Real ones do both; changing it needs measured data.
-  - *Solver, unexplained*: a windscreen that billows at 100 km/h each; a car that stands on its nose for 0.6 s at 160.
+  - *Mesh and step*: the trunk ripples too much. Part of it was ours: the builder threw away metal and holds where parts
+    overlapped (see [the car](#the-car-from-the-kit)). With those kept, the outer lid's faces turn by 3.4 degrees instead of 4.7
+    (rms, 56 km/h offset at 0.1 s, four runs each) and the inner lid's by 6.1 instead of 7.2. The finest car's outer lid turns by
+    1.8. In a picture the tail looks almost the same. Finer cells for the lid alone do not help. Joining the lid's edge to its
+    inner panel all round makes it stiffer on a bench and ripple more in a crash, 4.8 degrees. Big folds look puffy, and
+    reflections and lower edges polygonal, also for want of finer metal.
+  - *Material*: the plastic of bumper covers cracks since its sources were followed (`Material::plastic`), beside the struck
+    corner of an offset crash, not at a wall. Cells of 25 cm seldom show the stretch at a sharp crease, so it
+    cracks less than a real cover would. How much of a bend springs back we found no measurement of.
+  - *Windscreen*: at 100 km/h each it folds deeply. It is not stretched like cloth: its area stays within 2 %, while the front of
+    the cabin comes from 0.93 m to 0.55 m below the roof's edge and takes the glass along. Whether a real one would leave its glue
+    first is open.
+  - *Not known to be right*: how far a fast head-on throws the tails up. They rise by 8 degrees at 80 km/h each, 24 at 100, 52 at
+    130 and 88 at 160, where a car then stands on its nose for 0.6 s. That pause is as it should be: the middle of the car
+    slows by 8 m/s² as it rises (the plain mean of its points, not its centre of mass), and a car that balances within
+    5 degrees of upright takes about as long to fall as a pendulum of its height. How hard the crash turns it we could check
+    against nothing: we found no pitch measured in a real crash above 56 km/h.
   - *Kit*: window frames are flat strips, not hollow sections; the parcel shelf is bare pale metal; bits of fuel flap, tail lamp and lower
     grille stick out; riders are plain boxes.
   - *Drawing*: dice hang in window openings; a door's lining shows through its skin where a barrier presses.
