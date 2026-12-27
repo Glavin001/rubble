@@ -312,6 +312,7 @@ impl<'a> Build<'a> {
                 _ => {}
             }
         }
+        (0..of.parts.len()).for_each(|k| self.steady(k, &fast));
         // Sheets to each other last: what a member holds is held there.
         let mut seams: BTreeMap<[usize; 2], (JoinKind, Vec<DVec3>)> = BTreeMap::new();
         for j in fast.iter().filter(|j| !j.parts.iter().any(|&k| rigid(k))) {
@@ -366,6 +367,46 @@ impl<'a> Build<'a> {
                 if let Some((other, spots)) = direct {
                     self.fasten([body, other], j.kind, spots);
                 }
+            }
+        }
+    }
+
+    /// A rigid part longer than a cell, whose fasteners all came to share a corner near one of its
+    /// ends, would swing from that like a flap: a tail lamp did, by 19 cm in a crash at the other
+    /// end. It is held at the furthest of them too, until none is far from where it is held.
+    fn steady(&mut self, k: usize, fast: &[&Join]) {
+        let of = self.of;
+        let (Shape::Rod(r), Some(first)) = (&of.parts[k].shape, self.first[k]) else {
+            return;
+        };
+        let bodies = first..first + (r.bodies() * r.knots.len()) as u32;
+        let welded = |b: &[u32; 2]| b.iter().any(|b| bodies.contains(b));
+        if r.long() < self.cell || self.linked.iter().any(welded) {
+            return;
+        }
+        let mine = fast.iter().filter(|j| j.parts.contains(&k) && !j.one);
+        let all = mine.flat_map(|j| j.points.iter().map(move |&p| (*j, p)));
+        let all: Vec<(&Join, DVec3)> = all.collect();
+        let from = |p: DVec3| all.iter().map(|q| q.1.distance(p)).fold(0.0, f64::max);
+        let reach = all.iter().map(|a| from(a.1)).fold(0.0, f64::max);
+        // Where there is no room for another corner the next furthest is tried.
+        let mut full = BTreeSet::new();
+        loop {
+            let off = |i: usize| (self.holds.off(all[i].1, &bodies), i);
+            let left = (0..all.len()).filter(|i| !full.contains(i)).map(off);
+            let Some((far, i)) = left.max_by(|a, b| a.0.total_cmp(&b.0)) else {
+                return;
+            };
+            if far <= 0.5 * reach {
+                return;
+            }
+            full.insert(i);
+            let (j, p) = all[i];
+            let sheet = j.parts[(j.parts[0] == k) as usize];
+            if !of.parts[sheet].rigid() {
+                let (rigid, s) = (&of.parts[k], &of.parts[sheet]);
+                let spot = fastener(j.kind, p, across(&s.mesh, &s.mesh, p), rigid, s);
+                self.holds.spread(sheet, self.nearest(k, p), spot);
             }
         }
     }

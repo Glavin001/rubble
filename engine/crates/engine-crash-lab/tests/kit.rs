@@ -130,6 +130,34 @@ fn nothing_in_it_is_a_crumb() {
     assert!(least > 1e-4, "a corner of {least} kg");
 }
 
+/// Clearing overlaps throws away next to none of its metal, and no whole part: the beam over the
+/// windscreen went once, for crossing the roof by a millimetre.
+#[test]
+fn clearing_it_loses_no_part() {
+    let (m, report) = &*CAR;
+    let at = |i: u32| DVec3::from(m.points[i as usize]);
+    let mut metal = 0.0;
+    let mut beam = false;
+    for t in m.tris.iter().filter(|t| t.material != SKIN) {
+        let [a, b, c] = t.v.map(at);
+        metal += 0.5 * (b - a).cross(c - a).length();
+        beam |= m.parts[t.part as usize] == "header_front_c";
+    }
+    assert!(beam, "no beam over the windscreen");
+    let lost = report.cleared.area / metal;
+    assert!(lost < 0.01, "{lost} of its metal is gone");
+}
+
+/// Tail lamps are held near both ends. One hung by a corner once, and swung like a flap.
+#[test]
+fn its_lamps_do_not_swing() {
+    for name in ["tail_lamp_l", "tail_lamp_r"] {
+        let lamp = CAR.1.hung.iter().find(|h| h.part == name);
+        let lamp = lamp.unwrap_or_else(|| panic!("nothing holds {name}"));
+        assert!(lamp.holds > 1 && lamp.far < 0.5 * lamp.reach, "{lamp:?}");
+    }
+}
+
 /// Its windows are as thick as a car's, only the windscreen has a layer that holds it, and each is
 /// one pane that would fall to dice whole.
 #[test]

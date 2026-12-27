@@ -14,7 +14,22 @@ fn main() {
     let out = PathBuf::from(plain.get(1).map_or("out/crash-replay", |s| s));
     let t = Instant::now();
     let (m, report) = car::kit("kit_midsize", cell).unwrap();
-    println!("built in {:.1} s: {report:.3?}", t.elapsed().as_secs_f64());
+    println!(
+        "built in {:.1} s: {:.3?}, {} moved, {} dropped, off by {:.3}",
+        t.elapsed().as_secs_f64(),
+        report.cleared,
+        report.moved,
+        report.dropped,
+        report.off
+    );
+    slits(&report.seams, cell);
+    println!("parts with a fastener further from any hold than a third of their reach:");
+    for h in report.hung.iter().filter(|h| h.far > h.reach / 3.0) {
+        println!(
+            "  {} reaches {:.2} m, {} holds, one {:.2} m off",
+            h.part, h.reach, h.holds, h.far
+        );
+    }
     let metal = m.tris.iter().filter(|t| t.material != SKIN);
     println!(
         "{} points, {} triangles of metal and {} of skin, {} lengths, {} bodies, {} ties, {} welds, {} mounts",
@@ -64,4 +79,24 @@ fn main() {
     s.time = 0.001;
     r.frame(&s);
     r.save(&out.join("kit.json")).unwrap();
+}
+
+/// The seams with fasteners more than a cell from where their parts are held together.
+fn slits(seams: &[car::gaps::Seam], cell: f64) {
+    let open = |s: &&car::gaps::Seam| s.far[0] > cell;
+    println!(
+        "{} seams, {} with fasteners more than {cell} m from a hold:",
+        seams.len(),
+        seams.iter().filter(open).count()
+    );
+    for s in seams.iter().filter(open) {
+        println!(
+            "  {} to {}: {} of {}, up to {:.2} m",
+            s.parts[0],
+            s.parts[1],
+            s.far.iter().filter(|&&f| f > cell).count(),
+            s.far.len(),
+            s.far[0]
+        );
+    }
 }

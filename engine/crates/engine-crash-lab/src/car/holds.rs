@@ -136,6 +136,29 @@ impl<'a> Holds<'a> {
         self.all[h].spots.extend(spots);
         None
     }
+    /// How far a place is from the nearest of the corners that hold one of these bodies.
+    pub fn off(&self, p: DVec3, bodies: &std::ops::Range<u32>) -> f64 {
+        let own = |&h: &usize| self.body(h).is_some_and(|b| bodies.contains(&b));
+        let far = (0..self.all.len()).filter(own);
+        far.map(|h| self.all[h].at.distance(p))
+            .fold(f64::INFINITY, f64::min)
+    }
+    /// Holds a sheet to `body` at a place of its own for a fastener that held it at another corner
+    /// so far, if there is room.
+    pub fn spread(&mut self, part: usize, body: u32, spot: Spot) {
+        let p = DVec3::from(spot.at);
+        if self
+            .near(part, p, |_| true)
+            .is_some_and(|n| n.1 < ROOM * self.cell)
+        {
+            return;
+        }
+        self.all
+            .iter_mut()
+            .for_each(|h| h.spots.retain(|s| s.at != spot.at));
+        let h = self.add(part, p);
+        (self.all[h].body, self.all[h].spots) = (Some(body), vec![spot]);
+    }
     /// Holds a sheet to something for good.
     pub fn fix(&mut self, part: usize, p: DVec3, body: u32) {
         let h = self.add(part, p);

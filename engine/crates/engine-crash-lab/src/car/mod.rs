@@ -6,6 +6,7 @@ pub mod build;
 pub mod clear;
 mod cradle;
 mod flaps;
+pub mod gaps;
 mod hang;
 pub mod holds;
 pub mod hollow;
@@ -22,6 +23,7 @@ pub mod scale;
 pub mod sheets;
 mod strut;
 mod tube;
+mod weave;
 pub mod welds;
 
 use build::Build;
@@ -29,7 +31,7 @@ use engine_crash::Model;
 use engine_vehiclegen::kit::wholes::whole;
 
 /// What building a car had to do to its parts, besides cutting them.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Report {
     pub cleared: clear::Cleared,
     /// Fasteners that hold by a corner near them, and joints there was no corner for.
@@ -37,6 +39,10 @@ pub struct Report {
     pub dropped: usize,
     /// The furthest a sheet's corner is from the place that was to be held (m).
     pub off: f64,
+    /// Its seams, and how far their fasteners are from where they are held.
+    pub seams: Vec<gaps::Seam>,
+    /// How each part hangs on the others.
+    pub hung: Vec<gaps::Hung>,
 }
 
 /// The size of a car's triangles (m), and how often it steps (1/s). Three times as fast, a wall
@@ -60,6 +66,8 @@ pub fn kit(name: &str, cell: f64) -> Result<(Model, Report), String> {
     hang::hang(&mut parts);
     let b = Build::new(&mut parts, cell);
     let report = Report {
+        seams: gaps::seams(b.of, &b),
+        hung: gaps::hung(b.of, &b),
         cleared: b.cleared,
         moved: b.holds.moved,
         dropped: b.holds.dropped,

@@ -9,7 +9,8 @@
 //! hanging on nothing goes too, and its mass to the nearest metal.
 
 use super::boxes::trim;
-use super::flaps::{area, stays};
+use super::flaps::{self, area, pieces, stays};
+use super::weave::{finer, left, unweave, Sides, DRAWN};
 use engine_crash::contact::shape::{near, Kind};
 use engine_crash::crossing::{standing, within as close_by};
 use engine_crash::model::{Anchor, Model, Tri, SKIN};
@@ -54,9 +55,15 @@ pub fn clear(
     let mut done = Cleared::default();
     let from: Vec<DVec3> = m.points.iter().map(|&p| p.into()).collect();
     let mut x = from.clone();
-    apart(m, within, still, &mut x);
+    apart(m, within, still, &BTreeMap::new(), &mut x);
+    let most = DRAWN * (least / flaps::cell(1.0)).sqrt();
+    unweave(m, within, still, most, &from, &mut x);
     let far = x.iter().zip(&from).map(|(a, b)| a.distance(*b));
     done.moved = far.fold(0.0, f64::max);
+    // What is small already goes whole: its quarters would be crumbs.
+    let bad = left(m, within, &x).into_iter().flatten().map(|t| t.v);
+    let large = bad.filter(|&t| area(t, &x) > least / 16.0).collect();
+    finer(m, large, &mut x);
     scraps(m, within, &x, &mut done);
     loose(m, &x, least, &mut done);
     trim(m, boxes, &mut x);
@@ -115,6 +122,7 @@ fn loose(m: &mut Model, x: &[DVec3], least: f64, done: &mut Cleared) {
         .collect();
     let tris: Vec<[u32; 3]> = ids.iter().map(|&k| m.tris[k].v).collect();
     let mut stay = stays(&tris, x, least, &held);
+    straps(&tris, x, &held, &mut stay);
     // Of those, the ones that hang together with something held.
     let mut found = held;
     loop {
@@ -162,11 +170,64 @@ fn loose(m: &mut Model, x: &[DVec3], least: f64, done: &mut Cleared) {
     }
 }
 
+/// A small piece that is held firmly is no crumb, whatever its size: the beam over a windscreen is
+/// all small pieces where a coarse roof cuts through it. Firmly is by three corners that are no
+/// line, each held by something else.
+fn straps(tris: &[[u32; 3]], x: &[DVec3], held: &BTreeSet<u32>, stay: &mut [bool]) {
+    let small: Vec<Vec<usize>> = pieces(tris, x)
+        .into_iter()
+        .map(|p| p.1)
+        .filter(|p| !stay[p[0]])
+        .collect();
+    let mut firm: BTreeSet<u32> = held.clone();
+    let kept = tris.iter().zip(&*stay).filter(|s| *s.1);
+    firm.extend(kept.flat_map(|s| s.0));
+    loop {
+        let before = firm.len();
+        for p in &small {
+            if stay[p[0]] {
+                continue;
+            }
+            let by: BTreeSet<u32> = p.iter().flat_map(|&k| tris[k]).collect();
+            let by: Vec<DVec3> = by.intersection(&firm).map(|&i| x[i as usize]).collect();
+            if wide(&by) {
+                for &k in p {
+                    stay[k] = true;
+                    firm.extend(tris[k]);
+                }
+            }
+        }
+        if firm.len() == before {
+            break;
+        }
+    }
+}
+
+/// Whether places are no line: a piece held by them cannot swing about it.
+fn wide(at: &[DVec3]) -> bool {
+    let Some(&a) = at.first() else {
+        return false;
+    };
+    let far = |p: &&DVec3| p.distance_squared(a);
+    let b = *at.iter().max_by(|p, q| far(p).total_cmp(&far(q))).unwrap();
+    let long = a.distance(b);
+    let off = |p: &DVec3| (*p - a).cross(b - a).length() / long;
+    long > 0.0 && at.iter().map(off).fold(0.0, f64::max) > 0.1 * long
+}
+
 /// Pushes sheets off each other, and off what can be neither pushed nor drawn in.
-fn apart(m: &Model, within: &BTreeMap<u32, DVec3>, still: &BTreeSet<u32>, x: &mut [DVec3]) {
+///
+/// Where it is known which of its `sides` a sheet belongs on, it goes there.
+pub fn apart(
+    m: &Model,
+    within: &BTreeMap<u32, DVec3>,
+    still: &BTreeSet<u32>,
+    sides: &Sides,
+    x: &mut [DVec3],
+) {
     let mut firm = vec![false; x.len()];
     still.iter().for_each(|&i| firm[i as usize] = true);
-    let (mut tris, mut thick) = (Vec::new(), Vec::new());
+    let (mut tris, mut thick, mut part) = (Vec::new(), Vec::new(), Vec::new());
     for t in &m.tris {
         if t.v.iter().any(|i| within.contains_key(i)) {
             continue;
@@ -176,6 +237,7 @@ fn apart(m: &Model, within: &BTreeMap<u32, DVec3>, still: &BTreeSet<u32>, x: &mu
         }
         tris.push(t.v);
         thick.push(t.thick);
+        part.push(t.part);
     }
     let mut on: BTreeMap<[u32; 2], usize> = BTreeMap::new();
     for t in &tris {
@@ -202,10 +264,11 @@ fn apart(m: &Model, within: &BTreeMap<u32, DVec3>, still: &BTreeSet<u32>, x: &mu
             }
         }
         for [a, b] in bad {
-            let (a, b) = (tris[a as usize], tris[b as usize]);
             for (s, t) in [(a, b), (b, a)] {
+                let side = sides.get(&[part[s as usize], part[t as usize]]);
+                let (s, t) = (tris[s as usize], tris[t as usize]);
                 for c in 0..3 {
-                    push(&on, x, &firm, [s[c], s[(c + 1) % 3]], t);
+                    push(&on, x, &firm, [s[c], s[(c + 1) % 3]], t, side.copied());
                 }
             }
         }
@@ -288,8 +351,16 @@ fn across(kind: Kind, p: &[DVec3; 4]) -> DVec3 {
     n.normalize_or(DVec3::Y)
 }
 
-/// If side `e` goes through triangle `t`, moves both the short way until it does not.
-fn push(on: &BTreeMap<[u32; 2], usize>, x: &mut [DVec3], firm: &[bool], e: [u32; 2], t: [u32; 3]) {
+/// If side `e` goes through triangle `t`, moves both the short way until it does not, or to the
+/// `side` of it that it belongs on (1 along its normal, −1 against it).
+fn push(
+    on: &BTreeMap<[u32; 2], usize>,
+    x: &mut [DVec3],
+    firm: &[bool],
+    e: [u32; 2],
+    t: [u32; 3],
+    side: Option<f64>,
+) {
     if e.iter().any(|i| t.contains(i)) {
         return;
     }
@@ -315,8 +386,11 @@ fn push(on: &BTreeMap<[u32; 2], usize>, x: &mut [DVec3], firm: &[bool], e: [u32;
     if w.iter().any(|&w| w < 0.0) {
         return;
     }
-    // Back out the end that is less far through.
-    let k = (v.abs() < u.abs()) as usize;
+    // Back out the end that is less far through, or on the wrong side.
+    let k = match side {
+        Some(s) => (v * s < 0.0) as usize,
+        None => (v.abs() < u.abs()) as usize,
+    };
     let through = [u, v][k];
     let mut best = through.abs();
     let mut way = -n * through.signum();
