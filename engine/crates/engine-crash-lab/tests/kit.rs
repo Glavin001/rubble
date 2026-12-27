@@ -2,7 +2,7 @@
 
 use engine_crash::{
     crossing::{standing, Before},
-    model::{Anchor, SKIN},
+    model::{Anchor, Wall, SKIN},
     Model, Sim,
 };
 use engine_crash_lab::{
@@ -77,6 +77,34 @@ fn boxes_in_panels_are_members() {
         let own = m.parts.iter().position(|p| *p == format!("{name}_box"));
         let own = own.unwrap_or_else(|| panic!("no box in {name}"));
         assert!(m.members.iter().any(|l| l.part as usize == own), "{name}");
+    }
+}
+
+/// So are the frames round the doors' windows, which the Kit has as strips 2.4 to 5.2 mm thick: tubes
+/// from the belt line up and over the glass, as heavy as those strips.
+#[test]
+fn window_frames_are_members() {
+    let m = &CAR.0;
+    for (name, kg) in [
+        ("door_front_inner_l_3", 1.88),
+        ("door_front_inner_r_3", 1.88),
+        ("door_rear_inner_l_2", 3.61),
+        ("door_rear_inner_r_2", 3.51),
+    ] {
+        let own = m.parts.iter().position(|p| p == name).unwrap() as u16;
+        let sheet = |t: &&engine_crash::model::Tri| t.part == own && t.material != SKIN;
+        assert_eq!(m.tris.iter().filter(sheet).count(), 0, "{name}");
+        let [mut long, mut has] = [0.0; 2];
+        for l in m.members.iter().filter(|l| l.part == own) {
+            let [a, b] = l.at.map(DVec3::from);
+            let wall = |w: &Wall| (w.to[0] - w.from[0]).hypot(w.to[1] - w.from[1]) * w.thick;
+            let walls: f64 = m.sections[l.section as usize].walls.iter().map(wall).sum();
+            long += a.distance(b);
+            has += a.distance(b) * walls * 7890.0;
+        }
+        println!("{name}: {long:.2} m, {has:.2} kg in its walls");
+        assert!((1.5..2.2).contains(&long), "{name} is {long} m long");
+        assert!((has / kg - 1.0).abs() < 0.1, "{name} has {has} kg of {kg}");
     }
 }
 

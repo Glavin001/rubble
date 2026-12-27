@@ -391,11 +391,26 @@ fn hull(mut p: Vec<DVec2>) -> Vec<DVec2> {
 
 /// Takes a box out of a panel, as a member of its own.
 fn take_out(of: &mut Parts, k: usize, n: usize, found: &Found) {
+    let name = format!("{}_box{}", of.parts[k].name, ["", "_2", "_3", "_4"][n]);
+    let is = |p| found.has(p);
+    move_out(of, k, name, &is, &found.swept(), found.size().1);
+}
+
+/// Makes a member of the triangles of a panel whose middles it `has`, with walls of that area. If
+/// little is left of the panel, it becomes the member.
+pub fn move_out(
+    of: &mut Parts,
+    k: usize,
+    name: String,
+    has: &dyn Fn(DVec3) -> bool,
+    swept: &Swept,
+    walls: f64,
+) {
     let b = of.parts.len();
     let p = &mut of.parts[k];
     let (all, kg) = (p.mesh.area(), p.mass);
     let middle = |t: [u32; 3]| p.mesh.corners(t).into_iter().sum::<DVec3>() / 3.0;
-    let (boxed, mut rest): (Vec<_>, Vec<_>) = p.mesh.t.iter().partition(|&&t| found.has(middle(t)));
+    let (boxed, mut rest): (Vec<_>, Vec<_>) = p.mesh.t.iter().partition(|&&t| has(middle(t)));
     let mesh = |t: Vec<[u32; 3]>| {
         let x = p.mesh.x.clone();
         let mut m = Mesh { x, t };
@@ -417,7 +432,7 @@ fn take_out(of: &mut Parts, k: usize, n: usize, found: &Found) {
     // Little is left where most of it was flanges.
     let whole = rest.area() < 0.2 * all;
     let share = if whole { 1.0 } else { gone };
-    let gauge = kg * share / p.material.density() / found.size().1;
+    let gauge = kg * share / p.material.density() / walls;
     let gauge = gauge.min(p.held.max(p.gauge));
     let run = Run {
         to: 0.0,
@@ -426,12 +441,14 @@ fn take_out(of: &mut Parts, k: usize, n: usize, found: &Found) {
     };
     let seams = seams(&rest, &own);
     let mut new = Part {
-        name: format!("{}_box{}", p.name, ["", "_2", "_3", "_4"][n]),
+        name,
         role: p.role,
-        shape: Shape::Rod(Rod::new(&found.swept(), run)),
+        shape: Shape::Rod(Rod::new(swept, run)),
         material: p.material,
         gauge,
         held: p.held,
+        thin: p.thin,
+        deep: p.deep,
         mesh: own,
         mass: kg * share,
         even: p.even * share,

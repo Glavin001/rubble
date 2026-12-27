@@ -50,6 +50,11 @@ mass and by how fast each rings, which is the split that softens the sheet as a 
 is 9 to 16 % less soft at the same step, and 10 to 27 % fewer of its cells are weaker than their metal.
 It costs nothing while the car crashes.
 
+A triangle joined to nothing, a scrap of foil torn from all its neighbours, counts on less still. Softened to ring at 1.7
+over the step it is stable while it rings, but crumpled, slack and let go within one step it leaves with up to 1.7² times the
+energy it came with. One 9 g scrap of a cart made 2 kJ so. It counts on 1/1.7² of its metal, so no step gives back
+more than it took.
+
 **Bending** (`crease.rs`). The curvature of a triangle comes from the fold angles at its three
 edges. It is exact for a cylinder on a regular mesh, and a coarse mesh folds at its edges with
 the same work as a real hinge line.
@@ -482,6 +487,14 @@ nothing tells that stretch from a real one.
   every 4 cm. Where the slices close, that stretch takes the outline found there and its own share of
   the panel's mass. The rest of the panel holds on to it as one piece of metal, with no weld to let go.
   A channel open on one side stays a sheet.
+- **Window frames are tubes** (`frame.rs`). Round a door's window runs a closed section, 5 cm wide and
+  2.3 cm deep. The Kit fits one sheet to a part, so it had a flat strip there, 2.4 to 5.2 mm thick, with the
+  mass of both walls: about a hundred times softer sideways. The frames waved like ribbon and hung across the
+  opening, and a cart dented the door 26 cm at its upper edge, where real ones left 16. The Kit
+  knows how thick the metal is that it measured, and how far to either side of the strip it lies. Where a strip
+  is over 1.5 times that thick, it becomes a tube along its middle, as wide, that deep, and as heavy.
+  Four of the Kit's parts are such strips, and all four are these frames. The dent is now 18 cm. The sill takes
+  more of the push instead and dents 16 cm, from 14; the finer car had 15 there already, and real ones have 12.
 - **Overlaps are cleared without losing parts** (`clear.rs`, `weave.rs`). Panels that the Kit draws through each other must
   start apart. Cutting away what crossed took 0.46 m² of the car's 33 m² of sheet, the beam above the windscreen with it.
   Now a sheet that weaves through another is first put on its own side of it as a whole, moved by a fifth of a cell at the
@@ -838,8 +851,7 @@ once, and `tools/crash-replay/scene.js` moves it.
     slows by 8 m/s² as it rises (the plain mean of its points, not its centre of mass), and a car that balances within
     5 degrees of upright takes about as long to fall as a pendulum of its height. How hard the crash turns it we could check
     against nothing: we found no pitch measured in a real crash above 56 km/h.
-  - *Kit*: window frames are flat strips, not hollow sections; bits of fuel flap, tail lamp and lower grille stick out; riders are
-    plain boxes, drawn dark blue like clothes.
+  - *Kit*: bits of fuel flap, tail lamp and lower grille stick out; riders are plain boxes, drawn dark blue like clothes.
   - *Drawing*: dice hang in window openings; a door's lining shows through its skin where a barrier presses.
 
 ```bash

@@ -27,6 +27,9 @@ pub struct Part {
     pub gauge: f64,
     /// The sheet that a fastener holds (m).
     pub held: f64,
+    /// How thick the sheet was measured, and how far to either side of the one here it lies (m).
+    pub thin: Option<f64>,
+    pub deep: Option<f64>,
     pub mesh: Mesh,
     /// Its own mass (kg), and what rides on it: spread evenly, and at places.
     pub mass: f64,
@@ -143,6 +146,8 @@ impl Parts {
                 material: p.material,
                 gauge: gauge(p),
                 held: held(p),
+                thin: p.measured,
+                deep: p.deep,
                 mesh: mesh(p),
                 mass: p.own_mass(),
                 even: if p.role == Role::Block { 0.0 } else { p.mass },
@@ -181,18 +186,21 @@ impl Parts {
                 _ => {}
             }
         }
-        trim_laps(&mut parts, &joins);
         let loads = a.pieces.iter().filter(|p| is_load(p)).map(|p| Load {
             at: middle(&mesh(p)),
             mass: p.own_mass() + p.mass,
             on: on.remove(p.name.as_str()).unwrap_or_default(),
         });
-        Parts {
+        let mut all = Parts {
             loads: loads.collect(),
             parts,
             joins,
             axles: a.axles.clone(),
-        }
+        };
+        // While they are whole: under the door's own sheet a frame's legs go on.
+        super::frame::close(&mut all);
+        trim_laps(&mut all.parts, &all.joins);
+        all
     }
 }
 

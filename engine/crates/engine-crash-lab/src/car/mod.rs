@@ -6,6 +6,7 @@ pub mod build;
 pub mod clear;
 mod cradle;
 mod flaps;
+pub mod frame;
 pub mod gaps;
 mod hang;
 pub mod holds;

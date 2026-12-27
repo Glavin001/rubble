@@ -43,6 +43,8 @@ impl Tube {
             material: Material::Steel(self.grade),
             gauge: self.gauge,
             held: self.gauge,
+            thin: None,
+            deep: None,
             mesh: Mesh {
                 x: mesh.0,
                 t: mesh.1,

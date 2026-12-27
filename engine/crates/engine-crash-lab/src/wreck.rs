@@ -92,8 +92,8 @@ impl Wreck {
     }
     /// How deep its side is dented that looked `out`, along a line at a height (m), as laboratories
     /// measure it: at places a step apart, how much further in the outermost surface is, as seen
-    /// from the half of the car behind it. Each with how far along the car it is. Mirrors and
-    /// wheels are left out, and doors that came off.
+    /// from the half of the car behind it. Each with how far along the car it is. Mirrors, wheels
+    /// and glass, whose bits fly about, are left out, and doors that came off.
     pub fn dents(&self, s: &Sim, m: &Model, out: DVec3, high: f64) -> Vec<(f64, f64)> {
         /// How far apart the places are, and how far in what is still its side begins (m).
         const STEP: f64 = 0.05;
@@ -111,7 +111,9 @@ impl Wreck {
         let axes = |p: DVec3| DVec3::new(p.dot(along), p.y, p.dot(out));
         let whose = |t: &&Tri| {
             let name = &m.parts[t.part as usize];
-            let body = !["mirror", "wheel", "tyre"].iter().any(|n| name.contains(n));
+            let body = !["mirror", "wheel", "tyre", "glass"]
+                .iter()
+                .any(|n| name.contains(n));
             body && t.v.iter().all(|&i| has[i as usize])
         };
         let tris: Vec<(u16, [[DVec3; 3]; 2])> = (s.tris.iter().filter(whose))

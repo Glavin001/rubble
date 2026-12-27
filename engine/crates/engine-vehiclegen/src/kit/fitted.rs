@@ -515,6 +515,7 @@ pub fn from_fit(params: &str) -> Result<Assembly, String> {
                     let mut piece = Piece::sheet(if k == 0 { name.clone() } else { format!("{name}_s{}", k + 1) }, role(catalog), mat, gauge, mesh);
                     piece.swept = swept;
                     piece.measured = Some(measured);
+                    piece.deep = part["residual_detail_mm"]["ref_to_fit"][1].as_f64().map(|mm| 1e-3 * mm);
                     // (a catalog part the measured car bolts to the body, not welded: `bolted`)
                     if bolted.contains(&catalog) && piece.role == Role::Body {
                         piece.role = Role::Bolted;

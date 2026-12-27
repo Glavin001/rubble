@@ -83,6 +83,8 @@ mod tests {
             material: Material::Steel(Grade::Mild),
             gauge: 1e-3,
             held: 1e-3,
+            thin: None,
+            deep: None,
             mesh: Mesh { x, t },
             mass,
             even: 0.0,
