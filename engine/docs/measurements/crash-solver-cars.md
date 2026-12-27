@@ -197,24 +197,24 @@ apart with their own weight.
 
 | Each at | Crush | Stops after | Comes back at | Hardest slowing | Came off each | Still after | Contact made |
 |---|---|---|---|---|---|---|---|
-| 20 km/h | 0.21 m | 64 ms | 0.25 | 34 g | nothing | 6.0 s | 0.00 kJ |
-| 40 km/h | 0.45 m | 89 ms | 0.10 | 39 g | 35 and 45 kg | 4.8 s | 0.00 kJ |
-| 60 km/h | 0.86 m | 89 ms | 0.15 | 35 g | 45 and 45 kg | 4.6 s | 0.02 kJ |
-| 80 km/h | 1.02 m | 79 ms | 0.12 | 58 g | 64 and 46 kg | 3.1 s | 0.13 kJ |
-| 100 km/h | 1.24 m | 83 ms | 0.08 | 74 g | 94 and 94 kg | 3.4 s | 0.01 kJ |
-| 130 km/h | 1.64 m | 96 ms | 0.08 | 90 g | 94 and 85 kg | 6.0 s | 0.48 kJ |
-| 160 km/h | 2.01 m | 77 ms | 0.07 | 121 g | 410 and 441 kg | 5.8 s | 0.11 kJ |
-| 200 km/h | 2.15 m | 65 ms | 0.08 | 304 g | 501 and 532 kg | 4.9 s | 0.07 kJ |
+| 20 km/h | 0.21 m | 63 ms | 0.26 | 33 g | nothing | 5.8 s | 0.00 kJ |
+| 40 km/h | 0.46 m | 74 ms | 0.09 | 37 g | 35 and 35 kg | 3.6 s | 0.00 kJ |
+| 60 km/h | 0.88 m | 90 ms | 0.14 | 43 g | 45 and 45 kg | 4.5 s | 0.00 kJ |
+| 80 km/h | 1.04 m | 78 ms | 0.12 | 61 g | 45 and 46 kg | 2.7 s | 0.01 kJ |
+| 100 km/h | 1.27 m | 80 ms | 0.09 | 70 g | 85 and 95 kg | 2.8 s | 0.02 kJ |
+| 130 km/h | 1.66 m | 94 ms | 0.08 | 99 g | 86 and 85 kg | 4.5 s | 0.16 kJ |
+| 160 km/h | 2.04 m | 93 ms | 0.07 | 118 g | 427 and 421 kg | 4.0 s | 0.05 kJ |
+| 200 km/h | 2.17 m | 64 ms | 0.07 | 245 g | 557 and 535 kg | 6.6 s | 1.11 kJ |
 
 Every pair came to rest and came apart, and nothing was through anything at any look. The energy is accounted for within
-0.11 % at the worst moment.
+0.08 % at the worst moment.
 
 The faster they go the more they crush, but hardly more from 160 to 200 km/h: there is little left to crush in front of the
 seat that it is measured at. That is when the hardest slowing jumps. From 160 km/h on the engines come off.
 
 "Contact made" is all that contact added from the first touch until the wrecks were apart. In the first 0.6 s it is at most
-0.04 kJ. The rest comes slowly while the wrecks lie: at 130 km/h about 100 W, most of it where one floor beam is folded onto
-itself. That is under 0.03 % of the crash and cannot be seen, but it should be nothing, and its cause is not found yet.
+0.09 kJ. The rest comes slowly while the wrecks lie: at 200 km/h about 160 W, as steady at the end as at the start, and at
+130 km/h about 25 W. That is 0.02 % of the crash and cannot be seen, but it should be nothing, and its cause is not found yet.
 
 **Four cars at 80 km/h**, two against two and half a car's width out of line: they lay still after 7.0 s,
 lost 82, 88, 55 and 55 kg, and came apart. Nothing crossed, and the energy is accounted for within 0.12 %.
@@ -228,20 +228,20 @@ their springs from the start, because they carry the cars.)
 
 | | Came with | Bent metal | Rubbing | Struck flat | Rang away | Still moving or sprung |
 |---|---|---|---|---|---|---|
-| Wall, 40 km/h | 106 kJ | 74 % | 14 % | 5 % | 4 % | 5 % |
+| Wall, 40 km/h | 106 kJ | 74 % | 14 % | 5 % | 4 % | 4 % |
 | Wall, 56 km/h | 207 kJ | 71 % | 15 % | 8 % | 3 % | 3 % |
-| Wall, 190 km/h | 2383 kJ | 51 % | 21 % | 21 % | 4 % | 3 % |
-| Crushable block, 64 km/h | 268 kJ | 66 % | 18 % | 2 % | 3 % | 12 % |
+| Wall, 190 km/h | 2383 kJ | 50 % | 21 % | 22 % | 4 % | 3 % |
+| Crushable block, 64 km/h | 268 kJ | 65 % | 18 % | 1 % | 3 % | 12 % |
 | Pole, 32 km/h | 62 kJ | 73 % | 15 % | 1 % | 2 % | 9 % |
-| Cart into the side, 62 km/h | 211 kJ | 32 % | 19 % | 0 % | 1 % | 49 % |
-| Head-on, 20 km/h each | 52 kJ | 63 % | 13 % | 5 % | 15 % | 9 % |
-| Head-on, 40 km/h each | 209 kJ | 72 % | 17 % | 4 % | 6 % | 3 % |
-| Head-on, 60 km/h each | 471 kJ | 69 % | 20 % | 6 % | 4 % | 2 % |
-| Head-on, 80 km/h each | 838 kJ | 64 % | 22 % | 10 % | 4 % | 1 % |
-| Head-on, 100 km/h each | 1309 kJ | 61 % | 22 % | 12 % | 5 % | 1 % |
-| Head-on, 130 km/h each | 2212 kJ | 56 % | 22 % | 16 % | 5 % | 1 % |
-| Head-on, 160 km/h each | 3351 kJ | 54 % | 22 % | 18 % | 5 % | 1 % |
-| Head-on, 200 km/h each | 5236 kJ | 50 % | 23 % | 21 % | 5 % | 1 % |
+| Cart into the side, 62 km/h | 211 kJ | 32 % | 19 % | 0 % | 1 % | 48 % |
+| Head-on, 20 km/h each | 52 kJ | 64 % | 12 % | 5 % | 15 % | 10 % |
+| Head-on, 40 km/h each | 209 kJ | 72 % | 16 % | 4 % | 6 % | 3 % |
+| Head-on, 60 km/h each | 471 kJ | 68 % | 21 % | 6 % | 4 % | 2 % |
+| Head-on, 80 km/h each | 838 kJ | 65 % | 21 % | 9 % | 4 % | 1 % |
+| Head-on, 100 km/h each | 1309 kJ | 60 % | 22 % | 13 % | 4 % | 1 % |
+| Head-on, 130 km/h each | 2212 kJ | 55 % | 23 % | 16 % | 5 % | 1 % |
+| Head-on, 160 km/h each | 3351 kJ | 52 % | 23 % | 19 % | 5 % | 1 % |
+| Head-on, 200 km/h each | 5236 kJ | 50 % | 22 % | 22 % | 5 % | 1 % |
 
 **Metal struck flat** is what two surfaces cannot spring back from when they meet hard. In a real car
 it is an engine bay's housings being squashed. Here an engine is rigid, so that energy is taken
@@ -341,7 +341,7 @@ Two such cars head-on at 100 km/h each, three times, a few millimetres to the si
 | Edges of one car through the other, at worst | 134 | 54 | 0 | 0 | 0 | 0 |
 | How far apart their middles get (m) | 2.8 to 3.0 | 2.9 to 3.2 | 3.4 to 4.0 | 10 to 15 | 9 to 12 | they part |
 | Goes into bent metal | 50 % | 51 % | 52 % | 52 % | 57 % | 60 % |
-| Energy made, at worst (kJ, of 1,308) | 0.2 | 0.05 | 0.03 | 0 | 0.1 | 0.7 |
+| Energy made, at worst (kJ, of 1,308) | 0.2 | 0.05 | 0.03 | 0 | 0.1 | 1.1 |
 | Core-seconds for a second of the blow | 9 | 11 | 21 | 24 | 98 | 169 |
 
 (`vehicle_c2c_overlap kit_midsize 100 0.6` with `REVERSE=2`, and `crash_ref S08`. Cars that get no further than some 4 m are still hooked. For ours the
