@@ -275,6 +275,56 @@ in its way rubs on other things instead, and the sum is only 1 kJ less.
 | Glass is all equally strong, and a cracked windscreen cannot be pierced | Not modelled |
 | Hinges in rails up to 1.7 times too strong once formed | [Model error](../crash-solver.md#the-parts) |
 
+## Against the node-beam solver
+
+The older solver (points joined by beams, 2,000 steps a second) on the same car and in the same tests, measured 2026-12-27.
+It was loaded to the same 1,696 kg, with the riders fixed to the floor. Eight crashes each, its CPU reference, edge contact
+(discrete contact gives the same at the wall and the pole). Shares of what the real cars did:
+
+| | Node-beam | New |
+|---|---|---|
+| **Wall, 40 km/h**: crush | 1.00 | 0.99 |
+| Stops after | 0.91 | 1.11 |
+| Comes back at | 2.88 | 0.85 |
+| Hardest slowing | 0.91 | 1.10 |
+| **Wall, 56 km/h**: crush | 0.98 | 1.06 |
+| Stops after | 0.97 | 1.17 |
+| Comes back at | 2.06 | 0.90 |
+| Hardest slowing | 0.99 | 0.77 |
+| Hardest push | 0.90 | 1.30 |
+| **Cart into the side, 62 km/h**: car gains by 50 ms | 0.59 | 0.99 |
+| Car gains by 100 ms | 1.04 | 1.05 |
+| Hardest push on the car | 0.35 | 1.31 |
+| Dent, mid door | 1.12 | 1.07 |
+| **Pole, 32 km/h**: crush | 0.90 | 0.88 |
+| Stops after | 0.88 | 0.97 |
+| Comes back at | 1.76 | 0.58 |
+| Hardest slowing | 0.90 | 1.85 |
+| Hardest push | 1.28 | 1.03 |
+| **Off, on average / in the middle / within 10 %** | 33 % / 10 % / 7 of 18 | 17 % / 11 % / 7 of 18 |
+
+- **Typical numbers are equally good.** At a wall the older one is the closer of the two, but for how it springs back. What the
+  new one is better at is being far off less often.
+- **Springing back is the older one's worst error**: two to three times too fast from a wall. After 56 km/h it stays 0.31 m
+  shorter, where real cars stayed 0.55 and 0.58 m shorter.
+- **Its cart in the side makes energy**, 0.3 to 8 % of what the cart brought with edge contact, and up to 26 % with continuous
+  contact. With discrete contact it makes none.
+
+| Head-on, 100 km/h each | Node-beam, default | Edge contact | Velocity contact | New |
+|---|---|---|---|---|
+| Edges of one car through the other, at worst | 114 | 56 | 0 | 0 |
+| Come apart afterwards | no | yes | yes | yes |
+| Core-seconds for a second of the blow | | 16 | 22 | 169 |
+
+(`vehicle_c2c_overlap kit_midsize 100 0.6`, `REVERSE=2`, one run each of empty cars; the times are of loaded ones over 1.1 s, ours
+over 0.6 s.) A single car at a wall takes the older one 1.3 core-seconds a second and ours 45. Of the energy, 50 % goes into bent
+metal there and 60 % here.
+
+What is not in numbers: in the older one nothing had come off a car after a wall crash, and its panels keep smooth where ours crease,
+tear and hang. It drives, sleeps, has terrain, runs on the GPU and takes other vehicles, and ours does none of that yet.
+
+`python3 tools/crash-study/nodebeam.py CAR OUT new=SUITE` makes the first table.
+
 ## Speed
 
 `cargo run --release -p engine-crash-lab --example live` measures how far any computer is from real time. On the four cores

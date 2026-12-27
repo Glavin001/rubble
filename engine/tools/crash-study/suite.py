@@ -232,4 +232,5 @@ def main():
         page(out, Path(rest[1]), **how)
 
 
-main()
+if __name__ == "__main__":
+    main()
