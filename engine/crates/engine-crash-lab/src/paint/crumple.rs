@@ -49,6 +49,12 @@ const GROW: (f64, usize) = (2.5, 4);
 /// A cell whose sides have all kept their length but for this share, and which has turned from its neighbours
 /// by less than this (cosine), has no folds, nor one that meets no other cell.
 const CALM: (f64, f64) = (0.012, 0.9976);
+/// How far (rad) metal has to be bent for good along a line for the paint to crack there, and to come off all along it.
+/// A crease is as tight as those of a crushed box (`rolled`), which stretches its face by a tenth: more than baked
+/// paint takes. A shallow one is not yet. Assumed, from pictures of wrecks.
+const CRACKS: [f64; 2] = [0.6, 1.0];
+/// What is softer than this (Pa) is a plastic, whose paint is mixed to give as far as it does.
+const GIVES: f64 = 20e9;
 /// It is laid again on a cell once that has changed by such a share of this since it was last.
 const AGAIN: f64 = 0.3;
 
@@ -72,6 +78,8 @@ pub struct Folds {
     pub points: usize,
     /// How far each point is from its place on the flat cell, at every moment (m).
     pub shift: Vec<Vec<DVec3>>,
+    /// How much of the paint at each has come off, at every moment: 255 is all.
+    pub worn: Vec<Vec<u8>>,
 }
 
 /// Where the point `i`, `j` of a cell's grid is among its points.
@@ -92,6 +100,10 @@ struct Bend {
     /// How far it can turn and still come back.
     springs: f64,
     rest: f64,
+    /// As it was built.
+    built: f64,
+    /// How much of the sheet at the edge is in the bend for each radian of it.
+    rolled: f64,
 }
 
 struct Edge {
@@ -147,6 +159,8 @@ struct Sheet {
     /// Points that are one until a moment (s).
     welds: Vec<(Vec<u32>, f64)>,
     x: Vec<DVec3>,
+    /// How much of the paint at each point has come off.
+    bare: Vec<f64>,
 }
 
 /// What two triangles' points are to be taken by to give their turn: the far corners `a` and `b`, the edge `u`, `v`.
@@ -196,6 +210,7 @@ impl Sheet {
             beside: Vec::new(),
             laid: Default::default(),
             x: Vec::new(),
+            bare: Vec::new(),
         };
         let mut one = BTreeMap::<[u32; 5], Vec<(u32, [u32; 5])>>::new();
         let mut sides = BTreeMap::<[u32; 2], Vec<(u32, u32)>>::new();
@@ -273,16 +288,19 @@ impl Sheet {
             };
             let by = turn(at);
             let way: DVec3 = (0..4).map(|k| at[k] * by[k]).sum();
-            let stiff = 0.5 * (plate(&c) + plate(&d));
+            let (stiff, built) = (0.5 * (plate(&c) + plate(&d)), way.dot(up(at)));
             s.edges.last_mut().unwrap().stiff = press(&c) * both / (p.distance_squared(q));
             s.bends.push(Bend {
                 v: wings,
                 by,
                 stiff: stiff * long / wide,
                 springs: limit(&c).min(limit(&d)),
-                rest: way.dot(up(at)),
+                rest: built,
+                built,
+                rolled: 0.5 * (rolled(&c) + rolled(&d)) * long / both,
             });
         }
+        s.bare = vec![0.0; s.x.len()];
         let edges = s.edges.iter().zip(0..);
         let bends = s.bends.iter().zip(0..);
         s.round = [
@@ -485,6 +503,14 @@ impl Sheet {
                 same.iter().for_each(|&i| x[i as usize] = mid);
             }
         }
+        for b in near.iter().map(|&k| &self.bends[k]) {
+            let far = (b.rest - b.built).abs();
+            let off = ((far - CRACKS[0]) / (CRACKS[1] - CRACKS[0])).clamp(0.0, 1.0);
+            for &i in &b.v[2..] {
+                let bare = &mut self.bare[i as usize];
+                *bare = bare.max(off * (far * b.rolled).min(1.0));
+            }
+        }
         for &i in &mine {
             self.x[i] = now.0[i] + (self.x[i] - now.0[i]).clamp_length_max(FAR);
         }
@@ -503,10 +529,20 @@ impl Sheet {
         }
     }
 
+    /// How much of the paint at each point has come off.
+    fn worn(&self, all: &[Cell]) -> Vec<u8> {
+        let of = |(i, bare): (usize, &f64)| {
+            let hard = all[self.cells[self.home[i].0 as usize] as usize].metal.e > GIVES;
+            (255.0 * bare * f64::from(hard)).round() as u8
+        };
+        self.bare.iter().enumerate().map(of).collect()
+    }
+
     fn run(mut self, all: &[Cell], x: &[Vec<DVec3>], t: &[f64]) -> Folds {
         self.rough(all, &x[0]);
         let mut was = self.flat(all, &x[0]);
         let mut shift = vec![vec![DVec3::ZERO; self.x.len()]];
+        let mut worn = vec![vec![0; self.x.len()]];
         self.laid = self.shape(all, &x[0], &was);
         for f in 1..x.len() {
             let mut most = 0.0f64;
@@ -533,6 +569,7 @@ impl Sheet {
                 was = now;
             }
             shift.push(self.x.iter().zip(&was.0).map(|(x, p)| *x - *p).collect());
+            worn.push(self.worn(all));
         }
         let points = self.x.len();
         Folds {
@@ -540,6 +577,7 @@ impl Sheet {
             ids: self.ids,
             points,
             shift,
+            worn,
         }
     }
 }
@@ -559,6 +597,12 @@ fn press(c: &Cell) -> f64 {
 fn bed(c: &Cell) -> f64 {
     let yields = c.metal.flow.at(0.0).0 as f64 * c.thick * c.thick / 4.0;
     24.0 * yields / (fold::half(HELD, c.thick).powi(3) * PACKED)
+}
+
+/// How tight metal bends in a crease (m): over the radius it rolls round in the folds of a crushed box
+/// (Wierzbicki and Abramowicz 1983), whose half-length is `fold::half`.
+fn rolled(c: &Cell) -> f64 {
+    0.72 * (HELD * c.thick * c.thick).cbrt()
 }
 
 /// How stiff a plate is against bending (N m).
@@ -698,6 +742,7 @@ fn join(parts: impl Iterator<Item = Folds>, moments: usize) -> Folds {
     let each = grid().count();
     let mut out = Folds {
         shift: vec![Vec::new(); moments],
+        worn: vec![Vec::new(); moments],
         ..Default::default()
     };
     for p in parts {
@@ -719,6 +764,8 @@ fn join(parts: impl Iterator<Item = Folds>, moments: usize) -> Folds {
                     name[i as usize] = out.points as u32;
                     out.points += 1;
                     let of = out.shift.iter_mut().zip(&p.shift);
+                    of.for_each(|(to, from)| to.push(from[i as usize]));
+                    let of = out.worn.iter_mut().zip(&p.worn);
                     of.for_each(|(to, from)| to.push(from[i as usize]));
                 }
                 out.ids.push(name[i as usize]);
@@ -836,6 +883,22 @@ mod tests {
             // Longer than that by half, for they keep the length that they had at first.
             assert!((0.5..2.0).contains(&high) && (0.5..2.0).contains(&(half / h)));
         }
+    }
+
+    /// The paint of steel comes off along its creases and nowhere else, for good; that of a bumper stays on.
+    #[test]
+    fn paint_cracks_along_creases() {
+        let by = [0.0, -0.05, -0.12, -0.12, -0.1];
+        let f = drawn(&steel(), 0.9e-3, &by).0;
+        let off = |m: &[u8]| m.iter().filter(|&&w| w > 38).count() as f64 / m.len() as f64;
+        let all: Vec<f64> = f.worn.iter().map(|m| off(m)).collect();
+        println!("off at {all:.3?} of the points");
+        assert!(all[0] == 0.0 && all[1] < 0.02 && (0.02..0.6).contains(&all[4]));
+        for m in f.worn.windows(2) {
+            assert!(m[0].iter().zip(&m[1]).all(|(a, b)| a <= b));
+        }
+        let f = drawn(&Material::plastic(), 2.15e-3, &by).0;
+        assert!(f.worn.iter().flatten().all(|&w| w == 0));
     }
 
     /// One that is only pulled, or moved, has none.

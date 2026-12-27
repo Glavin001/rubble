@@ -7,22 +7,24 @@
 const SHORT = [.005, .015];
 
 export class Folds {
-  /// `ids` and `shift`: unpacked bytes of the recording's `folds`.
-  constructor(f, ids, shift, moments) {
+  /// `ids`, `shift` and `worn`: unpacked bytes of the recording's `folds`; the last is how much paint has come off, if it tells.
+  constructor(f, ids, shift, moments, worn) {
     this.fine = f.fine; this.each = (f.fine + 1) * (f.fine + 2) / 2; this.cells = Uint32Array.from(f.cells); this.points = f.points; this.unit = f.unit;
     this.ids = new Uint32Array(ids.buffer.slice(ids.byteOffset, ids.byteOffset + ids.byteLength));
     const n = 3 * f.points, S = this.S = new Int16Array(n * moments);
     for (let m = 0; m < moments; m++) for (let i = 0; i < n; i++) S[m * n + i] = (m ? S[(m - 1) * n + i] : 0) + shift[2 * m * n + i] + 256 * shift[2 * m * n + n + i];
+    const W = this.W = worn; if (W) for (let i = f.points; i < W.length; i++) W[i] += W[i - f.points];
     // The small triangles of a cell, and where on it each of its points is.
     const N = f.fine, at = (i, j) => i * (2 * N + 3 - i) / 2 + j, small = []; this.on = new Float32Array(2 * this.each);
     for (let i = 0; i <= N; i++) for (let j = 0; j <= N - i; j++) {
       this.on.set([i / N, j / N], 2 * at(i, j));
       if (i + j < N) small.push(at(i, j), at(i + 1, j), at(i, j + 1)); if (i + j + 2 <= N) small.push(at(i + 1, j + 1), at(i, j + 1), at(i + 1, j));
     }
-    this.small = Uint16Array.from(small); this.now = new Float32Array(n); this.x = new Float32Array(n); this.way = new Float32Array(n); this.was = null;
+    this.small = Uint16Array.from(small); this.now = new Float32Array(n); this.x = new Float32Array(n); this.way = new Float32Array(n); this.was = null; this.worn = new Float32Array(f.points);
   }
   /// How far from flat it is a share `u` of the way from the moment `f` to the next.
-  at(f, u) { const n = 3 * this.points, { S, now, unit } = this, a = f * n, b = a + n; for (let i = 0; i < n; i++) now[i] = (S[a + i] + (S[b + i] - S[a + i]) * u) * unit }
+  at(f, u) { const n = 3 * this.points, { S, now, unit } = this, a = f * n, b = a + n; for (let i = 0; i < n; i++) now[i] = (S[a + i] + (S[b + i] - S[a + i]) * u) * unit;
+    const { W, points, worn } = this; if (W) for (let i = 0, a = f * points; i < points; i++) worn[i] = W[a + i] + (W[a + points + i] - W[a + i]) * u }
   /// Which way each point of it looks, evened out over the small triangles there, the corners of the metal's triangles being `v`; `flat` without its folds.
   ways(v, flat, out) {
     const { cells, ids, each, on, small, now, x } = this; out.fill(0);
@@ -48,7 +50,7 @@ export class Folds {
     }
     for (let i = 0; i < sum.length; i++) sum[i] /= n[i]; return sum;
   }
-  /// For the graphics card, from `at` in `to`, for each point of each cell: how far it is from flat and how much of that shows; how it has turned since it was built, its cell
+  /// For the graphics card, from `at` in `to`, for each point of each cell: how far it is from flat, and how much of that shows with twice how much paint has come off, of 127; how it has turned since it was built, its cell
   /// having turned by the quaternion at four times its number in `q`; and how it is turned from the metal evened out, whose three turns
   /// for that cell begin at `even(cell, k)` of `evened`.
   tell(v, built, q, evened, even, to, at) {
@@ -57,7 +59,7 @@ export class Folds {
     for (let c = 0; c < cells.length; c++) {
       const g = 4 * cells[c], s = even(cells[c], c), [a, b, d, w] = [q[g], q[g + 1], q[g + 2], q[g + 3]];
       for (let p = 0; p < each; p++, at += 12) {
-        const i = 3 * ids[c * each + p]; to[at] = now[i]; to[at + 1] = now[i + 1]; to[at + 2] = now[i + 2]; to[at + 3] = much[i / 3];
+        const i = 3 * ids[c * each + p]; to[at] = now[i]; to[at + 1] = now[i + 1]; to[at + 2] = now[i + 2]; to[at + 3] = much[i / 3] + 2 * Math.round(this.worn[i / 3] / 255 * 127);
         turn(a, b, d, w, was, way, i, own); const [e, f, h, r] = own;
         to[at + 4] = r * a + e * w + f * d - h * b; to[at + 5] = r * b - e * d + f * w + h * a; to[at + 6] = r * d + e * b - f * a + h * w; to[at + 7] = r * w - e * a - f * b - h * d;
         let x = 0, y = 0, z = 0, u = 0;

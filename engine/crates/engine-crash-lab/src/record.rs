@@ -337,6 +337,14 @@ pub fn fold(rec: &mut Value, car: &Model, on: &dyn Fn(&Tri) -> bool) -> String {
         .flatten()
         .map(|d| d.length())
         .fold(0.0, f64::max);
+    // As much more as has come off since the moment before.
+    let mut had = vec![0u8; f.points];
+    let worn = f.worn.iter().flat_map(|m| {
+        let more: Vec<u8> = m.iter().zip(&had).map(|(w, h)| w - h).collect();
+        had.copy_from_slice(m);
+        more
+    });
+    let worn: Vec<u8> = worn.collect();
     let ids: Vec<u8> = f.ids.iter().flat_map(|i| i.to_le_bytes()).collect();
     let said = format!(
         "{} of {} cells have folds, up to {:.0} mm from flat",
@@ -344,7 +352,7 @@ pub fn fold(rec: &mut Value, car: &Model, on: &dyn Fn(&Tri) -> bool) -> String {
         on.len(),
         1e3 * far
     );
-    rec["folds"] = json!({"fine": crumple::FINE, "cells": f.cells, "points": f.points, "ids": packed(&ids), "unit": FINEST, "shift": packed(&shift)});
+    rec["folds"] = json!({"fine": crumple::FINE, "cells": f.cells, "points": f.points, "ids": packed(&ids), "unit": FINEST, "shift": packed(&shift), "worn": packed(&worn)});
     said
 }
 

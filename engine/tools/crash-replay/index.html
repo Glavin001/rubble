@@ -71,7 +71,7 @@ const BODY=[[.46,.02,.012],[.02,.11,.36],[.62,.62,.60],[.70,.36,.02]];
 // Where the points are: how far each has gone since the moment before, its low bytes and then its high ones.
 function places(b,n,frames){const P=new Uint16Array(n*frames),k=n*2;for(let f=0;f<frames;f++)for(let i=0;i<n;i++)P[f*n+i]=(f?P[(f-1)*n+i]:0)+b[f*k+i]+256*b[f*k+n+i];return P}
 async function use(r){
- const[pos,strain]=await Promise.all([unpack(r.pos),unpack(r.strain)]);R=r;R.P=places(pos,3*r.points,r.t.length);R.S=strain;R.glass=new Glass(r);R.folded=r.folds?new Folds(r.folds,await unpack(r.folds.ids),await unpack(r.folds.shift),r.t.length):null;const n=r.tris.length,c=new Float32Array(n*3);
+ const[pos,strain]=await Promise.all([unpack(r.pos),unpack(r.strain)]);R=r;R.P=places(pos,3*r.points,r.t.length);R.S=strain;R.glass=new Glass(r);R.folded=r.folds?new Folds(r.folds,await unpack(r.folds.ids),await unpack(r.folds.shift),r.t.length,r.folds.worn?await unpack(r.folds.worn):null):null;const n=r.tris.length,c=new Float32Array(n*3);
  for(let i=0;i<n;i++){const p=r.part[i/3|0],k=r.parts[p]==='rider'?CLOTH:PAINT[(r.paint?r.paint[p]:p)%PAINT.length];c.set(k,i*3)}
  scene.use(r,c);$('bare').disabled=!scene.dressed;
  $('title').textContent=r.title;$('note').textContent=r.note||'';

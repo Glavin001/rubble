@@ -80,6 +80,8 @@ ivec2 cell(int k) { return ivec2(k & 1023, k >> 10); }
 vec3 here;
 // Whether what this corner hangs from has been pulled apart, and where the corner was and is.
 out float lost; out vec3 was, now;
+// How much of the paint has come off there.
+out float worn;
 // A triangle's strain, and 2 more once it has cracked or 4 once it has fallen to dice: of those nothing is drawn.
 bool gone(float strain) { return strain > 3.; }
 vec3 carry(out vec3 n, out float strain) {
@@ -88,7 +90,7 @@ vec3 carry(out vec3 n, out float strain) {
   own = normalize(own); n = vec3(0.);
   int t = int(tri) * 3; here = vec3(0.); lost = 0.;
   for (int k = 0; k < 3; k++) { a[k] = texelFetch(built, cell(t + k), 0).xyz; here += a[k] * w[k]; }
-  t += first * 3; was = here + off * unit * 32767.;
+  t += first * 3; was = here + off * unit * 32767.; worn = 0.;
   // Pulled apart, each corner stays whole with the side that it is closer to: one hanger alone and two that are still together, or three alone.
   float apart = texelFetch(place, cell(t), 0).w;
   if (apart < 0.) {
@@ -107,10 +109,26 @@ vec3 carry(out vec3 n, out float strain) {
     vec2 g = clamp(hangs ? skinon.xy : on, 0., 1.) * float(fine); ivec2 i = ivec2(min(floor(g), vec2(fine))); vec2 f = g - vec2(i); bool up = f.x + f.y > 1. && i.x + i.y + 2 <= fine;
     ivec2 at[3] = ivec2[3](up ? i + 1 : i, up ? i + ivec2(0, 1) : i + ivec2(1, 0), up ? i + ivec2(1, 0) : i + ivec2(0, 1));
     vec3 s = up ? vec3(f.x + f.y - 1., 1. - f.x, 1. - f.y) : vec3(1. - f.x - f.y, f), up_ = n, go = vec3(0.); n = vec3(0.); float much = 0.;
-    for (int k = 0; k < 3; k++) { ivec2 a = at[k]; if (a.x + a.y > fine) a = i; int e = own_ + 3 * (a.x * (2 * fine + 3 - a.x) / 2 + a.y); vec4 x = texelFetch(crease, cell(e), 0); go += s[k] * x.xyz; much += s[k] * x.w; n += s[k] * (hangs ? spin(texelFetch(crease, cell(e + 2), 0), up_) : spin(texelFetch(crease, cell(e + 1), 0), own)); }
-    if (hangs) much *= skinon.z; p += much * go; n = mix(up_, n, much);
+    for (int k = 0; k < 3; k++) { ivec2 a = at[k]; if (a.x + a.y > fine) a = i; int e = own_ + 3 * (a.x * (2 * fine + 3 - a.x) / 2 + a.y); vec4 x = texelFetch(crease, cell(e), 0); float off_ = floor(x.w * .5); worn += s[k] * off_ / 127.; go += s[k] * x.xyz; much += s[k] * (x.w - 2. * off_); n += s[k] * (hangs ? spin(texelFetch(crease, cell(e + 2), 0), up_) : spin(texelFetch(crease, cell(e + 1), 0), own)); }
+    if (hangs) much *= skinon.z; worn *= much; p += much * go; n = mix(up_, n, much);
   }
   now = p; return p;
+}`;
+// Paint that has cracked off a crease, in flakes of a few millimetres: `worn` of it has. Where all has, 1 is bare metal and a half its primer round that.
+const FLAKES = `
+in float worn;
+float speck(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float rough3(vec3 p) {
+  vec3 c = floor(p), f = fract(p); f = f * f * (3. - 2. * f); float a[4];
+  for (int k = 0; k < 4; k++) { vec3 o = c + vec3(0., k & 1, k >> 1); a[k] = mix(speck(o), speck(o + vec3(1., 0., 0.)), f.x); }
+  return mix(mix(a[0], a[1], f.y), mix(a[2], a[3], f.y), f.z);
+}
+float flaked(vec3 p) {
+  if (worn < .02) return 0.; float wide = length(fwidth(p)), n = 0., all = 0.;
+  for (int k = 0; k < 3; k++) { float f = k == 0 ? 150. : k == 1 ? 390. : 1000., a = k == 0 ? .5 : k == 1 ? .32 : .18; n += a * mix(rough3(p * f), .5, smoothstep(.35, 1.2, wide * f)); }
+  // As much of it as has come off, but closer to the crease than halfway to the next point.
+  float off = 2. * worn - .2 - smoothstep(.2, .8, n), soft = .03 + .5 * fwidth(off);
+  return .5 * smoothstep(-soft, soft, off) + .5 * smoothstep(-soft, soft, off - .1);
 }`;
 // Of what hangs over a gap only the triangles that would bridge it are left out: those more than twice as long some way as they were.
 // `lost` is nought all over a triangle of which nothing is torn; beside one thinner than a pixel it may be anything, also less than nought.
@@ -147,7 +165,7 @@ export class Scene {
       // it is (4), what is on it closer still (2), what is in it further (1), and a door's lining, from behind, much further (3).
       float deep=under[look]+(dot(nn,eye-w)<0.?(layer==3?.15:.01):(layer==4?-.02:0.))+(layer==1?(fine>0?.03:.01):layer==2?-.032:0.);if(deep!=0.){vec4 q=m*vec4(w+normalize(w-eye)*deep,1.);gl_Position.z=q.z/q.w*gl_Position.w;}if(gone(strain))gl_Position=vec4(2.,2.,2.,1.);}`;
     // Its back is seen where it faces away as a whole: a small triangle in a crease may have turned over alone.
-    this.paint = this.program(vert, LIGHT + CRACKS + BRIDGE + `
+    this.paint = this.program(vert, LIGHT + CRACKS + BRIDGE + FLAKES + `
       in vec3 w,nn;flat in int look;in vec4 col;in float strain;in vec2 pane;uniform vec4 colors[16],ways[16];uniform vec3 body;uniform float dents,clear;out vec4 o;
       void main(){vec3 n=normalize(nn),g=cross(dFdx(w),dFdy(w));if(bridge())discard;vec3 v=normalize(eye-w);if(dot(g,v)<0.)g=-g;bool back=dot(n,g)<0.&&dot(n,v)<0.;if(back)n=-n;
       vec4 c=colors[look]*col,k=ways[look];bool painted=k.w>1.5;if(painted)c.rgb=back?body*.35:body;
@@ -155,7 +173,9 @@ export class Scene {
         vec3 h=normalize(v+sun);o=vec4(film((r*f+c.rgb*c.a*ambient(n)+pow(max(dot(n,h),0.),900.)*6.)/a),a);
         float k=smoothstep(1.2,1.8,strain);if(k>0.){k*=cracks(pane);o=mix(o,vec4(film(vec3(.75,.80,.79)*(.35+ambient(n))),1.),k*.85);}return;}
       vec3 base=mix(c.rgb,heat(clamp(strain,0.,1.)),painted?dents:dents*.0);
-      o=vec4(film(surface(w,n,base,k.x*(1.-dents*float(painted)),k.y,painted?.9:k.z)),1.);}`);
+      vec3 made=vec3(k.x*(1.-dents*float(painted)),k.y,painted?.9:k.z);float off=back||dents>.5?0.:flaked(was);
+      if(off>0.){float bare=max(0.,2.*off-1.),half_=min(1.,2.*off);base=mix(mix(base,vec3(.20,.205,.20),half_),vec3(.50,.50,.49),bare);made=mix(mix(made,vec3(0.,.8,0.),half_),vec3(.95,.42,0.),bare);}
+      o=vec4(film(surface(w,n,base,made.x,made.y,made.z)),1.);}`);
     this.dark = this.program(CARRY + `void main(){vec3 n;float s;gl_Position=m*vec4(carry(n,s),1.);if(gone(s))gl_Position=vec4(2.,2.,2.,1.);}`, BRIDGE + 'uniform vec3 id;out vec4 o;void main(){if(bridge())discard;o=vec4(id,1.);}');
     this.dim = this.program(`in vec3 p;uniform mat4 m;void main(){gl_Position=m*vec4(p,1.);}`, 'void main(){}');
     this.dice = this.program(`in vec4 p;uniform mat4 m;uniform float tall;flat out float seed;out vec3 w;out float thin;

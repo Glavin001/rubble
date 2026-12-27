@@ -837,6 +837,12 @@ once, and `tools/crash-replay/scene.js` moves it.
   78 % of the bend of steel stays when it is let go but 18 % of that of a bumper's plastic. It takes 15 s for a car and stands off by 30 mm at most.
   The metal, its contact and its recording stay as they were; without folds in the recording the page draws what it did.
   Where metal only bent (less than half a percent shorter) nothing is added: there the solver's flat triangles would show.
+- **Paint comes off creases of steel, and stays on plastic** (the same example and files). A crease of a crushed box rolls round 0.72 (C t²)^⅓
+  (Wierzbicki and Abramowicz 1983), 4 to 5 mm for a panel. That stretches its face by about a tenth, more than baked paint takes, over
+  that radius times the angle: 4 to 9 mm. So that share of the paint goes along a line that is bent for good by over a radian, none under 0.6 (both
+  assumed, from pictures of wrecks; I found no published test of a car's paint in such a bend). It goes in flakes of a few millimetres, primer at
+  their rims and bare metal inside. Bumper covers keep theirs: their paint is
+  [mixed with a flex additive](https://msp.images.akzonobel.com/prd/dh/nusbav/documents/27/f2/26/bc/tds_sikkens_lv_eoa_english.pdf) and they bow rather than crease.
 - **Slimmed** from 1.16 million triangles to 528,000, by taking out corners whose surface moves by less than
   0.4 mm, and leaving no edge over 50 mm. Collision uses the solver's own mesh, whole.
 - **What it cannot show**: a thing drawn without metal of its own (the steering wheel, a seat's back)
