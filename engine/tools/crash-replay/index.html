@@ -65,14 +65,14 @@ const bytes=s=>{const t=atob(s),b=new Uint8Array(t.length);for(let i=0;i<t.lengt
 const unpack=async s=>new Uint8Array(await new Response(new Blob([bytes(s)]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
 // `at` is a share of the pictures, not of the time: they are taken ever further apart, as a crash is over in a tenth of a second and its wrecks lie still seconds later.
 let R=null,at=0,early=0,going=false,opt={mesh:0,dents:0,bare:0},cam={};
-const PAINT=[[1,.42,.12],[.29,.62,.92],[.62,.63,.60],[.93,.80,.35],[.55,.78,.55],[.80,.55,.75],[.85,.85,.82],[.50,.49,.46],[.10,.10,.10],[.16,.24,.30],[.52,.54,.56],[.24,.25,.27]];
+const PAINT=[[1,.42,.12],[.29,.62,.92],[.62,.63,.60],[.93,.80,.35],[.55,.78,.55],[.80,.55,.75],[.85,.85,.82],[.50,.49,.46],[.10,.10,.10],[.16,.24,.30],[.52,.54,.56],[.24,.25,.27]],CLOTH=[.09,.12,.19];
 // The paint of the first car and of the second.
 const BODY=[[.46,.02,.012],[.02,.11,.36],[.62,.62,.60],[.70,.36,.02]];
 // Where the points are: how far each has gone since the moment before, its low bytes and then its high ones.
 function places(b,n,frames){const P=new Uint16Array(n*frames),k=n*2;for(let f=0;f<frames;f++)for(let i=0;i<n;i++)P[f*n+i]=(f?P[(f-1)*n+i]:0)+b[f*k+i]+256*b[f*k+n+i];return P}
 async function use(r){
  const[pos,strain]=await Promise.all([unpack(r.pos),unpack(r.strain)]);R=r;R.P=places(pos,3*r.points,r.t.length);R.S=strain;R.glass=new Glass(r);const n=r.tris.length,c=new Float32Array(n*3);
- for(let i=0;i<n;i++){const k=PAINT[(r.paint?r.paint[r.part[i/3|0]]:r.part[i/3|0])%PAINT.length];c.set(k,i*3)}
+ for(let i=0;i<n;i++){const p=r.part[i/3|0],k=r.parts[p]==='rider'?CLOTH:PAINT[(r.paint?r.paint[p]:p)%PAINT.length];c.set(k,i*3)}
  scene.use(r,c);$('bare').disabled=!scene.dressed;
  $('title').textContent=r.title;$('note').textContent=r.note||'';
  // What was read: a row a number, with what several crashes and real cars gave beside it.

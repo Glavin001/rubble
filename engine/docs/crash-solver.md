@@ -838,8 +838,8 @@ once, and `tools/crash-replay/scene.js` moves it.
     slows by 8 m/s² as it rises (the plain mean of its points, not its centre of mass), and a car that balances within
     5 degrees of upright takes about as long to fall as a pendulum of its height. How hard the crash turns it we could check
     against nothing: we found no pitch measured in a real crash above 56 km/h.
-  - *Kit*: window frames are flat strips, not hollow sections; the parcel shelf is bare pale metal; bits of fuel flap, tail lamp and lower
-    grille stick out; riders are plain boxes.
+  - *Kit*: window frames are flat strips, not hollow sections; bits of fuel flap, tail lamp and lower grille stick out; riders are
+    plain boxes, drawn dark blue like clothes.
   - *Drawing*: dice hang in window openings; a door's lining shows through its skin where a barrier presses.
 
 ```bash

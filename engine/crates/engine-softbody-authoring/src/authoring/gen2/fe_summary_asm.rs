@@ -211,6 +211,9 @@ fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[P
             (Mat::Paint, "paint")
         } else if p.name.starts_with("wheel_") {
             (Mat::Rubber, "trim")
+        } else if p.name.starts_with("parcel_shelf") {
+            // (what is seen of it, under the rear glass, is the felt that lies on it)
+            (Mat::InteriorFabric, "trim")
         } else {
             (Mat::MetalBare, "trim")
         };

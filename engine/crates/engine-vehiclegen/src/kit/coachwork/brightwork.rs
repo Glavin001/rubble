@@ -37,8 +37,9 @@ pub(super) fn mirror(s: f64) -> (Mesh, Mesh) {
         5,
         Mat::TrimBlack,
     ));
+    // Its edges stand clear of the housing's back too, though it is bent forward there.
     let mut glass = rbox(
-        V::new(0., 0., -0.071),
+        V::new(0., 0., -0.0745),
         V::new(0.095, 0.052, 0.002),
         0.002,
         4,
