@@ -3,7 +3,7 @@
 // What is no longer drawn, as trim that snapped, is counted by itself: leaving things out is not the same as drawing them well.
 import { readFileSync } from 'node:fs'; import { inflateSync } from 'node:zlib'; import { resolve } from 'node:path';
 const words = process.argv.slice(2), opt = Object.fromEntries(words.filter(w => w.includes('=')).map(w => w.split('='))), [rec, car, seconds] = words.filter(w => !w.includes('='));
-const { Scene } = await import(resolve(opt.dir ?? import.meta.dirname, 'scene.js')), T = +seconds;
+const from = f => import(resolve(opt.dir ?? import.meta.dirname, f)), { Scene } = await from('scene.js'), T = +seconds;
 // The page's own code, with nothing to draw on: all that is kept is what it would hand to the graphics card.
 const s = Object.create(Scene.prototype); let cornersOf = null;
 Object.assign(s, { gl: new Proxy({}, { get: (_, k) => k === 'getAttribLocation' ? () => -1 : () => ({}) }), buf: {}, solid: null, program: null, fill() {}, rend() {},
@@ -12,6 +12,7 @@ Object.assign(s, { gl: new Proxy({}, { get: (_, k) => k === 'getAttribLocation' 
 const b = Buffer.from(JSON.parse(readFileSync(car)).paint, 'base64'); s.dress(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
 const r = JSON.parse(readFileSync(rec)), pos = inflateSync(Buffer.from(r.pos, 'base64')), n = 3 * r.points, P = new Uint16Array(n);
 for (let f = 0; f < r.t.length && (f === 0 || r.t[f] <= T); f++) for (let i = 0; i < n; i++) P[i] += pos[2 * f * n + i] + 256 * pos[2 * f * n + n + i];
+if (r.folds) { const { Folds } = await from('folds.js'), un = k => new Uint8Array(inflateSync(Buffer.from(r.folds[k], 'base64'))), f = r.t.filter(t => t <= T).length - 1; (r.folded = new Folds(r.folds, un('ids'), un('shift'), r.t.length)).at(Math.max(0, f - 1), f ? 1 : 0) }
 s.use(r, new Float32Array(3 * r.tris.length)); r.tris.forEach((p, i) => { for (let a = 0; a < 3; a++) s.v[3 * i + a] = r.origin[a] + P[3 * p + a] * r.unit });
 s.pose(true, T);
 const w = s.wear, h = w.h, corners = cornersOf ?? w.corners, dv = new DataView(corners.buffer, corners.byteOffset), arms = s.swing ?? s.turn;
@@ -25,6 +26,15 @@ const place = (i, c) => {
   if (apart < 0) { let j = -apart - 1; if (j > 2) j = W.indexOf(Math.max(...W)); else if (W[j] <= .5) { W[j] = 0; const all = W[0] + W[1] + W[2]; W.forEach((v, k) => W[k] = v / all); j = 3 } if (j < 3) W.forEach((_, k) => W[k] = +(k === j)) }
   const mid = [0, 1, 2].map(j => W[0] * at[0][j] + W[1] * at[1][j] + W[2] * at[2][j]);
   for (let k = 0; k < 3; k++) { const e = slot(c, i, k), g = turned(arms.v.subarray(e, e + 4), off.map((v, j) => v + here[j] - mid[j] + (s.round ?? .6) * (mid[j] - at[k][j]))); for (let j = 0; j < 3; j++) is[j] += W[k] * (s.place.v[e + j] + g[j]) }
+  // The folds of the skin.
+  const own = w.skins && i < h.corners ? new DataView(w.skins.buffer, w.skins.byteOffset + 8 * i, 8) : null, hangs = own && own.getUint16(0, true) !== 65535, t = c * w.all + (hangs ? own.getUint16(0, true) : on(i));
+  const first = s.folds && dv.getUint8(20 * i + 19) >> 5 === 4 ? s.crease.v[4 * t] : 0;
+  if (first > 0) {
+    const N = s.folds.fine, X = (hangs ? own.getUint16(2, true) / 65535 : x) * N, Y = (hangs ? own.getUint16(4, true) / 65535 : y) * N, a = Math.min(N, Math.floor(X)), b = Math.min(N, Math.floor(Y)), u = X - a, v = Y - b, up = u + v > 1 && a + b + 2 <= N, go = [0, 0, 0]; let much = 0;
+    const those = up ? [[a + 1, b + 1, u + v - 1], [a, b + 1, 1 - u], [a + 1, b, 1 - v]] : [[a, b, 1 - u - v], [a + 1, b, u], [a, b + 1, v]];
+    for (const [p, q, f] of those) { const [k, l] = p + q > N ? [a, b] : [p, q], e = 4 * (first + 3 * (k * (2 * N + 3 - k) / 2 + l)); for (let j = 0; j < 3; j++) go[j] += f * s.crease.v[e + j]; much += f * s.crease.v[e + 3] }
+    for (let j = 0; j < 3; j++) is[j] += go[j] * much * (hangs ? own.getUint16(6, true) / 65535 : 1);
+  }
   return [here.map((v, j) => v + off[j]), is];
 };
 /// Whether a triangle is more than twice as long some way as it was.

@@ -1,5 +1,7 @@
 //! Recordings for the replay page (`tools/crash-replay`).
 
+use crate::paint::crumple::{self, Cell, Torn};
+use engine_crash::model::{Tri, SKIN};
 use engine_crash::{Ledger, Model, Sim};
 use glam::DVec3;
 use serde_json::{json, Value};
@@ -246,6 +248,124 @@ pub fn menu(dir: &std::path::Path) -> std::io::Result<()> {
         (word, number.parse::<u64>().unwrap_or(0), name.clone())
     });
     std::fs::write(dir.join("list.json"), json!(all).to_string())
+}
+
+/// The numbers of a list.
+fn numbers(v: &Value) -> Vec<f64> {
+    let all = v.as_array().into_iter().flatten();
+    all.filter_map(Value::as_f64).collect()
+}
+
+/// Puts the folds of the triangles that `on` says into a saved recording whose cars are all built as
+/// `car` is, and tells how much that was.
+pub fn fold(rec: &mut Value, car: &Model, on: &dyn Fn(&Tri) -> bool) -> String {
+    let points = rec["points"].as_u64().expect("a recording") as usize;
+    let whole = |k: &str| {
+        numbers(&rec[k])
+            .into_iter()
+            .map(|v| v as u32)
+            .collect::<Vec<_>>()
+    };
+    let (tris, from, cars) = (whole("tris"), whole("torn"), whole("cars"));
+    let (t, when, unit) = (
+        numbers(&rec["t"]),
+        numbers(&rec["tore"]),
+        rec["unit"].as_f64(),
+    );
+    let (unit, origin) = (
+        unit.expect("a unit"),
+        DVec3::from_slice(&numbers(&rec["origin"])),
+    );
+    let pos = unpacked(rec["pos"].as_str().expect("places"));
+    let mut last = vec![0u16; 3 * points];
+    let x: Vec<Vec<DVec3>> = pos
+        .chunks(6 * points)
+        .map(|f| {
+            for (i, l) in last.iter_mut().enumerate() {
+                *l = l.wrapping_add(u16::from_le_bytes([f[i], f[3 * points + i]]));
+            }
+            let at = |p: &[u16]| origin + DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64) * unit;
+            last.chunks(3).map(at).collect()
+        })
+        .collect();
+    let own: Vec<&Tri> = car.tris.iter().collect();
+    let first = cars.first().copied().unwrap_or(0) as usize;
+    // Each triangle recorded is one of the car's, for all cars are built alike.
+    let of = |k: usize| {
+        let begin = cars.iter().rev().find(|&&c| c as usize <= k)?;
+        own.get(k - *begin as usize).copied()
+    };
+    let none = &car.materials[0];
+    let cells: Vec<Cell> = (0..tris.len() / 3)
+        .map(|k| {
+            let m = of(k).filter(|m| m.material != SKIN);
+            Cell {
+                v: [tris[3 * k], tris[3 * k + 1], tris[3 * k + 2]],
+                thick: m.map_or(1e-3, |m| m.thick),
+                metal: m.map_or(none, |m| &car.materials[m.material as usize]),
+            }
+        })
+        .collect();
+    let on: Vec<u32> = (first..cells.len())
+        .filter(|&k| of(k).is_some_and(on))
+        .map(|k| k as u32)
+        .collect();
+    let torn = Torn {
+        first: points - from.len(),
+        from: &from,
+        when: &when,
+    };
+    let f = crumple::folds(&cells, &on, &x, &t, &torn);
+    // In steps of a quarter of a millimetre, as places are.
+    const FINEST: f64 = 0.25e-3;
+    let mut last = vec![0u16; 3 * f.points];
+    let mut shift = Vec::new();
+    for m in &f.shift {
+        let now = m
+            .iter()
+            .flat_map(|d| (*d / FINEST).to_array().map(|v| v.round() as i16 as u16));
+        let gone: Vec<[u8; 2]> = now
+            .zip(&mut last)
+            .map(|(now, l)| now.wrapping_sub(std::mem::replace(l, now)).to_le_bytes())
+            .collect();
+        shift.extend(gone.iter().map(|b| b[0]));
+        shift.extend(gone.iter().map(|b| b[1]));
+    }
+    let far = f
+        .shift
+        .iter()
+        .flatten()
+        .map(|d| d.length())
+        .fold(0.0, f64::max);
+    let ids: Vec<u8> = f.ids.iter().flat_map(|i| i.to_le_bytes()).collect();
+    let said = format!(
+        "{} of {} cells have folds, up to {:.0} mm from flat",
+        f.cells.len(),
+        on.len(),
+        1e3 * far
+    );
+    rec["folds"] = json!({"fine": crumple::FINE, "cells": f.cells, "points": f.points, "ids": packed(&ids), "unit": FINEST, "shift": packed(&shift)});
+    said
+}
+
+fn unpacked(text: &str) -> Vec<u8> {
+    use std::io::Read;
+    let six = |c: u8| match c {
+        b'A'..=b'Z' => c - b'A',
+        b'a'..=b'z' => c - b'a' + 26,
+        b'0'..=b'9' => c - b'0' + 52,
+        b'+' => 62,
+        _ => 63,
+    } as u32;
+    let mut b = Vec::new();
+    for c in text.trim_end_matches('=').as_bytes().chunks(4) {
+        let v = c.iter().fold(0u32, |v, &c| v << 6 | six(c)) << (6 * (4 - c.len()));
+        b.extend((0..c.len() - 1).map(|k| (v >> (16 - 8 * k)) as u8));
+    }
+    let mut out = Vec::new();
+    let mut z = flate2::read::ZlibDecoder::new(&b[..]);
+    z.read_to_end(&mut out).expect("packed by us");
+    out
 }
 
 /// Deflated (zlib) and as text: a recording is mostly small numbers, and shrinks to under half.

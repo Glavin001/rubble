@@ -19,6 +19,8 @@ pub struct Tied {
     pub tri: u32,
     pub on: [f64; 2],
     pub off: DVec3,
+    /// If it hangs, the place on the metal that it is nearest to, whose folds are its own, and how far off that is.
+    pub skin: Option<(u32, [f64; 2], f64)>,
 }
 
 /// Metal further away than this from a part's own is no longer thought to carry it (m).
@@ -246,6 +248,7 @@ impl Metal {
             tri,
             on,
             off,
+            skin: None,
         }
     }
 
@@ -320,11 +323,13 @@ impl Metal {
                         let corner = d.corners[c as usize];
                         let (tri, on, off) = net.tie(hung, c, corner.at.as_dvec3());
                         let tri = LOOSE + tri;
+                        let under = self.tie(corner, first[c as usize]);
                         all.push(Tied {
                             corner,
                             tri,
                             on,
                             off,
+                            skin: Some((under.tri, under.on, under.off.length())),
                         });
                         return all.len() as u32 - 1;
                     }
@@ -452,6 +457,7 @@ impl Metal {
             tri,
             on: [0.0; 2],
             off: corner.at.as_dvec3() - middle,
+            skin: None,
         };
         d.corners.iter().map(tie).collect()
     }

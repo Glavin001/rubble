@@ -1,8 +1,12 @@
 //! Dresses a built car (see the `car` example) in the Kit's drawing for the replay page:
-//! `paint CAR.model.json CAR.glb OUT [whole=1]`. The drawing is the `.glb` that
-//! `vehicle_gen_rig -- kit_midsize` writes; `whole` keeps every triangle of it.
+//! `paint CAR.model.json CAR.glb OUT [whole=1] [folds=1]`. The drawing is the `.glb` that
+//! `vehicle_gen_rig -- kit_midsize` writes; `whole` keeps every triangle of it, and `folds` enough of
+//! its panels to show the folds that the `fold` example puts into a recording.
 use engine_crash::Model;
-use engine_crash_lab::{paint::dress, record::base64};
+use engine_crash_lab::{
+    paint::{dress, Keep},
+    record::base64,
+};
 use std::time::Instant;
 
 fn main() {
@@ -10,8 +14,13 @@ fn main() {
     let read = |k: usize| std::fs::read(&args[k]).unwrap();
     let car: Model = serde_json::from_slice(&read(0)).unwrap();
     let t = Instant::now();
-    let whole = args.iter().any(|a| a == "whole=1");
-    let p = dress(&car, &read(1), !whole).unwrap();
+    let on = |s: &str| args.iter().any(|a| a == s);
+    let keep = match (on("whole=1"), on("folds=1")) {
+        (true, _) => Keep::All,
+        (_, true) => Keep::Folds,
+        _ => Keep::Thin,
+    };
+    let p = dress(&car, &read(1), keep).unwrap();
     let off = p.off();
     let at = |share: f64| 1e3 * off[((off.len() - 1) as f64 * share) as usize];
     println!(

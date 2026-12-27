@@ -8,8 +8,9 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 
 /// How far a surface may go from where it was (m), on average over the metal round a corner, and
-/// the longest edge left (m).
+/// the longest edge left (m): that of a panel whose folds are to be seen (`crumple`), and of all else.
 pub const OFF: f64 = 0.4e-3;
+pub const FINE: f64 = 0.02;
 pub const LONG: f64 = 0.05;
 /// Normals further apart than this are a sharp edge (cosine).
 const SHARP: f32 = 0.74;
@@ -52,6 +53,8 @@ impl Planes {
 }
 
 struct Mesh {
+    /// The longest edge left (m).
+    long: f64,
     x: Vec<DVec3>,
     planes: Vec<Planes>,
     tris: Vec<[u32; 3]>,
@@ -112,7 +115,7 @@ impl Mesh {
             let (n, m) = (self.normal(v), self.normal(new));
             let long = v.iter().filter(|&&k| k != i);
             let long = long.map(|&k| self.x[k as usize].distance(to));
-            if n.dot(m) < 0.9 * n.length() * m.length() || long.fold(0.0, f64::max) > LONG {
+            if n.dot(m) < 0.9 * n.length() * m.length() || long.fold(0.0, f64::max) > self.long {
                 return None;
             }
             // Nor may it leave a sliver, unless it was one.
@@ -147,7 +150,7 @@ impl Mesh {
 }
 
 /// A slimmer mesh that looks the same.
-pub fn slim(d: &Drawn) -> Drawn {
+pub fn slim(d: &Drawn, long: f64) -> Drawn {
     // Corners at one place are one point, however many normals or looks meet there.
     let mut known = BTreeMap::new();
     let mut x = Vec::new();
@@ -179,6 +182,7 @@ pub fn slim(d: &Drawn) -> Drawn {
     }
     let n = x.len();
     let mut m = Mesh {
+        long,
         x,
         planes: vec![Planes::NONE; n],
         on: vec![Vec::new(); n],
@@ -305,7 +309,7 @@ mod tests {
     #[test]
     fn a_slim_panel_is_the_same_panel() {
         let d = panel(100);
-        let s = slim(&d);
+        let s = slim(&d, LONG);
         let area = |d: &Drawn, look: u8| {
             let own = d.tris.iter().zip(&d.look).filter(|t| t.1 == &look);
             let one = |(t, _): (&[u32; 3], _)| {
