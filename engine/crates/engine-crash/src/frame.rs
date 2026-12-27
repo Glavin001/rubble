@@ -651,6 +651,20 @@ impl Frames {
     }
 }
 
+/// A body is at least this hard to turn about any axis, as a share of all three together.
+///
+/// Points in a line have no inertia about it, and what hangs on them could spin as it liked. A
+/// thousandth of the rest cannot be felt. It must not be far less: a step swings the line by an
+/// angle, and half the square of that is by how much the push that swung it has missed being
+/// square to the line. That is up to some 10⁻⁴, and turns it about the line. With a millionth, a
+/// piece of 5·10⁻¹¹ kg m² got to 14 million rad/s so, and took 500 kJ from nowhere.
+const SLIM: f64 = 1e-3;
+
+/// No more than the least of the three inertias of `i`, which are `trace` together.
+fn least(i: &DMat3, trace: f64) -> f64 {
+    4.0 * i.determinant() / (trace * trace)
+}
+
 impl Frame {
     fn new(m: Mass, v: DVec3, spin: DVec3, fixed: bool) -> Self {
         let mut f = Frame {
@@ -682,8 +696,9 @@ impl Frame {
         let i = m.inertia;
         let trace = i.x_axis.x + i.y_axis.y + i.z_axis.z;
         if !fixed && trace > 0.0 {
-            // Points in a line have no inertia about it. A millionth of the rest cannot be felt.
-            let i = i + DMat3::from_diagonal(DVec3::splat(1e-6 * trace));
+            let i = i + DMat3::from_diagonal(
+                DVec3::splat(SLIM * trace - least(&i, trace)).max(DVec3::ZERO),
+            );
             f.own = i;
             f.weigh(0.0);
             f.whirl = i * spin;
@@ -803,4 +818,43 @@ impl Way {
 /// `turn` after spinning at `w` for `dt`.
 fn turned(turn: DQuat, w: DVec3, dt: f64) -> DQuat {
     (DQuat::from_scaled_axis(w * dt) * turn).normalize()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two weights and nothing else, on a line that leans every way. What swings the line is square
+    /// to it but for a step's error, 10⁻⁴: that must not set it spinning about itself.
+    #[test]
+    fn what_is_in_a_line_spins_about_it_no_faster_than_it_swings() {
+        let line = DVec3::new(0.48, 0.6, 0.64);
+        let ends = [0.5, -0.5].map(|s| Mass::point(1e-3, s * 0.1 * line));
+        let f = Frame::new(Mass::sum(&ends), DVec3::ZERO, DVec3::ZERO, false);
+        let across = line.any_orthonormal_vector();
+        let hard = 1e-3 * 0.1 * 0.1 / 2.0;
+        let spin = f.answer(100.0 * hard * (across + 1e-4 * line));
+        let (about, swing) = (spin.dot(line), spin.dot(across));
+        println!("swings at {swing:.2} rad/s, spins about itself at {about:.3}");
+        assert!((swing - 100.0).abs() < 0.2, "{swing}");
+        assert!(about < 0.1 * swing, "{about}");
+    }
+
+    /// A body with some breadth keeps the inertia it has.
+    #[test]
+    fn what_is_broad_enough_is_as_hard_to_turn_as_it_is() {
+        for broad in [0.02, 0.5, 1.0] {
+            let size = DVec3::new(broad, 1.0, 1.0);
+            let turn = DMat3::from_quat(DQuat::from_euler(glam::EulerRot::XYZ, 0.3, -1.1, 0.7));
+            let m = Mass {
+                kg: 2.0,
+                at: DVec3::ONE,
+                inertia: turn * DMat3::from_diagonal(size) * turn.transpose(),
+            };
+            assert_eq!(
+                Frame::new(m, DVec3::ZERO, DVec3::ZERO, false).own,
+                m.inertia
+            );
+        }
+    }
 }
