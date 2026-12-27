@@ -99,8 +99,8 @@ and *loses* are changes of speed; the dents are measured at the heights and in t
 
 ![How hard a wall slows the car, against real tests](crash-solver-pulse.svg)
 
-Real cars are slowed most when the engine stops, at 40 to 45 ms, by 40 to 47 g. Ours has its first blow too hard, 34 g at
-12 ms against about 20, and is then slowed too evenly: 26 g at 41 ms and 33 g at 52. So it takes about 10 ms longer to stop.
+Real cars are slowed most when the engine stops, at 40 to 45 ms, by 40 to 47 g. Ours has its first blow too hard, 33 g at
+12 ms against about 20, and is then slowed too evenly: 22 g at 40 ms and 34 g at 52. So it takes about 10 ms longer to stop.
 
 ### Two errors, apart
 
