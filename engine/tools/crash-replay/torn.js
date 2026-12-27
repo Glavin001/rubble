@@ -8,7 +8,7 @@ const ROUND = .15;
 
 /// Which points of a recording were one, and until when.
 export class Torn {
-  constructor(r) { this.from = r.torn || []; this.when = r.tore || []; this.first = r.points - this.from.length }
+  constructor(r) { this.from = r.torn || []; this.when = r.tore || []; this.first = r.points - this.from.length; this.hit = new Set(this.from.map((_, k) => this.root(this.first + k))) }
   /// The point of the model that this one was.
   root(i) { while (i >= this.first) i = this.from[i - this.first]; return i }
   /// When two that were one parted (s); never if they are one still.
@@ -39,6 +39,8 @@ export function cuts(w, r, torn, car, next, more) {
   for (const i of torn.from) { const k = torn.root(i) - base; if (k >= 0 && k < h.points) hit[k] = 1 }
   for (let t = 0; t < T; t++) touched[t] = hit[tris[3 * t]] | hit[tris[3 * t + 1]] | hit[tris[3 * t + 2]];
   const place = t => [0, 1, 2].map(k => { const i = 3 * tris[3 * t + k]; return [points[i], points[i + 1], points[i + 2]] });
+  // What hangs from the metal counts as on the triangle that it follows the most.
+  const net = t => h.nets[t - T - h.whole.length], home = t => net(t) ? h.hangers[net(t)[0]][3] : t;
   // When two triangles of the metal that meet at a point parted there.
   const direct = (a, b) => {
     let t = Infinity, met = false;
@@ -71,11 +73,11 @@ export function cuts(w, r, torn, car, next, more) {
     return t;
   };
   const read = i => {
-    const o = CORNER * i, t = dv.getUint16(o, true), on = [dv.getUint16(o + 2, true) / 65535, dv.getUint16(o + 4, true) / 65535], [a, b, c] = place(t);
+    const o = CORNER * i, t = dv.getUint16(o, true), on = [dv.getUint16(o + 2, true) / 65535, dv.getUint16(o + 4, true) / 65535], [a, b, c] = net(t) ? net(t).map(g => h.hangers[g]) : place(t);
     const f = [dv.getInt16(o + 12, true) / 32767, dv.getInt16(o + 14, true) / 32767], n = [f[0], f[1], 1 - Math.abs(f[0]) - Math.abs(f[1])];
     if (n[2] < 0) [n[0], n[1]] = [(1 - Math.abs(n[1])) * (n[0] < 0 ? -1 : 1), (1 - Math.abs(n[0])) * (n[1] < 0 ? -1 : 1)];
     const l = Math.hypot(...n), p = a.map((v, k) => v + on[0] * (b[k] - v) + on[1] * (c[k] - v) + dv.getInt16(o + 6 + 2 * k, true) * h.unit);
-    return { i, t, p, n: n.map(v => v / l), tint: dv.getUint32(o + 16, true) };
+    return { i, t: home(t), p, n: n.map(v => v / l), tint: dv.getUint32(o + 16, true) };
   };
   // A corner more, on the metal that `c` lies on.
   const add = (c, p, n) => {
@@ -92,8 +94,8 @@ export function cuts(w, r, torn, car, next, more) {
   const middle = (a, b) => { let [l, r] = [0, 1]; for (let k = 0; k < 8; k++) { const s = (l + r) / 2, p = mix(a.p, b.p, s); if (far(a, p) < far(b, p)) l = s; else r = s } return Math.min(.95, Math.max(.05, l)) };
 
   for (let k = 0; k < h.solid; k++) {
-    const t = [0, 1, 2].map(c => dv.getUint16(CORNER * ids[3 * k + c], true)); if (t[0] === t[1] && t[1] === t[2]) continue;
-    const apart = [0, 1, 2].map(c => parted(t[c], t[(c + 1) % 3])), whole = apart.filter(v => v === Infinity).length;
+    const t = [0, 1, 2].map(c => dv.getUint16(CORNER * ids[3 * k + c], true)); if (t[0] === t[1] && t[1] === t[2] || t.every(net)) continue;
+    const apart = [0, 1, 2].map(c => parted(home(t[c]), home(t[(c + 1) % 3]))), whole = apart.filter(v => v === Infinity).length;
     // Two of the three sides uncut: they all hang together still.
     if (whole > 1) continue;
     const c = [0, 1, 2].map(c => read(ids[3 * k + c])), when = Math.max(0, Math.min(...apart)), pieces = [];

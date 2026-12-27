@@ -778,13 +778,19 @@ once, and `tools/crash-replay/scene.js` moves it.
   the side it lies on, from the moment the solver parted them.
   One that lies over two pieces of metal side by side that are joined only a long way round, like a sill and the floor
   next to it, is cut from the start. Else what tears off elsewhere draws it out into a thread.
+- **What stands off its metal hangs from it** (`paint/hang.rs`): wheel-arch liners, window trim, grilles, carpet. Tied corner by
+  corner to the nearest triangle, neighbours went with different metal and every fold became a saw. So such a drawing has
+  hangers 8 cm apart, each on the metal round it, and is spread between them. Two that are pulled far apart have torn: each
+  side stays whole with its own metal, only the triangles that would bridge the gap are left out, and the gap stays open.
+- **Layers** (`layer` in `paint/mod.rs`): the metal of two sheets never crosses, but each drawing stands off its own, so an
+  inner panel could show through an outer one. Skin, what is on it, what is in it and a door's lining are drawn up to 3 cm
+  nearer or further (a lining's back 15 cm) when it is decided which is in front. Nothing moves.
 - **What keeps its shape** (seats, dashboard, wheel, mirrors, handles) moves as one, with the best fit
   of all the metal round its foot.
 - **Dents are round and folds sharp**: a corner turns with the triangles round it that have turned
   alike (all of it within 30 degrees, none beyond 70).
 - **Slimmed** from 1.16 million triangles to 528,000, by taking out corners whose surface moves by less than
   0.4 mm, and leaving no edge over 50 mm. Collision uses the solver's own mesh, whole.
-- **Left out**: the undersides of the two bumper covers, which the metal does not have.
 - **What it cannot show**: a thing drawn without metal of its own (the steering wheel, a seat's back)
   touches nothing, and may stick out through a panel. "Collision metal" on the page shows what the
   solver has.
@@ -792,6 +798,21 @@ once, and `tools/crash-replay/scene.js` moves it.
   they fly near each other a die is where it was among them, and later beside the nearest. How they spread round
   the points, and the pattern of a windscreen's cracks, is the drawing's alone; which triangles are cracked is
   the solver's. Trim is tied to the metal round a window, never to the glass.
+- **How jagged it looks** is counted by `tools/crash-replay/teeth.mjs`: what drawn edges grew by, and apart from that the
+  surface that is not drawn. Read both: the first version of the hangers left out whole patches, up to a quarter of a wheel arch's
+  liner, and by the first number alone looked nearly perfect. At 25 cm cells, before hangers and with them:
+
+  | Crash | Edges grew by | Not drawn |
+  |---|---|---|
+  | Head-on, 100 km/h each, at 120 ms | 773 m, 123 m | 0, 0.7 % |
+  | Pole, 32 km/h, at 100 ms | 157 m, 23 m | 0, 0.2 % |
+  | Side, 62 km/h, at 200 ms | 165 m, 21 m | 0, 0.2 % |
+  | Wall, 56 km/h, at 200 ms | 179 m, 27 m | 0, 0.3 % |
+
+- **Still wrong**: dice that hang in a window opening after the crash; a windscreen that bulges like cloth at 100 km/h each
+  (the solver's own shape, not yet explained); paint that shows through the lower grille; a door's lining through its skin
+  where a barrier presses; reflections with straight edges on roof and doors, and scalloped lower edges, from metal at
+  25 cm; riders drawn as plain boxes.
 
 ```bash
 # From engine/: the drawing (some minutes, once), the car, its paint, a crash, and the page's folder.

@@ -33,7 +33,12 @@ fn main() {
         println!("  {n:6} of {was:6} {name}");
     }
     let bytes = p.pack();
-    println!("{:.1} MB", bytes.len() as f64 / 1e6);
+    println!(
+        "{} hangers, {} triangles of them; {:.1} MB",
+        p.net.hangers.len(),
+        p.net.tris.len(),
+        bytes.len() as f64 / 1e6
+    );
     // As text, which a web server packs on the way.
     let text = format!("{{\"paint\":\"{}\"}}\n", base64(&bytes));
     std::fs::write(&args[2], text).unwrap();
