@@ -809,10 +809,22 @@ once, and `tools/crash-replay/scene.js` moves it.
   | Side, 62 km/h, at 200 ms | 165 m, 21 m | 0, 0.2 % |
   | Wall, 56 km/h, at 200 ms | 179 m, 27 m | 0, 0.3 % |
 
-- **Still wrong**: dice that hang in a window opening after the crash; a windscreen that bulges like cloth at 100 km/h each
-  (the solver's own shape, not yet explained); paint that shows through the lower grille; a door's lining through its skin
-  where a barrier presses; reflections with straight edges on roof and doors, and scalloped lower edges, from metal at
-  25 cm; riders drawn as plain boxes.
+- **Window frames** hang out in the open once a door's top bends away from the roof. The Kit has them as one flat strip on a
+  2.5 or 5 cm grid and drew the grid's staircase; `kit/drawn.rs` now smooths the outline of every closure's inner panel. The
+  physics files are the same bytes.
+- **Tried and rejected**: sharper folds (all of it within 12 degrees, none beyond 40, or less). Hoods look less like pillows, but the
+  drawing's triangles do not follow the metal's edges, so each fold becomes a ragged line.
+- **Still wrong**, by cause, from a review of stills and sequences of eight crashes:
+  - *Solver, mesh*: the trunk ripples too much. Its lid's faces turn by 26, 7 and 3 degrees (rms, from the lid's own best turn; 64 km/h
+    offset at 0.15 s) at 35, 25 and 15 cm. Three times the step rate changes nothing, nor does joining the lid's edge to its inner
+    panel all round. Hood, roof and bumper agree between 25 and 15 cm. Big folds look puffy, and reflections and lower edges polygonal,
+    also for want of finer metal.
+  - *Solver, material*: bumper covers crumple like foil at every mesh size. Their plastic yields for ever at 25 MPa, hardly springs back
+    and never cracks. Real ones do both; changing it needs measured data.
+  - *Solver, unexplained*: a windscreen that billows at 100 km/h each; a car that stands on its nose for 0.6 s at 160.
+  - *Kit*: window frames are flat strips, not hollow sections; the parcel shelf is bare pale metal; bits of fuel flap, tail lamp and lower
+    grille stick out; riders are plain boxes.
+  - *Drawing*: dice hang in window openings; a door's lining shows through its skin where a barrier presses.
 
 ```bash
 # From engine/: the drawing (some minutes, once), the car, its paint, a crash, and the page's folder.
