@@ -38,6 +38,8 @@ pub struct Cleared {
     pub area: f64,
     /// Triangles of crumbs, of flaps and of what hung on nothing.
     pub loose: usize,
+    /// Sheets held again next to a joint whose corner of theirs was left out.
+    pub rejoined: usize,
     /// Bodies that got a surface where their weight is, and those there was no room for.
     pub covered: usize,
     pub bare: usize,

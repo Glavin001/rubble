@@ -500,6 +500,10 @@ nothing tells that stretch from a real one.
   Now a sheet that weaves through another is first put on its own side of it as a whole, moved by a fifth of a cell at the
   most. What still crosses is cut finer, and only the pieces that cross go: 0.15 m². `gaps.rs` counts the fasteners that hold
   nothing within a cell of them, 29 of 429, and `tests/kit.rs` that no part is lost.
+- **A joint outlives the metal cut from under it** (`rejoin.rs`). Some of those pieces had a weld at their
+  corner, and it went with them. Which ones they are changes with any change to the car: once it was a strut tower's
+  last hold on the wall beside it, and by standing the car bent the panel in front by 0.27 %. Now what is left of
+  the sheet next to such a joint, within 0.4 of a cell, is held by it: two or three places in a car. It bends by 0.12 %.
 - **What is rigid and long is held at both ends** (`build.rs`). A tail lamp hung on one end swung like a door.
 - **What is cut in two** (`rod.rs`). A closed or open section of four corners or more, at least 4 cm
   deep in the direction it can be hit from, and on average no more than 30 cm under the outside of

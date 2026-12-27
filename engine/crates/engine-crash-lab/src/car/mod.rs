@@ -18,6 +18,7 @@ pub mod net;
 pub mod parts;
 pub mod people;
 mod rack;
+mod rejoin;
 pub mod remesh;
 pub mod rod;
 pub mod scale;

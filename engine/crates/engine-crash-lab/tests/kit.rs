@@ -25,6 +25,15 @@ fn the_car_stands() {
     let (mut m, made) = CAR.clone();
     // Every panel is held where the Kit holds it, to about half a cell.
     assert!(made.off < 0.12, "{made:?}");
+    // The towers that the front springs stand under hang on every wall they are welded to, also
+    // where the metal at a weld was in another panel's way.
+    for h in made
+        .hung
+        .iter()
+        .filter(|h| h.part.starts_with("strut_tower"))
+    {
+        assert!(h.far < 0.7 * CELL, "{h:?}");
+    }
     // What has weight has a surface, or it would sink through the road once it comes off.
     assert_eq!(made.cleared.bare, 0);
     let on: std::collections::BTreeSet<u32> = m.tris.iter().flat_map(|t| t.v).collect();

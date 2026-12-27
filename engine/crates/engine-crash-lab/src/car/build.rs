@@ -92,6 +92,7 @@ impl<'a> Build<'a> {
         b.wheels();
         b.weigh();
         b.cleared = clear(&mut b.m, &b.within, &b.boxes, &still, flaps::cell(b.cell));
+        b.cleared.rejoined = b.rejoin();
         tidy(&mut b.m);
         cover(&mut b.m, &mut b.cleared);
         b
@@ -739,7 +740,7 @@ pub fn across(a: &Mesh, b: &Mesh, p: DVec3) -> DVec3 {
 }
 
 /// Fasteners at one corner act as one.
-fn together(spots: &[engine_crash::model::Spot]) -> Option<engine_crash::model::Spot> {
+pub fn together(spots: &[engine_crash::model::Spot]) -> Option<engine_crash::model::Spot> {
     let first = *spots.first()?;
     let n = spots.len() as f64;
     let at = spots.iter().map(|s| DVec3::from(s.at)).sum::<DVec3>() / n;
