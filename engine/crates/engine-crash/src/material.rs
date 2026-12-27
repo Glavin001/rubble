@@ -103,7 +103,7 @@ pub struct Material {
     #[serde(default)]
     pub breaks: Option<Breaks>,
     /// How far a sheet of it is drawn, kept from narrowing, before it necks (true strain): the
-    /// exponent n of its hardening. Then it tears ([`crate::tear`]). Nothing here: it never does.
+    /// exponent n of a metal's hardening. Then it tears ([`crate::tear`]). Nothing here: it never does.
     #[serde(default)]
     pub necks: Option<f64>,
 }
@@ -191,7 +191,11 @@ impl Material {
         let (pa, film) = (150e6, 0.0);
         Self::glass("tempered glass", Breaks { pa, film })
     }
-    /// The filled polypropylene of bumper covers and trim: stretches a long way past yield.
+    /// The filled polypropylene of bumper covers and trim. Pulled at 100 1/s a grade with 12 % of
+    /// talc holds 23 MPa, and at a tenth of strain hardly less (Palička and others 2026). One with
+    /// 20 % of rubber as well parts at a true strain of 0.66 when it is pulled at 0.001 1/s and,
+    /// by the law fitted to that and to slower and faster tests, at 0.23 at 1 1/s (Wang and others
+    /// 2019). We found none pulled apart at a crash's rates, where it should be less still.
     pub fn plastic() -> Self {
         Material {
             name: "plastic".into(),
@@ -200,7 +204,7 @@ impl Material {
             nu: 0.4,
             flow: Flow::perfect(25e6),
             breaks: None,
-            necks: None,
+            necks: Some(0.23),
         }
     }
     /// Expanded polystyrene board (30 kg/m³): crushes at about 0.2 MPa and stays crushed.

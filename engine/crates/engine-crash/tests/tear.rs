@@ -264,6 +264,41 @@ fn a_hem_tears_open_without_a_crossing() {
     assert!(worst.1 < 1e-3 * s.ledger.plastic, "{}", worst.1);
 }
 
+/// How much further apart two marks 80 mm apart on the flat test piece of the standards are when it
+/// parts, as a share, with `n` cells across.
+fn stretch(mut what: Material, n: usize) -> f64 {
+    let mut m = Model::default();
+    let name = what.name.clone();
+    // Pulled so slowly that its speed does not matter.
+    what.flow.rate = 0.0;
+    let rows = piece(&mut m, what, [0.16, 0.02], [8 * n, n]);
+    // The middle is a tenth of a millimetre narrower, so that it is there that it parts.
+    for (row, by) in [(0, 1.5), (4 * n, 0.995), (8 * n, 1.5)] {
+        for &i in &rows[row] {
+            m.points[i as usize][1] *= by;
+        }
+    }
+    let mut s = Sim::new(&m);
+    let marks = [2 * n, 6 * n].map(|r| rows[r][0] as usize);
+    let apart = |s: &Sim| s.x[marks[0]].distance(s.x[marks[1]]);
+    let (was, dt) = (apart(&s), 0.9 * s.stable_step());
+    while pieces(&s) < 2 {
+        assert!(s.time < 0.12, "{name} never parts");
+        s.step_with(dt, |_, v| {
+            rows[0].iter().for_each(|&i| v[i as usize] = DVec3::ZERO);
+            let far = rows.last().unwrap().iter();
+            far.for_each(|&i| v[i as usize] = DVec3::X);
+        });
+    }
+    let all = apart(&s) / was - 1.0;
+    println!(
+        "{name}, {n} across: {:.1} % at {:.1} mm",
+        all * 100.0,
+        was * 1e3
+    );
+    all
+}
+
 /// The flat test piece of the standards, 20 mm wide for 120 mm between wider ends and with marks
 /// 80 mm apart, pulled until it parts between them:
 /// mild steel must stretch at least 38 % between the marks (SSAB Form 04, sold as DC04 and better,
@@ -276,45 +311,21 @@ fn a_test_piece_stretches_as_its_grade_does() {
         ("590 MPa", 350e6, 590e6),
         ("980 MPa", 600e6, 980e6),
     ];
-    let stretch = |(what, y, u): (&str, f64, f64), n: usize| {
-        let mut m = Model::default();
-        let mut steel = Material::steel(what, y, u);
-        // Pulled so slowly that its speed does not matter.
-        steel.flow.rate = 0.0;
-        let rows = piece(&mut m, steel, [0.16, 0.02], [8 * n, n]);
-        // The middle is a tenth of a millimetre narrower, so that it is there that it parts.
-        for (row, by) in [(0, 1.5), (4 * n, 0.995), (8 * n, 1.5)] {
-            for &i in &rows[row] {
-                m.points[i as usize][1] *= by;
-            }
-        }
-        let mut s = Sim::new(&m);
-        let marks = [2 * n, 6 * n].map(|r| rows[r][0] as usize);
-        let apart = |s: &Sim| s.x[marks[0]].distance(s.x[marks[1]]);
-        let (was, dt) = (apart(&s), 0.9 * s.stable_step());
-        while pieces(&s) < 2 {
-            assert!(s.time < 0.12, "{what} never parts");
-            s.step_with(dt, |_, v| {
-                rows[0].iter().for_each(|&i| v[i as usize] = DVec3::ZERO);
-                let far = rows.last().unwrap().iter();
-                far.for_each(|&i| v[i as usize] = DVec3::X);
-            });
-        }
-        let all = apart(&s) / was - 1.0;
-        println!(
-            "{what}, {n} across: {:.1} % at {:.1} mm",
-            all * 100.0,
-            was * 1e3
-        );
-        all
-    };
-    let all = grades.map(|g| [1, 2].map(|n| stretch(g, n)));
+    let all = grades.map(|g| [1, 2].map(|n| stretch(Material::steel(g.0, g.1, g.2), n)));
     assert!(all[0].iter().all(|&s| s > 0.38), "{all:?}");
     assert!(all[0][0] > all[1][0] && all[1][0] > all[2][0], "{all:?}");
     assert!(
         all.iter().all(|[a, b]| (a / b - 1.0).abs() < 1.0 / 7.0),
         "{all:?}"
     );
+}
+
+/// The plastic of a bumper parts too, though nothing in it hardens: it gives in one place, and does
+/// not stretch like cloth for ever.
+#[test]
+fn a_bumpers_plastic_parts() {
+    let all = [1, 2].map(|n| stretch(Material::plastic(), n));
+    assert!(all.iter().all(|s| (0.02..0.66).contains(s)), "{all:?}");
 }
 
 /// A sheet is drawn until it tears, and again with a speck of tiny triangles in one of its cells.
