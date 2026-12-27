@@ -421,6 +421,14 @@ road for seconds. So a stand-in further from all that its piece has than it is w
 as it comes within 3 cm of something that never moves. (Waking it at once cost 15 % more in the blow, for
 rubbing against crushed metal that no car has there.)
 
+**And it resists being turned.** A bracket that only holds a corner of each of two sheets has all its weight in the line
+between them, and so no resistance to turning about that line; but the stand-in lies beside the line, where things can
+push it. One such joint in a boot lid, 13 g, was set spinning at 50 million rad/s in a car whose rear welds pulled apart, and
+a 56 km/h crash ended with half its energy again from nowhere. The Kit's car had 121 such joints among its 742 rigid
+bodies and had not met it. The builder now gives what is a line (under a tenth of a lump of steel of its weight, about its
+weakest axis) that lump's resistance as well. Nothing gets heavier. The Kit's car crushes 0.694 m into a wall at 56 km/h, from 0.692, and
+0.434 m on the pole, from 0.421; half head-on, where cars slide past each other, 1.18 from 1.35.
+
 **Damping.** Metal damps its own ringing in proportion to pitch. Each triangle damps the pull
 along its own edges, and each crease its own torque, so damping can neither push nor turn a
 thing. (Damping the points' forces instead leaked spin.)

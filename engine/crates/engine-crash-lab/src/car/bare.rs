@@ -7,7 +7,7 @@
 
 use super::clear::{free, Cleared};
 use engine_crash::model::{Anchor, Model, Tie, Tri, SKIN};
-use engine_crash::Material;
+use engine_crash::{model::Body, Material};
 use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,6 +16,8 @@ const OUTSIDE: f64 = 0.02;
 /// The smallest triangle worth having, and how thick they are (m).
 const SMALL: f64 = 4e-3;
 const THICK: f64 = 1e-3;
+/// What resists being turned less than this share of a lump of steel of its weight is a line.
+const LINE: f64 = 0.1;
 
 /// Takes out the points that no triangle needs. Their mass goes to what they are tied to, or to
 /// the nearest metal.
@@ -75,7 +77,37 @@ pub fn tidy(m: &mut Model) {
     }
 }
 
+/// How much each body resists being turned the way it does so least (kg m²), with what is tied to
+/// it for good, and what all that weighs (kg).
+fn least(m: &Model) -> Vec<(f64, f64)> {
+    let mut kg = vec![0.0; m.points.len()];
+    for t in m.tris.iter().filter(|t| t.material != SKIN) {
+        let [a, b, c] = t.v.map(|i| DVec3::from(m.points[i as usize]));
+        let of = 0.5 * (b - a).cross(c - a).length() * t.thick;
+        let each = of * m.materials[t.material as usize].density / 3.0;
+        t.v.iter().for_each(|&i| kg[i as usize] += each);
+    }
+    m.lumps.iter().for_each(|&(i, more)| kg[i as usize] += more);
+    let mut all: Vec<Body> = m.bodies.clone();
+    for t in m.ties.iter().filter(|t| t.hold.is_none()) {
+        all[t.body as usize].bear(m.points[t.point as usize], kg[t.point as usize]);
+    }
+    let least = |b: &Body| {
+        let [xx, yy, zz, xy, yz, zx] = b.inertia;
+        let all = 0.5 * (xx + yy + zz);
+        let det = xx * (yy * zz - yz * yz) - xy * (xy * zz - yz * zx) + zx * (xy * yz - yy * zx);
+        // Exact for things in a line, which resist as much both other ways; for a lump half of it.
+        det / (all * all).max(1e-300)
+    };
+    all.iter().map(|b| (least(b), b.mass)).collect()
+}
+
 /// Gives every body a surface where its weight is, if that is not within its own.
+///
+/// If all its weight is in a line it is as hard to turn as a lump of steel besides. One that only holds two
+/// corners of sheet has all its weight in the line between them, and would not resist at all being
+/// turned about that; what touches its surface, which is beside that line, set 13 g of a boot lid's
+/// corner spinning at 50 million rad/s, with 50 kJ from nowhere.
 pub fn cover(m: &mut Model, done: &mut Cleared) {
     let skin = m.tris.iter().filter(|t| t.material == SKIN);
     let skin: BTreeSet<u32> = skin.flat_map(|t| t.v).collect();
@@ -98,6 +130,7 @@ pub fn cover(m: &mut Model, done: &mut Cleared) {
     let steel = Material::mild();
     let part = m.part("weight");
     m.stand_ins.push(part);
+    let least = least(m);
     for (b, (lo, hi)) in room.into_iter().enumerate() {
         let at = DVec3::from(m.bodies[b].at);
         let bare = lo.x > hi.x || at.distance(at.clamp(lo, hi)) > OUTSIDE;
@@ -109,6 +142,12 @@ pub fn cover(m: &mut Model, done: &mut Cleared) {
             done.bare += 1;
             continue;
         };
+        let (turns, kg) = least[b];
+        let lump = kg * (kg / steel.density).cbrt().max(SMALL).powi(2) / 6.0;
+        if turns < LINE * lump {
+            let own = &mut m.bodies[b].inertia[..3];
+            own.iter_mut().for_each(|i| *i += lump);
+        }
         let v = corners.map(|p| m.point(p.to_array()));
         m.ties.extend(v.map(|i| Tie::new(i, b as u32)));
         m.tris.push(Tri {
@@ -149,5 +188,49 @@ fn place(m: &Model, at: DVec3, side: f64) -> Option<[DVec3; 3]> {
             return None;
         }
         side = (0.7 * side).max(SMALL);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine_crash::model::Tie as T;
+
+    /// Two sheets, and a bracket without a weight of its own that holds a corner of each: it gets a
+    /// surface, and turns no more easily about the line between them than a lump of its weight would.
+    #[test]
+    fn what_has_a_surface_resists_being_turned() {
+        let mut m = Model::default();
+        let steel = m.material(Material::mild());
+        let part = m.part("sheet");
+        let mut held = Vec::new();
+        for z in [0.0, 0.022] {
+            let corners = [[0.0, 0.0, z], [0.1, 0.0, z], [0.0, 0.1, z]];
+            let v = corners.map(|p| m.point(p));
+            held.push(v[0]);
+            m.tris.push(Tri {
+                v,
+                thick: 1e-3,
+                material: steel,
+                part,
+            });
+        }
+        m.bodies.push(Body {
+            at: [0.0, 0.0, 0.011],
+            ..Default::default()
+        });
+        m.ties.extend(held.iter().map(|&i| T::new(i, 0)));
+        let (turns, kg) = least(&m)[0];
+        assert!(kg > 0.02 && turns < 1e-12, "{turns} kg m² with {kg} kg");
+        cover(&mut m, &mut Cleared::default());
+        let (turns, lump) = (
+            m.bodies[0].inertia[2],
+            kg * (kg / 7850.0).cbrt().powi(2) / 6.0,
+        );
+        assert!((turns / lump - 1.0).abs() < 1e-9, "{turns} of {lump}");
+        // Once is enough: a lump stays as it is.
+        let had = m.bodies[0].inertia;
+        cover(&mut m, &mut Cleared::default());
+        assert_eq!(had, m.bodies[0].inertia);
     }
 }
