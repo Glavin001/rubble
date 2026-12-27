@@ -191,8 +191,9 @@ impl Material {
         let (pa, film) = (150e6, 0.0);
         Self::glass("tempered glass", Breaks { pa, film })
     }
-    /// The filled polypropylene of bumper covers and trim. Pulled at 100 1/s a grade with 12 % of
-    /// talc holds 23 MPa, and at a tenth of strain hardly less (Palička and others 2026). One with
+    /// The filled polypropylene of bumper covers and trim. A grade with 12 % of talc holds 22 MPa
+    /// pulled at 2.5 1/s, and 20 between 8 and 12 % of strain; at 100 1/s it starts as high but
+    /// takes up a third less by 10 % (Palička and others 2026), which is not followed here. One with
     /// 20 % of rubber as well parts at a true strain of 0.66 when it is pulled at 0.001 1/s and,
     /// by the law fitted to that and to slower and faster tests, at 0.23 at 1 1/s (Wang and others
     /// 2019). We found none pulled apart at a crash's rates, where it should be less still.
