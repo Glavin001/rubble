@@ -103,10 +103,11 @@ vec3 carry(out vec3 n, out float strain) {
   now = p; return p;
 }`;
 // Of what hangs over a gap only the triangles that would bridge it are left out: those more than twice as long some way as they were.
+// `lost` is nought all over a triangle of which nothing is torn; beside one thinner than a pixel it may be anything, also less than nought.
 const BRIDGE = `
 in float lost; in vec3 was, now;
 bool bridge() {
-  vec3 a = dFdx(was), b = dFdy(was), c = dFdx(now), d = dFdy(now); if (lost <= 0.) return false;
+  vec3 a = dFdx(was), b = dFdy(was), c = dFdx(now), d = dFdy(now); if (lost == 0. && fwidth(lost) == 0.) return false;
   float A = dot(a, a), B = dot(a, b), C = dot(b, b), l = max(A * C - B * B, 1e-30), E = dot(c, c), F = dot(c, d), G = dot(d, d), t = .5 * (C * E - 2. * B * F + A * G) / l;
   return t + sqrt(max(t * t - (E * G - F * F) / l, 0.)) > 4.;
 }`;
