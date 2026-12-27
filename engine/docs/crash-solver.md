@@ -316,6 +316,12 @@ was opened again there instead. Then the wrecks of fast head-ons made 400 W for 
 still: squeezed with 14 kN, a pair sank, was opened against that, and sank again
 (`what_is_squeezed_makes_nothing`).
 
+Whether a pair dips was first told by one plane that must stay between the two for the step. Between long edges that
+turn together no plane does, though they hardly come closer, and those were let sink after all, up to a tenth a step. One such
+pair, 0.01 mm apart and squeezed with 200 kN, was thrown open every tenth step and made 130 W while the wrecks of a 200 km/h
+head-on lay still. Now it goes by how close the two really come (`what_turns_sinks_no_further_either`), and from a quarter of a
+second after the blow contact makes nothing more.
+
 `dipped` in `audit.rs` asks every close pair whether it kept to that, and the contact tests ask it at
 every step. That finds a hole long before anything is through it. Three were found so:
 
