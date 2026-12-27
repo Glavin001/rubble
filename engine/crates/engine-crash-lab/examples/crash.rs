@@ -6,7 +6,8 @@
 //! With `check=1` the independent checker is asked after every step whether anything crossed, or
 //! after every `check`th, and at every moment recorded whether anything stands in anything else;
 //! without, nobody is. With `rest=1` it goes on until the wrecks lie still, or for `ms` if they
-//! never do. `tow` then drags them back the way they came with so many times their weight until
+//! never do. It is as heavy as the car that was tested so, unless `all=KG` tells how heavy it is with
+//! two people of `each=KG` in it, or `empty=1` that nobody is. `tow` then drags them back the way they came with so many times their weight until
 //! each has gone `by` metres; without `rest`, from time `from` (ms) to the end. `joints=1` lists the
 //! joints that came apart and the mounts that broke, and when.
 use engine_crash::{
@@ -19,7 +20,8 @@ use engine_crash::{
 };
 use engine_crash_lab::{
     barrier,
-    car::laden::laden,
+    car::laden::{laden, Load},
+    car::people::Place,
     car::RATE,
     crash::{self, Crash},
     pulse::{smooth, Pulse, REAL_56},
@@ -753,9 +755,18 @@ fn main() {
     let o = Options(std::env::args().skip(1).collect());
     let empty: Model = serde_json::from_slice(&std::fs::read(&o.0[0]).unwrap()).unwrap();
     for name in o.0[1..].iter().filter(|a| !a.contains('=')) {
-        // As heavy as the tests' cars, unless it is to go empty.
-        let car = match o.num("empty", 0.0) {
-            0.0 => laden(empty.clone(), &crash::load(name)),
+        let car = match (o.num("empty", 0.0), o.text("all")) {
+            (0.0, None) => laden(empty.clone(), &crash::load(name)),
+            (0.0, Some(_)) => {
+                let two = [Place::Left, Place::Right].map(|p| (o.num("each", 75.0), p));
+                laden(
+                    empty.clone(),
+                    &Load {
+                        riders: two.to_vec(),
+                        all: o.num("all", 0.0),
+                    },
+                )
+            }
             _ => empty.clone(),
         };
         let set = crash::crash(name, &car, o.num("speed", 56.0), o.num("run", 0.0) as u32);

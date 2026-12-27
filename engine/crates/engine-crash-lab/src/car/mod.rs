@@ -12,6 +12,7 @@ mod hang;
 pub mod holds;
 pub mod hollow;
 pub mod laden;
+pub mod listed;
 pub mod mend;
 pub mod mounts;
 pub mod net;
@@ -66,7 +67,16 @@ pub fn kit(name: &str, cell: f64) -> Result<(Model, Report), String> {
     rack::open(&mut parts);
     hollow::split(&mut parts, cell.min(SHOWN));
     hang::hang(&mut parts);
-    let b = Build::new(&mut parts, cell);
+    Ok(build(&mut parts, cell))
+}
+
+/// A car from a [list of parts](listed), cut into cells of about `cell` (m).
+pub fn listed(json: &[u8], cell: f64) -> Result<(Model, Report), String> {
+    Ok(build(&mut listed::parts(json)?, cell))
+}
+
+fn build(parts: &mut parts::Parts, cell: f64) -> (Model, Report) {
+    let b = Build::new(parts, cell);
     let report = Report {
         seams: gaps::seams(b.of, &b),
         hung: gaps::hung(b.of, &b),
@@ -75,5 +85,5 @@ pub fn kit(name: &str, cell: f64) -> Result<(Model, Report), String> {
         dropped: b.holds.dropped,
         off: b.off,
     };
-    Ok((b.m, report))
+    (b.m, report)
 }

@@ -535,6 +535,13 @@ nothing tells that stretch from a real one.
 - **What a mount holds has a weight.** Each hinge plate gets 0.25 kg of its door or pillar. On a
   6 g plate a 35 kN hinge is a spring that no step can follow: it span up to 10,000 m/s and made half
   of a crash's energy out of nothing. The solver does not refuse such a model yet.
+- **A car that the Kit does not have** (`listed.rs`) comes as a list of its parts: `--example car -- 0.25 OUT from=LIST.json`.
+  Each part is a sheet by its triangles, a member by its path and outline, or a block, with its metal, gauge and
+  weight; then come the joints with their places, bare weights and what carries them, and the axles. It is cut to
+  cells like the Kit's car, and the solver sees no difference. A list that cannot be a car is refused with the
+  reason: a weld more than 8 cm from metal that it is to hold, a bolt or hinge more than 25, a name that is missing or there
+  twice, or a front axle that is not where `z` counts from (people sit, and poles strike, by that). `crash` puts two
+  people into a car as heavy as the Kit's; `all=KG` and `each=KG` say otherwise for another.
 - **The front subframe is a frame** (`cradle.rs`). The Kit has one solid block for it. As a block it
   hit the wall with 300 to 470 kN after 20 ms, where the real cars' load cells had 45 to 70, tore
   off all its bolts, and left nothing to push on the engine later. The Kit's own bolts, engine
