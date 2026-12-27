@@ -278,52 +278,80 @@ in its way rubs on other things instead, and the sum is only 1 kJ less.
 ## Against the node-beam solver
 
 The older solver (points joined by beams, 2,000 steps a second) on the same car and in the same tests, measured 2026-12-27.
-It was loaded to the same 1,696 kg, with the riders fixed to the floor. Eight crashes each, its CPU reference, edge contact
-(discrete contact gives the same at the wall and the pole). Shares of what the real cars did:
+It was loaded to the same 1,696 kg, with the riders fixed to the floor, and run on the CPU.
 
-| | Node-beam | New |
-|---|---|---|
-| **Wall, 40 km/h**: crush | 1.00 | 0.99 |
-| Stops after | 0.91 | 1.11 |
-| Comes back at | 2.88 | 0.85 |
-| Hardest slowing | 0.91 | 1.10 |
-| **Wall, 56 km/h**: crush | 0.98 | 1.06 |
-| Stops after | 0.97 | 1.17 |
-| Comes back at | 2.06 | 0.90 |
-| Hardest slowing | 0.99 | 0.77 |
-| Hardest push | 0.90 | 1.30 |
-| **Cart into the side, 62 km/h**: car gains by 50 ms | 0.59 | 0.99 |
-| Car gains by 100 ms | 1.04 | 1.05 |
-| Hardest push on the car | 0.35 | 1.31 |
-| Dent, mid door | 1.12 | 1.07 |
-| **Pole, 32 km/h**: crush | 0.90 | 0.88 |
-| Stops after | 0.88 | 0.97 |
-| Comes back at | 1.76 | 0.58 |
-| Hardest slowing | 0.90 | 1.85 |
-| Hardest push | 1.28 | 1.03 |
-| **Off, on average / in the middle / within 10 %** | 33 % / 10 % / 7 of 18 | 17 % / 11 % / 7 of 18 |
+**Which version.** All 450 branches and 210 pull requests were searched. This branch has the newest node-beam solver and Kit, those
+of pull request 210 (2026-12-22). What is newer elsewhere, or never merged, is for the GPU, the browser or older cars.
+
+**Which contact.** The older solver can keep things apart in several ways. The game's default is *discrete*. *Edge* also looks at
+edges against edges. *Continuous* looks ahead and moves what would cross, and *velocity* changes its speed instead. *Strict laws*
+(`DAT_STRICT_LAWS=1` with velocity contact, pull request 210) also holds each push to the laws of motion. A sixth, *strict*, is the
+same without its last resort, moving whole parts rigidly: in all three head-ons it stopped with an error while the cars backed apart.
+
+**Strict laws is the older solver at its best**, and what it should be judged by: nothing goes through, the cars come apart, the
+dent in a door is right, and more of the energy goes into metal than in any other way. It is also the slowest, and switched off
+by default. Velocity contact alone also keeps cars apart, but its doors dent half as deep as they should and its fronts spring
+back out.
+
+Eight crashes each, shares of what the real cars did:
+
+| | Discrete | Edge | Continuous | Velocity | Strict laws | New |
+|---|---|---|---|---|---|---|
+| **Wall, 40 km/h** | | | | | | |
+| Crush | 1.00 | 1.00 | 1.00 | 1.00 | 1.01 | 0.99 |
+| Stops after | 0.91 | 0.91 | 0.91 | 0.92 | 0.93 | 1.11 |
+| Comes back at | 2.88 | 2.88 | 2.89 | 2.82 | 2.91 | 0.85 |
+| Hardest slowing | 0.91 | 0.91 | 0.92 | 0.88 | 0.89 | 1.10 |
+| **Wall, 56 km/h** | | | | | | |
+| Crush | 0.98 | 0.98 | 0.98 | 0.99 | 1.00 | 1.06 |
+| Stops after | 0.97 | 0.97 | 0.97 | 0.98 | 1.00 | 1.17 |
+| Comes back at | 2.06 | 2.06 | 2.04 | 2.00 | 2.11 | 0.90 |
+| Hardest slowing | 0.99 | 0.99 | 0.98 | 0.98 | 1.00 | 0.77 |
+| Hardest push | 0.90 | 0.90 | 0.87 | 0.83 | 0.92 | 1.30 |
+| **Cart into the side, crabbed, 62 km/h** | | | | | | |
+| Car gains by 50 ms | 0.65 | 0.59 | 0.61 | 0.86 | 0.70 | 0.99 |
+| Car gains by 100 ms | 1.11 | 1.04 | 1.04 | 1.15 | 1.14 | 1.05 |
+| Hardest push on the car | 0.38 | 0.35 | 0.40 | 0.46 | 0.39 | 1.31 |
+| Dent, mid door | 1.06 | 1.13 | 1.18 | 0.50 | 1.01 | 1.07 |
+| Energy made, at worst | 0 | 2.87 % | 25.81 % | 0 | 0 | 0.0 % |
+| **Sideways into a pole, 32 km/h** | | | | | | |
+| Crush | 0.90 | 0.90 | 0.90 | 0.93 | 0.90 | 0.88 |
+| Stops after | 0.88 | 0.88 | 0.88 | 0.90 | 0.88 | 0.97 |
+| Comes back at | 1.75 | 1.75 | 1.75 | 1.57 | 1.77 | 0.58 |
+| Hardest slowing | 0.90 | 0.90 | 0.90 | 0.80 | 0.91 | 1.85 |
+| Hardest push | 1.28 | 1.28 | 1.28 | 1.17 | 1.32 | 1.03 |
+| **Off, on average** | 32 % | 33 % | 33 % | 32 % | 32 % | 17 % |
+| In the middle | 10 % | 10 % | 11 % | 15 % | 10 % | 11 % |
+| Within 10 % | 7 of 18 | 7 of 18 | 7 of 18 | 7 of 18 | 8 of 18 | 7 of 18 |
 
 - **Typical numbers are equally good.** At a wall the older one is the closer of the two, but for how it springs back. What the
   new one is better at is being far off less often.
-- **Springing back is the older one's worst error**: two to three times too fast from a wall. After 56 km/h it stays 0.31 m
-  shorter, where real cars stayed 0.55 and 0.58 m shorter.
-- **Its cart in the side makes energy**, 0.3 to 8 % of what the cart brought with edge contact, and up to 26 % with continuous
-  contact. With discrete contact it makes none.
+- **Springing back is the older one's worst error**, whatever its contact: two to three times too fast from a wall. With edge
+  contact it stays 0.31 m shorter after 56 km/h, where real cars stayed 0.55 and 0.58 m shorter.
 
-| Head-on, 100 km/h each | Node-beam, default | Edge contact | Velocity contact | New |
-|---|---|---|---|---|
-| Edges of one car through the other, at worst | 114 | 56 | 0 | 0 |
-| Come apart afterwards | no | yes | yes | yes |
-| Core-seconds for a second of the blow | | 16 | 22 | 169 |
+Two such cars head-on at 100 km/h each, three times, a few millimetres to the side the second and third, then both back away under their own power
+(the new ones are drawn apart):
 
-(`vehicle_c2c_overlap kit_midsize 100 0.6`, `REVERSE=2`, one run each of empty cars; the times are of loaded ones over 1.1 s, ours
-over 0.6 s.) A single car at a wall takes the older one 1.3 core-seconds a second and ours 45. Of the energy, 50 % goes into bent
-metal there and 60 % here.
+| | Discrete | Edge | Continuous | Velocity | Strict laws | New |
+|---|---|---|---|---|---|---|
+| Edges of one car through the other, at worst | 134 | 54 | 0 | 0 | 0 | 0 |
+| How far apart their middles get (m) | 2.8 to 3.0 | 2.9 to 3.2 | 3.4 to 4.0 | 10 to 15 | 9 to 12 | they part |
+| Goes into bent metal | 50 % | 51 % | 52 % | 52 % | 57 % | 60 % |
+| Energy made, at worst (kJ, of 1,308) | 0.2 | 0.05 | 0.03 | 0 | 0.1 | 0.7 |
+| Core-seconds for a second of the blow | 9 | 11 | 21 | 24 | 98 | 169 |
 
-What is not in numbers: in the older one nothing had come off a car after a wall crash, and its panels keep smooth where ours crease,
-tear and hang. It drives, sleeps, has terrain, runs on the GPU and takes other vehicles, and ours does none of that yet.
+(`vehicle_c2c_overlap kit_midsize 100 0.6` with `REVERSE=2`, and `crash_ref S08`. Cars that get no further than some 4 m are still hooked. For ours the
+energy is all that its books are off by in 3.7 s, for the older one the most it has gained at any time.
+The times are over 1.1 s, ours over 0.6 s, with other work on the machine.) So at its best the older solver costs over half of what
+the new one does in a head-on. At a wall a single car takes it 1.3 core-seconds a second by default, about five times that with strict
+laws, and ours 45.
 
-`python3 tools/crash-study/nodebeam.py CAR OUT new=SUITE` makes the first table.
+What is not in numbers: in the older one the windscreen cracks and side windows go, but no parts come off after a wall crash, and its
+panels keep smooth where ours crease, tear and hang. It drives, sleeps, has terrain, runs on the GPU and takes other vehicles, and
+ours does none of that yet.
+
+`python3 tools/crash-study/nodebeam.py CAR OUT new=SUITE contact=discrete,edge,continuous,velocity,strictlaws,strict` makes the
+first table.
 
 ## Speed
 
