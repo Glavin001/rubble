@@ -220,9 +220,10 @@ impl Paint {
         for i in self.tris.iter().flatten() {
             out.extend_from_slice(&i.to_le_bytes());
         }
+        let all = [self.tris.len(), self.whole.len(), self.net.tris.len()];
         assert!(
-            self.tris.len() + self.whole.len() + self.net.tris.len() <= u16::MAX as usize,
-            "a car of too many triangles"
+            all.iter().sum::<usize>() <= u16::MAX as usize,
+            "a car of too many triangles, pieces that keep their shape and ones that hang: {all:?}"
         );
         for (c, look) in &self.corners {
             let n = fold(c.corner.normal.as_dvec3().normalize_or(DVec3::Y));

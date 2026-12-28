@@ -605,6 +605,7 @@ name = "engine-crash-lab"
 version = "0.1.0"
 dependencies = [
  "engine-crash",
+ "engine-drape",
  "engine-vehiclegen",
  "flate2",
  "glam",
@@ -630,6 +631,14 @@ dependencies = [
  "log",
  "serde_json",
  "stress-layout",
+]
+
+[[package]]
+name = "engine-drape"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "serde",
 ]
 
 [[package]]
@@ -815,6 +824,9 @@ name = "engine-softbody-lab"
 version = "0.1.0"
 dependencies = [
  "bcdec_rs",
+ "engine-crash",
+ "engine-crash-lab",
+ "engine-drape",
  "engine-softbody",
  "engine-softbody-authoring",
  "engine-vehiclegen",
@@ -1242,6 +1254,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8babf46d4c1c9d92deac9f7be466f76dfc4482b6452fc5024b5e8daf6ffeb3ee"
 dependencies = [
  "bytemuck",
+ "serde",
 ]
 
 [[package]]

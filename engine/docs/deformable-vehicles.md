@@ -148,6 +148,47 @@ Like skeletal animation for a character, with three differences:
 
 **Props** (lights, mirrors, steering wheel) are rigid meshes pinned to a node triple. **Deform groups** switch materials or meshes (cracked glass). In the renderer, paint wears where the car slid, which is per-node visual state.
 
+### Creases and tears (`engine-drape`, a trial that no page uses yet)
+
+The nodes stand 30 cm apart, so the drawing above bends in soft waves and gets smaller where the car
+does. `engine-drape` makes each outer panel a thin sheet of its own steel, thickness and yield, on a cage
+of 25 cm cells that moves as the drawing above does:
+
+- It keeps its length, so what the car is pressed shorter by becomes folds. They are as long as steel's of that
+  thickness (Abramowicz and Jones) and run across the push. What bends past its yield stays bent.
+- It tears across the sides of the cage that are drawn further than the metal goes, and the tear gapes.
+- How far a panel is drawn is read over 30 cm, as far apart as the nodes are: a car knows nothing finer.
+- It is for looks only: the solver never sees it.
+
+From `engine/`, with the moments of a crash from `crash_outlines ... --positions`:
+
+```bash
+cargo run --release -p engine-crash-lab --example panels -- CAR.model.json 0.039 OUT
+```
+
+```bash
+cargo run --release -p engine-softbody-lab --example drape -- MOMENTS.json CAR.rskin OUT.panels.json OUT.json rest=NODES.json
+```
+
+Measured on the Kit sedan, 2026-12-28, 13 panels of 30,000 triangles, on one core:
+
+| | drawing above | sheet, `rounds=24` | sheet, `rounds=6` | crash solver at 15 cm |
+|---|---|---|---|---|
+| Bonnet's surface kept, wall at 56 km/h | 0.895 | 0.984 | 0.983 | 0.954 |
+| Bent beyond how it was built (rad/m) | 3.8 | 17.1 | 17.7 | 3.9 |
+| Of that in creases sharper than 30° | 0.1 | 6.4 | 7.8 | 1.2 |
+| Time a frame, mean and worst (ms) | – | 116, 363 | 47, 131 | – |
+
+The last column's mesh is too coarse to show folds as short as the sheet's, so its numbers are not a target.
+What is not right yet:
+
+- **Dents in place of folds.** The crash solver's bonnet folds up along a few long lines. The
+  node-beam bonnet is pressed shorter all over, and so gets many small ones. In a head-on crash
+  the roof (cage at 0.96 of its surface) is dented all over in the same way.
+- Pillars crumple like loose sheet, though a pillar is a closed box.
+- The edges of a tear follow the triangles and look like a saw.
+- It is not real time: the worst frames take several times the 16 ms that one has.
+
 ## 6. Wheels and driving
 
 Two wheel models:

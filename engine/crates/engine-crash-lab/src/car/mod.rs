@@ -16,6 +16,7 @@ pub mod listed;
 pub mod mend;
 pub mod mounts;
 pub mod net;
+pub mod panels;
 pub mod parts;
 pub mod people;
 mod rack;
@@ -59,6 +60,11 @@ const SHOWN: f64 = 0.5;
 
 /// A car of the Kit, cut into cells of about `cell` (m), standing on y = 0.
 pub fn kit(name: &str, cell: f64) -> Result<(Model, Report), String> {
+    Ok(build(&mut sorted(name, cell)?, cell))
+}
+
+/// Its parts, by what they are to cells of this size.
+fn sorted(name: &str, cell: f64) -> Result<parts::Parts, String> {
     let w = whole(name).ok_or_else(|| format!("the Kit has no {name}"))?;
     let a = (w.build)(hang::KIT)?;
     let r = a.resolve()?;
@@ -67,7 +73,7 @@ pub fn kit(name: &str, cell: f64) -> Result<(Model, Report), String> {
     rack::open(&mut parts);
     hollow::split(&mut parts, cell.min(SHOWN));
     hang::hang(&mut parts);
-    Ok(build(&mut parts, cell))
+    Ok(parts)
 }
 
 /// A car from a [list of parts](listed), cut into cells of about `cell` (m).

@@ -134,6 +134,17 @@ impl Recording {
         self.broke = broke.map(|(k, (at, dice))| (k, at, dice)).collect();
         self.energy.push(s.ledger);
     }
+    /// A moment of something else than the solver, that has moved the model's points to `x`. Those after
+    /// them came off the ones that `torn` tells, and the triangles shown have the corners `tris`.
+    pub fn moment(&mut self, t: f64, x: Vec<DVec3>, torn: &[u32], tris: Vec<[u32; 3]>) {
+        self.tore.resize(torn.len(), t);
+        self.torn = torn.to_vec();
+        self.tris = tris;
+        self.t.push(t);
+        self.x.push(x);
+        self.strain.push(vec![0.0; self.shown.len()]);
+        self.energy.push(Ledger::default());
+    }
     /// These points of the model are one car's.
     pub fn car(&mut self, points: &std::ops::Range<usize>) {
         let own = |t: &[u32; 3]| points.contains(&(t[0] as usize));

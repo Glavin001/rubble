@@ -7,6 +7,9 @@ description = "The soft-body crates' tools and probes (examples), apart from the
 publish = false
 
 [dependencies]
+engine-crash.workspace = true
+engine-crash-lab.workspace = true
+engine-drape.workspace = true
 engine-softbody.workspace = true
 engine-softbody-authoring.workspace = true
 engine-vehiclegen.workspace = true
