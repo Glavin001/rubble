@@ -1,4 +1,4 @@
-# Whole cars in the new crash solver (2026-12-27)
+# Whole cars in the new crash solver (2026-12-28)
 
 The Kit's midsize sedan (`kit_midsize`) in every standard crash test that needs no other vehicle, and
 head-on against itself, in the [crash solver](../crash-solver.md). Its metal is cut into 25 cm cells and
@@ -8,10 +8,10 @@ luggage. Nothing in the solver or the car was adjusted to any number on this pag
 **In short**
 
 - **The laws hold.** In 88 crashes of eleven kinds nothing passed through anything, the energy is
-  accounted for to 0.05 % at the worst moment, and contact made 0.03 kJ at most. The same goes for 33 crashes of the finer
+  accounted for to 0.07 % at the worst moment, and contact made 0.02 kJ at most. The same goes for 33 crashes of the finer
   car, to 0.10 %.
-- **Over half the numbers are near real cars.** Of the 26 that real tests have too, 15 are within 10 % and 18 within 15 %.
-  The average distance is 15 %, and 17 % when the car is solved finer: some of what is right is so by luck
+- **Half the numbers are near real cars.** Of the 26 that real tests have too, 13 are within 10 % and 16 within 15 %.
+  The average distance is 16 %, and 17 % when the car is solved finer: some of what is right is so by luck
   ([Two errors, apart](#two-errors-apart)).
 - **The 56 km/h wall was right by luck and is not any more.** The Kit's steering was a solid block 1.4 m long that propped
   the dash against the engine, and our coarser mesh hid it. The steering is a rack now, and both meshes give nearly the same
@@ -19,7 +19,7 @@ luggage. Nothing in the solver or the car was adjusted to any number on this pag
   ([Two errors, apart](#two-errors-apart)).
 - **Windows break and metal tears** at the loads and stretches measured on real glass and steel. In slow crashes the default
   mesh tears more than it should, where it cannot be seen ([What breaks](#what-breaks)).
-- **Dents from the side are 6 to 7 % too deep** at the hip and the door, 20 % at the window sill and 35 % at the sill.
+- **Dents from the side are 6 to 7 % too deep** at the hip and the door, 20 % at the window sill and 34 % at the sill.
 - **A pole is too abrupt.** It slows the car nearly twice as hard as it should at its worst moment.
 - **It is far too slow** for the goal, which is faster than real time with two to four cars
   ([Speed](#speed)).
@@ -35,63 +35,63 @@ the car and filtered the same way.
 | | Ours | Solved finer | Real cars | Ours, of real |
 |---|---|---|---|---|
 | **Wall, 40 km/h** | | | | |
-| Crush (m) | 0.477 ± 0.013 | 0.436 ± 0.002 | 0.475 to 0.489 | 0.99 |
-| Stops after (ms) | 79.5 ± 2.6 | 73.4 ± 0.6 | 69.3 to 74.7 | 1.10 |
-| Comes back at (share) | 0.110 ± 0.009 | 0.085 ± 0.005 | 0.107 to 0.149 | 0.86 |
-| Hardest slowing (g) | 36.1 ± 0.4 | 28.9 ± 0.0 | 31.5 to 34.1 | 1.10 |
+| Crush (m) | 0.476 ± 0.013 | 0.429 ± 0.013 | 0.475 to 0.489 | 0.99 |
+| Stops after (ms) | 79.5 ± 3.2 | 72.0 ± 4.4 | 69.3 to 74.7 | 1.10 |
+| Comes back at (share) | 0.105 ± 0.010 | 0.074 ± 0.007 | 0.107 to 0.149 | 0.82 |
+| Hardest slowing (g) | 36.2 ± 0.4 | 29.1 ± 0.3 | 31.5 to 34.1 | 1.10 |
 | **Wall, 56 km/h** | | | | |
-| Crush (m) | 0.705 ± 0.019 | 0.679 ± 0.004 | 0.625 to 0.715 | 1.05 |
-| Stops after (ms) | 80.3 ± 1.4 | 81.6 ± 1.2 | 65.6 to 74.6 | 1.15 |
-| Comes back at (share) | 0.131 ± 0.007 | 0.082 ± 0.005 | 0.099 to 0.185 | 0.92 |
-| Hardest slowing (g) | 34.9 ± 2.7 | 31.1 ± 0.3 | 39.9 to 47.3 | 0.80 |
-| Hardest push (kN) | 1097 ± 118 | 825 ± 35 | 829 to 921 | 1.25 |
+| Crush (m) | 0.709 ± 0.015 | 0.682 ± 0.003 | 0.625 to 0.715 | 1.06 |
+| Stops after (ms) | 81.3 ± 1.2 | 81.0 ± 1.3 | 65.6 to 74.6 | 1.16 |
+| Comes back at (share) | 0.123 ± 0.007 | 0.090 ± 0.010 | 0.099 to 0.185 | 0.87 |
+| Hardest slowing (g) | 34.2 ± 1.6 | 31.3 ± 0.9 | 39.9 to 47.3 | 0.78 |
+| Hardest push (kN) | 1137 ± 40 | 828 ± 45 | 829 to 921 | 1.30 |
 | **Wall, 190 km/h** | | | | |
-| Crush (m) | 2.095 ± 0.035 | 2.018 ± 0.024 |  |  |
-| Stops after (ms) | 61.1 ± 1.5 | 61.0 ± 1.3 |  |  |
-| Comes back at (share) | 0.099 ± 0.011 | 0.088 ± 0.007 |  |  |
-| Hardest slowing (g) | 248 ± 43 | 369 ± 35 |  |  |
+| Crush (m) | 2.098 ± 0.022 | 2.003 ± 0.033 |  |  |
+| Stops after (ms) | 62.2 ± 2.7 | 61.2 ± 2.8 |  |  |
+| Comes back at (share) | 0.090 ± 0.012 | 0.084 ± 0.006 |  |  |
+| Hardest slowing (g) | 245 ± 31 | 368 ± 48 |  |  |
 | **Crushable block, 40 % overlap, 64 km/h** | | | | |
-| Crush (m) | 1.310 ± 0.007 | 1.281 ± 0.021 |  |  |
-| Stops after (ms) | 139 ± 4 | 134 ± 8 |  |  |
-| Comes back at (share) | 0.038 ± 0.013 | 0.025 ± 0.012 |  |  |
-| Hardest slowing (g) | 40.6 ± 2.5 | 30.2 ± 1.1 |  |  |
+| Crush (m) | 1.309 ± 0.016 | 1.274 ± 0.013 |  |  |
+| Stops after (ms) | 138 ± 4 | 135 ± 6 |  |  |
+| Comes back at (share) | 0.043 ± 0.009 | 0.020 ± 0.007 |  |  |
+| Hardest slowing (g) | 41.4 ± 2.6 | 29.6 ± 0.7 |  |  |
 | **Rigid block, 40 % overlap, 64 km/h** | | | | |
-| Crush (m) | 1.106 ± 0.016 | 1.054 ± 0.030 |  |  |
-| Stops after (ms) | 127 ± 4 | 125 ± 5 |  |  |
-| Comes back at (share) | 0.053 ± 0.007 | 0.029 ± 0.006 |  |  |
-| Hardest slowing (g) | 38.7 ± 4.7 | 35.7 ± 5.0 |  |  |
+| Crush (m) | 1.110 ± 0.032 | 1.029 ± 0.004 |  |  |
+| Stops after (ms) | 127 ± 4 | 119 ± 3 |  |  |
+| Comes back at (share) | 0.057 ± 0.004 | 0.030 ± 0.009 |  |  |
+| Hardest slowing (g) | 35.9 ± 3.0 | 36.4 ± 0.2 |  |  |
 | **Narrow rigid block, 200 km/h** | | | | |
-| Crush (m) | 3.5 ± 0.1 | 3.5 ± 0.1 |  |  |
+| Crush (m) | 3.4 ± 0.2 | 3.5 ± 0.1 |  |  |
 | Stops after (ms) | 119 ± 0 | 120 ± 0 |  |  |
 | Comes back at (share) | 0.000 ± 0.000 | 0.000 ± 0.000 |  |  |
-| Hardest slowing (g) | 156 ± 11 | 162 ± 52 |  |  |
+| Hardest slowing (g) | 161 ± 31 | 190 ± 38 |  |  |
 | **Half-overlap head-on, 55 km/h each** | | | | |
-| Crush (m) | 0.995 ± 0.022 | 0.998 ± 0.003 |  |  |
-| Stops after (ms) | 133 ± 27 | 176 ± 42 |  |  |
-| Comes back at (share) | 0.033 ± 0.014 | 0.009 ± 0.003 |  |  |
-| Hardest slowing (g) | 34.6 ± 3.7 | 26.8 ± 3.7 |  |  |
+| Crush (m) | 1.004 ± 0.026 | 1.001 ± 0.016 |  |  |
+| Stops after (ms) | 146 ± 34 | 152 ± 41 |  |  |
+| Comes back at (share) | 0.024 ± 0.013 | 0.011 ± 0.010 |  |  |
+| Hardest slowing (g) | 32.5 ± 1.8 | 25.9 ± 3.3 |  |  |
 | **Angled cart into the front corner, 90 km/h** | | | | |
-| Car gains by 100 ms (m/s) | 14.0 ± 0.4 | 14.1 ± 0.2 | 14.3 to 15.4 | 0.95 |
-| Cart loses by 100 ms (m/s) | 10.2 ± 0.2 | 9.9 ± 0.2 | 10.1 to 10.7 | 0.98 |
-| Hardest push on the car (g) | 60.6 ± 7.6 | 83.6 ± 5.5 | 55.3 to 61.5 | 1.04 |
-| Cart's face pressed in (m) | 0.320 ± 0.041 | 0.239 ± 0.004 | 0.277 to 0.309 | 1.09 |
+| Car gains by 100 ms (m/s) | 14.2 ± 0.3 | 14.3 ± 0.3 | 14.3 to 15.4 | 0.95 |
+| Cart loses by 100 ms (m/s) | 10.2 ± 0.2 | 10.0 ± 0.1 | 10.1 to 10.7 | 0.98 |
+| Hardest push on the car (g) | 65.2 ± 7.8 | 87.7 ± 8.4 | 55.3 to 61.5 | 1.12 |
+| Cart's face pressed in (m) | 0.304 ± 0.030 | 0.239 ± 0.003 | 0.277 to 0.309 | 1.04 |
 | **Cart into the side, crabbed, 62 km/h** | | | | |
 | Car gains by 50 ms (m/s) | 6.3 ± 0.0 | 6.4 ± 0.0 | 6.3 to 6.4 | 0.99 |
-| Car gains by 100 ms (m/s) | 6.9 ± 0.0 | 7.0 ± 0.0 | 6.6 to 6.7 | 1.05 |
+| Car gains by 100 ms (m/s) | 7.0 ± 0.0 | 7.0 ± 0.0 | 6.6 to 6.7 | 1.05 |
 | Hardest push on the car (g) | 44.2 ± 0.4 | 38.9 ± 0.3 | 31.8 to 35.6 | 1.31 |
-| Dent, sill (m) | 0.164 ± 0.003 | 0.143 ± 0.005 | 0.122 | 1.35 |
-| Dent, hip (m) | 0.258 ± 0.004 | 0.266 ± 0.003 | 0.238 to 0.247 | 1.06 |
-| Dent, mid door (m) | 0.286 ± 0.003 | 0.275 ± 0.005 | 0.258 to 0.275 | 1.07 |
-| Dent, window sill (m) | 0.188 ± 0.004 | 0.144 ± 0.008 | 0.154 to 0.159 | 1.20 |
-| Cart's face pressed in (m) | 0.226 ± 0.001 | 0.233 ± 0.001 | 0.179 | 1.26 |
+| Dent, sill (m) | 0.164 ± 0.003 | 0.144 ± 0.005 | 0.122 | 1.34 |
+| Dent, hip (m) | 0.256 ± 0.003 | 0.267 ± 0.009 | 0.238 to 0.247 | 1.06 |
+| Dent, mid door (m) | 0.285 ± 0.002 | 0.278 ± 0.006 | 0.258 to 0.275 | 1.07 |
+| Dent, window sill (m) | 0.188 ± 0.004 | 0.145 ± 0.018 | 0.154 to 0.159 | 1.20 |
+| Cart's face pressed in (m) | 0.226 ± 0.001 | 0.232 ± 0.001 | 0.179 | 1.26 |
 | **Cart into the side, square on, 50 km/h** | | | | |
 | Car gains by 100 ms (m/s) | 6.7 ± 0.0 | 6.8 ± 0.0 |  |  |
 | Dent, mid door (m) | 0.215 ± 0.001 | 0.238 ± 0.001 |  |  |
 | **Sideways into a pole, 32 km/h** | | | | |
-| Crush (m) | 0.426 ± 0.008 | 0.430 ± 0.002 | 0.455 to 0.511 | 0.88 |
-| Stops after (ms) | 103 ± 2 | 100 ± 1 | 97.5 to 112 | 0.98 |
-| Comes back at (share) | 0.128 ± 0.010 | 0.113 ± 0.002 | 0.195 to 0.248 | 0.58 |
-| Hardest slowing (g) | 30.8 ± 1.8 | 24.6 ± 1.4 | 15.9 to 17.9 | 1.82 |
+| Crush (m) | 0.425 ± 0.008 | 0.429 ± 0.002 | 0.455 to 0.511 | 0.88 |
+| Stops after (ms) | 103 ± 2 | 100 ± 0 | 97.5 to 112 | 0.98 |
+| Comes back at (share) | 0.127 ± 0.012 | 0.112 ± 0.002 | 0.195 to 0.248 | 0.57 |
+| Hardest slowing (g) | 30.8 ± 1.8 | 24.6 ± 1.2 | 15.9 to 17.9 | 1.82 |
 | Hardest push (kN) | 203 ± 5 | 218 ± 2 | 191 to 197 | 1.05 |
 
 What a number stands for: *crush* is how far the car's seat still went after the bumper touched; *gains*
@@ -100,7 +100,7 @@ and *loses* are changes of speed; the dents are measured at the heights and in t
 ![How hard a wall slows the car, against real tests](crash-solver-pulse.svg)
 
 Real cars are slowed most when the engine stops, at 40 to 45 ms, by 40 to 47 g. Ours has its first blow too hard, 33 g at
-12 ms against about 20, and is then slowed too evenly: 22 g at 40 ms and 34 g at 52. So it takes about 10 ms longer to stop.
+12 ms against about 20, and is then slowed too evenly: 22 g at 40 ms and 33 g at 52. So it takes about 10 ms longer to stop.
 
 ### Two errors, apart
 
@@ -111,34 +111,34 @@ proven to be fine enough itself; it is the finest that could be run on every tes
 | | Solving error | Model error | Together |
 |---|---|---|---|
 | **Wall, 40 km/h** | | | |
-| Crush | 1.09 | 0.90 | 0.99 |
-| Stops after | 1.08 | 1.02 | 1.10 |
-| Comes back at | 1.29 | 0.66 | 0.86 |
-| Hardest slowing | 1.25 | 0.88 | 1.10 |
+| Crush | 1.11 | 0.89 | 0.99 |
+| Stops after | 1.10 | 1.00 | 1.10 |
+| Comes back at | 1.42 | 0.58 | 0.82 |
+| Hardest slowing | 1.24 | 0.89 | 1.10 |
 | **Wall, 56 km/h** | | | |
-| Crush | 1.04 | 1.01 | 1.05 |
-| Stops after | 0.98 | 1.16 | 1.15 |
-| Comes back at | 1.60 | 0.58 | 0.92 |
-| Hardest slowing | 1.12 | 0.71 | 0.80 |
-| Hardest push | 1.33 | 0.94 | 1.25 |
+| Crush | 1.04 | 1.02 | 1.06 |
+| Stops after | 1.00 | 1.16 | 1.16 |
+| Comes back at | 1.37 | 0.63 | 0.87 |
+| Hardest slowing | 1.09 | 0.72 | 0.78 |
+| Hardest push | 1.37 | 0.95 | 1.30 |
 | **Angled cart into the front corner, 90 km/h** | | | |
-| Car gains by 100 ms | 0.99 | 0.95 | 0.94 |
-| Cart loses by 100 ms | 1.03 | 0.95 | 0.98 |
-| Hardest push on the car | 0.72 | 1.43 | 1.04 |
-| Cart's face pressed in | 1.34 | 0.82 | 1.09 |
+| Car gains by 100 ms | 0.99 | 0.96 | 0.96 |
+| Cart loses by 100 ms | 1.02 | 0.96 | 0.98 |
+| Hardest push on the car | 0.74 | 1.50 | 1.12 |
+| Cart's face pressed in | 1.27 | 0.82 | 1.04 |
 | **Cart into the side, crabbed, 62 km/h** | | | |
 | Car gains by 50 ms | 0.98 | 1.01 | 0.99 |
-| Car gains by 100 ms | 0.99 | 1.05 | 1.04 |
+| Car gains by 100 ms | 1.00 | 1.05 | 1.05 |
 | Hardest push on the car | 1.14 | 1.15 | 1.31 |
-| Dent, sill | 1.15 | 1.17 | 1.34 |
-| Dent, hip | 0.97 | 1.10 | 1.06 |
-| Dent, mid door | 1.04 | 1.03 | 1.07 |
-| Dent, window sill | 1.31 | 0.92 | 1.20 |
+| Dent, sill | 1.14 | 1.18 | 1.34 |
+| Dent, hip | 0.96 | 1.10 | 1.06 |
+| Dent, mid door | 1.03 | 1.04 | 1.07 |
+| Dent, window sill | 1.30 | 0.93 | 1.20 |
 | Cart's face pressed in | 0.97 | 1.30 | 1.26 |
 | **Sideways into a pole, 32 km/h** | | | |
 | Crush | 0.99 | 0.89 | 0.88 |
 | Stops after | 1.03 | 0.95 | 0.98 |
-| Comes back at | 1.13 | 0.51 | 0.58 |
+| Comes back at | 1.13 | 0.51 | 0.57 |
 | Hardest slowing | 1.25 | 1.46 | 1.82 |
 | Hardest push | 0.93 | 1.12 | 1.05 |
 
@@ -146,7 +146,7 @@ proven to be fine enough itself; it is the finest that could be run on every tes
   the speeds that carts give the car, the dents at the hip and the door, and how long a pole takes, how hard it is pushed
   and how far it goes in.
 - **Right by luck**: how far the car springs back from a wall, which the finer car does by little more than half of what it
-  should, and the hardest push of the angled cart, which is 1.4 times too hard when solved finer.
+  should, and the hardest push of the angled cart, which is 1.5 times too hard when solved finer.
 - **Wrong by the car**: how far it springs back from a pole, how long and how softly it is slowed at 56 km/h, and the
   face of the cart that strikes the side. The dent at the sill is half car, half mesh.
 - **Wrong by the mesh**: the dent at the window sill, the face of the angled cart, and how hard the wall is pushed. The pole's
@@ -167,25 +167,25 @@ solved finer, whose mesh has more places along the same crack:
 
 | | Windscreen cracked | Panes that fell to dice, and when the first did | Places torn | Solved finer |
 |---|---|---|---|---|
-| Wall, 40 km/h | 60 % | none | 8 to 11 | none |
-| Wall, 56 km/h | 89 % | right front door, 60 ms, and in seven the driver's, as it came back | 15 to 25 | 0 to 2 |
-| Wall, 190 km/h | 98 % | all, 22 ms (in most, quarter lights held) | 96 to 149 | 163 to 198 |
-| Crushable block, 64 km/h | 94 % | driver's door, 75 ms | 16 to 29 | 10 to 37 |
-| Rigid block, 64 km/h | 95 % | driver's door, 58 ms, in one the rear window | 13 to 34 | 14 to 37 |
-| Narrow rigid block, 200 km/h | 99 % | all, 21 ms | 119 to 224 | 256 to 294 |
-| Half-overlap head-on, 55 km/h each | 91 % | driver's door, 63 ms | 29 to 47 in both | 9 to 33 |
-| Angled cart into the front corner, 90 km/h | 95 % | driver's door, 53 ms, in one the rear window | 66 to 93, most in the cart's face | 19 to 20 |
-| Cart into the side, 62 km/h | 68 % | both doors struck, 6 ms | none | 5 |
+| Wall, 40 km/h | 66 % | none | 10 to 14 | none |
+| Wall, 56 km/h | 89 % | right front door, 54 ms, and in five the driver's, as it came back | 11 to 21 | 3 to 5 |
+| Wall, 190 km/h | 98 % | all, 22 ms (in some a quarter light held) | 108 to 147 | 169 to 223 |
+| Crushable block, 64 km/h | 94 % | driver's door, 75 ms, in one the rear window | 15 to 25 | 12 to 30 |
+| Rigid block, 64 km/h | 94 % | driver's door, 57 ms, in one the rear window | 16 to 25 | 11 to 23 |
+| Narrow rigid block, 200 km/h | 99 % | all, 21 ms (in half a quarter light held) | 142 to 179 | 282 to 341 |
+| Half-overlap head-on, 55 km/h each | 90 % | driver's door, 62 ms | 27 to 42 in both | 14 to 32 |
+| Angled cart into the front corner, 90 km/h | 95 % | driver's door, 53 ms | 66 to 97, most in the cart's face | 15 to 20 |
+| Cart into the side, 62 km/h | 67 % | both doors struck, 6 ms | none | 3 |
 | Cart into the side, 50 km/h | 74 % | both doors struck, 8 ms | none | 3 |
 | Pole, 32 km/h | 92 % | driver's door, 4 ms | none | none |
 
 **In slow crashes metal tears where it should not.** At a wall the default mesh tears the left upper rail under the wing, the
-strut's tower and what holds the radiator. The finer one leaves them whole, and tears two places in the
-firewall at most. It is the step. An earlier version of this car at 48,000 steps a second tore five places instead of 14, and none in that rail. At
+strut's tower and what holds the radiator. The finer one leaves them whole, and tears five places at
+most: in the firewall, the floor and the door behind them. It is the step. An earlier version of this car at 48,000 steps a second tore five places instead of 14, and none in that rail. At
 16,000 steps small triangles are made up to 500 times as stretchy as steel, or the step could not carry them, and next to a
 weld they are drawn too far. To judge such triangles only by the sheet round them was tried and is no cure: at 190 km/h it
 left 5 tears of 96. Cells of 35 cm, which are meant for real time, come nearer to the finer solution in the upper rail, but
-tear the cowl instead: up to 4 places at a wall at 40 km/h, up to 12 at 56, 11 to 21 under the angled cart.
+tear the cowl instead: up to 4 places at a wall at 40 km/h, up to 7 at 56, 12 to 22 under the angled cart.
 
 In the Kit the left rail is thinner than the right, 1.2 mm to 1.4, and cut into more triangles. That is likely why only the left
 one tears. The reports of the real tests do not say which windows broke or what tore, so this is not checked against them.
@@ -197,29 +197,31 @@ apart with their own weight.
 
 | Each at | Crush | Stops after | Comes back at | Hardest slowing | Came off each | Still after | Contact made |
 |---|---|---|---|---|---|---|---|
-| 20 km/h | 0.21 m | 63 ms | 0.26 | 33 g | nothing | 5.8 s | 0.00 kJ |
-| 40 km/h | 0.46 m | 74 ms | 0.09 | 37 g | 35 and 35 kg | 3.6 s | 0.00 kJ |
-| 60 km/h | 0.88 m | 90 ms | 0.14 | 43 g | 45 and 45 kg | 4.5 s | 0.00 kJ |
-| 80 km/h | 1.04 m | 78 ms | 0.12 | 61 g | 45 and 46 kg | 2.7 s | 0.01 kJ |
-| 100 km/h | 1.27 m | 80 ms | 0.09 | 70 g | 85 and 95 kg | 2.8 s | 0.02 kJ |
-| 130 km/h | 1.66 m | 94 ms | 0.08 | 99 g | 86 and 85 kg | 4.5 s | 0.16 kJ |
-| 160 km/h | 2.04 m | 93 ms | 0.07 | 118 g | 427 and 421 kg | 4.0 s | 0.05 kJ |
-| 200 km/h | 2.17 m | 64 ms | 0.07 | 245 g | 557 and 535 kg | 6.6 s | 1.11 kJ |
+| 20 km/h | 0.21 m | 63 ms | 0.25 | 33 g | nothing | 5.9 s | 0.00 kJ |
+| 40 km/h | 0.46 m | 74 ms | 0.10 | 37 g | 35 and 35 kg | 3.3 s | 0.00 kJ |
+| 60 km/h | 0.87 m | 89 ms | 0.14 | 38 g | 45 and 45 kg | 3.8 s | 0.00 kJ |
+| 80 km/h | 1.03 m | 75 ms | 0.13 | 66 g | 46 and 54 kg | 2.9 s | 0.00 kJ |
+| 100 km/h | 1.28 m | 83 ms | 0.11 | 76 g | 94 and 94 kg | 2.7 s | 0.00 kJ |
+| 130 km/h | 1.70 m | 102 ms | 0.07 | 90 g | 383 and 115 kg | 5.5 s | 0.00 kJ |
+| 160 km/h | 1.96 m | 97 ms | 0.08 | 108 g | 412 and 464 kg | 4.6 s | 0.00 kJ |
+| 200 km/h | 2.16 m | 65 ms | 0.08 | 263 g | 558 and 552 kg | 5.7 s | 0.01 kJ |
 
 Every pair came to rest and came apart, and nothing was through anything at any look. The energy is accounted for within
-0.08 % at the worst moment.
+0.07 % at the worst moment.
 
-The faster they go the more they crush, but hardly more from 160 to 200 km/h: there is little left to crush in front of the
-seat that it is measured at. That is when the hardest slowing jumps. From 160 km/h on the engines come off.
+The faster they go the more they crush, but each step up adds less: from 160 km/h on there is little left to crush in front of
+the seat that it is measured at. That is when the hardest slowing jumps. At 130 km/h one engine comes off, from 160 km/h on both.
 
-"Contact made" is all that contact added from the first touch until the wrecks were apart. In the first 0.6 s it is at most
-0.09 kJ. The rest comes slowly while the wrecks lie: at 200 km/h about 160 W, as steady at the end as at the start, and at
-130 km/h about 25 W. That is 0.02 % of the crash and cannot be seen, but it should be nothing, and its cause is not found yet.
+"Contact made" is all that contact added from the first touch until the wrecks were apart. Until 2026-12-27 wrecks that lay
+still gained up to 160 W at 200 km/h, 1.1 kJ in all: two long edges that turned together were let sink into each other a little
+every step, and were then pushed out with more than they had gone in with
+([the cure](../crash-solver.md#the-parts)). Now contact makes 0.01 kJ at most, and no more while they lie.
 
-**Four cars at 80 km/h**, two against two and half a car's width out of line: they lay still after 7.0 s,
-lost 82, 88, 55 and 55 kg, and came apart. Nothing crossed, and the energy is accounted for within 0.12 %.
-Of what they came with, 44 % went into bent metal, 46 % into rubbing (much of it tyres that slide on
-the road), 3 % into metal struck flat, and 6 % rang away.
+**Four cars at 80 km/h**, two against two and half a car's width out of line: they lost 63, 82, 45 and 36 kg, and came
+apart. Nothing crossed, contact made nothing, and the energy is accounted for within 0.01 %. They were pulled apart at
+9.0 s, when they were not quite still by the test's measure (2 cm/s): the last car still rocked on its springs by about 2 mm,
+less and less. Of what they came with, 49 % went into bent metal, 43 % into rubbing (much of it tyres that slide on the road),
+3 % into metal struck flat, and 5 % rang away.
 
 ## Where the energy goes
 
@@ -228,7 +230,7 @@ their springs from the start, because they carry the cars.)
 
 | | Came with | Bent metal | Rubbing | Struck flat | Rang away | Still moving or sprung |
 |---|---|---|---|---|---|---|
-| Wall, 40 km/h | 106 kJ | 74 % | 14 % | 5 % | 4 % | 4 % |
+| Wall, 40 km/h | 106 kJ | 75 % | 14 % | 5 % | 4 % | 4 % |
 | Wall, 56 km/h | 207 kJ | 71 % | 15 % | 8 % | 3 % | 3 % |
 | Wall, 190 km/h | 2383 kJ | 50 % | 21 % | 22 % | 4 % | 3 % |
 | Crushable block, 64 km/h | 268 kJ | 65 % | 18 % | 1 % | 3 % | 12 % |
@@ -237,10 +239,10 @@ their springs from the start, because they carry the cars.)
 | Head-on, 20 km/h each | 52 kJ | 64 % | 12 % | 5 % | 15 % | 10 % |
 | Head-on, 40 km/h each | 209 kJ | 72 % | 16 % | 4 % | 6 % | 3 % |
 | Head-on, 60 km/h each | 471 kJ | 68 % | 21 % | 6 % | 4 % | 2 % |
-| Head-on, 80 km/h each | 838 kJ | 65 % | 21 % | 9 % | 4 % | 1 % |
-| Head-on, 100 km/h each | 1309 kJ | 60 % | 22 % | 13 % | 4 % | 1 % |
-| Head-on, 130 km/h each | 2212 kJ | 55 % | 23 % | 16 % | 5 % | 1 % |
-| Head-on, 160 km/h each | 3351 kJ | 52 % | 23 % | 19 % | 5 % | 1 % |
+| Head-on, 80 km/h each | 838 kJ | 65 % | 21 % | 10 % | 4 % | 1 % |
+| Head-on, 100 km/h each | 1309 kJ | 60 % | 22 % | 13 % | 5 % | 1 % |
+| Head-on, 130 km/h each | 2212 kJ | 55 % | 22 % | 17 % | 5 % | 1 % |
+| Head-on, 160 km/h each | 3351 kJ | 53 % | 22 % | 19 % | 5 % | 1 % |
 | Head-on, 200 km/h each | 5236 kJ | 50 % | 22 % | 22 % | 5 % | 1 % |
 
 **Metal struck flat** is what two surfaces cannot spring back from when they meet hard. In a real car
@@ -271,7 +273,7 @@ in its way rubs on other things instead, and the sum is only 1 kJ less.
 
 | What you see | Why |
 |---|---|
-| The first blow at a wall is 34 g, real cars about 20 | Both rails start to fold at once, at their full peak |
+| The first blow at a wall is 33 g, real cars about 20 | Both rails start to fold at once, at their full peak |
 | 45 to 60 ms into a wall at 56 km/h our front pushes with about half the force of a real one, so it crushes on for longer and more softly | [Our subframe's nose is too stiff, breaks its rear bolts early and is not there to be pushed later. And what is behind the firewall gives way too easily: the Kit has no brake booster, heater or air conditioner there](../crash-solver.md#what-the-wall-feels-and-when) |
 | The pole slows the car by 31 g at 14 ms; real cars about 16 g | The force on the pole climbs too fast, though its peak is right |
 | The dent at the window sill is 1.2 times too deep | The mesh: solved finer it is right (0.14 m) |
@@ -304,14 +306,14 @@ Eight crashes each, shares of what the real cars did:
 | **Wall, 40 km/h** | | | | | | |
 | Crush | 1.00 | 1.00 | 1.00 | 1.00 | 1.01 | 0.99 |
 | Stops after | 0.91 | 0.91 | 0.91 | 0.92 | 0.93 | 1.10 |
-| Comes back at | 2.88 | 2.88 | 2.89 | 2.82 | 2.91 | 0.86 |
+| Comes back at | 2.88 | 2.88 | 2.89 | 2.82 | 2.91 | 0.82 |
 | Hardest slowing | 0.91 | 0.91 | 0.92 | 0.88 | 0.89 | 1.10 |
 | **Wall, 56 km/h** | | | | | | |
-| Crush | 0.98 | 0.98 | 0.98 | 0.99 | 1.00 | 1.05 |
-| Stops after | 0.97 | 0.97 | 0.97 | 0.98 | 1.00 | 1.15 |
-| Comes back at | 2.06 | 2.06 | 2.04 | 2.00 | 2.11 | 0.92 |
-| Hardest slowing | 0.99 | 0.99 | 0.98 | 0.98 | 1.00 | 0.80 |
-| Hardest push | 0.90 | 0.90 | 0.87 | 0.83 | 0.92 | 1.25 |
+| Crush | 0.98 | 0.98 | 0.98 | 0.99 | 1.00 | 1.06 |
+| Stops after | 0.97 | 0.97 | 0.97 | 0.98 | 1.00 | 1.16 |
+| Comes back at | 2.06 | 2.06 | 2.04 | 2.00 | 2.11 | 0.87 |
+| Hardest slowing | 0.99 | 0.99 | 0.98 | 0.98 | 1.00 | 0.78 |
+| Hardest push | 0.90 | 0.90 | 0.87 | 0.83 | 0.92 | 1.30 |
 | **Cart into the side, crabbed, 62 km/h** | | | | | | |
 | Car gains by 50 ms | 0.65 | 0.59 | 0.61 | 0.86 | 0.70 | 0.99 |
 | Car gains by 100 ms | 1.11 | 1.04 | 1.04 | 1.15 | 1.14 | 1.05 |
@@ -321,12 +323,12 @@ Eight crashes each, shares of what the real cars did:
 | **Sideways into a pole, 32 km/h** | | | | | | |
 | Crush | 0.90 | 0.90 | 0.90 | 0.93 | 0.90 | 0.88 |
 | Stops after | 0.88 | 0.88 | 0.88 | 0.90 | 0.88 | 0.98 |
-| Comes back at | 1.75 | 1.75 | 1.75 | 1.57 | 1.77 | 0.58 |
+| Comes back at | 1.75 | 1.75 | 1.75 | 1.57 | 1.77 | 0.57 |
 | Hardest slowing | 0.90 | 0.90 | 0.90 | 0.80 | 0.91 | 1.82 |
 | Hardest push | 1.28 | 1.28 | 1.28 | 1.17 | 1.32 | 1.05 |
-| **Off, on average** | 32 % | 33 % | 33 % | 32 % | 32 % | 16 % |
-| In the middle | 10 % | 10 % | 11 % | 15 % | 10 % | 10 % |
-| Within 10 % | 7 of 18 | 7 of 18 | 7 of 18 | 7 of 18 | 8 of 18 | 8 of 18 |
+| **Off, on average** | 32 % | 33 % | 33 % | 32 % | 32 % | 17 % |
+| In the middle | 10 % | 10 % | 11 % | 15 % | 10 % | 11 % |
+| Within 10 % | 7 of 18 | 7 of 18 | 7 of 18 | 7 of 18 | 8 of 18 | 7 of 18 |
 
 - **Typical numbers are equally good.** At a wall the older one is the closer of the two, but for how it springs back. What the
   new one is better at is being far off less often.
@@ -341,11 +343,11 @@ Two such cars head-on at 100 km/h each, three times, a few millimetres to the si
 | Edges of one car through the other, at worst | 134 | 54 | 0 | 0 | 0 | 0 |
 | How far apart their middles get (m) | 2.8 to 3.0 | 2.9 to 3.2 | 3.4 to 4.0 | 10 to 15 | 9 to 12 | they part |
 | Goes into bent metal | 50 % | 51 % | 52 % | 52 % | 57 % | 60 % |
-| Energy made, at worst (kJ, of 1,308) | 0.2 | 0.05 | 0.03 | 0 | 0.1 | 1.1 |
+| Energy made, at worst (kJ, of 1,308) | 0.2 | 0.05 | 0.03 | 0 | 0.1 | 0.85 |
 | Core-seconds for a second of the blow | 9 | 11 | 21 | 24 | 98 | 169 |
 
 (`vehicle_c2c_overlap kit_midsize 100 0.6` with `REVERSE=2`, and `crash_ref S08`. Cars that get no further than some 4 m are still hooked. For ours the
-energy is all that its books are off by in 3.7 s, for the older one the most it has gained at any time.
+energy is all that its books are off by in 3.6 s, for the older one the most it has gained at any time.
 The times are over 1.1 s, ours over 0.6 s, with other work on the machine.) So at its best the older solver costs over half of what
 the new one does in a head-on. At a wall a single car takes it 1.3 core-seconds a second by default, about five times that with strict
 laws, and ours 45.
@@ -379,8 +381,8 @@ setting over all 47. In none of these 209 crashes did anything cross, and energy
 | Cells and steps | From real cars | From the finest | Cost, wall at 56 km/h | Cost, head-on at 100 km/h each |
 |---|---|---|---|---|
 | 15 cm, 48,000 a second | 17 % | | 4.2 | 5.0 |
-| 25 cm, 16,000 | 15 % | 20 % | 1.5 | 1.9 |
-| **35 cm, 16,000** | **19 %** | **19 %** | **1** | **1** |
+| 25 cm, 16,000 | 16 % | 18 % | 1.5 | 1.9 |
+| **35 cm, 16,000** | **19 %** | **21 %** | **1** | **1** |
 
 Before riders had bodies, glass broke and metal tore, more settings were tried, four crashes each:
 
