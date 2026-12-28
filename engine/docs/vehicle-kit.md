@@ -114,6 +114,41 @@ The older `kit::Vehicle` / `PartDef` layer, where kit parts stand in for a regis
 members (`sedan_kit`, `twin_midsize`), is kept until the assemblies replace it. New work
 goes on assemblies.
 
+## A new vehicle from one list
+
+`python3 tools/vehicle-kit/list_car.py LIST.json OUT` makes a node-beam car from the parts list
+that the beam-free solver also takes ([format](crash-solver.md), "A car that the Kit does not
+have"), in half a minute and with no other input. So one file can be crashed in both solvers, and
+the slow one shows what the fast one should do.
+
+The list must be a real design: every part with its place, metal and gauge, and what holds it.
+That is the work in a new vehicle. The tool does what used to need knowing:
+
+- **Nodes for what crosses the cabin.** The converter shares nodes by the outer surface, and its
+  check of strength (Y1) looks along the car only. The stock sedan gets round this with 61 hard
+  points fitted by hand. A first car from a list had none and passed: its floor had one beam
+  across the middle, and its roll cage did nothing. `ask` now takes the points from the members.
+- **The check across the car**, which the converter does not make: the beams' strength as a share
+  of the steel's.
+
+One rally car with a roll cage (131 listed parts, 1,231 kg with two people), discrete contact, mean
+of eight crashes a row; the beam-free solver's is one crash at 25 cm:
+
+| | Steel carried across | Pole, 32 km/h: dent | stops in | Wall, 56 km/h: crush | springs back |
+|---|---|---|---|---|---|
+| Without the points | 0.08 to 0.10 | 0.63 m | 165 ms | 0.63 m | 0.20 |
+| With them | 0.34 to 0.36 | 0.44 m | 101 ms | 0.65 m | 0.30 |
+| Beam-free solver | | 0.42 m | 107 ms | 0.61 m | 0.13 |
+
+With the points, taking the cage out lets the pole 6 cm deeper. Without them it made no difference.
+They cost 34 nodes and about a tenth more time: 0.68 s of one 2.1 GHz core for a second of the wall
+crash, 2.8 s for two such cars half head-on.
+
+Not solved: it springs back from the wall more than before and twice what the beam-free solver
+says; one of the eight pole crashes gained 0.4 % of energy; the body has 180 nodes where the rulebook
+wants 130 to 166; and the collision skin leaves gaps at the hatch and roof (C1). It has not been
+driven, or run on a GPU.
+
 ## What a kit car models, and what it leaves out
 
 A government crash model draws 600 to 1,000 steel sheets. A node-beam car of a few hundred
