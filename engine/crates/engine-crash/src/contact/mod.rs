@@ -427,16 +427,20 @@ fn check(
     let keep = FLOOR * touch;
     let floor = (1.0 - DIP) * keep.min(n.gap);
     let comes_to = clearance(kind, &at, &go, n.n);
+    // No one plane may stay between long edges that turn, and yet they do not meet.
+    let meets = match comes_to > floor {
+        true => None,
+        false => meet(kind, &at, &go, floor),
+    };
     // What dips but a little is stopped if a push can do that, and needs no shorter way if not.
-    let little = n.gap < LAST * keep && comes_to > floor;
-    if comes_to > floor && !(little && comes_to < n.gap - HAIR * dt) {
+    let little = meets.is_none();
+    let least = n.gap - HAIR * dt;
+    let dips = || comes_to < least && near(kind, &[0, 1, 2, 3].map(|c| at[c] + go[c])).gap < least;
+    if little && !(n.gap < LAST * keep && dips()) {
         return None;
     }
     let [part, owing] = [keep, 0.5 * LAST * keep].map(|to| OPEN * (to - n.gap).max(0.0) / dt);
-    let (t, n) = match little {
-        true => (1.0, n),
-        false => meet(kind, &at, &go, floor)?,
-    };
+    let (t, n) = meets.unwrap_or((1.0, n));
     let grip = Grip::new(ids, n.w, x, m);
     // Turning, they go along arcs, and the straight way of a whole step cuts across: a ring's
     // corner through the post it spins round. If it does by more than the gap they keep, only a
@@ -556,5 +560,36 @@ mod tests {
         near(asked(0.6), (0.04, 0.0));
         near(asked(0.4), (0.06, 0.0));
         near(asked(0.1), (0.09, 0.015));
+    }
+
+    /// Two long edges side by side, 13 microns apart, turn together: no plane stays between them for
+    /// the step, but they come only a twentieth closer. So far under the gap kept that is stopped too.
+    #[test]
+    fn what_turns_sinks_no_further_either() {
+        let (touch, dt) = (1.4e-3, 1e-4);
+        let gap = 13e-6;
+        let mut m = Model::default();
+        let material = m.material(Material::steel("mild", 200e6, 350e6));
+        for (x, side) in [(0.0, 0.1), (-gap, -0.1)] {
+            let v = [[x, 0.0, 0.0], [x, 0.0, 0.1], [x + side, 0.0, 0.0]].map(|p| m.point(p));
+            m.tris.push(Tri {
+                v,
+                thick: touch,
+                material,
+                part: 0,
+            });
+        }
+        let x: Vec<DVec3> = m.points.iter().map(|&p| p.into()).collect();
+        let mut frames = Frames::new(&m, &[1.0; 6], &[]);
+        // How far each end goes, in microns.
+        let mut v = [80.0, 36.0, 0.0, 80.7, 36.7, 0.0].map(|go| DVec3::X * (go * 1e-6 / dt));
+        let movers = Movers {
+            v: &mut v,
+            inv: &[1.0; 6],
+            frames: &mut frames,
+        };
+        let pair = ([0, 1, 3, 4], Kind::Edge);
+        let (_, stop) = check(pair, touch, &x, &movers, dt).expect("they sink");
+        assert!(stop.expect("a push can stop them").owing > 0.0);
     }
 }

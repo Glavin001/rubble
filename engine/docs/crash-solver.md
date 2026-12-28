@@ -170,6 +170,11 @@ place is worked out anew from where the frame then turns to. A push once moved a
 corners along the arc they were on instead: they strayed from it by millimetres, and it split every
 step of a 160 km/h head-on for seconds.
 
+A few welded points in a line have next to no inertia about it, and what a step swings is square to
+that line only to within some 10⁻⁴. A body with a millionth of its inertia left there was spun up so,
+to more than a turn a step, and the sheet it hung on paid 500 kJ into the finest car's 190 and
+200 km/h crashes. Every frame now has at least a thousandth (`SLIM`), too little to be felt.
+
 **Members** (`beam.rs`, `span.rs`, `fiber.rs`, `section.rs`). Rails, pillars, sills. A chain of
 stations, each a frame, joined by lengths of real section: a list of thin walls with a gauge. A
 length's shape is six numbers (how long it is, its twist, and how far each end has turned from the
@@ -310,6 +315,12 @@ kept on nothing dips any more, but for a hair, and a pair that has come there st
 was opened again there instead. Then the wrecks of fast head-ons made 400 W for as long as they lay
 still: squeezed with 14 kN, a pair sank, was opened against that, and sank again
 (`what_is_squeezed_makes_nothing`).
+
+Whether a pair dips was first told by one plane that must stay between the two for the step. Between long edges that
+turn together no plane does, though they hardly come closer, and those were let sink after all, up to a tenth a step. One such
+pair, 0.01 mm apart and squeezed with 200 kN, was thrown open every tenth step and made 130 W while the wrecks of a 200 km/h
+head-on lay still. Now it goes by how close the two really come (`what_turns_sinks_no_further_either`), and from a quarter of a
+second after the blow contact makes nothing more.
 
 `dipped` in `audit.rs` asks every close pair whether it kept to that, and the contact tests ask it at
 every step. That finds a hole long before anything is through it. Three were found so:

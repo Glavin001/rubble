@@ -283,7 +283,15 @@ impl<'a> Run<'a> {
         if let Some(was) = was {
             c.steps += 1;
             c.crossed += was.crossed(s).len();
-            c.missed += was.overlooked(s).len();
+            for (v, gap) in was.overlooked(s) {
+                c.missed += 1;
+                let of = v.map(|i| s.made(i));
+                println!(
+                    "overlooked at {:.4} ms: {v:?}, made as {of:?}, {gap:e} m apart, at {}",
+                    s.time * 1e3,
+                    s.x[v[0] as usize]
+                );
+            }
         }
         if torn > 0 {
             self.torn = s.x.len();
