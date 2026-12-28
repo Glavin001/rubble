@@ -318,6 +318,7 @@ impl ExplicitBeamsWorld {
 /// One hit of an owner's walk: the triangle's nodes (n₀, n₁, n₂) and weights
 /// (α, β, γ), the partner and its contact point, the normal after the side vote and
 /// the penetration r − δ.
+#[derive(Clone, Debug)]
 pub(super) struct Hit {
     pub(super) tri: [u32; 3],
     pub(super) w: [f32; 3],

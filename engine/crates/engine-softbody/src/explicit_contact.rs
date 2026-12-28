@@ -33,6 +33,8 @@ mod ccd;
 mod ccd_rows;
 mod ccd_vel;
 pub use ccd_vel::UnsettledRow;
+mod cause;
+pub use cause::{Cause, Crossing};
 mod dat;
 mod restitute;
 pub use ccd::{fixed_overflows, row_split, zone_hops, zone_why, CcdStats, ContactLoss, ZoneMember, ZoneWork};
@@ -366,6 +368,8 @@ pub struct ExplicitBeamsWorld {
     skin: Vec<Option<Vec<edge::SkinEdge>>>,
     /// Continuous contact (None: discrete, the default; `CONTACT_MODE=continuous`).
     pub continuous: Option<Dat>,
+    /// Why skins cross (a measurement, `CROSSING_CAUSE=1`; [`cause`]).
+    pub cause: Option<Box<Cause>>,
     // Present only while TornProbe::step measures an isolated first strike.
     pub(crate) torn_flight: Option<Box<crate::torn_patch::Flight>>,
 }
@@ -405,6 +409,7 @@ impl ExplicitBeamsWorld {
             edge_first: [0; 7],
             vv_range: std::env::var("VV_RANGE").ok().and_then(|v| v.parse().ok()),
             skin: Vec::new(),
+            cause: Cause::from_env(),
             continuous: Dat::from_env(),
             torn_flight: None,
         }
@@ -656,6 +661,7 @@ impl ExplicitBeamsWorld {
     /// The bounding boxes (spec §4.1) and the vehicle-contact pass (§3.1 3).
     pub fn contact_pass(&mut self) {
         self.staged_hits.clear();
+        self.cause_step();
         let nv = self.vehicles.len();
         if self.vehicles.iter().any(|v| v.two_body_contact) {
             self.pass_force.resize(nv, Vec::new());
@@ -986,6 +992,7 @@ impl ExplicitBeamsWorld {
     /// the first pass, and for the staged ones the residual pass, the work guard and the
     /// totals.
     fn turn_hits(&mut self, a: usize, hits: Vec<Hit>) {
+        self.cause.iter_mut().for_each(|c| c.note(a, &hits));
         // Two-body hits' mass splitting (spec §10.3): per node, the two-body hits of
         // this turn it takes part in (as the contacter, or a vertex of the hit's
         // triangle); and each contacter's force before its first hit of the turn.
