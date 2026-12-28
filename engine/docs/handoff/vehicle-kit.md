@@ -7781,3 +7781,17 @@ the carrier to one cluster radius in the transverse plane avoided that
 failure in the full wall but made it worse in the offset wall. Do not use
 that tighter variant. Confirm powered withdrawal and WebGPU contact
 independently before any promotion.
+
+### Parts under the bonnet (2026-12-28)
+
+In a hard crash the parts under the bonnet are seen, and the steering rack and seven mounts were bare
+boxes. Loose in the road they read as grey cubes. `KIT_BAY=1` (off by default, until the owner has chosen from pictures) on
+`vehicle_gen_rig kit_midsize` draws an engine with its manifolds, belt and gearbox, a battery with clamps and cables, a
+rack with bellows, and rubber mounts instead (`coachwork/bay.rs`).
+
+- Drawing only. With the switch the car's `.glb` and `.rskin` differ and every other file is byte for byte the same;
+  without it all are.
+- Draw such a thing inside what a crash can touch (`inside_its_block`). The assembly's block for the rack is 1.4 m
+  long and 13 cm thick, but the crash solver keeps a core of 62 by 4.5 cm. Drawn as big as the block, its ends
+  were tied to other metal and torn off; the old box was pulled out into a spike for the same reason.
+- It costs 35,000 triangles more in the `.glb`, before the replay page's paint is slimmed.
