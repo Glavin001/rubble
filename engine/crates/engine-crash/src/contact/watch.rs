@@ -172,7 +172,7 @@ impl Watches {
             floor,
         }
     }
-    /// The pairs the last push went by.
+    /// The pairs the next push goes by, before it leaves out those that do not touch.
     pub fn known(&self) -> Vec<Name> {
         let w = self.world(&[], 0.0);
         self.blocks.iter().flat_map(|b| b.known(&w)).collect()
@@ -595,6 +595,41 @@ mod tests {
             near
         });
         assert!(near, "it went through unseen");
+    }
+
+    /// Two that touch whirl so far that the sums of their ways begin anew: they are known at
+    /// every step, that one too.
+    #[test]
+    fn what_whirls_together_stays_known() {
+        let mut m = Model::default();
+        for x in [0.0, 1e-7] {
+            let v = [[x, 0.0, 0.0], [x, 0.1, 0.0], [x, 0.0, 0.1]].map(|p| m.point(p));
+            let (thick, material, part) = (1e-3, crate::model::SKIN, 0);
+            m.tris.push(Tri {
+                v,
+                thick,
+                material,
+                part,
+            });
+        }
+        let n = m.points.len();
+        let frames = Frames::new(&m, &vec![1.0; n], &[]);
+        let mut x: Vec<DVec3> = m.points.iter().map(|&p| p.into()).collect();
+        let (mut w, alone) = (Watches::new(&m, &frames), Crew::default());
+        for step in 0..8 {
+            // To and fro.
+            let by = if step % 2 == 0 { 5.0 } else { -5.0 };
+            let v: Vec<DVec3> = [by, -by, 0.0]
+                .repeat(2)
+                .iter()
+                .map(|&y| DVec3::Y * y)
+                .collect();
+            w.arrive(&x, &v, 1.0, &alone, |_, _| {});
+            w.look(&x, &v, 1.0, 0.1, &alone, |_, _| {});
+            w.moved();
+            x.iter_mut().zip(&v).for_each(|(x, v)| *x += *v);
+            assert!(!w.known().is_empty(), "step {step}");
+        }
     }
 
     /// However little a push changes the way things go, they are looked at again: what is jammed

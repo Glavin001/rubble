@@ -129,10 +129,13 @@ impl Block {
         }
     }
 
-    /// The pairs that the last push went by.
+    /// The pairs that the next push goes by, before it leaves out those that do not touch.
     pub fn known<'a>(&'a self, w: &'a World) -> impl Iterator<Item = Name> + 'a {
         let all = self.pairs.iter().flat_map(|p| &p.cells).copied();
-        all.filter(|&k| self.waits.is_due(k, w.ways)).flat_map(|k| {
+        // As [`Block::forget`] has it: about what has gone far all is measured anew.
+        let far = |(a, b): (u32, u32)| w.far.contains(&a) || w.far.contains(&b);
+        let due = move |&k: &u32| self.waits.is_due(k, w.ways) || far(self.waits.who(k));
+        all.filter(due).flat_map(|k| {
             let (c, two) = (&self.cells[k as usize], w.two(self.waits.who(k)));
             (0..c.n as usize).map(move |l| c.name(l, &two))
         })
