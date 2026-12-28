@@ -217,11 +217,10 @@ still gained up to 160 W at 200 km/h, 1.1 kJ in all: two long edges that turned 
 every step, and were then pushed out with more than they had gone in with
 ([the cure](../crash-solver.md#the-parts)). Now contact makes 0.01 kJ at most, and no more while they lie.
 
-**Four cars at 80 km/h**, two against two and half a car's width out of line: they lost 63, 82, 45 and 36 kg, and came
-apart. Nothing crossed, contact made nothing, and the energy is accounted for within 0.01 %. They were pulled apart at
-9.0 s, when they were not quite still by the test's measure (2 cm/s): the last car still rocked on its springs by about 2 mm,
-less and less. Of what they came with, 49 % went into bent metal, 43 % into rubbing (much of it tyres that slide on the road),
-3 % into metal struck flat, and 5 % rang away.
+**Four cars at 80 km/h**, two against two and half a car's width out of line: they lay still after 10.6 s, lost 63, 82, 45
+and 36 kg, and came apart. Nothing crossed, contact made nothing, and the energy is accounted for within 0.02 %. From about
+4 s on, nearly all that moved was one car rocking on its springs by some 2 mm. Of what they came with, 49 % went into bent metal,
+43 % into rubbing (much of it tyres that slide on the road), 3 % into metal struck flat, and 5 % rang away.
 
 ## Where the energy goes
 
@@ -453,5 +452,5 @@ cargo run --release -p engine-crash-lab --example crash -- /tmp/suite/car/kit.mo
 ```
 
 ```bash
-cargo run --release -p engine-crash-lab --example crash -- /tmp/suite/car/kit.model.json pile4 speed=80 ms=9000 rest=1 tow=1 check=320 out=/tmp/rec
+cargo run --release -p engine-crash-lab --example crash -- /tmp/suite/car/kit.model.json pile4 speed=80 ms=16000 rest=1 tow=1 check=320 out=/tmp/rec
 ```
