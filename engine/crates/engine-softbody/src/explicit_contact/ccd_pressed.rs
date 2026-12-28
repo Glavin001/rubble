@@ -58,36 +58,30 @@ impl Ctx<'_> {
     /// exact cluster solves left λ ≈ 9 N·s at g = 1.7e-6 m/s, one unit at 28 m/s: 1.6e-5 J
     /// against [`PUSH_TOL`]; and near-parallel rows' large opposing impulses, 3–14e-6 m/s,
     /// 2026-11-27.)
-    pub(super) fn precision(&self, rows: &[VRow], l: &[f32], vel: &[Vec<Vec3>]) -> Vec<Vec<f32>> {
+    pub(super) fn precision(&self, rows: &[VRow], _l: &[f32], vel: &[Vec<Vec3>]) -> Vec<Vec<f32>> {
         let scale = if self.precise {
             super::precise::SCALE as f32
         } else {
             VEL_FIXED
         };
-        let mut sum: Vec<Vec<(f32, u32)>> = vel.iter().map(|v| vec![(0.0, 0); v.len()]).collect();
-        for (r, &l) in rows.iter().zip(l) {
+        // (Only the rows' nodes are asked for: the others stay zero.)
+        let mut out: Vec<Vec<f32>> = vel.iter().map(|v| vec![0.0; v.len()]).collect();
+        for r in rows {
             for j in 0..4 {
-                let m = self.mi(r.k[j]);
-                if m > 0.0 && r.w[j] != 0.0 {
-                    let e = &mut sum[r.k[j].0][r.k[j].1 as usize];
-                    e.0 += (r.w[j] * m * l).abs();
-                    e.1 += 1;
+                if self.mi(r.k[j]) > 0.0 && r.w[j] != 0.0 {
+                    out[r.k[j].0][r.k[j].1 as usize] -= 1.0;
                 }
             }
         }
-        vel.iter()
-            .zip(sum)
-            .map(|(v, s)| {
-                v.iter()
-                    .zip(s)
-                    .map(|(v, (a, n))| {
-                        let x = v.abs().max_element().max(f32::MIN_POSITIVE);
-                        let _ = a;
-                        ROUND_ULPS * ((f32::from_bits(x.to_bits() + 1) - x) + n as f32 / scale)
-                    })
-                    .collect()
-            })
-            .collect()
+        // (A count is held negative and a precision is positive: each node is done once.)
+        for &(v, i) in rows.iter().flat_map(|r| &r.k) {
+            let n = out[v][i as usize];
+            if n <= 0.0 {
+                let x = vel[v][i as usize].abs().max_element().max(f32::MIN_POSITIVE);
+                out[v][i as usize] = ROUND_ULPS * ((f32::from_bits(x.to_bits() + 1) - x) - n / scale);
+            }
+        }
+        out
     }
 
     #[allow(clippy::too_many_arguments)]
