@@ -1,5 +1,16 @@
 # Vehicle kit: handoff (2026-12-03)
 
+**2026-12-28 · A bonnet that folds (trial, off by default).** `FE_CLOSURE_SECTION=1
+FE_LOCAL_HOOD_LATCH=1` makes the midsize's bonnet fold along one line across it in place of
+being pressed shorter all over. Measured over 8 wall crashes at 54.5 to 58 km/h: it keeps 0.93 of its
+length (0.91), the nose gives 0.48 m (0.46), the car comes back at 3.73 m/s (3.80). `front_check.py`
+fails where the stock car does (the continuous half wall, 6 of 8; the stock car 7) and nowhere else, and
+no crash gains energy. Without the switches the export is byte for byte the stock one.
+Tried and dropped: `FE_HOOD_BUCKLE=1 FE_HOOD_WEB=1` on top (2.3 kJ in the lone push, 2.1 without), and
+weakening the one pair of sheet beams across the fold line (1.95). Next to test, in place of the layout: a sheet
+loses its strength once it is bent, and a beam does not. What it
+looks like and what is left: [creases and tears](../deformable-vehicles.md#creases-and-tears-engine-drape-a-trial-that-no-page-uses-yet).
+
 **2026-12-19 · Product baseline.** Use [stock kit_midsize](../integration-baselines.md) for demos, acceptance and benchmarks. Keep the optional NHTSA variants below separate. Record all overrides with their results.
 
 **2026-12-19 · Front lamp openings.** The stock midsize front cover now uses

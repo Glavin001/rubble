@@ -44,8 +44,13 @@ fn grid(n: u32, m: u32, size: f32) -> (Vec<Vec3>, Vec<[u32; 3]>) {
 
 /// A flat panel of 0.96 by 0.48 m on a cage of 24 cm.
 fn panel(metal: Metal) -> Panel {
-    let (x, t) = grid(4 * OF, 2 * OF, CELL);
-    let cage = grid(4, 2, OF as f32 * CELL);
+    broad(metal, 2)
+}
+
+/// One so many cells of the cage wide.
+fn broad(metal: Metal, wide: u32) -> Panel {
+    let (x, t) = grid(4 * OF, wide * OF, CELL);
+    let cage = grid(4, wide, OF as f32 * CELL);
     Panel {
         room: vec![[1.0; 2]; x.len()],
         x,
@@ -108,15 +113,31 @@ fn a_pressed_sheet_keeps_its_length_in_folds() {
 }
 
 /// The folds are as long as those of a box of the same steel, 0.98 (t c²)^⅓ from one line to the next
-/// (Abramowicz and Jones 1984): 39 mm for 0.7 mm steel held 30 cm apart, once they are packed. The first that
-/// such a sheet shows, while it still springs back, are 96 mm (Hetényi).
+/// (Abramowicz and Jones 1984): 49 mm for 0.7 mm steel in a panel 43 cm broad, once they are packed. The first that
+/// such a sheet shows, while it still springs back, are longer (Hetényi).
 #[test]
 fn its_folds_are_as_long_as_steels() {
-    let p = panel(STEEL);
+    let half = folds(2);
+    println!("{:.0} mm from line to line", 1e3 * half);
+    assert!((0.049..0.115).contains(&half));
+}
+
+/// A panel is held by its edges, so a broader one folds along fewer, longer lines: by the same formula 1.36
+/// times as long for one twice as wide.
+#[test]
+fn a_broader_panel_folds_in_longer_waves() {
+    let [one, two] = [2, 4].map(folds);
+    println!("{:.0} mm, twice as wide {:.0} mm", 1e3 * one, 1e3 * two);
+    assert!((1.1..1.7).contains(&(two / one)));
+}
+
+/// How far it is from fold to fold on a panel pressed 0.15 shorter (m).
+fn folds(wide: u32) -> f32 {
+    let p = broad(STEEL, wide);
     let mut s = Sheet::new(&p);
     draw(&mut s, &p, 0.0, -0.15, 8);
     // How often a line along the panel crosses the middle.
-    let row = 2 * OF as usize + 1;
+    let row = (wide * OF) as usize + 1;
     let mut lines = 0;
     for j in 2..row - 2 {
         let up: Vec<bool> = (0..=4 * OF as usize)
@@ -124,9 +145,7 @@ fn its_folds_are_as_long_as_steels() {
             .collect();
         lines += up.windows(2).filter(|w| w[0] != w[1]).count();
     }
-    let half = 0.96 / (lines as f32 / (row - 4) as f32);
-    println!("{:.0} mm from line to line", 1e3 * half);
-    assert!((0.039..0.096).contains(&half));
+    0.96 / (lines as f32 / (row - 4) as f32)
 }
 
 #[test]

@@ -2594,6 +2594,14 @@ off and require a fresh export.
   tension too clamps a long strip of sheet to the carrier. The remaining
   links share one site's force and stiffness allowances, including their
   mirrors. Generation fails if no retaining link survives.
+* `FE_CLOSURE_SECTION=1` reads a bonnet or a boot lid as a sheet of its own.
+  Y1's weakest section and Y3's share of the braces are taken from its own
+  steel, not the whole car's, and a beam that passes over a row of its nodes
+  counts as a brace. Pushed end-on by itself the midsize's bonnet then takes
+  2.2 kJ over 0.4 m, 1.5 with the local latch, where it took 3.7 and the crash
+  solver's sheet takes 0.36 to 0.42 (`tools/vehicle-kit/bonnet_push.py`,
+  `engine-crash-lab`'s `bonnet`). Doors are left out: they are boxes with a
+  beam inside, and read this way a door's rear edge came open in the wall.
 * `FE_HOUSING_DEPTH=1` places the two lamp bracing points on the source
   housing together with the seven existing surface samples. All nine
   participate in contact. The search keeps the minimum node spacing and

@@ -12,30 +12,44 @@ const SLACK: f32 = 0.004;
 /// A cell that is a bow as long as itself is this much shorter: the panel, which is rounded, shows that already.
 /// (So it is with one of 0.25 m that is bent round half a metre.)
 pub(crate) const BOW: f32 = 0.01;
-/// How far apart the frame inside a panel holds it (m): how wide a wall its folds are those of.
-const HELD: f32 = 0.3;
 /// How steep folds are once they are packed (rad): the crash solver's take a cell down to 0.27 of its length.
 const PACKED: f32 = 1.3;
 
 /// Folds of the half-length h and the slope θ cost 2 M θ/h of bending (M the moment that the sheet yields
 /// at) and k h² θ²/24 of springs for each metre, so h³ = 24 M/(k θ). k is that which makes h the half-length of a
 /// box's folds (Abramowicz and Jones 1984) once they are packed, and shallow ones are longer.
+/// The box's wall is as wide as the panel is broad: what holds a panel is its edges. The frame glued inside a
+/// bonnet does not. It folds with it, and the crash solver's, pushed end-on on a mesh of 4 cm, lies in two
+/// smooth halves with one crease between them (`engine-crash-lab`'s `bonnet`, `split=2`).
 impl Metal {
     /// How stiff it is against bending (N m).
     fn plate(&self) -> f32 {
         self.e * self.thick.powi(3) / (12.0 * (1.0 - self.nu * self.nu))
     }
     /// How stiff the springs are that hold it to its cell (N/m³).
-    fn bed(&self) -> f32 {
-        let half = 0.983 * (self.thick * HELD * HELD).cbrt();
+    fn bed(&self, broad: f32) -> f32 {
+        let half = 0.983 * (self.thick * broad * broad).cbrt();
         let yields = self.yields * self.thick * self.thick / 4.0;
         24.0 * yields / (half.powi(3) * PACKED)
     }
     /// How stiff it is against being pressed shorter (N/m): it buckles, at the force that folds of that
     /// length take on its bed, when it is shorter by `SLACK`.
-    fn press(&self) -> f32 {
-        2.0 * (self.plate() * self.bed()).sqrt() / SLACK
+    fn press(&self, broad: f32) -> f32 {
+        2.0 * (self.plate() * self.bed(broad)).sqrt() / SLACK
     }
+}
+
+/// How broad a panel is (m): as a strip as long as it is and of its surface.
+fn broad(p: &Panel) -> f32 {
+    let far = |x: &[Vec3]| {
+        let (lo, hi) = (x.iter()).fold((x[0], x[0]), |(lo, hi), &p| (lo.min(p), hi.max(p)));
+        (hi - lo).length().max(1e-3)
+    };
+    let all: f32 = (p.t.iter())
+        .map(|t| t.map(|i| p.x[i as usize]))
+        .map(|[a, b, c]| 0.5 * (b - a).cross(c - a).length())
+        .sum();
+    all / far(&p.x)
 }
 
 /// A side by its ends, whichever way round.
@@ -97,6 +111,7 @@ pub(crate) fn waves(p: Vec3, half: f32, stands: impl Fn(Vec3) -> f32) -> f32 {
 impl Sheet {
     pub fn new(p: &Panel) -> Sheet {
         let m = &p.metal;
+        let bed = m.bed(broad(p));
         let n = p.x.len();
         let mut s = Sheet {
             x: p.x.clone(),
@@ -137,14 +152,15 @@ impl Sheet {
             for c in 0..3 {
                 let i = t[c] as usize;
                 s.up[i] += up;
-                s.bed[i] += m.bed() * 0.5 * up.length() / 3.0;
+                s.bed[i] += bed * 0.5 * up.length() / 3.0;
                 let side = sides.entry(name(t[c], t[(c + 1) % 3])).or_default();
                 side.push((t[(c + 2) % 3], k as u32));
             }
         }
         s.up.iter_mut().for_each(|u| *u = u.normalize_or(Vec3::Y));
+        let press = m.press(broad(p));
         for (&[u, v], by) in &sides {
-            s.side(p, [u, v], by);
+            s.side(p, press, [u, v], by);
         }
         s.meet();
         let mut beside = BTreeMap::<[u32; 2], Vec<u32>>::new();
@@ -160,7 +176,7 @@ impl Sheet {
         s.lie = s.lies(&s.at, &s.turned);
         // As long as the first waves of a sheet on such a bed (Hetényi). A panel cuts waves in space
         // aslant, which makes them longer.
-        s.half = std::f32::consts::PI * (m.plate() / m.bed()).powf(0.25) / 1.27;
+        s.half = std::f32::consts::PI * (m.plate() / bed).powf(0.25) / 1.27;
         s.knows();
         s.drawn = s.draws(&s.at);
         for i in 0..n {
@@ -170,7 +186,7 @@ impl Sheet {
     }
 
     /// One side of its triangles, with the far corner and the number of each that has it.
-    fn side(&mut self, p: &Panel, [u, v]: [u32; 2], by: &[(u32, u32)]) {
+    fn side(&mut self, p: &Panel, press: f32, [u, v]: [u32; 2], by: &[(u32, u32)]) {
         let m = &p.metal;
         let [a, b] = [u, v].map(|i| p.x[i as usize]);
         let area = |far: u32| {
@@ -184,7 +200,7 @@ impl Sheet {
             v: [u, v],
             t: by[0].1,
             long,
-            stiff: m.press() * both / (long * long),
+            stiff: press * both / (long * long),
         });
         let &[(c, k), (d, l)] = by else { return };
         let v = [c, d, u, v];

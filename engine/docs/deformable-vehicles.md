@@ -154,8 +154,9 @@ The nodes stand 30 cm apart, so the drawing above bends in soft waves and gets s
 does. `engine-drape` makes each outer panel a thin sheet of its own steel, thickness and yield, on a cage
 of 25 cm cells that moves as the drawing above does:
 
-- It keeps its length, so what the car is pressed shorter by becomes folds. They are as long as steel's of that
-  thickness (Abramowicz and Jones) and run across the push. What bends past its yield stays bent.
+- It keeps its length, so what the car is pressed shorter by becomes folds. They run across the push and are as
+  long as those of a steel wall as thick and as broad as the panel (Abramowicz and Jones). What bends past its
+  yield stays bent.
 - It tears across the sides of the cage that are drawn further than the metal goes, and the tear gapes.
 - How far a panel is drawn is read over 30 cm, as far apart as the nodes are: a car knows nothing finer.
 - It is for looks only: the solver never sees it.
@@ -174,17 +175,32 @@ Measured on the Kit sedan, 2026-12-28, 13 panels of 30,000 triangles, on one cor
 
 | | drawing above | sheet, `rounds=24` | sheet, `rounds=6` | crash solver at 15 cm |
 |---|---|---|---|---|
-| Bonnet's surface kept, wall at 56 km/h | 0.895 | 0.984 | 0.983 | 0.954 |
-| Bent beyond how it was built (rad/m) | 3.8 | 17.1 | 17.7 | 3.9 |
-| Of that in creases sharper than 30° | 0.1 | 6.4 | 7.8 | 1.2 |
-| Time a frame, mean and worst (ms) | – | 116, 363 | 47, 131 | – |
+| Bonnet's surface kept, wall at 56 km/h | 0.923 | 0.995 | 0.994 | 0.954 |
+| Bent beyond how it was built (rad/m) | 4.0 | 12.9 | 12.6 | 3.9 |
+| Of that in creases sharper than 30° | 0.3 | 3.9 | 3.3 | 1.2 |
+| Time a frame, mean and worst (ms) | – | 123, 344 | 49, 130 | – |
 
-The last column's mesh is too coarse to show folds as short as the sheet's, so its numbers are not a target.
+That car is made with `FE_CLOSURE_SECTION=1 FE_LOCAL_HOOD_LATCH=1`, below. The last column's mesh is too coarse
+to show folds as short as the sheet's, so its numbers are not a target.
+
+**Long folds in place of dents (2026-12-28).** The bonnet came out dented all over where the crash solver's folds
+once. Its bonnet was cut out and pushed end-on by itself (`engine-crash-lab`'s `bonnet`), and so was the node-beam
+one (`tools/vehicle-kit/bonnet_push.py`):
+
+- *The skin* took every panel for the wall of a box 0.3 m wide, whose folds are 4 cm long. The crash solver's
+  bonnet, pushed 10 cm, has none so short on a mesh of 15, 7.5 or 3.75 cm: two smooth halves and a crease. A panel is now as wide
+  a wall as it is broad.
+- *The car's beams* were ten times too hard to fold: 3.7 kJ over 0.4 m, and the real sheet takes 0.36 to 0.42.
+  With the two switches it is 1.5 kJ, and the bonnet's middle keeps 0.94 of its length in the wall
+  (0.83 without them, the crash solver 0.96). The bonnet and the boot lid are now read as sheets of their own
+  (`FE_CLOSURE_SECTION=1`, [rule Y3 and Y13](fe-import-rules.md)); both switches are off by default.
+
 What is not right yet:
 
-- **Dents in place of folds.** The crash solver's bonnet folds up along a few long lines. The
-  node-beam bonnet is pressed shorter all over, and so gets many small ones. In a head-on crash
-  the roof (cage at 0.96 of its surface) is dented all over in the same way.
+- **The bonnet's sides are still pressed shorter**, to 0.86 of their length, and so still bulge. Folding
+  still takes four times the work. A likely cause, not yet tested: a sheet gives way once it is bent, and beams
+  do not. The crash solver's bonnet also stands up more steeply.
+- In a head-on crash the softer bonnet tears at more places along its rear edge (31 to 41 points, 7 to 14 before).
 - Pillars crumple like loose sheet, though a pillar is a closed box.
 - The edges of a tear follow the triangles and look like a saw.
 - It is not real time: the worst frames take several times the 16 ms that one has.
