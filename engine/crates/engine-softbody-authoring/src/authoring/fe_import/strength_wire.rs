@@ -31,6 +31,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 
 mod own_section;
+mod sheet_shear;
 mod station_pieces;
 use own_section::Cuts;
 
@@ -292,10 +293,12 @@ pub fn assign(d: &mut Draft, cls: &Classification, index: &CutIndex, o: &Strengt
         })
         .collect();
     own_section::braces(d, &mut rep.counts);
+    sheet_shear::lay(d, cls, index, &mut rep.counts);
     let el = eligible(d);
     let w = window(cls, index, &masks);
     let cab = cabin_bounds(cls, index, masks.first().map_or(&[][..], |m| &m[..]));
     let along = if o.enabled { set_yields(d, &el, &masks, index, o, &mut rep, w.as_ref(), &cab) } else { BTreeMap::new() };
+    sheet_shear::raise(d, cls, index, &mut rep.counts);
     let mut ys: BTreeMap<String, Vec<f64>> = BTreeMap::new();
     for &i in &el {
         let b = &d.beams[i];
@@ -309,15 +312,13 @@ pub fn assign(d: &mut Draft, cls: &Classification, index: &CutIndex, o: &Strengt
     rep
 }
 
-/// Stations along a chord for the partition (shares of its length): the whole span, since a
-/// coarse beam stands for its member over all of it and members in series fold at their
-/// weakest section (rulebook §12, Y1).
+/// Stations along a chord for the partition (shares of its length): the whole span, as members
+/// in series fold at their weakest section (rulebook §12, Y1).
 pub const SPAN_STATIONS: [f64; 5] = [0.1, 0.3, 0.5, 0.7, 0.9];
 /// The partition's window half size about a chord's station (m): its neighbours' crossings
 /// and the steel between them.
 pub const PARTITION_HALF: f64 = 0.35;
-/// A strip of an open wall is the nearest crossing chord's when within this (m); farther, a
-/// panel no chord stands for (reported).
+/// An open wall's strip is its nearest crossing chord's within this (m); farther, no chord's (reported).
 pub const PIECE_REACH: f64 = 0.25;
 /// A chord lies on a strip when it crosses within this of the strip's steel (m): the
 /// reduction's largest steel tolerance (`strength::steel_tol`, 8 cm).
@@ -908,8 +909,7 @@ pub fn rules(rep: &StrengthReport, _cls: &Classification) -> Vec<Rule> {
 
 /// A closed member of at least this force with no chord at a cut takes one (N).
 pub const MEMBER_CHORD_MIN: f64 = 30e3;
-/// How far from a member's cut its chord's nodes may sit across the car (m), and along it
-/// (m; N9's spacing band at most, with margin).
+/// How far from a member's cut its chord's nodes may sit across the car and along it (m; N9's band).
 pub const MEMBER_CHORD_SIDE: f64 = 0.15;
 pub const MEMBER_CHORD_REACH: [f64; 2] = [0.10, 0.70];
 

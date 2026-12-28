@@ -2602,6 +2602,15 @@ off and require a fresh export.
   solver's sheet takes 0.36 to 0.42 (`tools/vehicle-kit/bonnet_push.py`,
   `engine-crash-lab`'s `bonnet`). Doors are left out: they are boxes with a
   beam inside, and read this way a door's rear edge came open in the wall.
+* `FE_SHEET_SHEAR=1` lets the beams inside a panel of the body (its roof,
+  its floor) carry the shear of its sheet. Y1 cuts the car across, which tells
+  what a sheet holds pressed end-on: a buckled roof 1 m wide 17 kN, shared by
+  twelve beams. What ties its middle to its edges is shear, which it goes on
+  carrying once it has buckled (EN 1993-1-5 §5.3, a square bay for every two
+  triangles of nodes). The roof's middle beams go from 0.6 to 0.9 kN to 17 to
+  20 kN. A side of the panel that has no beam gets one first, with a yield by
+  the rules that all beams have. The windscreen's header had none from its
+  corner to its middle. It raises yields only, and none along a panel's rim.
 * `FE_HOUSING_DEPTH=1` places the two lamp bracing points on the source
   housing together with the seven existing surface samples. All nine
   participate in contact. The search keeps the minimum node spacing and

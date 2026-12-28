@@ -201,6 +201,12 @@ What is not right yet:
   still takes four times the work. A likely cause, not yet tested: a sheet gives way once it is bent, and beams
   do not. The crash solver's bonnet also stands up more steeply.
 - In a head-on crash the softer bonnet tears at more places along its rear edge (31 to 41 points, 7 to 14 before).
+- A roof showed ripples all over that were mostly the car's, not the sheet's: `FE_SHEET_SHEAR=1` in the generator takes
+  half to two thirds of them away. The rest is the sheet's: the same nodes drawn smoothly bend 1 rad/m, the sheet 5.5.
+- A sheet that is pressed by 1.5 % and let go keeps waves of 1.5 mm that no crease holds. Letting folds shrink as
+  they may grow cures that alone, but a crushed bonnet then creased twice as much (19 to 39 rad/m), also with only
+  the folds shrinking that had not set. Both were dropped. Ten times the rounds make a crashed roof crease more (5 to
+  12 rad/m), so it is not that the search stops early.
 - Pillars crumple like loose sheet, though a pillar is a closed box.
 - The edges of a tear follow the triangles and look like a saw.
 - It is not real time: the worst frames take several times the 16 ms that one has.

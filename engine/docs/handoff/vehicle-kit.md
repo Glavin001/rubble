@@ -1,5 +1,24 @@
 # Vehicle kit: handoff (2026-12-03)
 
+**2026-12-28 · A roof that stays a roof (trial, off by default).** With `FE_SHEET_SHEAR=1` next to the bonnet's two
+switches below, the midsize's roof no longer crumples like foil in a crash that does not reach it. Its middle hung
+on beams of 0.5 to 0.9 kN and slid on its own weight, and the windscreen's header had no beam from its corner to
+its middle ([the rule](../fe-import-rules.md#experimental-hood-striker-and-lamp-housing)). The roof's length between
+nodes, at worst, and how much more the drawn roof bends than as built, at the end:
+
+| | Middle pressed (%) | Middle drawn (%) | Bent (rad/m) |
+|---|---|---|---|
+| Half head-on, 56 km/h | 11.2 → 0.7 | 0.5 → 0.3 | 14.7 → 5.5 |
+| Wall, 56 km/h | 4.3 → 1.0 | – | 3.9 → 1.8 |
+| Side pole, 32 km/h | 4.2 → 0.1 | 13.4 → 1.2 | 8.8 → 3.2 |
+| First car of four, 80 km/h | 11.7 → 0.8 | – | 18.8 → 11.1 |
+
+At 80 km/h each the roofs of the first two cars are still rippled more than a real one. What is left there: the struck
+side's rail kinks and racks the roof (8 % along a diagonal), and the drawn sheet makes many short waves of it.
+No crash gains energy, and `front_check.py` fails where it did without the switch and nowhere else. Its continuous
+contact takes less energy than before at the median (offset 13 kJ, 19 before), but 77 kJ in one offset run of eight. Without the
+switch the export is byte for byte the one before, stock and with the bonnet's switches.
+
 **2026-12-28 · A bonnet that folds (trial, off by default).** `FE_CLOSURE_SECTION=1
 FE_LOCAL_HOOD_LATCH=1` makes the midsize's bonnet fold along one line across it in place of
 being pressed shorter all over. Measured over 8 wall crashes at 54.5 to 58 km/h: it keeps 0.93 of its
