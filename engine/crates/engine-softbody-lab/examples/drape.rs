@@ -21,6 +21,47 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::time::Instant;
 
+/// In the place of a sheet's number, for the points of the triangles that have snapped.
+const SNAPPED: usize = usize::MAX;
+
+/// Which of the triangles of a recording have snapped. Some hang on two parts that come away from each other, as the
+/// edge of a wing's drawing that is next to the wheel's: no metal reaches from the one to the other.
+struct Snapped {
+    /// Each with its number and the points that its corners were when it did.
+    all: Vec<(usize, [u32; 3])>,
+    yet: Vec<bool>,
+}
+impl Snapped {
+    /// No metal or plastic of a car is drawn to twice its length; the least (m) is for triangles as small as a dent.
+    const FAR: f32 = 2.0;
+    const LEAST: f32 = 0.05;
+
+    /// Whether a triangle that was built as `was` has snapped at `now`.
+    fn has(was: [Vec3; 3], now: [Vec3; 3]) -> bool {
+        (0..3).any(|k| {
+            let [a, b] = [was, now].map(|x| x[k].distance(x[(k + 1) % 3]));
+            b > Self::FAR * a && b > a + Self::LEAST
+        })
+    }
+
+    /// Where its corners are then: as it was built, on the side that is drawn the least.
+    fn at(was: [Vec3; 3], now: [Vec3; 3]) -> [Vec3; 3] {
+        let long = |k: usize| now[k].distance(now[(k + 1) % 3]) - was[k].distance(was[(k + 1) % 3]);
+        let k = (0..3).min_by(|&a, &b| long(a).total_cmp(&long(b))).unwrap();
+        let frame = |x: [Vec3; 3]| {
+            let [a, b, c] = [0, 1, 2].map(|j| x[(k + j) % 3]);
+            let u = (b - a).normalize_or(Vec3::X);
+            let up = u.cross(c - a).normalize_or(u.any_orthonormal_vector());
+            [u, up.cross(u), up]
+        };
+        let (from, to) = (frame(was), frame(now));
+        was.map(|x| {
+            let off = x - was[k];
+            now[k] + (0..3).map(|j| to[j] * from[j].dot(off)).sum::<Vec3>()
+        })
+    }
+}
+
 /// Points by the place that they are at.
 struct Near {
     at: HashMap<[i32; 3], Vec<u32>>,
@@ -265,6 +306,13 @@ fn main() {
     let (mut worst, mut spent) = (0.0f64, 0.0);
     // The recording's points after the model's: the sheet that each was torn in, and its point there.
     let mut torn: Vec<(usize, usize)> = Vec::new();
+    let as_built: Vec<Vec3> = (both.points.iter())
+        .map(|&x| DVec3::from(x).as_vec3())
+        .collect();
+    let mut snapped = Snapped {
+        all: Vec::new(),
+        yet: vec![false; both.tris.len()],
+    };
     let still: Vec<Vec3> = both.points[cars * n..]
         .iter()
         .map(|&x| DVec3::from(x).as_vec3())
@@ -305,6 +353,11 @@ fn main() {
                 built.map_or_else(|| place[&(k, i as usize)], |p| (*c * n) as u32 + p)
             };
             for &(k, i) in &torn {
+                if k == SNAPPED {
+                    from.push(snapped.all[i / 3].1[i % 3]);
+                    x.push(Vec3::ZERO);
+                    continue;
+                }
                 let s = &sheets[k].2;
                 x.push(s.x[i]);
                 from.push(to(k, s.torn[i - sheets[k].1.len()]));
@@ -325,6 +378,27 @@ fn main() {
                 let now = s.t.iter().map(|t| t.map(|i| to(k, i)));
                 now.zip(&mut tris[at..]).for_each(|(t, old)| *old = t);
             }
+            for (k, t) in tris.iter().enumerate() {
+                let was = both.tris[k].v.map(|i| as_built[i as usize]);
+                if !snapped.yet[k] && Snapped::has(was, t.map(|i| x[i as usize])) {
+                    snapped.yet[k] = true;
+                    torn.extend((0..3).map(|c| (SNAPPED, 3 * snapped.all.len() + c)));
+                    snapped.all.push((k, *t));
+                    from.extend(t);
+                    x.extend([Vec3::ZERO; 3]);
+                }
+            }
+            for (i, _) in (torn.iter().enumerate()).filter(|(_, t)| t.0 == SNAPPED && t.1 % 3 == 0)
+            {
+                let k = snapped.all[torn[i].1 / 3].0;
+                let was = both.tris[k].v.map(|i| as_built[i as usize]);
+                let now = Snapped::at(was, tris[k].map(|i| x[i as usize]));
+                for (c, at) in now.into_iter().enumerate() {
+                    let point = extra as usize + i + c;
+                    x[point] = at;
+                    tris[k][c] = point as u32;
+                }
+            }
         }
         let shown = tris
             .iter()
@@ -338,7 +412,27 @@ fn main() {
         spent / moments.len() as f64
     );
     if !smooth {
+        println!("{} triangles snapped", snapped.all.len());
         tell(&sheets, &cuts);
     }
     rec.save(std::path::Path::new(&args[3])).unwrap();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_snapped_triangle_keeps_its_shape_on_one_side() {
+        let was = [Vec3::ZERO, 0.1 * Vec3::X, 0.08 * Vec3::Z];
+        let pressed = [Vec3::ZERO, 0.11 * Vec3::X, 0.05 * Vec3::Z];
+        assert!(!Snapped::has(was, pressed));
+        // Its last corner went off with another part.
+        let now = [Vec3::Y, Vec3::Y + 0.1 * Vec3::X, Vec3::new(3.0, 1.0, 9.0)];
+        assert!(Snapped::has(was, now));
+        let at = Snapped::at(was, now);
+        assert!(at[0].distance(now[0]) < 1e-6 && at[1].distance(now[1]) < 1e-6);
+        assert!((at[2].distance(at[0]) - 0.08).abs() < 1e-6);
+        assert!((at[2].distance(at[1]) - was[2].distance(was[1])).abs() < 1e-6);
+    }
 }
