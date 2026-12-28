@@ -25,6 +25,29 @@ GPU ms for each 1/60 s. Four counted runs, which agree within 0.1 ms but for one
 - Turning surface contact off also turns off the wall rules that work on its records, so the "off" wall crash ends 1 cm
   shorter.
 
+## Contact that lets nothing cross (velocity contact)
+
+The discrete contact above lets two cars sink into each other: 14 to 85 edges of one stand through the other's skin
+from 117 ms on, and 42 still do after a second. Continuous contact with the velocity response
+(`DAT_RESPONSE=vel` on the CPU) lets none through, on the L4 too. **It is nowhere near real time there**: ms for each
+1/60 s, the first quarter second of the crash, which holds the impact, the same with surface contact on and off to 2 %
+but for one car's worst step.
+
+| Crash (L4) | Before they touch | In the impact | Worst |
+|---|---|---|---|
+| One car, wall (S11), surface contact off / on | 12.5 / 14 | 32 to 200 / 41 to 267 | **200 / 267** |
+| Two cars, half head-on (S08) | 17 to 18 | 430 to 475 | **475** |
+
+- With two cars 92 % is the response's one kernel (`explicit_beams_split_ccvel_wide`): 2,471 rounds and 71,735
+  iterations over the 15 frames, one after the other in one workgroup, some 55 µs an iteration.
+- Even with nothing touching, its route costs 12 to 18 ms: past 8 ms before the first contact.
+- One CPU core takes about 160 ms for the same 1/60 s of two cars (4.8 to 5.4 ms a step).
+- The GPU port has neither the CPU's warm starts nor its relisting, so its cars are not the CPU's to the bit: speeds
+  differ by up to 0.3 m/s with surface contact off, 0.9 m/s with it on, one car's length then by 13 cm.
+- Run for a second, two cars stop with an error after the first quarter: the discrete pass's candidate list overflows
+  (`VV_ROOM_MAX`). Not looked into.
+- The module is not built (`SPLIT_WHICH` leaves out `ccvel`): it was added there for this measurement alone.
+
 **A trap.** The solver takes a route for cars apart until the host has read back that they touch
 (`FramePlanner::set_vv_wide_seen`). A timer that never waits between frames keeps to it through the crash: 20 ms where
 a live host takes 13. A fresh host's first frames also load kernels, over 100 ms at worst, which is not the physics.

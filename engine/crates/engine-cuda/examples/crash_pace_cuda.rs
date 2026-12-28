@@ -1,6 +1,6 @@
 //! How long the GPU takes over each 1/60 s of a crash (a frame of 33 or 34 steps at 2 kHz), with nothing drawn:
 //! `crash_pace_cuda [--car local:kit_midsize/kit_midsize.pc] [--speed 56] [--contact discrete] [--surface 0|1]
-//! [--runs 3] [--seconds 1] [--each] [--kernels] [--modules]`. `engine-softbody-lab`'s `crash_pace` is the same on
+//! [--runs 3] [--seconds 1] [--each] [--kernels] [--velocity] [--modules]`. `engine-softbody-lab`'s `crash_pace` is the same on
 //! the CPU. Results: `docs/measurements/kit-crash-pace.md`.
 //!
 //! One car into a wall (S11), then two, half head-on (S08). Every run is the same crash again from the same state on
@@ -9,14 +9,18 @@
 //! hangs on it, and a host that never reads it keeps to the route for cars apart, half as slow again.
 //! `--surface 0` leaves out surface contact and the wall rules that need it, as the pages ship. `--kernels` adds the
 //! time by kernel over the crash (its events add to the time: read the shares). `--modules` needs no device: the
-//! modules to build (`ENGINE_CUDA_EXPLICIT_MODULES`).
+//! modules to build (`ENGINE_CUDA_EXPLICIT_MODULES`). `--velocity` with `--contact continuous` is velocity contact
+//! (`DAT_RESPONSE=vel` on the CPU), which needs the module `ccvel` in `SPLIT_WHICH`; the GPU has neither its warm
+//! starts nor its relisting. The first run also counts, each frame, the edges of a car through the other's skin.
 use anyhow::{anyhow, ensure, Error, Result};
 use engine_cuda::explicit::crash_runner::CudaRunner;
 use engine_cuda::CudaExplicitBeams;
-use engine_exec::explicit_plan::ExplicitUpload;
+use engine_exec::explicit_plan::{continuous as cc, ExplicitUpload, BIND_ACC};
 use engine_softbody::crash_reference::{
     self as cr, Built, Contact, CpuRunner, Jitter, Runner, Sample,
 };
+use engine_softbody::explicit_contact::ExplicitBeamsWorld;
+use engine_softbody::explicit_jbeam_ext::NO_BEAM;
 use engine_softbody_authoring::crash_templates::templates_for_with;
 use std::collections::BTreeSet;
 
@@ -80,7 +84,36 @@ fn end(s: &Sample) -> String {
     cars.collect::<Vec<_>>().join(", ")
 }
 
+/// The edges of a car through a live triangle of another, as the GPU has them now.
+fn crossed(w: &mut ExplicitBeamsWorld, s: &Sample) -> usize {
+    for ((v, pos), beams) in w.vehicles.iter_mut().zip(&s.pos).zip(&s.beams) {
+        let origin = v.origin;
+        for (n, p) in v.nodes.iter_mut().zip(pos) {
+            n.pos = *p - origin;
+        }
+        for (dead, breaks) in v.tri_dead.iter_mut().zip(&v.tri_breaks) {
+            *dead |= breaks
+                .iter()
+                .any(|&j| j != NO_BEAM && beams[j as usize].broken);
+        }
+    }
+    w.mesh_crossings()
+}
+
+/// What continuous contact counted so far: overflows, impacts, zones, unresolved, .., rounds, iterations.
+fn counters(g: &mut CudaExplicitBeams) -> Result<Option<Vec<u32>>> {
+    if g.layout().words[cc::W_CC] == 0 {
+        return Ok(None);
+    }
+    let at = g.layout().words[cc::W_CC + 1] as usize + cc::CC_VEH_WORDS * g.layout().spans.len();
+    Ok(Some(g.download_words(BIND_ACC)?[at..at + 8].to_vec()))
+}
+
 fn main() -> Result<()> {
+    let velocity = on("--velocity");
+    if velocity {
+        std::env::set_var("DAT_RESPONSE", "vel");
+    }
     let car = flag("--car").unwrap_or_else(|| "local:kit_midsize/kit_midsize.pc".into());
     let speed = flag("--speed").unwrap_or_else(|| "56".into());
     let contact = flag("--contact").unwrap_or_else(|| "discrete".into());
@@ -126,14 +159,22 @@ fn main() -> Result<()> {
         let mut each: Vec<Vec<f64>> = Vec::new();
         let mut host = f64::MAX;
         let mut g = CudaRunner::new(b)?;
+        if velocity {
+            g.0.set_continuous_velocity(true)?;
+        }
         let start = g.0.snapshot()?;
         for run in 0..=runs {
             g.0.restore(&start)?;
             g.0.enable_frame_timing(frames as u32);
+            let mut through = Vec::new();
+            let mut seen = CpuRunner::new(b).0;
             let t = std::time::Instant::now();
             for k in 0..frames {
                 g.frame(steps(k)).map_err(Error::msg)?;
                 g.0.wait()?;
+                if run == 0 {
+                    through.push(crossed(&mut seen, &g.sample().map_err(Error::msg)?));
+                }
             }
             let ms = g.0.frame_times_ms()?;
             ensure!(ms.len() == frames, "{} frames timed of {frames}", ms.len());
@@ -155,6 +196,10 @@ fn main() -> Result<()> {
                     end(&g.sample().map_err(Error::msg)?),
                     end(&c.sample().map_err(Error::msg)?)
                 );
+                println!("edges through the other car, by frame: {through:?}");
+                if let Some(n) = counters(&mut g.0)? {
+                    println!("contact: overflows, impacts, zones, unresolved, .., rounds, iterations {n:?}");
+                }
                 continue;
             }
             host = host.min(t.elapsed().as_secs_f64() * 1e3 / frames as f64);
