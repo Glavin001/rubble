@@ -82,6 +82,23 @@ adopt a lossy change; change a car's approved look; or meet a conflict this page
 Ask once, with the trade-off table, a recommendation, and what continues meanwhile. Everything
 else: decide, act, report first.
 
+## The new crash solver (owner, 2026-12-24)
+
+`engine/crates/engine-crash`, design in [crash-solver.md](../../../engine/docs/crash-solver.md).
+These add to the rules above for that solver:
+
+- CPU first, from scratch, beside the old solver. A GPU version comes later.
+- Two to four cars crashing together must run faster than real time with headroom, at the
+  detail of the Kit sedan or a BeamNG car.
+- Stepping faster than 2 kHz is allowed where it clearly improves the result and stays real time.
+- One mesh and one simulation, whatever the camera does. No tricks.
+- The case that matters most: two cars head-on at 200 km/h each crumple, meet in the middle, and
+  never clip, merge or stick. The collision mesh is judged; drawn paint may fit imperfectly.
+- No arbitrary targets. Accuracy is a share of the known right answer for that object and
+  material, and the final judge is whether a person watching finds it looks and feels right.
+- "Better" means no feature of the old solver is lost. The Kit comes first, then JBeam and Rigs
+  of Rods vehicles in the same solver.
+
 ## Worked examples from 2026-11-26
 
 | question | decision |

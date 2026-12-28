@@ -1,6 +1,6 @@
 //! The crash reference suite on the CPU reference (`engine_softbody::crash_reference`).
 //!
-//! `crash_ref -- [ID ...] [--scenario FILE.json ...] [--runs N | --run K] [--contact discrete|edge|continuous] [--json]
+//! `crash_ref -- [ID ...] [--scenario FILE.json ...] [--runs N | --run K] [--contact discrete|edge|continuous|strict] [--json]
 //! [--out DIR] [--params design=FILE[,design=FILE]]` (no id and no file: every Rust scenario; `--list`: their ids; `--run K`: run
 //! K alone, the jitter of `Jitter::run(K)`; `--out DIR`: each run's report, without its time
 //! histories, as `DIR/ID-contact-run.json`; `--export ID`: a Rust scenario as data, the JSON a
@@ -68,7 +68,10 @@ fn main() -> Result<(), String> {
         Some(k) => vec![k.parse().map_err(|_| format!("--run {k}"))?],
         None => (0..flag("--runs").and_then(|x| x.parse().ok()).unwrap_or(1)).collect(),
     };
-    let contact = flag("--contact").map(|x| Contact::from_name(&x).ok_or(format!("no contact setting {x}"))).transpose()?;
+    // `strict`: velocity contact that never falls back to moving parts rigidly (`Dat::require_deformable`).
+    // It panics if a step stays unsolved.
+    let strict = flag("--contact").as_deref() == Some("strict");
+    let contact = flag("--contact").map(|x| if strict { "continuous".into() } else { x }).map(|x| Contact::from_name(&x).ok_or(format!("no contact setting {x}"))).transpose()?;
     let json = a.iter().any(|x| x == "--json");
     let out = flag("--out");
     let params = flag("--params").map_or(Ok(Vec::new()), |v| engine_softbody_authoring::crash_templates::params_from_list(&v))?;
@@ -100,7 +103,11 @@ fn main() -> Result<(), String> {
         for &run in &runs {
             let built = s.build(&templates, Jitter::run(run), contact)?;
             let t = std::time::Instant::now();
-            let report = cr::run(&s, &templates, &built, run, &mut CpuRunner::new(&built), &mut |_| {})?;
+            let mut runner = CpuRunner::new(&built);
+            if let Some(dat) = runner.0.continuous.as_mut().filter(|_| strict) {
+                (dat.velocity, dat.require_deformable) = (true, true);
+            }
+            let report = cr::run(&s, &templates, &built, run, &mut runner, &mut |_| {})?;
             if let Some(dir) = &out {
                 std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
                 let text = serde_json::to_string(&cr::CrashReport { series: None, ..report.clone() }).map_err(|e| e.to_string())?;

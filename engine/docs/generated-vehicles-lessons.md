@@ -2723,3 +2723,12 @@ the wheelbase long at its foot (the cowl side, with the upper rail landing in it
 design's is a 9 cm box at the door line. The kit sedan's twelve sill nodes were covering
 for that. Tool for the comparison: body and door force by height at stations through the
 cabin (to be added to `load_path.py`).
+
+**A block as thick as the reduction's smallest is not a part's shape (2026-12-26).** `fit_lumps.py` makes no
+lump thinner than 14 cm (`LUMP_HALF`), because the older solver takes none thinner, and as wide as all that rides on it. For
+the steering that gave a solid of 1.4 m by 14 cm, bolted to the subframe and to the dash. In the new crash
+solver it filled the gap between engine and firewall and propped the dash off the subframe. A 56 km/h wall then read
+like a real one in the default mesh, and stopped the car twice as hard as a finer one. The new solver's builder draws a rack
+instead (`engine-crash-lab/src/car/rack.rs`); the older one still has the block. Two rules follow. Before a
+lump is trusted in a crash, look at what it stands between. And solve finer before a match is
+believed: this one was two errors that cancelled.

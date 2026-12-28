@@ -291,6 +291,7 @@ jobs:
           - { name: softbody 4/6, id: softbody-4, args: softbody 4 6 }
           - { name: softbody 5/6, id: softbody-5, args: softbody 5 6 }
           - { name: softbody 6/6, id: softbody-6, args: softbody 6 6 }
+          - { name: crash solver, id: crash, args: crash }
     defaults:
       run:
         working-directory: engine
@@ -350,8 +351,8 @@ jobs:
             echo "::error::A host test job failed or did not finish (${{ needs.engine-host-shard.result }}): see the 'Engine host tests, ...' jobs."
           fi
           ls host-logs
-          if [[ "$(ls -d host-logs/host-tests-* | wc -l)" -ne 7 ]]; then
-            echo "::error::Expected the logs of 7 host test jobs."
+          if [[ "$(ls -d host-logs/host-tests-* | wc -l)" -ne 8 ]]; then
+            echo "::error::Expected the logs of 8 host test jobs."
             exit 1
           fi
           code=0
