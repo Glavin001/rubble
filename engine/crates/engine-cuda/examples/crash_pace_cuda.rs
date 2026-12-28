@@ -1,23 +1,30 @@
-//! How long the GPU takes over each 1/60 s of a crash (a frame of 33 or 34 steps at 2 kHz), nothing drawn or read
-//! back between frames: `crash_pace_cuda [--car local:kit_midsize/kit_midsize.pc] [--speed 56] [--contact discrete]
-//! [--surface 0|1] [--runs 3] [--seconds 1] [--each] [--kernels] [--modules]`. `engine-softbody-lab`'s `crash_pace`
-//! is the same on the CPU.
+//! How long the GPU takes over each 1/60 s of a crash (a frame of 33 or 34 steps at 2 kHz), with nothing drawn:
+//! `crash_pace_cuda [--car local:kit_midsize/kit_midsize.pc] [--speed 56] [--contact discrete] [--surface 0|1]
+//! [--runs 3] [--seconds 1] [--each] [--kernels] [--modules]`. `engine-softbody-lab`'s `crash_pace` is the same on
+//! the CPU. Results: `docs/measurements/kit-crash-pace.md`.
 //!
-//! One car into a wall (S11), then two, half head-on (S08). The first run warms the device up and is not counted.
-//! `--surface 0` leaves out surface contact and the wall rules that need it, as the pages ship. `--kernels` adds the time by kernel over the crash
-//! (its events add to the time: read the shares). `--modules` needs no device: the modules to build
-//! (`ENGINE_CUDA_EXPLICIT_MODULES`).
+//! One car into a wall (S11), then two, half head-on (S08). Every run is the same crash again from the same state on
+//! the same host. The first loads each kernel where it is first launched, and is not counted.
+//! The host waits for each frame and reads whether the cars touch, as a live scene does: the next frame's route
+//! hangs on it, and a host that never reads it keeps to the route for cars apart, half as slow again.
+//! `--surface 0` leaves out surface contact and the wall rules that need it, as the pages ship. `--kernels` adds the
+//! time by kernel over the crash (its events add to the time: read the shares). `--modules` needs no device: the
+//! modules to build (`ENGINE_CUDA_EXPLICIT_MODULES`).
 use anyhow::{anyhow, ensure, Error, Result};
 use engine_cuda::explicit::crash_runner::CudaRunner;
 use engine_cuda::CudaExplicitBeams;
 use engine_exec::explicit_plan::ExplicitUpload;
-use engine_softbody::crash_reference::{self as cr, Built, Contact, CpuRunner, Jitter, Runner, Sample};
+use engine_softbody::crash_reference::{
+    self as cr, Built, Contact, CpuRunner, Jitter, Runner, Sample,
+};
 use engine_softbody_authoring::crash_templates::templates_for_with;
 use std::collections::BTreeSet;
 
 fn flag(k: &str) -> Option<String> {
     let a: Vec<String> = std::env::args().collect();
-    a.iter().position(|x| x == k).and_then(|i| a.get(i + 1).cloned())
+    a.iter()
+        .position(|x| x == k)
+        .and_then(|i| a.get(i + 1).cloned())
 }
 
 fn on(k: &str) -> bool {
@@ -33,14 +40,26 @@ fn steps(k: usize) -> u32 {
 fn built(id: &str, sets: &[(&str, &str)], contact: Contact, surface: bool) -> Result<Built> {
     let s = cr::get(id).ok_or_else(|| anyhow!("no scenario {id}"))?;
     let (f, base) = s.family().ok_or_else(|| anyhow!("{id} has no family"))?;
-    let sets: Vec<(String, String)> = sets.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-    let s = s.with_values(&f.parse_onto(base, &sets).map_err(Error::msg)?).map_err(Error::msg)?;
+    let sets: Vec<(String, String)> = sets
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    let s = s
+        .with_values(&f.parse_onto(base, &sets).map_err(Error::msg)?)
+        .map_err(Error::msg)?;
     let templates = templates_for_with(&s, &[]).map_err(Error::msg)?;
-    let mut b = s.build(&templates, Jitter::run(0), contact).map_err(Error::msg)?;
+    let mut b = s
+        .build(&templates, Jitter::run(0), contact)
+        .map_err(Error::msg)?;
     for v in &mut b.fleet {
         if !surface {
             // (The wall rules work on surface contact's records.)
-            (v.surface_contact, v.weighted_split, v.static_guard, v.budgeted_shift) = (false, false, false, false);
+            (
+                v.surface_contact,
+                v.weighted_split,
+                v.static_guard,
+                v.budgeted_shift,
+            ) = (false, false, false, false);
         }
     }
     Ok(b)
@@ -49,8 +68,14 @@ fn built(id: &str, sets: &[(&str, &str)], contact: Contact, surface: bool) -> Re
 /// Each car's length now and its mean speed along its way: whether two hosts ran the same crash.
 fn end(s: &Sample) -> String {
     let cars = s.pos.iter().zip(&s.vel).map(|(p, v)| {
-        let (lo, hi) = p.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.z), b.max(p.z)));
-        format!("{:.2} m long at {:+.2} m/s", hi - lo, v.iter().map(|v| v.z).sum::<f32>() / v.len() as f32)
+        let (lo, hi) = p
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.z), b.max(p.z)));
+        format!(
+            "{:.2} m long at {:+.2} m/s",
+            hi - lo,
+            v.iter().map(|v| v.z).sum::<f32>() / v.len() as f32
+        )
     });
     cars.collect::<Vec<_>>().join(", ")
 }
@@ -59,29 +84,56 @@ fn main() -> Result<()> {
     let car = flag("--car").unwrap_or_else(|| "local:kit_midsize/kit_midsize.pc".into());
     let speed = flag("--speed").unwrap_or_else(|| "56".into());
     let contact = flag("--contact").unwrap_or_else(|| "discrete".into());
-    let contact = Contact::from_name(&contact).ok_or_else(|| anyhow!("no contact setting {contact}"))?;
+    let contact =
+        Contact::from_name(&contact).ok_or_else(|| anyhow!("no contact setting {contact}"))?;
     let surface = flag("--surface").as_deref() != Some("0");
     let runs: usize = flag("--runs").map_or(Ok(3), |x| x.parse())?;
     let frames = (flag("--seconds").map_or(Ok(1.0), |x| x.parse::<f64>())? * 60.0) as usize;
     let crashes = [
-        ("one car, wall", built("S11", &[("car", &car), ("speed", &speed)], contact, surface)?),
-        ("two cars, half head-on", built("S08", &[("car_a", &car), ("car_b", &car), ("speed", &speed), ("speed_b", &speed)], contact, surface)?),
+        (
+            "one car, wall",
+            built("S11", &[("car", &car), ("speed", &speed)], contact, surface)?,
+        ),
+        (
+            "two cars, half head-on",
+            built(
+                "S08",
+                &[
+                    ("car_a", &car),
+                    ("car_b", &car),
+                    ("speed", &speed),
+                    ("speed_b", &speed),
+                ],
+                contact,
+                surface,
+            )?,
+        ),
     ];
     if on("--modules") {
-        let all: BTreeSet<String> = (crashes.iter()).flat_map(|(_, b)| CudaExplicitBeams::modules_for_replay(&ExplicitUpload::new(&b.fleet, None).layout)).collect();
+        let all: BTreeSet<String> = (crashes.iter())
+            .flat_map(|(_, b)| {
+                CudaExplicitBeams::modules_for_replay(&ExplicitUpload::new(&b.fleet, None).layout)
+            })
+            .collect();
         println!("{}", all.into_iter().collect::<Vec<_>>().join(","));
         return Ok(());
     }
-    ensure!(CudaExplicitBeams::available(), "no NVIDIA device, or a build without its device code");
+    ensure!(
+        CudaExplicitBeams::available(),
+        "no NVIDIA device, or a build without its device code"
+    );
     for (name, b) in &crashes {
         let mut each: Vec<Vec<f64>> = Vec::new();
         let mut host = f64::MAX;
+        let mut g = CudaRunner::new(b)?;
+        let start = g.0.snapshot()?;
         for run in 0..=runs {
-            let mut g = CudaRunner::new(b)?;
+            g.0.restore(&start)?;
             g.0.enable_frame_timing(frames as u32);
             let t = std::time::Instant::now();
             for k in 0..frames {
                 g.frame(steps(k)).map_err(Error::msg)?;
+                g.0.wait()?;
             }
             let ms = g.0.frame_times_ms()?;
             ensure!(ms.len() == frames, "{} frames timed of {frames}", ms.len());
@@ -91,8 +143,18 @@ fn main() -> Result<()> {
                     c.frame(steps(k)).map_err(Error::msg)?;
                 }
                 let v = &b.fleet[0];
-                println!("== {name} on {}: {} nodes and {} beams a car, contact {}, surface {surface}", g.0.device_name(), v.nodes.len(), v.beams.len(), b.contact.name());
-                println!("ends: GPU {}; CPU {}", end(&g.sample().map_err(Error::msg)?), end(&c.sample().map_err(Error::msg)?));
+                println!(
+                    "== {name} on {}: {} nodes and {} beams a car, contact {}, surface {surface}",
+                    g.0.device_name(),
+                    v.nodes.len(),
+                    v.beams.len(),
+                    b.contact.name()
+                );
+                println!(
+                    "ends: GPU {}; CPU {}",
+                    end(&g.sample().map_err(Error::msg)?),
+                    end(&c.sample().map_err(Error::msg)?)
+                );
                 continue;
             }
             host = host.min(t.elapsed().as_secs_f64() * 1e3 / frames as f64);
@@ -101,25 +163,45 @@ fn main() -> Result<()> {
         for ms in &each {
             let mut s = ms.clone();
             s.sort_by(f64::total_cmp);
-            let worst = (0..frames).max_by(|&i, &j| ms[i].total_cmp(&ms[j])).unwrap_or(0);
-            println!("GPU ms a frame: middle {:.2}, worst {:.2} at {:.0} ms, mean {:.2}", s[frames / 2], ms[worst], 1e3 * worst as f64 / 60.0, s.iter().sum::<f64>() / frames as f64);
+            let worst = (0..frames)
+                .max_by(|&i, &j| ms[i].total_cmp(&ms[j]))
+                .unwrap_or(0);
+            println!(
+                "GPU ms a frame: middle {:.2}, worst {:.2} at {:.0} ms, mean {:.2}",
+                s[frames / 2],
+                ms[worst],
+                1e3 * worst as f64 / 60.0,
+                s.iter().sum::<f64>() / frames as f64
+            );
         }
         println!("wall ms a frame, host and all: {host:.2}");
         if on("--each") {
             let quickest = (0..frames).map(|k| each.iter().map(|m| m[k]).fold(f64::MAX, f64::min));
-            println!("quickest of each: {}", quickest.map(|m| format!("{m:.2}")).collect::<Vec<_>>().join(" "));
+            println!(
+                "quickest of each: {}",
+                quickest
+                    .map(|m| format!("{m:.2}"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            );
         }
         if on("--kernels") {
-            let mut g = CudaRunner::new(b)?;
+            g.0.restore(&start)?;
             g.0.set_phase_timing(true);
             for k in 0..frames {
                 g.frame(steps(k)).map_err(Error::msg)?;
+                g.0.wait()?;
             }
             let mut by = g.0.phase_times_ms()?;
             by.sort_by(|a, b| b.1.total_cmp(&a.1));
             let all: f64 = by.iter().map(|k| k.1).sum();
             for (k, ms, n) in by.iter().take(12) {
-                println!("  {:5.1} %  {:6.2} ms a frame  {:5} launches a frame  {k}", 100.0 * ms / all, ms / frames as f64, *n as usize / frames);
+                println!(
+                    "  {:5.1} %  {:6.2} ms a frame  {:5} launches a frame  {k}",
+                    100.0 * ms / all,
+                    ms / frames as f64,
+                    *n as usize / frames
+                );
             }
         }
     }
