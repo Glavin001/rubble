@@ -7,7 +7,7 @@ use glam::Vec3;
 use std::cell::OnceCell;
 
 /// Primitives' boxes in a tree: split at the middle of the widest axis down to [`LEAF`] boxes.
-struct Boxes {
+pub(super) struct Boxes {
     leaves: Vec<([f32; 3], [f32; 3], u32)>,
     /// Depth first, the lower half behind its parent: a box, the node after its branch, and the
     /// leaves it holds (none: a branch).
@@ -28,7 +28,7 @@ fn meet(l: &[f32; 3], h: &[f32; 3], lo: &[f32; 3], hi: &[f32; 3]) -> bool {
 }
 
 impl Boxes {
-    fn new(boxes: impl Iterator<Item = (Vec3, Vec3)>) -> Self {
+    pub(super) fn new(boxes: impl Iterator<Item = (Vec3, Vec3)>) -> Self {
         let leaves: Vec<_> = boxes
             .enumerate()
             .map(|(k, (lo, hi))| (lo.to_array(), hi.to_array(), k as u32))
@@ -81,7 +81,7 @@ impl Boxes {
 
     /// The primitives from number `from` on whose boxes come within `r` of the box `lo hi`,
     /// ascending: every one closer than `r`, whatever the rounding, and some farther.
-    fn near(&self, lo: Vec3, hi: Vec3, r: f32, from: u32, out: &mut Vec<u32>) {
+    pub(super) fn near(&self, lo: Vec3, hi: Vec3, r: f32, from: u32, out: &mut Vec<u32>) {
         out.clear();
         let far = self.far.max(lo.abs().max(hi.abs()).max_element());
         let r = Vec3::splat(r * 1.001 + 32.0 * f32::EPSILON * far);

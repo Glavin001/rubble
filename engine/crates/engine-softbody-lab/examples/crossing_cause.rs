@@ -1,12 +1,14 @@
 //! How deep crashing cars go through each other, step by step, and why:
-//! `crossing_cause ID|--scenario FILE.json [--contact discrete] [--run 0] [--seconds 1] [--each] [--first 20] [--set key=value ...]`,
+//! `crossing_cause ID|--scenario FILE.json [--contact discrete] [--run 0] [--seconds 1] [--reverse 1] [--each] [--first 20] [--set key=value ...]`,
 //! as `crash_outlines` takes them. CPU reference, every 0.5 ms step looked at.
 //!
 //! Prints, for the edges of one vehicle through another's live triangles: how many there are over
 //! time, and with `CROSSING_CAUSE=1 EDGE_TRACE=1` what the contact pass had made of each pair just
 //! before it crossed (`engine_softbody::explicit_contact::Cause`). Then momentum, energy, and time a step.
 use engine_softbody::crash_reference::{self as cr, Contact, CpuRunner, Jitter};
-use engine_softbody::explicit_contact::Cause;
+use engine_softbody::explicit_beams::ExplicitBeams;
+use engine_softbody::explicit_contact::{Cause, ExplicitBeamsWorld};
+use engine_softbody::explicit_drive::DriveInput;
 use engine_softbody_authoring::crash_templates::templates_for_with;
 use glam::{DVec3, Vec3};
 use std::collections::BTreeMap;
@@ -15,7 +17,7 @@ use std::collections::BTreeMap;
 const RATE: f64 = 2000.0;
 
 /// Every node's position and velocity bits, hashed (FNV-1a): equal between two builds when nothing differs.
-fn state(w: &engine_softbody::explicit_contact::ExplicitBeamsWorld) -> u64 {
+fn state(w: &ExplicitBeamsWorld) -> u64 {
     let nodes = w
         .vehicles
         .iter()
@@ -74,6 +76,60 @@ fn causes(c: &Cause, names: &[Vec<String>], first: usize) {
     }
 }
 
+/// Every vehicle in full reverse for `secs`: how far apart each two are before and after, and the
+/// crossings left. Two cars locked together stay where they are.
+fn reverse(w: &mut ExplicitBeamsWorld, secs: f64) {
+    let centres = |w: &ExplicitBeamsWorld| -> Vec<DVec3> {
+        let centre = |v: &ExplicitBeams| {
+            let sum = v.nodes.iter().fold((DVec3::ZERO, 0.0), |s, n| {
+                let m = f64::from(n.mass);
+                (s.0 + m * (v.origin + n.pos).as_dvec3(), s.1 + m)
+            });
+            sum.0 / sum.1
+        };
+        w.vehicles.iter().map(centre).collect()
+    };
+    let before = (centres(w), w.mesh_crossings());
+    for v in &mut w.vehicles {
+        v.set_drive_input(DriveInput {
+            forward: -1.0,
+            ..Default::default()
+        });
+    }
+    w.frame((secs * RATE) as u32);
+    let after = (centres(w), w.mesh_crossings());
+    for a in 0..w.vehicles.len() {
+        for b in a + 1..w.vehicles.len() {
+            let gap = |c: &[DVec3]| (c[a] - c[b]).length();
+            println!(
+                "reverse {secs} s: {a} and {b} from {:.2} to {:.2} m apart",
+                gap(&before.0),
+                gap(&after.0)
+            );
+        }
+    }
+    println!(
+        "reverse: {} edges through skins before, {} after",
+        before.1, after.1
+    );
+}
+
+/// The most rounds, row iterations and exact pivots in a step and in a frame's 33 steps, from
+/// their running totals.
+fn busiest(work: &[[u64; 3]]) -> String {
+    let most = |n: usize| {
+        [0, 1, 2].map(|c| {
+            let over = work.windows(n + 1).map(|w| w[n][c] - w[0][c]);
+            over.max().unwrap_or(0)
+        })
+    };
+    format!(
+        "most rounds, iterations, pivots: {:?} in a step, {:?} in 33",
+        most(1),
+        most(33)
+    )
+}
+
 fn main() -> Result<(), String> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let flag = |k: &str| a.iter().position(|x| x == k).and_then(|i| a.get(i + 1));
@@ -118,7 +174,7 @@ fn main() -> Result<(), String> {
         v.nodes.len(), v.beams.len(), v.triangles.len(), v.contact_points.len(), v.vv_band(), v.settings.triangle_throttle, v.two_body_contact, v.dissipative_contact,
         v.anti_clip, v.outward_skin, v.edge_contact, 1e3 * v.contact_offset.iter().fold(0.0f32, |a, &b| a.max(b))
     );
-    let momentum = |w: &engine_softbody::explicit_contact::ExplicitBeamsWorld| {
+    let momentum = |w: &ExplicitBeamsWorld| {
         let mut m = (DVec3::ZERO, 0.0, 0.0);
         for n in w.vehicles.iter().flat_map(|v| &v.nodes) {
             m.0 += f64::from(n.mass) * n.vel.as_dvec3();
@@ -131,11 +187,16 @@ fn main() -> Result<(), String> {
     let steps = (num("--seconds", 1.0)? * RATE) as u32;
     let every = num("--every", 10.0)? as u32;
     let each = a.iter().any(|x| x == "--each");
+    let mut work = vec![[0u64; 3]];
     let (mut worst, mut crossed, mut ms) = (0.0f64, 0u32, Vec::new());
     for k in 1..=steps {
         let t = std::time::Instant::now();
         w.frame(1);
         ms.push(1e3 * t.elapsed().as_secs_f64());
+        if let Some(d) = &w.continuous {
+            let c = &d.total.ccd;
+            work.push([c.rounds, c.row_iters, c.exact_pivots]);
+        }
         if w.cause.is_none() && k % 4 != 0 {
             continue;
         }
@@ -165,6 +226,7 @@ fn main() -> Result<(), String> {
         }
     }
     let end = momentum(&w);
+    let busy = busiest(&work);
     if let Some(c) = &w.cause {
         let names: Vec<Vec<String>> = built
             .layout
@@ -221,12 +283,22 @@ fn main() -> Result<(), String> {
             d.total.pairs_ee / n,
             d.total.pairs_ccd / n
         );
+        let c = &d.total.ccd;
+        println!(
+            "exact: {} clusters, {} rows, {} pivots, too big {}, left {}",
+            c.exact, c.exact_rows, c.exact_pivots, c.exact_big, c.exact_left
+        );
+        println!("{busy}");
         println!("continuous: kinetic removed {:.2} kJ, worst momentum slip a step {:.2e} N s, spin {:.2e} N m s, zones {}, unresolved {}, rounds {}, iterations {}", -d.total.ccd.ke * 1e-3, d.total.ccd.dp, d.total.ccd.dl, d.total.ccd.zones, d.total.ccd.unresolved, d.total.ccd.rounds, d.total.ccd.row_iters);
     }
     println!(
         "state {:016x} (every node's place and velocity, to the bit)",
         state(&w)
     );
+    let back = num("--reverse", 0.0)?;
+    if back > 0.0 {
+        reverse(&mut w, back);
+    }
     let mut sorted = ms.clone();
     sorted.sort_by(f64::total_cmp);
     println!(

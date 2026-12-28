@@ -767,6 +767,7 @@ impl ExplicitBeamsWorld {
     pub fn visit_mesh_crossings(&self, mut visit: impl FnMut(usize, [u32; 2], usize, [u32; 3])) -> usize {
         let x = world_positions(&self.vehicles);
         let surf: Vec<Surface> = self.continuous.as_ref().map_or_else(|| self.vehicles.iter().map(surface).collect(), |d| skin::world_surfaces(&self.vehicles, d));
+        let trees: Vec<Boxes> = surf.iter().zip(&x).map(|(s, x)| Boxes::new(s.tris.iter().map(|t| bounds(t.map(|i| x[i as usize]))))).collect();
         let mut n = 0;
         let mut found = Vec::new();
         for a in 0..surf.len() {
@@ -774,15 +775,10 @@ impl ExplicitBeamsWorld {
                 if a == b {
                     continue;
                 }
-                let mut grid = Grid::new(0.05);
-                for (k, tri) in surf[b].tris.iter().enumerate() {
-                    let (lo, hi) = bounds(tri.map(|i| x[b][i as usize]));
-                    grid.insert(k as u32, lo, hi);
-                }
                 for e in surf[a].contact_edges(false) {
                     let [p, q] = e.map(|i| x[a][i as usize]);
                     let (lo, hi) = bounds([p, q]);
-                    grid.query(lo, hi, &mut found);
+                    trees[b].near(lo, hi, 0.0, 0, &mut found);
                     for &k in &found {
                         let tri = surf[b].tris[k as usize];
                         let [t0, t1, t2] = tri.map(|j| x[b][j as usize]);
@@ -851,7 +847,7 @@ fn close_pairs(x: &[Vec3], s: &Surface, eps: f32) -> Vec<([u32; 4], f32)> {
 
 #[path = "dat_list.rs"]
 mod list;
-use list::list_pairs;
+use list::{list_pairs, Boxes};
 
 fn world_positions(vs: &[ExplicitBeams]) -> Vec<Vec<Vec3>> {
     vs.iter().map(|v| v.nodes.iter().map(|n| v.origin + n.pos).collect()).collect()
