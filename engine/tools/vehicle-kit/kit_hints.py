@@ -38,6 +38,8 @@ def main():
     # drawing only
     out = {"class": cls, "closure_share": CLOSURE_SHARE, "bind_nearest": 0.9, "screen_sheet": True, "reach_surface": True, "local_bumper_groups": True}
     stock = "1" if BODY_HOST and m.get("name") == "kit_midsize" else "0"
+    if m.get("name") == "kit_midsize":
+        out["sheet_shear"] = True
     fenders = os.environ.get("KIT_FENDERS", stock) == "1"
     lamps = os.environ.get("KIT_HEADLAMPS", stock) == "1"
     panels = [p["name"] for p in m["parts"]

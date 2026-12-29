@@ -1,4 +1,5 @@
-//! `FE_SHEET_SHEAR=1` (a trial, off by default): the beams of a panel of the body carry its sheet's shear.
+//! The beams of a panel of the body carry its sheet's shear: on for a car whose hints ask for it, as the stock midsize
+//! does, and `FE_SHEET_SHEAR=1` or `0` turns it on or off for any.
 //!
 //! The rules before this one read a panel by cuts across the car. That tells what it holds pressed
 //! end-on, which for a sheet is little: a buckled roof 1 m wide holds 17 kN (Winter), and as the cut
@@ -36,8 +37,8 @@ const FLAT: f64 = 0.1;
 /// A bay's longest side at most (m): twice as far as a car's nodes are apart.
 const BAY: f64 = 0.8;
 
-fn on() -> bool {
-    std::env::var("FE_SHEET_SHEAR").as_deref() == Ok("1")
+fn on(cls: &Classification) -> bool {
+    std::env::var("FE_SHEET_SHEAR").map_or(cls.sheet_shear, |v| v == "1")
 }
 
 /// A sheet's metal: how thick (m), its yield and its stiffness (Pa).
@@ -201,7 +202,7 @@ pub(super) fn lay(
     index: &CutIndex,
     counts: &mut BTreeMap<String, usize>,
 ) {
-    if on() {
+    if on(cls) {
         let first = d.beams.len();
         for (g, [a, b], _) in sides(d, cls, index) {
             d.plain(a, b, g, BeamRole::Panel, None);
@@ -219,7 +220,7 @@ pub(super) fn raise(
     index: &CutIndex,
     counts: &mut BTreeMap<String, usize>,
 ) {
-    if !on() {
+    if !on(cls) {
         return;
     }
     let mut raised = 0;

@@ -1,7 +1,12 @@
 # Vehicle kit: handoff (2026-12-03)
 
-**2026-12-28 · A roof that stays a roof (trial, off by default).** With `FE_SHEET_SHEAR=1` next to the bonnet's two
-switches below, the midsize's roof no longer crumples like foil in a crash that does not reach it. Its middle hung
+**2026-12-29 · A roof that stays a roof (on for the stock midsize).** The owner turned it on after seeing the four-car
+film: the hint `sheet_shear` in `kit_car::hints`, 7 beams more (3,422) and 27 stronger, with the same nodes, mass and
+drawing. `FE_SHEET_SHEAR=0` gives the car before it byte for byte, and `=1` turns the rule on for any other car. The
+numbers below were measured with the bonnet's two switches of the next section also on, which stay off by default.
+The same crashes with the stock bonnet are being run.
+
+The midsize's roof no longer crumples like foil in a crash that does not reach it. Its middle hung
 on beams of 0.5 to 0.9 kN and slid on its own weight, and the windscreen's header had no beam from its corner to
 its middle ([the rule](../fe-import-rules.md#experimental-hood-striker-and-lamp-housing)). The roof's length between
 nodes, at worst, and how much more the drawn roof bends than as built, at the end:

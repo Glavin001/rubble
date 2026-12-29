@@ -204,8 +204,8 @@ What is not right yet:
 - A few dozen triangles at the panels' edges hang on two parts, as a wing's next to the wheel. When a wing tore off
   they were drawn after it as strips, up to 17 m long. The `drape` example now snaps a triangle that is drawn to over
   twice its length and by 5 cm: it keeps its built shape on the side that it is drawn the least.
-- A roof showed ripples all over that were mostly the car's, not the sheet's: `FE_SHEET_SHEAR=1` in the generator takes
-  half to two thirds of them away. The rest is the sheet's: the same nodes drawn smoothly bend 1 rad/m, the sheet 5.5.
+- A roof showed ripples all over that were mostly the car's, not the sheet's: the generator's `sheet_shear` rule, on
+  for the stock midsize, takes half to two thirds of them away. The rest is the sheet's: the same nodes drawn smoothly bend 1 rad/m, the sheet 5.5.
 - A sheet that is pressed by 1.5 % and let go keeps waves of 1.5 mm that no crease holds. Letting folds shrink as
   they may grow cures that alone, but a crushed bonnet then creased twice as much (19 to 39 rad/m), also with only
   the folds shrinking that had not set. Both were dropped. Ten times the rounds make a crashed roof crease more (5 to
