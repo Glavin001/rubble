@@ -257,9 +257,9 @@ Not right yet:
   energy, and at 190 km/h into a wall 1,266 of 1,714 kJ.
 - The exhaust, mudflaps, skid plate and wings (fenders) do not come off yet.
 - What holds each part is worked out from its hardware. No pull test has checked it.
-- It costs more: 420 nodes and 2,937 beams, from 299 and 2,144. A second of the 100 km/h wall crash
-  takes 0.85 s of one CPU core with discrete contact, from 0.58, and its worst sixtieth of a second
-  21 ms, from 16. With continuous contact it takes 3.1 s, from 2.5.
+- It costs more: 420 nodes and 2,955 beams, from 299 and 2,144 before parts came off. A second of the
+  100 km/h wall crash takes 0.83 s of one CPU core with discrete contact, from 0.58, and its worst
+  sixtieth of a second 22 ms, from 16. With continuous contact it takes about 4 s.
 - The replay draws strips of torn sheet through the wheels: the drawn skin does not know of them.
 - It has not been driven, or run on a GPU.
 
