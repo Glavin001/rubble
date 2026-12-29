@@ -1,5 +1,5 @@
 //! Builds the Kit's car, or one from a list of parts, reports what it is made of, and saves it as a
-//! model for the other examples: `car [CELL] [OUT] [parts=1] [from=LIST.json]`.
+//! model for the other examples: `car [CELL] [OUT] [kit=kit_midsize] [parts=1] [from=LIST.json]`.
 use engine_crash::{crossing::standing, model::SKIN, Sim};
 use engine_crash_lab::{car, record::Recording};
 use glam::DVec3;
@@ -16,7 +16,10 @@ fn main() {
     let from = args.iter().find_map(|a| a.strip_prefix("from="));
     let (m, report) = match from {
         Some(list) => car::listed(&std::fs::read(list).unwrap(), cell).unwrap(),
-        None => car::kit("kit_midsize", cell).unwrap(),
+        None => {
+            let name = args.iter().find_map(|a| a.strip_prefix("kit="));
+            car::kit(name.unwrap_or("kit_midsize"), cell).unwrap()
+        }
     };
     println!(
         "built in {:.1} s: {:.3?}, {} moved, {} dropped, off by {:.3}",

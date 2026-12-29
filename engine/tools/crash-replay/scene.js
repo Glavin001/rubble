@@ -168,7 +168,7 @@ export class Scene {
     this.paint = this.program(vert, LIGHT + CRACKS + BRIDGE + FLAKES + `
       in vec3 w,nn;flat in int look;in vec4 col;in float strain;in vec2 pane;uniform vec4 colors[16],ways[16];uniform vec3 body;uniform float dents,clear;out vec4 o;
       void main(){vec3 n=normalize(nn),g=cross(dFdx(w),dFdy(w));if(bridge())discard;vec3 v=normalize(eye-w);if(dot(g,v)<0.)g=-g;bool back=dot(n,g)<0.&&dot(n,v)<0.;if(back)n=-n;
-      vec4 c=colors[look]*col,k=ways[look];bool painted=k.w>1.5;if(painted)c.rgb=back?body*.35:body;
+      vec4 c=colors[look]*col,k=ways[look];bool painted=k.w>1.5;if(painted){vec3 own=body.x<0.?c.rgb:body;c.rgb=back?own*.35:own;}
       if(clear>.5){float nv=abs(dot(n,v)),f=.045+.955*pow(1.-nv,5.);vec3 r=hall(reflect(-v,n),.03);float a=clamp(c.a+f,0.,.94);
         vec3 h=normalize(v+sun);o=vec4(film((r*f+c.rgb*c.a*ambient(n)+pow(max(dot(n,h),0.),900.)*6.)/a),a);
         float k=smoothstep(1.2,1.8,strain);if(k>0.){k*=cracks(pane);o=mix(o,vec4(film(vec3(.75,.80,.79)*(.35+ambient(n))),1.),k*.85);}return;}
@@ -428,7 +428,7 @@ export class Scene {
   }
   carried(c) { return { place: { ...this.place, unit: 2 }, turn: { ...this.turn, unit: 3 }, swing: { ...this.swing, unit: 5 }, built: { ...this.wear.built, unit: 4 }, crease: { ...(this.crease ?? this.wear.built), unit: 6 }, fine: this.folds?.fine ?? 0, first: c * this.wear.all, unit: this.wear.h.unit, round_: this.round } }
 
-  /// `see`: the view's matrix `m`, `eye`, `mid`, `size` of what is looked at, `low` floor; `opt`: painted, mesh, dents; `body`: each car's paint.
+  /// `see`: the view's matrix `m`, `eye`, `mid`, `size` of what is looked at, `low` floor; `opt`: painted, mesh, dents; `body`: each car's paint, or [-1, 0, 0] for the colours that are in its drawing.
   draw(see, opt, body) {
     const gl = this.gl, { cv } = this, on = opt.painted && this.dressed, n = this.r.tris.length, rest = on ? this.clothed : 0;
     const sun = unit([.42, .86, .35]), room = Math.max(3.2, see.size * .62), mid = see.mid;

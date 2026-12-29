@@ -1,4 +1,5 @@
 // Stills of a recording for looking at: node stills.mjs REC.json OUT.png [at=0.1,0.3,..] [yaw=..] [pitch=..] [far=..] [mesh=1] [dents=1] [w=1600] [h=900]
+// `own=1` paints them in the colours of their drawing, for one that has a livery.
 // `car=CAR.json` dresses the cars (the `paint` example of engine-crash-lab writes it); `bare=1` shows the metal all the same.
 // `at` is a share of the recording's pictures, which are closest together while most happens.
 // `film=DIR seconds=8 fps=30 turn=0.5` writes the pictures of a film of the whole crash instead, going `turn` radians round it
@@ -26,7 +27,7 @@ await page.route('**/*', r => { const f = files[new URL(r.request().url()).pathn
 await page.goto('http://replay.test/');
 await page.waitForSelector('body[data-ready]', { timeout: 120000 });
 if (!o.ui) await page.addStyleTag({ content: 'header,footer,#facts{display:none!important}body{grid-template-rows:minmax(0,1fr)!important}#clock{background:#0007;padding:6px 10px;border-radius:4px}#clock small{font-size:22px;color:inherit}' });
-const still = { ...Object.fromEntries(['pitch', 'far', 'mesh', 'dents', 'bare'].filter(k => o[k]).map(k => [k, Number(o[k])])), ...(o.mid ? { mid: list('mid') } : {}) };
+const still = { ...Object.fromEntries(['pitch', 'far', 'mesh', 'dents', 'bare'].filter(k => o[k]).map(k => [k, Number(o[k])])), ...(o.mid ? { mid: list('mid') } : {}), ...(o.own ? { body: [[-1, 0, 0]] } : {}) };
 if (o.film) {
   const { t, marks = [] } = o.beats ? JSON.parse(files['/rec.json'][1]) : {};
   const named = { rest: marks[0]?.[0] ?? t?.at(-1), end: t?.at(-1) };

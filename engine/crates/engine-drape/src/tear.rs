@@ -200,7 +200,12 @@ impl Sheet {
                     } else {
                         let rest = by[c] + by[d];
                         by[off] = 0.0;
-                        by.iter_mut().for_each(|b| *b /= rest.max(1e-6));
+                        if rest > 1e-3 {
+                            by.iter_mut().for_each(|b| *b /= rest);
+                        } else {
+                            // It lay on the corner that comes off, and goes with the one its triangles do.
+                            by = [0, 1, 2].map(|k| f32::from(u8::from(t[k] == end.1)));
+                        }
                     }
                 }
             }

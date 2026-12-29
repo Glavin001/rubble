@@ -218,6 +218,11 @@ impl Bin {
 /// A glTF 2.0 binary: one root node `vehicle`, one child node per part
 /// (one primitive per material) and one empty node per marker.
 pub fn glb(parts: &[RenderPart], markers: &[Marker], paint: [f64; 3], metallic: f64, rough: f64) -> Vec<u8> {
+    glb_of(parts, markers, material_json(paint, metallic, rough))
+}
+
+/// The same with a car's own materials, in [`Mat`]'s order.
+pub fn glb_of(parts: &[RenderPart], markers: &[Marker], materials: Vec<Value>) -> Vec<u8> {
     let mut bin = Bin { data: vec![], views: vec![], accessors: vec![] };
     let mut meshes = Vec::new();
     let mut nodes = vec![json!({ "name": "vehicle", "children": [] })];
@@ -268,7 +273,7 @@ pub fn glb(parts: &[RenderPart], markers: &[Marker], paint: [f64; 3], metallic: 
         "scenes": [{ "nodes": [0] }],
         "nodes": nodes,
         "meshes": meshes,
-        "materials": material_json(paint, metallic, rough),
+        "materials": materials,
         "accessors": bin.accessors,
         "bufferViews": bin.views,
         "buffers": [{ "byteLength": bin.data.len() }]

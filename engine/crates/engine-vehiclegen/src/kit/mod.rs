@@ -43,6 +43,7 @@ pub mod mech;
 mod no_base;
 pub mod part;
 pub mod prim;
+pub mod rally;
 pub mod rear;
 pub mod rear_body;
 pub mod shape;

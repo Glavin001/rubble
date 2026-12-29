@@ -149,6 +149,65 @@ says; one of the eight pole crashes gained 0.4 % of energy; the body has 180 nod
 wants 130 to 166; and the collision skin leaves gaps at the hatch and roof (C1). It has not been
 driven, or run on a GPU.
 
+## A vehicle written from nothing: `kit_rally`
+
+`kit::rally` is a three-door rally car of 4.0 by 1.86 by 1.37 m whose shape, structure, cage,
+running gear and livery are all source code, with no reference model behind it. It ships beside
+`kit_midsize`. About 2,900 lines in files of under 400:
+
+| File | What it says |
+|---|---|
+| `shape` | The outside, as one surface. Panels, liners, glass and shut lines are cut from it |
+| `skin`, `patch` | Which piece of that surface is which panel, its metal and its hem |
+| `frame` | Rails, sills, pillars, subframes and the cage, as paths with a section |
+| `gear` | Engine, drive, suspension, wing, seats: masses on their mounts |
+| `draw` | What is seen and carries nothing: wheels, lamps, engine bay, cabin, crew, paint |
+
+From `engine/` it builds in about a minute and a half:
+
+```sh
+cargo run --locked --release -p engine-softbody-lab --example vehicle_gen_rig -- kit_rally --out "$PWD/out/gen/kit_rally_new"
+```
+
+It reduces to 299 nodes and 2,144 beams at 1,230 kg with two people, no rulebook band failed or
+waived, and draws 504,000 vertices.
+
+What writing it taught:
+
+- **Loose masses become bodies of their own.** Seats, crew and wiring as riding blocks took the
+  nodes that the shell needed, and its skin was too coarse (C1). `Tools::carry` lays such a mass
+  evenly on the members that hold it.
+- **A thin thing that stands clear needs to be a closed solid.** The wing as open sheets had no
+  inside for the beam-free solver and no skin for this one.
+- **Name the places that need a node** where the section is low and dull: sills, rail roots,
+  tunnel, tail. Without them the converter spent its nodes on the cage, and the cabin had 57 % of
+  its steel's strength (Y1). Points in the middle of the cage's crossbars moved the strength across
+  the car by 0.02 and broke Y1 elsewhere, so they were left out.
+
+One run a crash, continuous contact, `DAT_RESPONSE=vel`, on the CPU. Crush and spring-back are
+those of a point in the cabin (`ref.dyn_crush`, `ref.restitution`), as real tests measure them:
+
+| | Crush | Springs back | Car shorter at the most | Energy created | Seconds of one core for 1.2 s |
+|---|---|---|---|---|---|
+| Wall, 40 km/h | 0.39 m | 0.26 | 0.48 m | 0.00 % | 1.2 |
+| Wall, 56 km/h | 0.54 m | 0.20 | 0.70 m | 0.01 % | 1.2 |
+| Wall, 100 km/h | 1.18 m | 0.08 | 1.47 m | 0.00 % | 1.4 |
+| Wall, 190 km/h | 1.71 m | 0.12 | 1.83 m | 0.03 % | 2.2 |
+
+Real sedans at 56 km/h crush 0.67 m and spring back 0.13 to 0.20. This is a lighter car with a
+welded cage, for which there is no test to hold it to.
+
+Not right yet:
+
+- At 190 km/h hubs and bonnet go up to 0.37 m into the wall (the bar is 0.05). `kit_midsize`
+  does it too, by 0.23 m, so it is the solver's.
+- Half head-on at 56 km/h creates 0.22 % of energy, over the bar of 0.1 %; `kit_midsize` passes the
+  same crash. The offset block at 64 km/h is at the bar.
+- What contact removes is UNVERIFIED: between two cars its meter reads more than the crash's whole
+  energy.
+- None of its 62 fastenings opens up to 100 km/h, and five do at 190. Little comes off.
+- It has not been driven, or run on a GPU.
+
 ## What a kit car models, and what it leaves out
 
 A government crash model draws 600 to 1,000 steel sheets. A node-beam car of a few hundred

@@ -70,7 +70,7 @@ const unpack=async s=>new Uint8Array(await new Response(new Blob([bytes(s)]).str
 let R=null,at=0,early=0,going=false,opt={mesh:0,dents:0,bare:0},cam={};
 const PAINT=[[1,.42,.12],[.29,.62,.92],[.62,.63,.60],[.93,.80,.35],[.55,.78,.55],[.80,.55,.75],[.85,.85,.82],[.50,.49,.46],[.10,.10,.10],[.16,.24,.30],[.52,.54,.56],[.24,.25,.27]],CLOTH=[.09,.12,.19];
 // The paint of the first car and of the second.
-const BODY=[[.46,.02,.012],[.02,.11,.36],[.62,.62,.60],[.70,.36,.02]];
+let BODY=[[.46,.02,.012],[.02,.11,.36],[.62,.62,.60],[.70,.36,.02]];
 // Where the points are: how far each has gone since the moment before, its low bytes and then its high ones.
 function places(b,n,frames){const P=new Uint16Array(n*frames),k=n*2;for(let f=0;f<frames;f++)for(let i=0;i<n;i++)P[f*n+i]=(f?P[(f-1)*n+i]:0)+b[f*k+i]+256*b[f*k+n+i];return P}
 async function use(r){
@@ -151,7 +151,7 @@ const get=async(f,what)=>{const r=await fetch(f);if(!r.ok)throw Error(f);const a
 const film=(f,t,note)=>{const v=$('film'),on=!!f;v.hidden=!on;for(const e of document.querySelectorAll('main>:not(#film),#bars,#time,.row>:not(#pick)'))if(e.id!=='facts')e.hidden=on;if(!on){v.pause();return v.removeAttribute('src')}
  $('facts').hidden=true;$('title').textContent=t;$('note').textContent=note||'';v.onerror=()=>{$('note').textContent='This browser cannot play the film.'};v.src=f;v.play().catch(()=>{})};
 const load=async f=>{film();numbers($('numbers').getAttribute('aria-pressed')==='true');use(await get(f,'the crash'))};
-window.replay={use,load,set:o=>{Object.assign(cam,o);if('at'in o)[at,early]=[o.at,0];if('time'in o)[at,early]=[place(Math.max(0,o.time)),Math.min(0,o.time)];for(const k in opt)if(k in o)opt[k]=o[k];show()},cam:()=>cam,at:part};
+window.replay={use,load,set:o=>{Object.assign(cam,o);if(o.body)BODY=o.body;if('at'in o)[at,early]=[o.at,0];if('time'in o)[at,early]=[place(Math.max(0,o.time)),Math.min(0,o.time)];for(const k in opt)if(k in o)opt[k]=o[k];show()},cam:()=>cam,at:part};
 try{
  scene=new Scene(cv);new ResizeObserver(show).observe(cv);
  const l=await(await fetch('list.json')).json();

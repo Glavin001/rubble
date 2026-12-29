@@ -227,3 +227,34 @@ fn it_stays_out_of_what_is_in_its_way() {
     println!("{lo} to {hi}");
     assert!(hi < 1.00401 && lo > 0.99399 && hi - lo > 0.005);
 }
+
+/// Whichever corner of the cage is drawn out of a panel, nothing of that panel is left behind or flung off: a point
+/// that lay on that very corner goes with it or with the others. Where the panel's own triangles are as large as the
+/// cage's, one at a corner that comes off can be on the other side of the tear.
+#[test]
+fn what_tears_off_goes_with_one_side_or_the_other() {
+    let mut p = panel(STEEL);
+    (p.x, p.t) = (p.cage.x.clone(), p.cage.t.clone());
+    p.room.truncate(p.x.len());
+    let away = Vec3::new(0.0, 0.0, -40.0);
+    let mut torn = 0;
+    for corner in 0..p.cage.x.len() {
+        for way in [Vec3::Y, Vec3::X, Vec3::Z, -Vec3::X, -Vec3::Z] {
+            let mut s = Sheet::new(&p);
+            for k in 1..=10 {
+                let u = k as f32 / 10.0;
+                let mut x: Vec<Vec3> = p.cage.x.iter().map(|x| *x + away * u).collect();
+                x[corner] += way * 0.4 * u;
+                s.step(&x, &[], 6);
+            }
+            torn += s.torn.len();
+            let from = |i: usize| s.x[i].distance(p.x[s.root(i)] + away);
+            let most = (0..s.x.len()).map(from).fold(0.0, f32::max);
+            assert!(
+                most < 1.0,
+                "corner {corner} drawn along {way}: a point is left {most:.1} m behind"
+            );
+        }
+    }
+    assert!(torn > 0);
+}

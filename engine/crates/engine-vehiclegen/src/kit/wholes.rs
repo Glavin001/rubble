@@ -61,6 +61,8 @@ pub static WHOLES: &[Whole] = &[
     Whole { name: "kit_fit", title: "Built from a fit file", build: super::fitted::from_fit },
     // the mid-size sedan: its fit, lumps and parameters committed in one file, built from source
     Whole { name: "kit_midsize", title: "Mid-size sedan (vehicle kit)", build: midsize },
+    // a rally car written as code alone: its shape, structure, cage and drawing
+    Whole { name: super::rally::NAME, title: "Rally hatch (vehicle kit)", build: super::rally::build },
 ];
 
 /// The mid-size sedan's drawn grids (`twin_recipe.py --freeze` writes them apart from the
@@ -98,7 +100,7 @@ fn midsize(params: &str) -> Result<Assembly, String> {
 
 /// The kit designs shipped as vehicles (built by the rigger and listed on the pages beside the
 /// generated designs), in the order they are listed.
-pub const SHIPPED: &[&str] = &["kit_midsize"];
+pub const SHIPPED: &[&str] = &["kit_midsize", "kit_rally"];
 
 pub fn whole(name: &str) -> Option<&'static Whole> {
     WHOLES.iter().find(|w| w.name == name)

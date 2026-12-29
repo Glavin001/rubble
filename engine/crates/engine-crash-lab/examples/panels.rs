@@ -1,5 +1,5 @@
 //! Cuts the Kit car's outer panels finely, for `drape` (in the soft-body lab) to hang on a crash of
-//! the node-beam solver: `panels CAR.model.json CELL OUT`. `CAR.model.json` is the car from the `car`
+//! the node-beam solver: `panels CAR.model.json CELL OUT [kit_midsize]`. `CAR.model.json` is the car from the `car`
 //! example. Writes `OUT.panels.json`, and `OUT.model.json` for the `paint` example to dress.
 use engine_crash::Model;
 use engine_crash_lab::car::panels::panels;
@@ -9,8 +9,9 @@ use std::time::Instant;
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let car: Model = serde_json::from_slice(&std::fs::read(&args[0]).unwrap()).unwrap();
+    let name = args.get(3).map_or("kit_midsize", |s| s);
     let t = Instant::now();
-    let (m, cuts) = panels("kit_midsize", &car, args[1].parse().unwrap()).unwrap();
+    let (m, cuts) = panels(name, &car, args[1].parse().unwrap()).unwrap();
     let count =
         |f: fn(&engine_drape::Panel) -> usize| cuts.iter().map(|c| f(&c.panel)).sum::<usize>();
     println!(

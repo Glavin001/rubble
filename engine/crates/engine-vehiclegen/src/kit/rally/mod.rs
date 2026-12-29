@@ -1,0 +1,68 @@
+//! A rally car, all of it written here: its shape, its structure, its cage, what drives it and how
+//! it is drawn. No drawing or measurement of any other car is in it.
+//!
+//! A three-door hatchback of 4.0 by 1.86 by 1.37 m on a wheelbase of 2.55 m, 1,080 kg empty: engine
+//! across the nose, four driven wheels, a steel shell with a welded cage, a bonnet of aluminium and
+//! covers of plastic. To make another car, change [`shape::Body`] (the outside), the paths in
+//! [`frame`] and the list in [`gear`]; the panels, their liners, the glass and the shut lines follow.
+
+pub mod draw;
+pub mod frame;
+pub mod gear;
+pub mod patch;
+pub mod shape;
+pub mod skin;
+
+use crate::kit::asm::{Assembly, Role};
+use crate::kit::part::HardPoint;
+use frame::{member, Cut};
+use glam::DVec3;
+use shape::{Body, DOOR};
+use skin::{Skin, PANEL};
+
+pub const NAME: &str = "kit_rally";
+
+pub fn build(_params: &str) -> Result<Assembly, String> {
+    let s = Skin(Body::new());
+    let mut a = Assembly::new(NAME);
+    frame::add(&mut a, &s.0);
+    skin::add(&mut a, &s);
+    door(&mut a, &s);
+    gear::add(&mut a, &s.0);
+    stations(&mut a);
+    a.mirror_left();
+    gear::rest(&mut a);
+    Ok(a)
+}
+
+/// Where the coarse car must have nodes: along the sills, the rails' roots and the tunnel, and at the
+/// feet of the roof's rails and of the cage's stays. Without them it spends all it has on the bars
+/// over the crew, and nothing stands for the steel in the floor and the tail.
+fn stations(a: &mut Assembly) {
+    let sill = [0.62, 0.17, -0.32, -0.80].map(|z| ("sill_l", 0.735, 0.278, z));
+    let root = [0.56, 0.12].map(|z| ("rail_root_l", 0.457, 0.282, z));
+    let tunnel = [0.70, 0.12, -0.32, -0.76].map(|z| ("tunnel_c", 0.0, 0.432, z));
+    let tail = [("roof_rail_l", 0.655, 0.980, -1.620), ("cage_stay_l", 0.445, 0.830, -1.330), ("cage_stay_l", 0.500, 1.300, -0.672)];
+    for (k, (sheet, x, y, z)) in sill.into_iter().chain(root).chain(tunnel).chain(tail).enumerate() {
+        let side = if x > 0.0 { "_l" } else { "" };
+        a.points.push(HardPoint { name: format!("station_{k}{side}"), sheet: sheet.into(), pos: DVec3::new(x, y, z) });
+    }
+}
+
+/// The door's bar against a blow from the side, and the frame round its window.
+fn door(a: &mut Assembly, s: &Skin) {
+    let b = &s.0;
+    let at = |y: f64, z: f64| b.on_side(y, z) - DVec3::X * 0.026;
+    let bar = [at(0.63, 0.60), at(0.60, 0.05), at(0.57, -0.46)];
+    a.add(member("door_front_beam_l", Role::Closure, &bar, Cut::Round(0.030), DVec3::X, crate::kit::Material::Steel(crate::structure::Grade::Boron), 2.0e-3));
+    let f = s.door_frame();
+    let on = |u: f64, v: f64| (f.at)(u, v) - DVec3::X * 0.018;
+    let mut path: Vec<DVec3> = (0..=6).map(|k| on(0.028, 0.155 * f64::from(k))).collect();
+    path.extend((0..=5).map(|k| on(0.05 + 0.186 * f64::from(k), 0.965)));
+    path.extend((1..=6).map(|k| on(0.982, 0.965 - 0.155 * f64::from(k))));
+    // Its feet stand in the door.
+    path.insert(0, b.on_side(0.900, path[0].z.min(DOOR[0] - 0.03)) - DVec3::X * 0.030);
+    let mut p = member("door_front_frame_l", Role::Closure, &path, Cut::Box(0.022, 0.030), DVec3::X, PANEL, 1.2e-3);
+    p.drawn = Some(patch::hem(&f.cut(skin::FINE), 0.012));
+    a.add(p);
+}
