@@ -159,6 +159,7 @@ of 25 cm cells that moves as the drawing above does:
   yield stays bent.
 - It tears across the sides of the cage that are drawn further than the metal goes, and the tear gapes.
 - How far a panel is drawn is read over 30 cm, as far apart as the nodes are: a car knows nothing finer.
+- It lies against the wheels, below.
 - It is for looks only: the solver never sees it.
 
 From `engine/`, with the moments of a crash from `crash_outlines ... --positions`:
@@ -194,6 +195,23 @@ one (`tools/vehicle-kit/bonnet_push.py`):
   With the two switches it is 1.5 kJ, and the bonnet's middle keeps 0.94 of its length in the wall
   (0.83 without them, the crash solver 0.96). The bonnet and the boot lid are now read as sheets of their own
   (`FE_CLOSURE_SECTION=1`, [rule Y3 and Y13](fe-import-rules.md)); both switches are off by default.
+
+**Out of the wheels (2026-12-29).** The solver lets nodes into a wheel, and what hangs on them was drawn through its
+tyre and spokes. Each wheel is now a cylinder that stands in the way (`wheel.rs`). A panel's point stops where it meets
+one and slides along it, and the sheet holds its points together. What is no panel (sills, inner doors, skirts) goes aside as a whole,
+off the tread or off a side, and keeps the way it took first. What lies in the wheels deeper than 5 mm,
+measured on the recording alone (`node tools/crash-replay/wheels.mjs OUT.json radius=0.325`), mean over the moments and at the end:
+
+| Kit rally car | before (cm²) | now (cm²) |
+|---|---|---|
+| Wall, 100 km/h | 5,906 and 5,726 | 58 and 53 |
+| Wall, 190 km/h | 11,222 and 10,241 | 405 and 207 |
+| Head-on, 100 km/h, two cars | 12,708 and 12,793 | 51 and 30 |
+| Rigid barrier, 64 km/h | 3,465 and 3,105 | 6 and 7 |
+
+It takes 1.5 to 3 times as long: a frame of the head-on 471 ms on one core, from 159. A dump that names wheels turns it on;
+`wheels=0` gives the bytes that there were before. What is left: a skirt or an inner door can jump by up to 1.5 m in one
+moment at 190 km/h, when it is caught across a wheel and changes sides, and the points drawn under the floor went from 0.030 to 0.041 % in the head-on.
 
 What is not right yet:
 

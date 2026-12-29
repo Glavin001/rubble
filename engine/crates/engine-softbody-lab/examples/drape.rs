@@ -1,24 +1,25 @@
 //! Hangs a Kit car's outer panels, as sheets of their own metal (`engine-drape`), on a crash of the
 //! node-beam solver, and records it for the replay page:
 //!
-//!     drape MOMENTS.json CAR.rskin CAR.panels.json OUT.json rest=NODES.json [smooth=1] [rounds=24]
+//!     drape MOMENTS.json CAR.rskin CAR.panels.json OUT.json rest=NODES.json [smooth=1] [rounds=24] [wheels=0]
 //!
 //! `MOMENTS.json` is what `crash_outlines ... --positions --moments` writes, `CAR.rskin` how the live
 //! page hangs its drawing on the nodes, and `CAR.panels.json` the same car as the crash lab's `panels`
 //! example cuts it. With `smooth` the panels go as they do on the live page today, which is what to hold
 //! it against; `rounds` is how much work goes into each step. `NODES.json` is
-//! what `jbeam_dump` writes.
+//! what `jbeam_dump` writes, and it names the wheels too: nothing else of the cars is drawn inside those, unless
+//! `wheels=0` says that it may be.
 use engine_crash::{model::Tri, Model};
 use engine_crash_lab::{
     car::panels::Cut,
     record::{Recording, GROUND},
     shapes::slab,
 };
-use engine_drape::{Guard, Sheet};
+use engine_drape::{Clear, Guard, Sheet, Wheel};
 use engine_softbody_authoring::flexskin::{eval, Skin, Vert};
 use glam::{DVec3, Vec3};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::time::Instant;
 
 /// In the place of a sheet's number, for the points of the triangles that have snapped.
@@ -135,14 +136,91 @@ impl Hung<'_> {
     }
 }
 
+fn point(p: &Value) -> Vec3 {
+    Vec3::from([0, 1, 2].map(|k| p[k].as_f64().unwrap() as f32))
+}
 fn points(v: &Value) -> Vec<Vec3> {
-    let one = |p: &Value| Vec3::from([0, 1, 2].map(|k| p[k].as_f64().unwrap() as f32));
-    v.as_array().unwrap().iter().map(one).collect()
+    v.as_array().unwrap().iter().map(point).collect()
+}
+
+/// The wheels of a car as built, by what `jbeam_dump` wrote.
+fn wheels(dump: &Value) -> Vec<Wheel> {
+    let one = |w: &Value| {
+        let long = |k: &str| w[k].as_f64().unwrap() as f32;
+        let end = |k: &str| point(&dump["nodes"][w[k].as_u64().unwrap() as usize]["position"]);
+        let [a, b] = ["node1", "node2"].map(end);
+        Wheel {
+            middle: 0.5 * (a + b),
+            axle: (b - a).normalize_or(Vec3::X),
+            half: 0.5 * long("width"),
+            radius: long("radius"),
+        }
+    };
+    let all = dump["wheels"].as_array();
+    all.map_or(vec![], |w| w.iter().map(one).collect())
+}
+
+/// How a wheel is drawn: what it was as built, and the points of its drawing on either side of its middle.
+struct Rim {
+    built: Wheel,
+    sides: [Vec<usize>; 2],
+}
+impl Rim {
+    /// Where it is when the points of its car are at `x`: its drawing does not follow its axle's two nodes to the letter.
+    fn at(&self, x: &[Vec3]) -> Wheel {
+        let mean = |k: usize| {
+            let own = &self.sides[k];
+            own.iter().map(|&i| x[i]).sum::<Vec3>() / own.len() as f32
+        };
+        let [a, b] = [0, 1].map(mean);
+        Wheel {
+            middle: 0.5 * (a + b),
+            axle: (b - a).normalize_or(self.built.axle),
+            ..self.built
+        }
+    }
+}
+
+/// How each of the wheels is drawn, and which points are those of a wheel or of what touches one as built, as its hub.
+fn rims(m: &Model, wheels: &[Wheel]) -> (Vec<Rim>, Vec<bool>) {
+    let place = |i: u32| DVec3::from(m.points[i as usize]).as_vec3();
+    let mut own = vec![BTreeSet::new(); m.parts.len()];
+    m.tris.iter().for_each(|t| own[t.part as usize].extend(t.v));
+    let mut of = vec![false; m.points.len()];
+    let mut rims = Vec::new();
+    for w in wheels {
+        let touches = |own: &&BTreeSet<u32>| own.iter().any(|&i| w.off(place(i)).0 <= 0.0);
+        let near: Vec<&BTreeSet<u32>> = own.iter().filter(touches).collect();
+        near.iter()
+            .copied()
+            .flatten()
+            .for_each(|&i| of[i as usize] = true);
+        // The one that goes the furthest from the axle is the wheel.
+        let far = |own: &BTreeSet<u32>| {
+            let far = own
+                .iter()
+                .map(|&i| (place(i) - w.middle).cross(w.axle).length());
+            far.fold(0.0, f32::max)
+        };
+        let Some(tyre) = near.iter().max_by(|a, b| far(a).total_cmp(&far(b))) else {
+            continue;
+        };
+        let on = |out: bool| {
+            let own = tyre
+                .iter()
+                .filter(|&&i| (w.axle.dot(place(i) - w.middle) > 0.0) == out);
+            own.map(|&i| i as usize).collect::<Vec<_>>()
+        };
+        let sides = [on(false), on(true)];
+        if sides.iter().all(|s| !s.is_empty()) {
+            rims.push(Rim { built: *w, sides });
+        }
+    }
+    (rims, of)
 }
 
 /// Where the skin's nodes are as built, by what `jbeam_dump` wrote.
-fn built(file: &str, skin: &Skin) -> Vec<Vec3> {
-    let rest: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+fn built(rest: &Value, skin: &Skin) -> Vec<Vec3> {
     let rest: HashMap<&str, Vec3> = rest["nodes"]
         .as_array()
         .unwrap()
@@ -201,6 +279,55 @@ fn hang<'a>(m: &Model, cuts: &[Cut], skin: &'a Skin, rest: &[Vec3]) -> Vec<Optio
     hung
 }
 
+/// So many of a car as one model.
+fn side_by_side(m: &Model, cars: usize) -> Model {
+    let mut both = Model {
+        materials: m.materials.clone(),
+        ..Default::default()
+    };
+    for c in 0..cars {
+        both.points.extend(&m.points);
+        both.parts.extend(m.parts.iter().cloned());
+        both.tris.extend(m.tris.iter().map(|t| Tri {
+            v: t.v.map(|i| i + (c * m.points.len()) as u32),
+            part: t.part + (c * m.parts.len()) as u16,
+            ..*t
+        }));
+    }
+    both
+}
+
+/// The skin's nodes among the solver's, for the car `c`.
+fn order(run: &Value, skin: &Skin, c: usize) -> Vec<usize> {
+    let names = run["node_names"][c].as_array().unwrap().iter();
+    let names: Vec<&str> = names.map(|n| n.as_str().unwrap()).collect();
+    let find = |n: &String| {
+        let at = names.iter().position(|m| m == n);
+        at.unwrap_or_else(|| panic!("no node {n}"))
+    };
+    skin.nodes.iter().map(find).collect()
+}
+
+/// The triangles of each part of the cars that goes round a wheel as a whole: a panel sees to itself. `moves` tells
+/// which points can.
+fn others(
+    m: &Model,
+    both: &Model,
+    cars: usize,
+    moves: impl Fn(usize) -> bool,
+    cuts: &[Cut],
+) -> Vec<Vec<[u32; 3]>> {
+    let mut others = vec![Vec::new(); cars * m.parts.len()];
+    for (i, t) in both.tris.iter().enumerate().take(cars * m.tris.len()) {
+        let own = &m.tris[i % m.tris.len()].v;
+        let part = &both.parts[t.part as usize];
+        if own.iter().all(|&i| moves(i as usize)) && !cuts.iter().any(|c| c.part == *part) {
+            others[t.part as usize].push(t.v);
+        }
+    }
+    others
+}
+
 /// What has become of each panel.
 fn tell(sheets: &[(usize, &[u32], Sheet)], cuts: &[Cut]) {
     for (_, points, s) in sheets {
@@ -231,43 +358,16 @@ fn main() {
     let rounds = set("rounds").map_or(24, |s| s.parse().unwrap());
     let moments = run["moments"].as_array().unwrap();
     let cars = run["node_names"].as_array().unwrap().len();
-    // The skin's nodes among the solver's, for each car, and those as they were built.
-    let order: Vec<Vec<usize>> = (0..cars)
-        .map(|c| {
-            let names: Vec<&str> = run["node_names"][c]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|n| n.as_str().unwrap())
-                .collect();
-            let find = |n: &String| {
-                names
-                    .iter()
-                    .position(|m| m == n)
-                    .unwrap_or_else(|| panic!("no node {n}"))
-            };
-            skin.nodes.iter().map(find).collect()
-        })
-        .collect();
+    let order: Vec<Vec<usize>> = (0..cars).map(|c| order(&run, &skin, c)).collect();
     let nodes = |moment: &Value, c: usize| -> Vec<Vec3> {
         let x = points(&moment["positions"][c]);
         order[c].iter().map(|&i| x[i]).collect()
     };
-    let rest = built(set("rest").expect("rest=NODES.json"), &skin);
+    let dump = std::fs::read(set("rest").expect("rest=NODES.json")).unwrap();
+    let dump: Value = serde_json::from_slice(&dump).unwrap();
+    let rest = built(&dump, &skin);
     let hung = hang(&m, &cuts, &skin, &rest);
-    let mut both = Model {
-        materials: m.materials.clone(),
-        ..Default::default()
-    };
-    for c in 0..cars {
-        both.points.extend(&m.points);
-        both.parts.extend(m.parts.iter().cloned());
-        both.tris.extend(m.tris.iter().map(|t| Tri {
-            v: t.v.map(|i| i + (c * m.points.len()) as u32),
-            part: t.part + (c * m.parts.len()) as u16,
-            ..*t
-        }));
-    }
+    let mut both = side_by_side(&m, cars);
     slab(&mut both, GROUND, [0.0, -0.05, 0.0], [40.0, 0.1, 40.0]);
     let blocks = run["boxes"].as_array().unwrap().iter().map(points);
     let blocks: Vec<Vec<Vec3>> = blocks.collect();
@@ -284,16 +384,29 @@ fn main() {
     let n = m.points.len();
     (0..cars).for_each(|c| rec.car(&(c * n..(c + 1) * n)));
     rec.paint_cars();
-    let mut guards = vec![Guard::Ground {
+    let ground = Guard::Ground {
         up: Vec3::Y,
         at: 0.0,
-    }];
-    for b in &blocks {
-        guards.push(Guard::Block {
-            middle: b[0],
-            half: b[1],
-        });
-    }
+    };
+    let block = |b: &Vec<Vec3>| Guard::Block {
+        middle: b[0],
+        half: b[1],
+    };
+    let guards: Vec<Guard> = [ground]
+        .into_iter()
+        .chain(blocks.iter().map(block))
+        .collect();
+    // Today's skin knows of no wheels.
+    let known = !smooth && set("wheels") != Some("0");
+    let (rims, of_wheels) = rims(&m, &if known { wheels(&dump) } else { vec![] });
+    let others = others(
+        &m,
+        &both,
+        cars,
+        |i| hung[i].is_some() && !of_wheels[i],
+        &cuts,
+    );
+    let mut clear = Clear::new(others.iter().map(|t| &t[..]));
     let mut sheets: Vec<(usize, &[u32], Sheet)> = (0..cars)
         .flat_map(|c| {
             cuts.iter()
@@ -306,17 +419,13 @@ fn main() {
     let (mut worst, mut spent) = (0.0f64, 0.0);
     // The recording's points after the model's: the sheet that each was torn in, and its point there.
     let mut torn: Vec<(usize, usize)> = Vec::new();
-    let as_built: Vec<Vec3> = (both.points.iter())
-        .map(|&x| DVec3::from(x).as_vec3())
-        .collect();
+    let as_built = both.points.iter().map(|&x| DVec3::from(x).as_vec3());
+    let as_built: Vec<Vec3> = as_built.collect();
     let mut snapped = Snapped {
         all: Vec::new(),
         yet: vec![false; both.tris.len()],
     };
-    let still: Vec<Vec3> = both.points[cars * n..]
-        .iter()
-        .map(|&x| DVec3::from(x).as_vec3())
-        .collect();
+    let still = &as_built[cars * n..];
     for moment in moments {
         let at = moment["after_impact_ms"].as_f64().unwrap() / 1e3;
         let mut x: Vec<Vec3> = Vec::new();
@@ -327,16 +436,25 @@ fn main() {
                     .map(|h| h.as_ref().map_or(Vec3::ZERO, |h| h.at(&q))),
             );
         }
+        let wheels: Vec<Wheel> = (0..cars)
+            .flat_map(|c| rims.iter().map(move |r| (c, r)))
+            .map(|(c, r)| r.at(&x[c * n..(c + 1) * n]))
+            .collect();
         if !smooth {
             let began = Instant::now();
+            let free = x.clone();
+            clear.put(&mut x, &wheels);
+            let guards: Vec<Guard> = (wheels.iter().copied().map(Guard::Wheel))
+                .chain(guards.iter().copied())
+                .collect();
             for ((c, _, s), corners) in sheets.iter_mut().zip(&corners) {
-                let to: Vec<Vec3> = corners.iter().map(|&i| x[*c * n + i as usize]).collect();
+                let to: Vec<Vec3> = corners.iter().map(|&i| free[*c * n + i as usize]).collect();
                 s.step(&to, &guards, rounds);
             }
             let took = 1e3 * began.elapsed().as_secs_f64();
             (worst, spent) = (worst.max(took), spent + took);
         }
-        x.extend(&still);
+        x.extend(still);
         let mut tris: Vec<[u32; 3]> = both.tris.iter().map(|t| t.v).collect();
         let mut from = Vec::new();
         if !smooth {
@@ -393,6 +511,7 @@ fn main() {
                 let k = snapped.all[torn[i].1 / 3].0;
                 let was = both.tris[k].v.map(|i| as_built[i as usize]);
                 let now = Snapped::at(was, tris[k].map(|i| x[i as usize]));
+                let now = wheels.iter().fold(now, |now, w| w.moves(now));
                 for (c, at) in now.into_iter().enumerate() {
                     let point = extra as usize + i + c;
                     x[point] = at;

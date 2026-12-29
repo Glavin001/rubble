@@ -260,7 +260,11 @@ Not right yet:
 - It costs more: 420 nodes and 2,955 beams, from 299 and 2,144 before parts came off. A second of the
   100 km/h wall crash takes 0.83 s of one CPU core with discrete contact, from 0.58, and its worst
   sixtieth of a second 22 ms, from 16. With continuous contact it takes about 4 s.
-- The replay draws strips of torn sheet through the wheels: the drawn skin does not know of them.
+- The solver leaves nodes in the wheels: up to 16 of a car at the worst moment of the head-on crash at 100 km/h, 3 to 6 at
+  the end, sill and door nodes above all, as deep as 0.24 m from an axle. A tyre's collision faces look outwards only. The replay
+  drew whole panels and sills through the spokes for it. `drape` now lays them against the wheel
+  ([what it does](deformable-vehicles.md#creases-and-tears-engine-drape-a-trial-that-no-page-uses-yet)), so
+  the drawing stands up to a wheel's width from those nodes.
 - It has not been driven, or run on a GPU.
 
 ## What a kit car models, and what it leaves out

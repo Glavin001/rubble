@@ -163,6 +163,10 @@ impl Sheet {
         self.home.push(self.home[i]);
         self.lie.x.push(self.lie.x[i]);
         self.lie.turn.push(self.lie.turn[i]);
+        if !self.wheels.is_empty() {
+            self.by.push(self.by[i]);
+            self.far.push(self.far[i]);
+        }
         for &k in fan {
             let own = self.t[k as usize].iter_mut();
             own.filter(|v| **v == i as u32)

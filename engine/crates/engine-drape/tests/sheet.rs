@@ -1,6 +1,6 @@
 //! What a sheet has to do whatever car it is on: against geometry and the properties of its metal.
 
-use engine_drape::{Cage, Guard, Metal, Panel, Sheet};
+use engine_drape::{Cage, Clear, Guard, Metal, Panel, Sheet, Wheel};
 use glam::{Quat, Vec3};
 
 const STEEL: Metal = Metal {
@@ -257,4 +257,149 @@ fn what_tears_off_goes_with_one_side_or_the_other() {
         }
     }
     assert!(torn > 0);
+}
+
+/// A wheel that stands in the way of the end of a panel, which lies 6 cm to one side of its middle, comes `by`
+/// closer. It turns, and so does its axle by a tenth of a radian.
+fn driven(s: &mut Sheet, p: &Panel, by: f32) -> Wheel {
+    let mut wheel = Wheel {
+        middle: Vec3::new(0.96 + 0.33, 0.94, 0.24),
+        axle: Vec3::Y,
+        half: 0.1,
+        radius: 0.325,
+    };
+    for k in 0..=12 {
+        let u = k as f32 / 12.0;
+        wheel.middle.x = 0.96 + 0.33 - by * u;
+        wheel.axle = Quat::from_rotation_z(0.1 * u) * Vec3::Y;
+        s.step(&p.cage.x, &[Guard::Wheel(wheel)], 24);
+    }
+    wheel
+}
+
+/// The nodes of the car do not know of the wheel, and go on into it. The sheet slides off its side.
+#[test]
+fn a_wheel_that_is_driven_into_a_sheet_bends_it_aside() {
+    let p = panel(STEEL);
+    let mut s = Sheet::new(&p);
+    let wheel = driven(&mut s, &p, 0.2);
+    let deep = |s: &Sheet| s.x.iter().map(|x| -wheel.off(*x).0).fold(0.0, f32::max);
+    let would = deep(&Sheet::new(&p));
+    let [whole, _] = s.whole();
+    let sides =
+        s.t.iter()
+            .flat_map(|t| [0, 1, 2].map(|k| [t[k], t[(k + 1) % 3]].map(|i| i as usize)));
+    let drawn = sides.map(|[a, b]| s.x[a].distance(s.x[b]) / p.x[a].distance(p.x[b]));
+    let drawn = drawn.fold(0.0, f32::max);
+    println!(
+        "{:.1} mm in the wheel, {:.0} without it; {whole:.3} of its surface, drawn to {drawn:.2} at most",
+        1e3 * deep(&s),
+        1e3 * would
+    );
+    assert!(would > 0.02 && deep(&s) < 2e-3);
+    assert!((whole - 1.0).abs() < 0.03 && drawn < 1.5 && s.torn.is_empty());
+    // It hangs together: only what is by the wheel has gone from its place.
+    let away = |(x, w): (&Vec3, &Vec3)| w.x < 0.5 && x.distance(*w) > 0.03;
+    assert!(!s.x.iter().zip(&p.x).any(away));
+}
+
+#[test]
+fn a_wheel_that_stays_away_changes_nothing() {
+    let p = panel(STEEL);
+    let away = Guard::Wheel(Wheel {
+        middle: Vec3::new(0.5, 9.0, 0.2),
+        axle: Vec3::X,
+        half: 0.1,
+        radius: 0.325,
+    });
+    let one = |guards: &[Guard]| {
+        let mut s = Sheet::new(&p);
+        for k in 1..=6 {
+            let by = Vec3::new(1.0 - 0.015 * k as f32, 1.0, 1.0);
+            let x: Vec<Vec3> = p.cage.x.iter().map(|x| *x * by).collect();
+            s.step(&x, guards, 24);
+        }
+        s.x
+    };
+    assert_eq!(one(&[]), one(&[away]));
+}
+
+/// What is no sheet goes aside as a whole: a beam of a car whose end would be by the axle.
+#[test]
+fn a_beam_that_ends_in_a_wheel_is_put_aside_whole() {
+    let (mut x, t) = grid(30, 4, 0.03);
+    let wheel = Wheel {
+        middle: Vec3::new(1.3, 0.97, 0.06),
+        axle: Vec3::Y,
+        half: 0.1,
+        radius: 0.325,
+    };
+    let mut clear = Clear::new([&t[..]].into_iter());
+    clear.put(&mut x, &[wheel]);
+    assert_eq!(x, grid(30, 4, 0.03).0);
+    let mut last = x.clone();
+    for k in 1..=30 {
+        let wheel = Wheel {
+            middle: wheel.middle - Vec3::X * 0.01 * k as f32,
+            ..wheel
+        };
+        let mut now = x.clone();
+        clear.put(&mut now, &[wheel]);
+        assert!(now.iter().all(|p| wheel.off(*p).0 > -2e-3), "{k}");
+        let long = |t: &[u32; 3]| now[t[0] as usize].distance(now[t[1] as usize]);
+        assert!(t.iter().all(|t| long(t) < 0.03 * 2.5), "{k}");
+        // What is far from it stays.
+        assert!(now[..5 * 10] == x[..5 * 10], "{k}");
+        last = now;
+    }
+    assert!(last != x);
+}
+
+/// It is built elsewhere than it stands at first, and what is on the way there is not in its way.
+#[test]
+fn what_stands_between_where_a_sheet_is_built_and_where_it_is_does_nothing() {
+    let p = panel(STEEL);
+    let there = Vec3::new(0.0, 0.0, -3.0);
+    let x: Vec<Vec3> = p
+        .cage
+        .x
+        .iter()
+        .map(|x| *x * Vec3::new(0.93, 1.0, 1.0) + there)
+        .collect();
+    let wheel = Guard::Wheel(Wheel {
+        middle: Vec3::new(0.5, 0.5, -3.5),
+        axle: Vec3::X,
+        half: 0.1,
+        radius: 0.325,
+    });
+    let wall = Guard::Block {
+        middle: 0.5 * there + Vec3::new(0.5, 0.5, 0.0),
+        half: Vec3::splat(0.9),
+    };
+    let mut s = Sheet::new(&p);
+    s.step(&x, &[wheel, wall], 24);
+    let far = s.off().fold(0.0, f32::max);
+    assert!(far < 0.031, "{far} m from its place");
+}
+
+/// A long part that comes to stand across a wheel gets out of it by about as much as the wheel is wide.
+#[test]
+fn a_part_that_lies_across_a_wheel_is_not_thrown_away() {
+    let (built, t) = grid(80, 4, 0.03);
+    let mut clear = Clear::new([&t[..]].into_iter());
+    let mut most = 0.0f32;
+    for k in 0..=40 {
+        let wheel = Wheel {
+            middle: Vec3::new(1.2, 1.6 - 0.015 * k as f32, 0.06),
+            axle: Quat::from_rotation_z(0.4) * Vec3::X,
+            half: 0.1,
+            radius: 0.325,
+        };
+        let mut now = built.clone();
+        clear.put(&mut now, &[wheel]);
+        let far = now.iter().zip(&built).map(|(a, b)| a.distance(*b));
+        most = far.fold(most, f32::max);
+        assert!(k == 0 || now.iter().all(|p| wheel.off(*p).0 > -5e-3), "{k}");
+    }
+    assert!(most > 0.1 && most < 0.65, "{most}");
 }

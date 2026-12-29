@@ -12,6 +12,7 @@
 //!   that are as stiff as make them so, and they run across the way that it is pressed.
 //! - **It tears** across the sides of cells that are drawn further than its metal goes, and what is on
 //!   either side of a tear keeps the length that it had, so the tear gapes.
+//! - **It lies against a wheel** that is driven into it, crushed or beside it, and never in it ([`Guard::Wheel`]).
 //!
 //! It goes one way: nothing here acts on the car, so the physics is the same to the bit with or
 //! without it. It has no speed of its own either. It is where the least of its energy is, near where it
@@ -27,10 +28,12 @@ mod cage;
 mod lay;
 mod strain;
 mod tear;
+mod wheel;
 
 use glam::{Mat3, Vec3};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+pub use wheel::{Clear, Wheel};
 
 /// What a panel is made of.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -77,6 +80,8 @@ pub enum Guard {
         middle: Vec3,
         half: Vec3,
     },
+    /// It may move from step to step. A sheet stays on the side of it that it came to it from.
+    Wheel(Wheel),
 }
 
 /// Two triangles that meet at a side. Their turn is `by` times their points, which is a way as long
@@ -163,6 +168,11 @@ pub struct Sheet {
     at: Vec<Vec3>,
     turned: Vec<Mat3>,
     lie: Lie,
+    /// Where the wheels were when it was last laid, where each point that is by one of them was to lie as that sees it,
+    /// and how far each may be from there (m).
+    wheels: Vec<Wheel>,
+    by: Vec<Vec3>,
+    far: Vec<f32>,
     /// How long the sides of each cell were, and how each stood to its neighbours, when the sheet was last laid there.
     laid: (Vec<[f32; 3]>, Vec<f32>),
     /// The cells that share a side.

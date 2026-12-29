@@ -10,7 +10,7 @@ use crate::Sheet;
 use glam::{Mat3, Vec3};
 
 /// How far apart a car's nodes are (m).
-const APART: f32 = 0.3;
+pub(crate) const APART: f32 = 0.3;
 /// How many times as high as it was built a panel is out of flat once it has buckled (as ln).
 const RISES: f32 = 4.3;
 /// How far a cell has to be pressed before it tells which way its folds run: twice what a panel's bow hides.

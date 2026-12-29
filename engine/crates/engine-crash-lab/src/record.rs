@@ -65,6 +65,8 @@ pub struct Recording {
     still: Vec<usize>,
     t: Vec<f64>,
     x: Vec<Vec<DVec3>>,
+    /// How many points the model has.
+    built: usize,
     /// The points there are besides those of the model, each by the one it was torn off: until then
     /// it is where that is. So the triangles are what they are in the end from the start.
     torn: Vec<u32>,
@@ -105,6 +107,7 @@ impl Recording {
             shown,
             t: Vec::new(),
             x: Vec::new(),
+            built: 0,
             torn: Vec::new(),
             tore: Vec::new(),
             strain: Vec::new(),
@@ -117,6 +120,9 @@ impl Recording {
     }
     pub fn frame(&mut self, s: &Sim) {
         self.t.push(s.time);
+        if self.x.is_empty() {
+            self.built = s.x.len() - s.tears.all.len();
+        }
         self.x.push(s.x.clone());
         if s.tears.all.len() > self.torn.len() {
             self.torn = s.tears.all.iter().map(|t| t.from).collect();
@@ -137,6 +143,10 @@ impl Recording {
     /// A moment of something else than the solver, that has moved the model's points to `x`. Those after
     /// them came off the ones that `torn` tells, and the triangles shown have the corners `tris`.
     pub fn moment(&mut self, t: f64, x: Vec<DVec3>, torn: &[u32], tris: Vec<[u32; 3]>) {
+        if self.x.is_empty() {
+            // Some may have come off at the first moment already.
+            self.built = x.len() - torn.len();
+        }
         self.tore.resize(torn.len(), t);
         self.torn = torn.to_vec();
         self.tris = tris;
@@ -167,7 +177,7 @@ impl Recording {
     /// Where all points are at a moment, those that are not yet torn off too.
     fn whole(&self, x: &[DVec3]) -> Vec<DVec3> {
         let mut all = x.to_vec();
-        for &from in &self.torn[all.len() - self.x[0].len()..] {
+        for &from in &self.torn[all.len() - self.built..] {
             all.push(all[from as usize]);
         }
         all
@@ -193,7 +203,7 @@ impl Recording {
         // How far each has gone since the moment before, low bytes first and then high ones: that
         // packs to half the size.
         let step = |v: f64| v.round() as u16;
-        let points = self.x[0].len() + self.torn.len();
+        let points = self.built + self.torn.len();
         let mut last = vec![0u16; 3 * points];
         let mut pos = Vec::new();
         for x in &self.x {
@@ -408,4 +418,32 @@ pub fn base64(b: &[u8]) -> String {
         }
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What comes off at the first moment already is no point of the model.
+    #[test]
+    fn what_is_torn_from_the_first_moment_on_is_counted_once() {
+        let tri = engine_crash::model::Tri {
+            v: [0, 1, 2],
+            thick: 1e-3,
+            material: 0,
+            part: 0,
+        };
+        let m = Model {
+            points: vec![[0.0; 3]; 3],
+            parts: vec!["a".into()],
+            tris: vec![tri],
+            ..Default::default()
+        };
+        let mut rec = Recording::new("", "", &m);
+        let x = |k: usize| (0..k).map(|i| DVec3::splat(i as f64)).collect::<Vec<_>>();
+        rec.moment(0.0, x(4), &[2], vec![[0, 1, 3]]);
+        rec.moment(1.0, x(5), &[2, 1], vec![[0, 4, 3]]);
+        assert_eq!(rec.json()["points"], 5);
+        assert_eq!(rec.whole(&rec.x[0])[4], DVec3::splat(1.0));
+    }
 }
