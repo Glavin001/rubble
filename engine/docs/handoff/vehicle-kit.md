@@ -2,27 +2,29 @@
 
 **2026-12-29 · A roof that stays a roof (on for the stock midsize).** The owner turned it on after seeing the four-car
 film: the hint `sheet_shear` in `kit_car::hints`, 7 beams more (3,422) and 27 stronger, with the same nodes, mass and
-drawing. `FE_SHEET_SHEAR=0` gives the car before it byte for byte, and `=1` turns the rule on for any other car. The
-numbers below were measured with the bonnet's two switches of the next section also on, which stay off by default.
-The same crashes with the stock bonnet are being run.
+drawing. `FE_SHEET_SHEAR=0` gives the car before it byte for byte, and `=1` turns the rule on for any other car.
 
 The midsize's roof no longer crumples like foil in a crash that does not reach it. Its middle hung
 on beams of 0.5 to 0.9 kN and slid on its own weight, and the windscreen's header had no beam from its corner to
-its middle ([the rule](../fe-import-rules.md#experimental-hood-striker-and-lamp-housing)). The roof's length between
-nodes, at worst, and how much more the drawn roof bends than as built, at the end:
+its middle ([the rule](../fe-import-rules.md#experimental-hood-striker-and-lamp-housing)). How much more the drawn roof
+of the stock car bends than as built, at the end (rad/m), and the same with the bonnet's two switches of the next
+section, which stay off:
 
-| | Middle pressed (%) | Middle drawn (%) | Bent (rad/m) |
-|---|---|---|---|
-| Half head-on, 56 km/h | 11.2 → 0.7 | 0.5 → 0.3 | 14.7 → 5.5 |
-| Wall, 56 km/h | 4.3 → 1.0 | – | 3.9 → 1.8 |
-| Side pole, 32 km/h | 4.2 → 0.1 | 13.4 → 1.2 | 8.8 → 3.2 |
-| First car of four, 80 km/h | 11.7 → 0.8 | – | 18.8 → 11.1 |
+| | Stock | With the folding bonnet |
+|---|---|---|
+| Half head-on, 56 km/h | 14.6 → 5.9 | 14.7 → 5.5 |
+| Wall, 56 km/h | 3.9 → 1.5 | 3.9 → 1.8 |
+| Side pole, 32 km/h | 9.0 → 3.5 | 8.8 → 3.2 |
+| First car of four, 80 km/h, at 0.5 s | 17.8 → 12.2 | 18.8 → 11.1 |
+| Second car of four | 20.2 → 9.3 | |
 
 At 80 km/h each the roofs of the first two cars are still rippled more than a real one. What is left there: the struck
 side's rail kinks and racks the roof (8 % along a diagonal), and the drawn sheet makes many short waves of it.
-No crash gains energy, and `front_check.py` fails where it did without the switch and nowhere else. Its continuous
-contact takes less energy than before at the median (offset 13 kJ, 19 before), but 77 kJ in one offset run of eight. Without the
-switch the export is byte for byte the one before, stock and with the bonnet's switches.
+
+`front_check.py`, 8 runs a crash, stock before and after: only the continuous offset crash fails, on the wall's depth as
+before (7 of 8, then 6), no crash gains energy, and at the side pole the cabin gives 275 mm (300). What continuous contact
+takes, at the median: wall 20 → 26 kJ, offset 39 → 30 kJ, both within the spread of the runs (13 to 53). One offset run of
+eight took 76 kJ, as one did with the folding bonnet; the cause is not known. Next to test: that run by itself.
 
 **2026-12-28 · A bonnet that folds (trial, off by default).** `FE_CLOSURE_SECTION=1
 FE_LOCAL_HOOD_LATCH=1` makes the midsize's bonnet fold along one line across it in place of
