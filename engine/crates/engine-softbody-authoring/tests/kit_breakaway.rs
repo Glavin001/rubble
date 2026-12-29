@@ -6,10 +6,15 @@
 //!   end, and the front wheels' centres stay the best part of a rim's radius off it.
 //! * The tail does not fold against the cabin there: nothing touches it, and the floor and the roof
 //!   have to stop it. With a floor that gave way under a roof that held, it had turned 41 to 47° down.
+//! * At 112 km/h the floor from the cabin to the rear axle goes less than 15 % shorter (11.5 over four starts; 18.6 with the fault). The converter had taken the
+//!   roll hoop for the rear bulkhead and given all behind it a crumple zone's strength. The tail sprang back by the end, so
+//!   the check above did not see it.
 //! * The front bumper's cover comes off the body there too. The converter had it on 1,032 kN of clips, and it held the
 //!   struck side of the nose to the other.
-//! * The control: at walking pace nothing comes off, no cover loses a fastening, and nothing folds.
-use engine_softbody::crash_reference::Template;
+//! * A pole into the nose at 84 km/h, 25 cm beside the middle, tears a joint or two of the wheel that it meets and leaves
+//!   the rear ones whole. The converter had 3,600 kN of links to a wheel, and nothing took one off.
+//! * The control: at walking pace nothing comes off, no cover and no wheel loses a fastening, and nothing folds.
+use engine_softbody::crash_reference::{Extent, Template};
 use engine_softbody::desc::BeamKind;
 use engine_softbody::explicit_beams::{ExplicitBeams, StaticBox, NODE_NO_GROUND};
 use engine_softbody::explicit_contact::{Dat, ExplicitBeamsWorld};
@@ -25,13 +30,21 @@ struct Hit {
     off: BTreeSet<String>,
     /// How many links hold the front and the rear bumper's cover on the body at the end.
     covers: [usize; 2],
-    /// How far the tail has turned against the cabin, seen from the side (degrees).
+    /// How many links hold each wheel's knuckle on the body at the end.
+    wheels: Vec<usize>,
+    /// How far the tail has turned against the cabin at the end, seen from the side (degrees).
     fold: f32,
+    /// How much shorter the floor from the cabin to the rear axle was at the worst moment (a share of its length).
+    floor: f32,
+}
+
+/// Whether a node called so is the body's.
+fn body(n: &str) -> bool {
+    n.strip_prefix('b').is_some_and(|x| x.starts_with(|c: char| c.is_ascii_digit()))
 }
 
 /// How far the body's nodes between `z0` and `z1` at rest have turned, seen from the side: the best rigid fit (degrees).
 fn turned(d: &engine_softbody::desc::SoftVehicleDesc, now: &[Vec3], z0: f32, z1: f32) -> f32 {
-    let body = |n: &str| n.strip_prefix('b').is_some_and(|x| x.starts_with(|c: char| c.is_ascii_digit()));
     let ids: Vec<usize> = (0..d.nodes.len()).filter(|&i| body(&d.nodes[i].name) && (z0..z1).contains(&d.nodes[i].position[2])).collect();
     assert!(ids.len() >= 8, "{} nodes from {z0} to {z1}", ids.len());
     let rest: Vec<Vec3> = ids.iter().map(|&i| Vec3::from(d.nodes[i].position)).collect();
@@ -46,49 +59,78 @@ fn turned(d: &engine_softbody::desc::SoftVehicleDesc, now: &[Vec3], z0: f32, z1:
     sin.atan2(cos).to_degrees()
 }
 
+const WALL: (f32, f32) = (0.0, 4.0);
+const POLE: (f32, f32) = (0.25, 0.15);
+
 /// What the nodes of the front and of the rear bumper's cover are called.
 const COVERS: [&str; 2] = ["bpf", "bpr"];
 
 /// The links from a bumper's cover to the car's body.
 fn cover_links(d: &engine_softbody::desc::SoftVehicleDesc, cover: &str) -> Vec<usize> {
     let name = |i: u32| d.nodes[i as usize].name.as_str();
-    let body = |n: &str| n.strip_prefix('b').is_some_and(|x| x.starts_with(|c: char| c.is_ascii_digit()));
     let ties = |a: u32, b: u32| name(a).starts_with(cover) && body(name(b));
     (0..d.beams.len()).filter(|&i| d.beams[i].kind != BeamKind::Support && (ties(d.beams[i].a, d.beams[i].b) || ties(d.beams[i].b, d.beams[i].a))).collect()
 }
 
-fn wall(t: &Template, parts: &[(String, Vec<u32>)], speed: f32, steps: usize) -> Hit {
+/// The links from a wheel's knuckle to the car's body.
+fn wheel_links(d: &engine_softbody::desc::SoftVehicleDesc, wheel: usize) -> Vec<usize> {
+    let name = |i: u32| d.nodes[i as usize].name.as_str();
+    let end = name(d.wheels[wheel].node1);
+    let hub = &end[..end.rfind('_').expect("a hub's node is called after its corner")];
+    let ties = |a: u32, b: u32| name(a).starts_with(hub) && body(name(b));
+    (0..d.beams.len()).filter(|&i| d.beams[i].kind != BeamKind::Support && (ties(d.beams[i].a, d.beams[i].b) || ties(d.beams[i].b, d.beams[i].a))).collect()
+}
+
+/// Into a block 3 m high whose middle is `x` m beside the car's and that is `half` m wide to either side.
+fn wall(t: &Template, parts: &[(String, Vec<u32>)], (x, half): (f32, f32), speed: f32, steps: usize) -> Hit {
     let d = &t.desc;
-    let low = d.nodes.iter().map(|n| n.position[1]).fold(f32::MAX, f32::min);
+    // on its tyres, as the crash scenarios stand it: on its lowest node its springs would start pressed right in
+    let e = Extent::of(d);
+    let low = e.wheel_low.map_or(e.lo.y, |w| w.min(e.lo.y));
     let (mut s, _) = ExplicitBeams::from_desc_jbeam_raycast(d, Vec3::Y * (0.02 - low), Vec3::Z * speed, t.settings).expect("spawn");
     (s.surface_contact, s.edge_contact) = (true, true);
     (s.weighted_split, s.static_guard, s.budgeted_shift) = (true, true, true);
     s.finish();
     let face = s.nodes.iter().map(|n| (n.pos + s.origin).z).fold(f32::MIN, f32::max) + 0.05;
-    let half = Vec3::new(4.0, 1.5, 0.5);
-    s.boxes.push(StaticBox::centered(Vec3::new(0.0, half.y, face + half.z), half));
+    let half = Vec3::new(half, 1.5, half.min(0.5));
+    s.boxes.push(StaticBox::centered(Vec3::new(x, half.y, face + half.z), half));
     let mut w = ExplicitBeamsWorld::new(vec![s]);
     let mut dat = Dat::new(0.08, 0.85);
     (dat.velocity, dat.require_deformable) = (true, true);
     w.continuous = Some(dat);
     let fronts: Vec<u32> = d.wheels.iter().filter(|x| d.nodes[x.node1 as usize].position[2] > 0.0).flat_map(|x| [x.node1, x.node2]).collect();
-    let (mut node, mut axle) = (f32::MIN, f32::MAX);
-    for _ in 0..steps {
+    let axles = d.wheels.iter().map(|x| d.nodes[x.node1 as usize].position[2]);
+    let (rear, front) = (axles.clone().fold(f32::MAX, f32::min) + 0.6, axles.fold(f32::MIN, f32::max) - 0.6);
+    // from the floor's nodes about the rear axle to those 1.3 m before them: over a shorter stretch it hangs on which nodes are in it
+    let floor = |s: &ExplicitBeams| {
+        let row = |z0: f32, z1: f32| {
+            let low = |n: &&engine_softbody::desc::SoftNode| body(&n.name) && n.position[1] < 0.55;
+            let (sum, k) = d.nodes.iter().zip(&s.nodes).filter(|(n, _)| low(n) && (z0..z1).contains(&n.position[2])).fold((Vec3::ZERO, 0), |(p, k), (_, x)| (p + x.pos, k + 1));
+            assert!(k >= 4, "{k} nodes of the floor from {z0} to {z1}");
+            sum / k as f32
+        };
+        row(rear - 0.95, rear - 0.45).distance(row(rear + 0.35, rear + 0.85))
+    };
+    let long = floor(&w.vehicles[0]);
+    let (mut node, mut axle, mut short) = (f32::MIN, f32::MAX, 0.0f32);
+    for step in 0..steps {
         w.frame(1);
         let s = &w.vehicles[0];
         let z = |i: u32| (s.nodes[i as usize].pos + s.origin).z - face;
         node = (0..s.nodes.len() as u32).filter(|&i| !s.nodes[i as usize].has(NODE_NO_GROUND)).fold(node, |m, i| m.max(z(i)));
         axle = fronts.iter().fold(axle, |m, &i| m.min(-z(i)));
+        if step % 20 == 0 {
+            short = short.max(1.0 - floor(s) / long);
+        }
     }
     let s = &w.vehicles[0];
     assert!(s.nodes.iter().all(|n| n.pos.is_finite()));
     let held = |own: &[u32]| d.beams.iter().zip(&s.beams).any(|(b, x)| !x.broken && b.kind != BeamKind::Support && own.contains(&b.a) != own.contains(&b.b));
     let covers = COVERS.map(|c| cover_links(d, c).into_iter().filter(|&i| !s.beams[i].broken).count());
+    let wheels = (0..d.wheels.len()).map(|w| wheel_links(d, w).into_iter().filter(|&i| !s.beams[i].broken).count()).collect();
     let now: Vec<Vec3> = s.nodes.iter().map(|n| n.pos + s.origin).collect();
-    let axles = d.wheels.iter().map(|x| d.nodes[x.node1 as usize].position[2]);
-    let (rear, front) = (axles.clone().fold(f32::MAX, f32::min) + 0.6, axles.fold(f32::MIN, f32::max) - 0.6);
     let fold = turned(d, &now, f32::MIN, rear) - turned(d, &now, rear, front);
-    Hit { node, axle, fold, covers, off: parts.iter().filter(|(_, own)| !held(own)).map(|(n, _)| n.clone()).collect() }
+    Hit { node, axle, fold, floor: short, covers, wheels, off: parts.iter().filter(|(_, own)| !held(own)).map(|(n, _)| n.clone()).collect() }
 }
 
 #[test]
@@ -108,15 +150,30 @@ fn what_a_design_says_comes_off_does() {
                 parts.push((n, own));
             }
         }
-        let slow = wall(&t, &parts, 1.4, 1200);
+        let slow = wall(&t, &parts, WALL, 1.4, 1200);
         println!("{name}: 5 km/h, off {:?}, {:.1} mm in, axle {:.3} m off, tail {:.0}°", slow.off, slow.node * 1e3, slow.axle, slow.fold);
-        let fast = wall(&t, &parts, 100.0 / 3.6, 600);
+        let fast = wall(&t, &parts, WALL, 100.0 / 3.6, 600);
         println!("{name}: 100 km/h, off {:?}, {:.1} mm in, axle {:.3} m off, tail {:.0}°", fast.off, fast.node * 1e3, fast.axle, fast.fold);
         assert!(slow.off.is_empty(), "{name}: {:?} came off at walking pace", slow.off);
         let whole = COVERS.map(|c| cover_links(d, c).len());
         println!("{name}: covers on {whole:?} links, {:?} left at 5 km/h, {:?} at 100", slow.covers, fast.covers);
         assert_eq!(slow.covers, whole, "{name}: a bumper's cover lost a fastening at walking pace");
         assert!(b.covers.is_empty() || (whole[0] > 0 && fast.covers[0] == 0), "{name}: the front bumper's cover stayed on by {} links", fast.covers[0]);
+        let all: Vec<usize> = (0..d.wheels.len()).map(|w| wheel_links(d, w).len()).collect();
+        assert_eq!(slow.wheels, all, "{name}: a wheel lost a joint at walking pace");
+        let pole = wall(&t, &parts, POLE, 84.0 / 3.6, 600);
+        println!("{name}: wheels on {all:?} links, {:?} left at 100 km/h, {:?} on the pole at 84", fast.wheels, pole.wheels);
+        for (w, x) in d.wheels.iter().enumerate() {
+            let at = d.nodes[x.node1 as usize].position;
+            if at[2] < 0.0 {
+                assert_eq!(pole.wheels[w], all[w], "{name}: a rear wheel lost a joint on a pole that the nose met");
+            } else if at[0] > 0.0 {
+                assert!(pole.wheels[w] < all[w], "{name}: the wheel that the pole met keeps all of its {} links", all[w]);
+            }
+        }
+        let hard = wall(&t, &parts, WALL, 112.0 / 3.6, 240);
+        println!("{name}: 112 km/h, the floor from the cabin to the rear axle {:.1} % shorter", hard.floor * 100.0);
+        assert!(hard.floor < 0.15, "{name}: the floor from the cabin to the rear axle folded by {:.0} %", hard.floor * 100.0);
         assert!(fast.off.len() >= 4, "{name}: only {:?} came off", fast.off);
         assert!(fast.node <= 1e-3, "{name}: a colliding node {:.1} mm in the wall", fast.node * 1e3);
         assert!(slow.fold.abs() < 1.0 && fast.fold.abs() < 20.0, "{name}: the tail turned {:.0}° and {:.0}° against the cabin", slow.fold, fast.fold);

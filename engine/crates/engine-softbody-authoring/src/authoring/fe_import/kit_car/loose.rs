@@ -506,6 +506,38 @@ fn cover_sites(car: &CoarseCar, cover: &str) -> BTreeMap<String, Vec<usize>> {
     sites
 }
 
+/// The links of each joint between the wheels' knuckles and the car, by the joint's name.
+fn knuckle_sites(car: &CoarseCar) -> BTreeMap<String, Vec<usize>> {
+    let hubs: HashSet<&str> = car.parts.iter().filter(|p| p.class == PartClass::Wheel).map(|p| p.name.as_str()).collect();
+    let mut sites: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (i, b) in car.beams.iter().enumerate() {
+        let Some(g) = &b.break_group else { continue };
+        if b.role == BeamRole::Mount && b.kind == BeamKind::Normal && hubs.contains(b.part.as_str()) {
+            sites.entry(g.clone()).or_default().push(i);
+        }
+    }
+    sites
+}
+
+/// The links of one fastening hold `hold_n` between them, whichever way it is pulled.
+fn hold(car: &mut CoarseCar, links: &[usize], hold_n: f64) {
+    let each = 3.0 * hold_n / links.len() as f64;
+    for &i in links {
+        (car.beams[i].yield_n, car.beams[i].break_n) = (Some(0.6 * each), Some(each));
+    }
+}
+
+/// A wheel leaves with its knuckle when its joints give. The converter gives each of a knuckle's twelve links the whole
+/// strength of a suspension arm, 3,600 kN a wheel, and no pole or wall ever took one off.
+fn knuckles(car: &mut CoarseCar, b: &Breakaway) -> Result<String, String> {
+    let sites = knuckle_sites(car);
+    if sites.len() < 2 * car.wheels.len() {
+        return Err(format!("{} joints hold {} wheels", sites.len(), car.wheels.len()));
+    }
+    sites.values().for_each(|links| hold(car, links, b.knuckle_n));
+    Ok(format!("{} wheels on {} joints of {:.1} kN", car.wheels.len(), sites.len(), b.knuckle_n * 1e-3))
+}
+
 /// A bumper cover's fastenings hold what one of its bolts does, shared by the links as a part's are. The converter gives
 /// each of about nine links the whole of a clip's strength, and a cover held that way ties the struck side of the nose
 /// to the other: 1,032 kN in all on the rally car.
@@ -516,25 +548,27 @@ fn covers(car: &mut CoarseCar, b: &Breakaway) -> Result<Vec<String>, String> {
         if sites.is_empty() {
             return Err(format!("{cover}: nothing fastens it"));
         }
-        for links in sites.values() {
-            let each = 3.0 * hold_n / links.len() as f64;
-            for &i in links {
-                (car.beams[i].yield_n, car.beams[i].break_n) = (Some(0.6 * each), Some(each));
-            }
-        }
+        sites.values().for_each(|links| hold(car, links, hold_n));
         notes.push(format!("{cover}: on {} fastenings of {:.1} kN", sites.len(), hold_n * 1e-3));
     }
     Ok(notes)
 }
 
-/// Rule P3 on the finished car: what one fastening of a bumper cover holds in all, in the direction where its links hold
-/// most (`bumper::clips::divisors`), against the most a clip may. Judged on a design that says how it comes apart.
+/// What one joint of a wheel's knuckle may hold (N): the force at which the whole wheel leaves in the failure ladder (P11).
+const KNUCKLE_MOST: f64 = 168e3;
+
+/// Rules P3 and P11 on the finished car: what one fastening of a bumper cover, and one joint of a wheel's knuckle, holds
+/// in all, in the direction where its links hold most (`bumper::clips::divisors`), against the most it may. Judged on a
+/// design that says how it comes apart.
 fn clip_rule(car: &CoarseCar, judged: bool) -> Vec<Rule> {
     let pos: HashMap<&str, DVec3> = car.nodes.iter().map(|n| (n.name.as_str(), DVec3::from_array(n.pos))).collect();
-    let most = COVER_CLIP[1];
     let mut out = Vec::new();
-    for cover in ["bumper_F", "bumper_R"] {
-        let holds: Vec<f64> = cover_sites(car, cover)
+    for (id, what, one, most, sites) in [
+        ("P3", "bumper_F", "fastenings", COVER_CLIP[1], cover_sites(car, "bumper_F")),
+        ("P3", "bumper_R", "fastenings", COVER_CLIP[1], cover_sites(car, "bumper_R")),
+        ("P11", "the wheels", "joints", KNUCKLE_MOST, knuckle_sites(car)),
+    ] {
+        let holds: Vec<f64> = sites
             .values()
             .map(|links| {
                 let dirs: Vec<DVec3> = links.iter().map(|&i| pos[car.beams[i].b.as_str()] - pos[car.beams[i].a.as_str()]).collect();
@@ -544,8 +578,8 @@ fn clip_rule(car: &CoarseCar, judged: bool) -> Vec<Rule> {
             .collect();
         let Some(top) = holds.iter().copied().reduce(f64::max) else { continue };
         out.push(Rule {
-            id: "P3".into(),
-            quantity: format!("{cover}: the most one of its {} fastenings holds (kN)", holds.len()),
+            id: id.into(),
+            quantity: format!("{what}: the most one of the {} {one} holds (kN)", holds.len()),
             value: format!("{:.1}", top * 1e-3),
             band: if judged { format!("<= {:.0}", most * 1e-3) } else { "reported".into() },
             pass: judged.then_some(top <= most * 1.001),
@@ -562,6 +596,7 @@ fn apply(car: &mut CoarseCar, b: &Breakaway, s: &Summary, glb: &Glb, host: &Hash
         }
     }
     notes.extend(covers(car, b)?);
+    notes.push(knuckles(car, b)?);
     let n = let_go(car, b.travel_m);
     notes.push(format!("{n} links of hinges, latches and mounts let go once drawn out {:.0} mm", b.travel_m * 1e3));
     if b.tyres {
@@ -634,10 +669,22 @@ mod tests {
         let mut car = car();
         assert_eq!(clip_rule(&car, true)[0].pass, Some(false));
         assert_eq!(clip_rule(&car, false)[0].pass, None);
-        let b = Breakaway { parts: &[], covers: &[("bumper_F", 2.9e3)], travel_m: 0.02, tyres: false };
+        let b = Breakaway { parts: &[], covers: &[("bumper_F", 2.9e3)], knuckle_n: 57e3, travel_m: 0.02, tyres: false };
         covers(&mut car, &b).unwrap();
         assert_eq!(clip_rule(&car, true)[0].pass, Some(true));
         let all: f64 = car.beams.iter().filter_map(|b| b.break_n).sum();
         assert!((all - 3.0 * 2.9e3).abs() < 1e-6, "{all}");
+    }
+
+    #[test]
+    fn a_knuckle_whose_every_link_holds_a_whole_arm_fails_the_build() {
+        let mut car = car();
+        car.parts.push(CoarsePart { name: "hub_fl".into(), class: PartClass::Wheel, zone: Zone::Door, self_group: None });
+        for b in &mut car.beams {
+            (b.part, b.yield_n, b.break_n) = ("hub_fl".into(), Some(155e3), Some(300e3));
+        }
+        assert_eq!(clip_rule(&car, true)[0].pass, Some(false));
+        knuckles(&mut car, &Breakaway { parts: &[], covers: &[], knuckle_n: 57e3, travel_m: 0.02, tyres: false }).unwrap();
+        assert_eq!(clip_rule(&car, true)[0].pass, Some(true));
     }
 }

@@ -164,6 +164,8 @@ fn wheels(dump: &Value) -> Vec<Wheel> {
 struct Rim {
     built: Wheel,
     sides: [Vec<usize>; 2],
+    /// The points of all that goes up and down with it.
+    own: Vec<usize>,
 }
 impl Rim {
     /// Where it is when the points of its car are at `x`: its drawing does not follow its axle's two nodes to the letter.
@@ -177,6 +179,17 @@ impl Rim {
             middle: 0.5 * (a + b),
             axle: (b - a).normalize_or(self.built.axle),
             ..self.built
+        }
+    }
+
+    /// The solver's spring stands between the wheel and its axle's two nodes: they come down when it is pressed in, and
+    /// the wheel stays on the road, as the live page draws it.
+    fn on_the_road(&self, x: &mut [Vec3]) {
+        let w = self.at(x);
+        let lean = w.axle.y.abs().min(1.0);
+        let low = w.middle.y - w.radius * (1.0 - lean * lean).sqrt() - w.half * lean;
+        if low < 0.0 {
+            self.own.iter().for_each(|&i| x[i].y -= low);
         }
     }
 }
@@ -213,7 +226,13 @@ fn rims(m: &Model, wheels: &[Wheel]) -> (Vec<Rim>, Vec<bool>) {
         };
         let sides = [on(false), on(true)];
         if sides.iter().all(|s| !s.is_empty()) {
-            rims.push(Rim { built: *w, sides });
+            let own = near.iter().copied().flatten().map(|&i| i as usize);
+            let own = own.collect::<BTreeSet<_>>().into_iter().collect();
+            rims.push(Rim {
+                built: *w,
+                sides,
+                own,
+            });
         }
     }
     (rims, of)
@@ -435,6 +454,10 @@ fn main() {
                 hung.iter()
                     .map(|h| h.as_ref().map_or(Vec3::ZERO, |h| h.at(&q))),
             );
+        }
+        for c in 0..cars {
+            let own = &mut x[c * n..(c + 1) * n];
+            rims.iter().for_each(|r| r.on_the_road(own));
         }
         let wheels: Vec<Wheel> = (0..cars)
             .flat_map(|c| rims.iter().map(move |r| (c, r)))

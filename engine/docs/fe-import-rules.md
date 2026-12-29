@@ -354,6 +354,7 @@ no tolerance. No number in the sources.
 | P9 | bound walls; tethers | ≤ 1 zone a step; 0 | H | `lint::energy_bombs` |
 | P10 | ledger rise in tear-off and fling | ≤ 2 % | H | `tests/sedan_energy.rs` (sedan only); new for a converted car |
 | P11 | failure ladder ordered | ordered | H | `engine-vehiclegen/tests/mechanical.rs` `each_hub_is_held_by_six_members_and_the_ladder_is_ordered` (definitions); new on the rigged car |
+| P11 | what one joint of a wheel's knuckle holds in all | 168 kN (the ladder's "wheel leaves"), judged for designs that say how they come apart, reported for the rest | H | `kit_car/loose.rs` `clip_rule` |
 | P14 | parked drift; broken; bent; lowest point | ≤ 5 mm; 0; 0; ≤ 30 mm | H | `tests/every_design.rs` (registry designs); new for a converted car |
 | C1 | coverage p99 | ≤ 0.127 m | H | `lint::lint` `skin_coverage` |
 | C2–C6 | winding, facing, crossing, clearance, holes | 0 each | H | `lint::collision_skin` (`skin_winding`, `skin_facing`, `skin_self_crossing`, `skin_clearance`, `skin_holes`) |
@@ -1327,7 +1328,9 @@ between the firewall and the rear bulkhead; every other member crushes
 (`strength_cabin::CabinBounds`). Each boundary is the area-weighted centroid z of the body's
 largest steel panel lying across the car: its normal within 45° of the car's axis, at least
 0.4 of the car's width across, 0.3 m tall and 0.1 m² of steel (a dash panel, a seat-back
-panel, a cab's back wall; not a floor's kick-up). The firewall is the largest such panel
+panel, a cab's back wall; not a floor's kick-up) that fills at least 0.3 of its outline seen
+along the car (2026-12-29: a roll hoop's tube fills 0.2, and had been taken for the rear bulkhead,
+which left the whole tail at P_m). The firewall is the largest such panel
 between the front axle and mid-wheelbase, the rear bulkhead the largest between mid-wheelbase
 and 0.3 m behind the rear axle. With no such panel the boundary is the zones' own
 (`connect::zone_at`: front axle - 0.45 m, rear axle + 0.2 m), and the report says so. A cut

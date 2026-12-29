@@ -30,6 +30,8 @@ pub struct Breakaway {
     /// The bumper covers, by the converter's names for them, and the force (N) at which one of a cover's fastenings
     /// lets go. They bend, so they are no [`Loose`] parts; only what holds them on is theirs.
     pub covers: &'static [(&'static str, f64)],
+    /// The force (N) at which one joint of a wheel's knuckle lets go: a ball joint, or the strut's foot ([`shears`]).
+    pub knuckle_n: f64,
     /// How far (m) a hinge, a latch or a mount is drawn out before it lets go. A bolt tears out of its
     /// sheet, and a bracket comes off its weld, within one or two diameters of the bolt.
     pub travel_m: f64,
@@ -42,6 +44,12 @@ pub struct Breakaway {
 /// inside its sheet (EN 1993-1-8, table 3.4, without its safety factor).
 pub const fn tears_out(t: f64, d: f64, fu: f64) -> f64 {
     2.5 * fu * d * t
+}
+
+/// The force (N) at which one plane of a grade 10.9 bolt or stud shears, `area` its thread's stress area (m2): half
+/// its strength (EN 1993-1-8, table 3.4, without its safety factor).
+pub const fn shears(area: f64) -> f64 {
+    0.5 * 1000e6 * area
 }
 
 impl Loose {
