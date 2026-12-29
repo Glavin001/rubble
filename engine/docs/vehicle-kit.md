@@ -228,18 +228,32 @@ those of a point in the cabin (`ref.dyn_crush`, `ref.restitution`), as real test
 
 | | Crush | Springs back | Parts off | Of 104 joints, opened | Energy created |
 |---|---|---|---|---|---|
-| Wall, 40 km/h | 0.40 m | 0.49 | 5 (29 kg) | 21 | 0.00 % |
-| Wall, 56 km/h | 0.54 m | 0.40 | 8 (33 kg) | 29 | 0.00 % |
-| Wall, 100 km/h | 0.89 m | 0.13 | 8 (33 kg) | 38 | 0.00 % |
-| Wall, 190 km/h | 1.37 m | 0.07 | 16 (143 kg) | 61 | 0.00 % |
-| Head-on, 56 km/h each | 0.50 m | 0.31 | 7 and 8 | 28 and 28 | 0.00 % |
-| Half head-on, 56 km/h each | 0.82 m | 0.13 | 5 and 5 | 24 and 22 | 0.00 % |
-| Head-on, 100 km/h each | 0.79 m | 0.19 | 10 and 11 | 37 and 42 | 0.00 % |
-| Offset block, 64 km/h | 0.72 m | 0.16 | 7 (32 kg) | 26 | 0.07 % |
+| Wall, 40 km/h | 0.41 m | 0.49 | 5 (29 kg) | 24 | 0.00 % |
+| Wall, 56 km/h | 0.54 m | 0.39 | 8 (39 kg) | 35 | 0.00 % |
+| Wall, 100 km/h | 0.89 m | 0.11 | 9 (40 kg) | 45 | 0.00 % |
+| Wall, 190 km/h | 1.39 m | 0.09 | 18 (133 kg) | 76 | 0.00 % |
+| Head-on, 56 km/h each | 0.50 m | 0.22 | 7 and 9 | 32 and 36 | 0.00 % |
+| Half head-on, 56 km/h each | 0.82 m | 0.11 | 6 and 5 | 31 and 28 | 0.00 % |
+| Head-on, 100 km/h each | 0.81 m | 0.12 | 10 and 11 | 49 and 49 | 0.00 % |
+| Offset block, 64 km/h | 0.73 m | 0.18 | 7 (37 kg) | 31 | 0.06 % |
 | Pole, 32 km/h | 0.15 m | 0.15 | 2 (2 kg) | 7 | 0.00 % |
 
 In the offset crash the struck footwell goes back 20 to 23 cm over five runs a few millimetres apart
 (43 to 47 before the front was rebuilt).
+
+The nose is cut out where the block of the offset crash hits it. Two faults had made it a straight slant, and the build
+fails for either now:
+
+- The bar between the front rails had no node on it for 0.62 m, so it could not fold. It has one in the middle; rule
+  N9 allows a bumper bar 0.50 m (`fe_import::member_gaps`).
+- The plastic cover held on by 1,032 kN. The converter gave each of a clip's nine links or so the whole of its
+  strength, and only the stock sedan's front shared it out. A cover's bolt now holds what tears it out of 2.6 mm of
+  plastic, 2.9 kN (`Breakaway::covers`), and rule P3 allows one fastening 12 kN. The cover comes off at 64 km/h
+  into the block, and stays on at 5 km/h into a wall.
+
+The steel behind it still slants more than a block's edge would leave it: the struck rail's tip ends 51 cm back, the middle of
+the nose, which the block does not touch, 34, and the far rail's 20. It had been 60 there at the worst moment: the cabin
+leaves the block while the nose stays on it, which draws the crushed metal out again.
 
 Real sedans at 56 km/h crush 0.67 m and spring back 0.13 to 0.20. This is a lighter car with a
 welded cage, for which there is no test to hold it to. No colliding node is in a wall at any
@@ -248,16 +262,13 @@ sampled moment of these runs (before: the wheels' hubs by 0.07 m at 100 km/h and
 Not right yet:
 
 - **It springs back too far at 40 and 56 km/h.** Its whole mass leaves the wall at 0.28 of the speed it
-  came with at 56 (0.19 before the front was rebuilt), and the cabin point at 0.40 (0.34 before the front bar could bend), because the car
+  came with at 56 (0.19 before the front was rebuilt), and the cabin point at 0.39 (0.34 before the front bar could bend), because the car
   pitches. Thinner front rails, and engine stops that yield, did not change it. The cause is not known.
 - At 100 km/h the floor by the rear axle still goes 14 % shorter for a moment, and stays 10 % short.
-- At 190 km/h one point inside the right door, which meets nothing itself, is 0.10 m in the wall
+- At 190 km/h one point inside the right door, which meets nothing itself, is 0.14 m in the wall
   (the bar is 0.05).
 - What contact removes is UNVERIFIED: between two cars its meter reads more than the crash's whole
   energy, and at 190 km/h into a wall 1,266 of 1,714 kJ.
-- Its nose takes only part of the shape of the block it hits in the offset crash. The bar between the front
-  rails had no node on it for 0.62 m, so it stayed a straight rod. It has one in the middle now, and the build
-  fails for a bumper bar with a longer run than 0.50 m (`fe_import::member_gaps`, rule N9).
 - Twelve other members have longer runs than that, up to 1.3 m (the cage's cross tubes, the rear rails, the toe
   cross member). The report names them and does not fail: the finder can take two members that pass
   close by for one, as it does for the sill, whose nodes do stand on it.

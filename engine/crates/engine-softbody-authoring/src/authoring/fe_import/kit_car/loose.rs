@@ -26,14 +26,16 @@
 //! between them. A tyre has faces on the side that looks out of the car, ahead of a front wheel and
 //! behind a rear one: with none, two cars' wheels ran through each other head-on, and with faces all
 //! round, those against its own sill made 0.12 % of energy.
+use super::super::bumper::{clips::divisors, COVER_CLIP};
 use super::super::coarse::*;
 use super::super::draft::MIN_BEAM;
+use super::super::report::{Report, Rule};
 use super::super::summary::Summary;
 use crate::glb::Glb;
 use engine_vehiclegen::crash::Zone;
 use engine_vehiclegen::kit::loose::{right, Breakaway, Loose};
 use glam::DVec3;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 const FLAT: f64 = 0.13;
 const SMALL: f64 = 0.33;
@@ -357,7 +359,7 @@ fn one(car: &mut CoarseCar, part: &Loose, flip: bool, travel: f64, s: &Summary, 
     if bolts.is_empty() {
         return Err(format!("{name}: nothing fastens it"));
     }
-    let mut taken: std::collections::HashSet<(usize, usize)> = Default::default();
+    let mut taken: HashSet<(usize, usize)> = Default::default();
     for (k, (p, on, n)) in bolts.iter().enumerate() {
         let carrier: Vec<usize> = (0..first).filter(|&i| car.nodes[i].part == *on).collect();
         let mut near: Vec<usize> = (first..first + pts.len()).collect();
@@ -491,6 +493,67 @@ fn tyres(car: &mut CoarseCar, body: &str, loose: &[Made]) -> Result<(), String> 
     Ok(())
 }
 
+/// The links of each of a bumper cover's fastenings, by the fastening's name.
+fn cover_sites(car: &CoarseCar, cover: &str) -> BTreeMap<String, Vec<usize>> {
+    let own: HashSet<&str> = car.nodes.iter().filter(|n| n.part == cover).map(|n| n.name.as_str()).collect();
+    let mut sites: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (i, b) in car.beams.iter().enumerate() {
+        let Some(g) = &b.break_group else { continue };
+        if b.part == cover && b.kind == BeamKind::Normal && own.contains(b.a.as_str()) != own.contains(b.b.as_str()) {
+            sites.entry(g.clone()).or_default().push(i);
+        }
+    }
+    sites
+}
+
+/// A bumper cover's fastenings hold what one of its bolts does, shared by the links as a part's are. The converter gives
+/// each of about nine links the whole of a clip's strength, and a cover held that way ties the struck side of the nose
+/// to the other: 1,032 kN in all on the rally car.
+fn covers(car: &mut CoarseCar, b: &Breakaway) -> Result<Vec<String>, String> {
+    let mut notes = Vec::new();
+    for &(cover, hold_n) in b.covers {
+        let sites = cover_sites(car, cover);
+        if sites.is_empty() {
+            return Err(format!("{cover}: nothing fastens it"));
+        }
+        for links in sites.values() {
+            let each = 3.0 * hold_n / links.len() as f64;
+            for &i in links {
+                (car.beams[i].yield_n, car.beams[i].break_n) = (Some(0.6 * each), Some(each));
+            }
+        }
+        notes.push(format!("{cover}: on {} fastenings of {:.1} kN", sites.len(), hold_n * 1e-3));
+    }
+    Ok(notes)
+}
+
+/// Rule P3 on the finished car: what one fastening of a bumper cover holds in all, in the direction where its links hold
+/// most (`bumper::clips::divisors`), against the most a clip may. Judged on a design that says how it comes apart.
+fn clip_rule(car: &CoarseCar, judged: bool) -> Vec<Rule> {
+    let pos: HashMap<&str, DVec3> = car.nodes.iter().map(|n| (n.name.as_str(), DVec3::from_array(n.pos))).collect();
+    let most = COVER_CLIP[1];
+    let mut out = Vec::new();
+    for cover in ["bumper_F", "bumper_R"] {
+        let holds: Vec<f64> = cover_sites(car, cover)
+            .values()
+            .map(|links| {
+                let dirs: Vec<DVec3> = links.iter().map(|&i| pos[car.beams[i].b.as_str()] - pos[car.beams[i].a.as_str()]).collect();
+                let each = links.iter().filter_map(|&i| car.beams[i].break_n).fold(0.0, f64::max);
+                each * divisors(&dirs).0
+            })
+            .collect();
+        let Some(top) = holds.iter().copied().reduce(f64::max) else { continue };
+        out.push(Rule {
+            id: "P3".into(),
+            quantity: format!("{cover}: the most one of its {} fastenings holds (kN)", holds.len()),
+            value: format!("{:.1}", top * 1e-3),
+            band: if judged { format!("<= {:.0}", most * 1e-3) } else { "reported".into() },
+            pass: judged.then_some(top <= most * 1.001),
+        });
+    }
+    out
+}
+
 fn apply(car: &mut CoarseCar, b: &Breakaway, s: &Summary, glb: &Glb, host: &HashMap<String, String>, notes: &mut Vec<String>) -> Result<Vec<Made>, String> {
     let mut made = Vec::new();
     for part in b.parts {
@@ -498,6 +561,7 @@ fn apply(car: &mut CoarseCar, b: &Breakaway, s: &Summary, glb: &Glb, host: &Hash
             made.push(one(car, part, flip, b.travel_m, s, glb, host, notes)?);
         }
     }
+    notes.extend(covers(car, b)?);
     let n = let_go(car, b.travel_m);
     notes.push(format!("{n} links of hinges, latches and mounts let go once drawn out {:.0} mm", b.travel_m * 1e3));
     if b.tyres {
@@ -523,10 +587,13 @@ pub(super) struct Loosened {
 
 /// What the design `name` says comes off, each a body of its own that its drawing goes with. Nothing
 /// for a design that says nothing.
-pub(super) fn of_design(name: &str, car: &mut CoarseCar, s: &Summary, glb: &Glb, host: &mut HashMap<String, String>, groups: &mut Vec<String>, notes: &mut Vec<String>) -> Result<Loosened, String> {
-    let Some(b) = engine_vehiclegen::kit::wholes::whole(name).and_then(|w| w.breakaway) else { return Ok(Loosened::default()) };
+pub(super) fn of_design(name: &str, car: &mut CoarseCar, s: &Summary, glb: &Glb, host: &mut HashMap<String, String>, groups: &mut Vec<String>, rep: &mut Report) -> Result<Loosened, String> {
+    let Some(b) = engine_vehiclegen::kit::wholes::whole(name).and_then(|w| w.breakaway) else {
+        rep.rules.extend(clip_rule(car, false));
+        return Ok(Loosened::default());
+    };
     let mut out = Loosened { tyres: b.tyres, ..Default::default() };
-    for m in apply(car, b, s, glb, host, notes)? {
+    for m in apply(car, b, s, glb, host, &mut rep.substitutions)? {
         host.extend(m.meshes.iter().map(|x| (x.clone(), m.name.clone())));
         out.meshes.extend(m.meshes);
         if !m.faces {
@@ -534,5 +601,43 @@ pub(super) fn of_design(name: &str, car: &mut CoarseCar, s: &Summary, glb: &Glb,
         }
         groups.push(m.name);
     }
+    rep.rules.extend(clip_rule(car, true));
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A cover on one fastening of nine links, each with the whole of a clip's strength, as the converter leaves it.
+    fn car() -> CoarseCar {
+        let node = |name: String, part: &str, pos: [f64; 3]| CoarseNode { name, part: part.into(), pos, mass: 1.0, contact: true, zone: None };
+        let of = |n: &str| n.to_string();
+        let refs = Refs { origin: of("b0"), back: of("b1"), left: of("b2"), up: of("c0") };
+        let mut car = super::super::super::draft::Draft::default().to_coarse("fixture", "test", refs, vec![]);
+        for i in 0..3 {
+            let mut at = [0.0; 3];
+            at[i] = 0.1;
+            car.nodes.push(node(format!("c{i}"), "bumper_F", at));
+            at[i] = -0.3;
+            car.nodes.push(node(format!("b{i}"), "body", at));
+        }
+        for i in 0..9 {
+            let (a, b) = (format!("c{}", i / 3), format!("b{}", i % 3));
+            car.beams.push(CoarseBeam { yield_n: Some(COVER_CLIP[0]), break_n: Some(COVER_CLIP[1]), break_group: Some("clip".into()), ..link("bumper_F", &a, &b, BeamRole::Mount) });
+        }
+        car
+    }
+
+    #[test]
+    fn a_cover_whose_every_link_holds_a_whole_clip_fails_the_build() {
+        let mut car = car();
+        assert_eq!(clip_rule(&car, true)[0].pass, Some(false));
+        assert_eq!(clip_rule(&car, false)[0].pass, None);
+        let b = Breakaway { parts: &[], covers: &[("bumper_F", 2.9e3)], travel_m: 0.02, tyres: false };
+        covers(&mut car, &b).unwrap();
+        assert_eq!(clip_rule(&car, true)[0].pass, Some(true));
+        let all: f64 = car.beams.iter().filter_map(|b| b.break_n).sum();
+        assert!((all - 3.0 * 2.9e3).abs() < 1e-6, "{all}");
+    }
 }

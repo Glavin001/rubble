@@ -27,6 +27,9 @@ pub struct Drawn {
 /// What a design says of how it comes apart.
 pub struct Breakaway {
     pub parts: &'static [Loose],
+    /// The bumper covers, by the converter's names for them, and the force (N) at which one of a cover's fastenings
+    /// lets go. They bend, so they are no [`Loose`] parts; only what holds them on is theirs.
+    pub covers: &'static [(&'static str, f64)],
     /// How far (m) a hinge, a latch or a mount is drawn out before it lets go. A bolt tears out of its
     /// sheet, and a bracket comes off its weld, within one or two diameters of the bolt.
     pub travel_m: f64,

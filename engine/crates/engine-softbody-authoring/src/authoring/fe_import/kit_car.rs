@@ -450,7 +450,7 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
     }
     contact_skin::generate(&mut r.car, super::super::gen2::fe_summary::stock_midsize(name, params))?;
     // What the design says comes off, each a body of its own that its drawing goes with.
-    let loosened = loose::of_design(name, &mut r.car, &s, &glb, &mut host, &mut groups, &mut r.report.substitutions)?;
+    let loosened = loose::of_design(name, &mut r.car, &s, &glb, &mut host, &mut groups, &mut r.report)?;
     if o.hints.lens_span {
         lamp::verify_span(&r.car, &glb, &mut r.report.substitutions)?;
     }

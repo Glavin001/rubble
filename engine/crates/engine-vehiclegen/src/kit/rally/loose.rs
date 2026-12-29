@@ -5,6 +5,8 @@ use crate::kit::loose::{tears_out, Breakaway, Drawn, Loose};
 
 /// A 6 mm bolt's 18 mm washer in 4 mm moulded plastic (25 MPa).
 const PLASTIC: f64 = tears_out(4.0e-3, 18.0e-3, 25e6);
+/// The same in a bumper cover's 2.6 mm.
+const COVER: f64 = tears_out(2.6e-3, 18.0e-3, 25e6);
 /// The same in a lamp's 3 mm housing.
 const HOUSING: f64 = tears_out(3.0e-3, 12.0e-3, 25e6);
 /// An 8 mm bolt in the hatch's 0.7 mm steel.
@@ -41,6 +43,7 @@ pub const BREAKAWAY: Breakaway = Breakaway {
             faces: false,
         },
     ],
+    covers: &[("bumper_F", COVER), ("bumper_R", COVER)],
     travel_m: 0.020,
     tyres: true,
 };

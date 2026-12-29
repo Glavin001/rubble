@@ -346,6 +346,7 @@ no tolerance. No number in the sources.
 | P1 | separate parts present | §5 P1 list | H | new check |
 | P2 | parts with a breakable named mount; groups over 16 beams | all; 0 (subframes excepted) | H | new check (study rule 18 not built) |
 | P3 | bolt-on groups and strengths | §5 P3 | B | new check |
+| P3 | what one fastening of a bumper cover holds in all | 12 kN, judged for designs that say how they come apart, reported for the rest (the stock sedan's rear cover has nine links of 12 kN each on most) | B | `kit_car/loose.rs` `clip_rule` |
 | P4 | door hinge groups | ≥ 2 of 4–14 beams | B | `lint::lint` `hinges` |
 | P5 | latch couplers | door 35–85 kN | B | `lint::lint` `latch` (doors only); new for hood and lid |
 | P6 | door seals | 4–30 | B | `lint::lint` `seals_support` |
