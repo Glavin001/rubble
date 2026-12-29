@@ -88,9 +88,17 @@ pub fn add(a: &mut Assembly, b: &Body) {
     let bolted = Role::Bolted;
     let rod = |name: &str, role, path: &[DVec3], cut, side, of, mm: f64| member(name, role, path, cut, side, of, mm * 1e-3);
     // ---- Ahead of the cell.
-    let front = to(&[[0.455, 0.360, 0.79], [0.455, 0.375, 0.95], [0.452, 0.445, 1.10], [0.452, 0.480, 1.27], [0.455, 0.515, 1.50], [0.455, 0.550, 1.65], [0.455, 0.550, 1.735]]);
-    a.add(rod("rail_front_l", body, &front, Cut::Box(0.077, 0.110), ACROSS, RAIL, 2.4));
-    a.add(rod("crash_can_l", body, &to(&[[0.455, 0.550, 1.738], [0.455, 0.550, 1.868]]), Cut::Box(0.065, 0.090), ACROSS, RAIL, 2.0));
+    // What is to fold folds from the nose back, so each length is stronger than the one ahead of it.
+    // To stop 1,230 kg from 56 km/h in 0.6 m takes 250 kN, of which the two rails carry a little over
+    // half: 70 kN each, by the section's mean crush force; the can ahead of it 48, its root 157. The root
+    // drops 20 cm to get under the floor and would bend there first: it is deeper, and the cage's two
+    // tubes go past it.
+    let front = to(&[[0.452, 0.455, 1.15], [0.452, 0.480, 1.27], [0.455, 0.515, 1.50], [0.455, 0.550, 1.65], [0.455, 0.550, 1.735]]);
+    a.add(rod("rail_front_l", body, &front, Cut::Box(0.077, 0.110), ACROSS, RAIL, 1.9));
+    let drop = to(&[[0.455, 0.365, 0.79], [0.455, 0.380, 0.95], [0.452, 0.443, 1.10], [0.452, 0.459, 1.17]]);
+    a.add(rod("rail_drop_l", body, &drop, Cut::Box(0.085, 0.145), ACROSS, RAIL, 3.0));
+    a.add(rod("toe_cross_member", body, &over(&[[0.665, 0.500, 0.835], [0.600, 0.500, 0.845], [0.0, 0.500, 0.845]]), Cut::Box(0.070, 0.040), UP, RAIL, 1.8));
+    a.add(rod("crash_can_l", body, &to(&[[0.455, 0.550, 1.738], [0.455, 0.550, 1.868]]), Cut::Box(0.065, 0.090), ACROSS, RAIL, 1.6));
     a.add(rod("bumper_beam_front", body, &over(&[[0.53, 0.550, 1.885], [0.30, 0.550, 1.908], [0.0, 0.550, 1.922]]), Cut::Box(0.100, 0.050), UP, PILLAR, 2.2));
     a.add(rod("upper_rail_l", body, &to(&[[0.602, 0.812, 0.80], [0.602, 0.800, 1.10], [0.597, 0.770, 1.50], [0.592, 0.722, 1.65], [0.585, 0.680, 1.76]]), Cut::Box(0.042, 0.050), ACROSS, RAIL, 1.8));
     a.add(rod("radiator_support", body, &over(&[[0.58, 0.690, 1.80], [0.0, 0.690, 1.80]]), Cut::Box(0.040, 0.070), UP, MILD, 1.2));
@@ -112,7 +120,7 @@ pub fn add(a: &mut Assembly, b: &Body) {
     a.add(sheet("arch_front_l", MILD, 0.8e-3, &Patch::new(&[0.0, 1.0], &[0.0, 1.0], |u, v| house(AXLE, u, 0.625 + 0.270 * v, 0.014))));
     a.add(Piece { role: bolted, ..sheet("skid_plate", ALU, 4.0e-3, &Patch::new(&[-0.36, 0.0, 0.36], &[0.0, 1.0], |x, v| DVec3::new(x, 0.188, 1.70 - 0.78 * v))) });
     // ---- Behind it.
-    a.add(rod("rail_rear_l", body, &to(&[[0.455, 0.355, -0.835], [0.455, 0.410, -1.00], [0.452, 0.466, -1.27], [0.455, 0.466, -1.60], [0.455, 0.466, -1.835]]), Cut::Box(0.075, 0.100), ACROSS, RAIL, 1.6));
+    a.add(rod("rail_rear_l", body, &to(&[[0.457, 0.290, -0.42], [0.457, 0.292, -0.68], [0.455, 0.340, -0.84], [0.455, 0.410, -1.00], [0.452, 0.466, -1.27], [0.455, 0.466, -1.60], [0.455, 0.466, -1.835]]), Cut::Box(0.075, 0.100), ACROSS, RAIL, 1.6));
     a.add(rod("bumper_beam_rear", body, &over(&[[0.53, 0.480, -1.868], [0.0, 0.480, -1.888]]), Cut::Box(0.100, 0.040), UP, RAIL, 1.6));
     a.add(sheet("rear_floor_c", MILD, 0.8e-3, &Patch::new(&[-0.60, 0.0, 0.60], &[0.0, 1.0], |x, v| DVec3::new(x, 0.522, -0.868 - 0.972 * v))));
     a.add(sheet("rear_panel", MILD, 0.9e-3, &Patch::new(&[-0.60, 0.0, 0.60], &[0.0, 0.3, 1.0], |x, v| DVec3::new(-x, 0.430 + 0.300 * v, -1.843))));
@@ -129,7 +137,7 @@ pub fn add(a: &mut Assembly, b: &Body) {
     a.add(rod("subframe_leg_d_l", body, &to(&[[0.455, 0.420, -1.45], [0.400, 0.255, -1.45]]), Cut::Box(0.050, 0.045), ALONG, RAIL, 2.0));
     // ---- The cell. A rail goes on under the floor, and a box ties its root to the sill.
     a.add(rod("rail_root_l", body, &to(&[[0.455, 0.360, 0.785], [0.456, 0.315, 0.70], [0.457, 0.282, 0.60], [0.457, 0.282, 0.08]]), Cut::Box(0.080, 0.070), ACROSS, RAIL, 2.0));
-    a.add(rod("torque_box_l", body, &to(&[[0.497, 0.310, 0.735], [0.668, 0.300, 0.735]]), Cut::Box(0.090, 0.100), UP, RAIL, 1.8));
+    a.add(rod("torque_box_l", body, &to(&[[0.497, 0.310, 0.735], [0.668, 0.300, 0.735]]), Cut::Box(0.120, 0.130), UP, RAIL, 2.2));
     a.add(rod("sill_l", body, &to(&[[0.735, 0.278, 0.83], [0.735, 0.278, 0.0], [0.735, 0.278, -0.86]]), Cut::Box(0.125, 0.145), ACROSS, RAIL, 1.6));
     a.add(rod("hinge_pillar_l", body, &to(&[[0.735, 0.345, 0.755], [0.735, 0.620, 0.755], [0.708, 0.918, 0.733]]), Cut::Box(0.130, 0.085), ALONG, PILLAR, 1.6));
     a.add(rod("roof_rail_l", body, &rail(b), Cut::Box(0.050, 0.055), ACROSS, PILLAR, 1.5));
@@ -145,8 +153,17 @@ pub fn add(a: &mut Assembly, b: &Body) {
     a.add(rod("header_rear", body, &bow(0.955, 0.020), Cut::Box(0.030, 0.050), UP, MILD, 1.2));
     a.add(rod("cowl", body, &over(&[[0.695, 0.900, 0.70], [0.50, 0.917, 0.755], [0.25, 0.928, 0.790], [0.0, 0.932, 0.800]]), Cut::Box(0.050, 0.060), UP, MILD, 1.2));
     for (k, z) in [(1, -0.50), (2, -0.05)] {
-        a.add(rod(&format!("floor_cross_member_{k}_l"), body, &to(&[[0.175, 0.262, z], [0.668, 0.262, z]]), Cut::Box(0.045, 0.060), UP, RAIL, 1.4));
+        a.add(rod(&format!("floor_cross_member_{k}_l"), body, &to(&[[0.200, 0.262, z], [0.668, 0.262, z]]), Cut::Box(0.045, 0.060), UP, RAIL, 1.4));
     }
+    // The floor holds the cell square when one rail alone is struck: the sheet carries the shear, and these
+    // its edges. A longeron joins the front rail's root to the rear rail, a rail lies along the tunnel's foot,
+    // and braces are bolted across under the tunnel, or it would open like a hinge.
+    a.add(rod("floor_longeron_l", body, &to(&[[0.457, 0.262, 0.11], [0.457, 0.262, -0.45]]), Cut::Box(0.070, 0.050), ACROSS, RAIL, 1.6));
+    a.add(rod("tunnel_rail_l", body, &to(&[[0.180, 0.256, 0.785], [0.180, 0.256, -0.862]]), Cut::Box(0.045, 0.040), ACROSS, RAIL, 1.5));
+    for (k, z) in [(1, -0.50), (2, -0.05), (3, 0.50)] {
+        a.add(rod(&format!("tunnel_brace_{k}"), body, &over(&[[0.180, 0.226, z], [0.0, 0.226, z]]), Cut::Box(0.080, 0.018), UP, RAIL, 1.5));
+    }
+    a.add(rod("floor_cross_member_3_l", body, &to(&[[0.200, 0.262, 0.50], [0.668, 0.262, 0.50]]), Cut::Box(0.045, 0.040), UP, RAIL, 1.4));
     a.add(rod("heel_kick_c", body, &over(&[[0.690, 0.365, -0.835], [0.640, 0.496, -0.845], [0.0, 0.496, -0.845]]), Cut::Box(0.040, 0.040), ALONG, MILD, 1.2));
     a.add(rod("tunnel_c", body, &to(&[[0.0, 0.432, -0.80], [0.0, 0.432, 0.755]]), Cut::Box(0.110, 0.028), ACROSS, RAIL, 1.2));
     a.add(sheet("floor", MILD, 1.0e-3, &Patch::new(&[-0.668, -0.165, -0.085, 0.085, 0.165, 0.668], &[0.0, 1.0], |x, v| DVec3::new(x, floor(x), 0.795 - 1.660 * v))));
@@ -197,6 +214,9 @@ fn cage(a: &mut Assembly) {
     tube("cage_rear", &over(&[[0.440, 0.828, -1.335], [0.0, 0.828, -1.335]]), 0.038, UP);
     tube("cage_roof_a", &to(&[[0.495, 1.312, -0.630], [-0.500, 1.316, -0.140]]), 0.038, UP);
     tube("cage_rear_x", &to(&[[0.480, 1.265, -0.720], [-0.425, 0.850, -1.305]]), 0.038, UP);
+    // Past the firewall to the strut's tower, from the dash and from over the sill.
+    tube("cage_front_a_l", &to(&[[0.645, 0.855, 0.552], [0.545, 0.850, 0.800], [0.545, 0.800, 1.165]]), 0.038, ACROSS);
+    tube("cage_front_b_l", &to(&[[0.655, 0.460, 0.588], [0.500, 0.580, 0.835], [0.470, 0.640, 1.150]]), 0.038, ACROSS);
     tube("cage_low_l", &to(&[[0.655, 0.800, -0.675], [0.460, 0.535, -1.300]]), 0.038, ACROSS);
 }
 

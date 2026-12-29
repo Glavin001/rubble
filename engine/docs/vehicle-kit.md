@@ -169,7 +169,7 @@ From `engine/` it builds in about a minute and a half:
 cargo run --locked --release -p engine-softbody-lab --example vehicle_gen_rig -- kit_rally --out "$PWD/out/gen/kit_rally_new"
 ```
 
-It reduces to 420 nodes and 2,937 beams at 1,230 kg with two people, no rulebook band failed or
+It reduces to 420 nodes and 2,955 beams at 1,230 kg with two people, no rulebook band failed or
 waived, and draws 504,000 vertices.
 
 What writing it taught:
@@ -183,6 +183,14 @@ What writing it taught:
   tunnel, tail. Without them the converter spent its nodes on the cage, and the cabin had 57 % of
   its steel's strength (Y1). Points in the middle of the cage's crossbars moved the strength across
   the car by 0.02 and broke Y1 elsewhere, so they were left out.
+- **A rail needs a node at every bend, and must run into the next one.** The front rail dropped 20 cm
+  to the floor between two nodes, and the rear rail rose at the back seat the same way. Each was
+  there one slanting bar holding a tenth of its steel, while the cage above held all of its own. So the
+  car was weakest where the front meets the cabin (210 kN, under the 293 kN ahead of it), and at 100 km/h
+  into a wall the floor by the back seat went 29 % shorter by the tail's own momentum under a roof that
+  lost 2 %: the tail folded down by up to 47 degrees (now 11) with nothing touching it. Now the rear rail runs on
+  under the seat, the floor and roof carry their sheet's shear (`sheet_shear`), the strength rises
+  from the nose to the cabin, and `kit_breakaway` fails if the tail turns 20 degrees against it.
 
 ### What comes off, and solid wheels
 
@@ -220,15 +228,18 @@ those of a point in the cabin (`ref.dyn_crush`, `ref.restitution`), as real test
 
 | | Crush | Springs back | Parts off | Of 104 joints, opened | Energy created |
 |---|---|---|---|---|---|
-| Wall, 40 km/h | 0.43 m | 0.27 | 5 (29 kg) | 20 | 0.00 % |
-| Wall, 56 km/h | 0.61 m | 0.19 | 6 (31 kg) | 23 | 0.00 % |
-| Wall, 100 km/h | 1.18 m | 0.11 | 10 (35 kg) | 34 | 0.00 % |
-| Wall, 190 km/h | 1.80 m | 0.12 | 17 (183 kg) | 73 | 0.00 % |
-| Head-on, 56 km/h each | 0.62 m | 0.18 | 7 and 7 | 26 and 26 | 0.00 % |
-| Half head-on, 56 km/h each | 1.23 m | 0.03 | 4 and 5 | 23 and 23 | 0.00 % |
-| Head-on, 100 km/h each | 1.11 m | 0.09 | 11 and 11 | 39 and 37 | 0.01 % |
-| Offset block, 64 km/h | 1.03 m | 0.12 | 8 (33 kg) | 27 | 0.06 % |
-| Pole, 32 km/h | 0.18 m | 0.14 | 1 (0.7 kg) | 5 | 0.00 % |
+| Wall, 40 km/h | 0.41 m | 0.47 | 6 (30 kg) | 22 | 0.00 % |
+| Wall, 56 km/h | 0.55 m | 0.34 | 7 (32 kg) | 26 | 0.00 % |
+| Wall, 100 km/h | 0.90 m | 0.14 | 8 (33 kg) | 37 | 0.00 % |
+| Wall, 190 km/h | 1.43 m | 0.06 | 14 (136 kg) | 51 | 0.00 % |
+| Head-on, 56 km/h each | 0.53 m | 0.31 | 7 and 8 | 23 and 28 | 0.00 % |
+| Half head-on, 56 km/h each | 0.88 m | 0.02 | 5 and 6 | 25 and 26 | 0.00 % |
+| Head-on, 100 km/h each | 0.79 m | 0.16 | 10 and 11 | 41 and 40 | 0.00 % |
+| Offset block, 64 km/h | 0.75 m | 0.12 | 7 (32 kg) | 26 | 0.06 % |
+| Pole, 32 km/h | 0.15 m | 0.25 | 2 (2 kg) | 7 | 0.01 % |
+
+In the offset crash the struck footwell goes back 21 to 24 cm over five runs a few millimetres apart
+(43 to 47 before the front was rebuilt).
 
 Real sedans at 56 km/h crush 0.67 m and spring back 0.13 to 0.20. This is a lighter car with a
 welded cage, for which there is no test to hold it to. No colliding node is in a wall at any
@@ -236,7 +247,11 @@ sampled moment of these runs (before: the wheels' hubs by 0.07 m at 100 km/h and
 
 Not right yet:
 
-- At 190 km/h one point inside the right door, which meets nothing itself, is 0.12 m in the wall
+- **It springs back too far at 40 and 56 km/h.** Its whole mass leaves the wall at 0.28 of the speed it
+  came with at 56 (0.19 before the front was rebuilt), and the cabin point at 0.34, because the car
+  pitches. Thinner front rails, and engine stops that yield, did not change it. The cause is not known.
+- At 100 km/h the floor by the rear axle still goes 14 % shorter for a moment, and stays 10 % short.
+- At 190 km/h one point inside the right door, which meets nothing itself, is 0.13 m in the wall
   (the bar is 0.05).
 - What contact removes is UNVERIFIED: between two cars its meter reads more than the crash's whole
   energy, and at 190 km/h into a wall 1,266 of 1,714 kJ.

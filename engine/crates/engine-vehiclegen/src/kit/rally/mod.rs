@@ -36,15 +36,20 @@ pub fn build(_params: &str) -> Result<Assembly, String> {
     Ok(a)
 }
 
-/// Where the coarse car must have nodes: along the sills, the rails' roots and the tunnel, and at the
-/// feet of the roof's rails and of the cage's stays. Without them it spends all it has on the bars
-/// over the crew, and nothing stands for the steel in the floor and the tail.
+/// Where the coarse car must have nodes: along the sills, the tunnel and its feet, wherever a rail bends,
+/// and at the feet of the roof's rails and of the cage's stays. Without them it spends all it has on the
+/// bars over the crew, and nothing stands for the steel in the floor and the tail: a rail that drops or
+/// rises between two nodes is there a slanting bar that holds a tenth of it. At 100 km/h into a wall the
+/// floor before the rear axle then went 29 % shorter under a roof that held, and the tail folded down.
 fn stations(a: &mut Assembly) {
-    let sill = [0.62, 0.17, -0.32, -0.80].map(|z| ("sill_l", 0.735, 0.278, z));
+    let sill = [0.77, 0.48, 0.12, -0.32, -0.80].map(|z| ("sill_l", 0.735, 0.278, z));
     let root = [0.56, 0.12].map(|z| ("rail_root_l", 0.457, 0.282, z));
+    let foot = [0.72, 0.50, -0.05, -0.50, -0.82].map(|z| ("tunnel_rail_l", 0.180, 0.256, z));
     let tunnel = [0.70, 0.12, -0.32, -0.76].map(|z| ("tunnel_c", 0.0, 0.432, z));
     let tail = [("roof_rail_l", 0.655, 0.980, -1.620), ("cage_stay_l", 0.445, 0.830, -1.330), ("cage_stay_l", 0.500, 1.300, -0.672)];
-    for (k, (sheet, x, y, z)) in sill.into_iter().chain(root).chain(tunnel).chain(tail).enumerate() {
+    let front = [("rail_front_l", 0.455, 0.540, 1.610), ("rail_drop_l", 0.453, 0.415, 1.045), ("rail_drop_l", 0.455, 0.366, 0.790)];
+    let rear = [("floor_longeron_l", 0.457, 0.262, -0.300), ("rail_rear_l", 0.457, 0.292, -0.680), ("rail_rear_l", 0.455, 0.410, -1.000), ("rail_rear_l", 0.455, 0.466, -1.600)];
+    for (k, (sheet, x, y, z)) in sill.into_iter().chain(root).chain(foot).chain(tunnel).chain(tail).chain(front).chain(rear).enumerate() {
         let side = if x > 0.0 { "_l" } else { "" };
         a.points.push(HardPoint { name: format!("station_{k}{side}"), sheet: sheet.into(), pos: DVec3::new(x, y, z) });
     }

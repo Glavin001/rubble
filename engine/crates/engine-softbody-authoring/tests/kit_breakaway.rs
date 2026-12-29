@@ -4,7 +4,9 @@
 //! * Every such part hangs on nothing but its fastenings.
 //! * At 100 km/h into a wall some of them come off, no colliding node is in the wall at any step's
 //!   end, and the front wheels' centres stay the best part of a rim's radius off it.
-//! * The control: at walking pace nothing comes off.
+//! * The tail does not fold against the cabin there: nothing touches it, and the floor and the roof
+//!   have to stop it. With a floor that gave way under a roof that held, it had turned 41 to 47° down.
+//! * The control: at walking pace nothing comes off, and nothing folds.
 use engine_softbody::crash_reference::Template;
 use engine_softbody::desc::BeamKind;
 use engine_softbody::explicit_beams::{ExplicitBeams, StaticBox, NODE_NO_GROUND};
@@ -19,6 +21,25 @@ struct Hit {
     axle: f32,
     /// Which parts are held by nothing at the end.
     off: BTreeSet<String>,
+    /// How far the tail has turned against the cabin, seen from the side (degrees).
+    fold: f32,
+}
+
+/// How far the body's nodes between `z0` and `z1` at rest have turned, seen from the side: the best rigid fit (degrees).
+fn turned(d: &engine_softbody::desc::SoftVehicleDesc, now: &[Vec3], z0: f32, z1: f32) -> f32 {
+    let body = |n: &str| n.strip_prefix('b').is_some_and(|x| x.starts_with(|c: char| c.is_ascii_digit()));
+    let ids: Vec<usize> = (0..d.nodes.len()).filter(|&i| body(&d.nodes[i].name) && (z0..z1).contains(&d.nodes[i].position[2])).collect();
+    assert!(ids.len() >= 8, "{} nodes from {z0} to {z1}", ids.len());
+    let rest: Vec<Vec3> = ids.iter().map(|&i| Vec3::from(d.nodes[i].position)).collect();
+    let mean = |p: &mut dyn Iterator<Item = Vec3>| p.sum::<Vec3>() / ids.len() as f32;
+    let (a, b) = (mean(&mut rest.iter().copied()), mean(&mut ids.iter().map(|&i| now[i])));
+    let (mut sin, mut cos) = (0.0, 0.0);
+    for (&i, &p) in ids.iter().zip(&rest) {
+        let (p, q) = (p - a, now[i] - b);
+        sin += p.y * q.z - p.z * q.y;
+        cos += p.y * q.y + p.z * q.z;
+    }
+    sin.atan2(cos).to_degrees()
 }
 
 fn wall(t: &Template, parts: &[(String, Vec<u32>)], speed: f32, steps: usize) -> Hit {
@@ -47,7 +68,11 @@ fn wall(t: &Template, parts: &[(String, Vec<u32>)], speed: f32, steps: usize) ->
     let s = &w.vehicles[0];
     assert!(s.nodes.iter().all(|n| n.pos.is_finite()));
     let held = |own: &[u32]| d.beams.iter().zip(&s.beams).any(|(b, x)| !x.broken && b.kind != BeamKind::Support && own.contains(&b.a) != own.contains(&b.b));
-    Hit { node, axle, off: parts.iter().filter(|(_, own)| !held(own)).map(|(n, _)| n.clone()).collect() }
+    let now: Vec<Vec3> = s.nodes.iter().map(|n| n.pos + s.origin).collect();
+    let axles = d.wheels.iter().map(|x| d.nodes[x.node1 as usize].position[2]);
+    let (rear, front) = (axles.clone().fold(f32::MAX, f32::min) + 0.6, axles.fold(f32::MIN, f32::max) - 0.6);
+    let fold = turned(d, &now, f32::MIN, rear) - turned(d, &now, rear, front);
+    Hit { node, axle, fold, off: parts.iter().filter(|(_, own)| !held(own)).map(|(n, _)| n.clone()).collect() }
 }
 
 #[test]
@@ -68,12 +93,13 @@ fn what_a_design_says_comes_off_does() {
             }
         }
         let slow = wall(&t, &parts, 1.4, 1200);
-        println!("{name}: 5 km/h, off {:?}, {:.1} mm in, axle {:.3} m off", slow.off, slow.node * 1e3, slow.axle);
+        println!("{name}: 5 km/h, off {:?}, {:.1} mm in, axle {:.3} m off, tail {:.0}°", slow.off, slow.node * 1e3, slow.axle, slow.fold);
         let fast = wall(&t, &parts, 100.0 / 3.6, 600);
-        println!("{name}: 100 km/h, off {:?}, {:.1} mm in, axle {:.3} m off", fast.off, fast.node * 1e3, fast.axle);
+        println!("{name}: 100 km/h, off {:?}, {:.1} mm in, axle {:.3} m off, tail {:.0}°", fast.off, fast.node * 1e3, fast.axle, fast.fold);
         assert!(slow.off.is_empty(), "{name}: {:?} came off at walking pace", slow.off);
         assert!(fast.off.len() >= 4, "{name}: only {:?} came off", fast.off);
         assert!(fast.node <= 1e-3, "{name}: a colliding node {:.1} mm in the wall", fast.node * 1e3);
+        assert!(slow.fold.abs() < 1.0 && fast.fold.abs() < 20.0, "{name}: the tail turned {:.0}° and {:.0}° against the cabin", slow.fold, fast.fold);
         assert!(!b.tyres || fast.axle >= 0.1, "{name}: an axle {:.3} m off the wall", fast.axle);
     }
 }
