@@ -61,6 +61,9 @@ pub enum PartClass {
     Bumper,
     /// A wheel's hub: the nodes a raycast wheel mounts on.
     Wheel,
+    /// The points round a raycast wheel's tread that walls and other cars meet. They do not turn
+    /// with it, so they drag on nothing.
+    Tyre,
     Other,
 }
 

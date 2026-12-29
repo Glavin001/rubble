@@ -11,6 +11,8 @@ pub struct Whole {
     pub title: &'static str,
     /// parameters (a JSON object's text) to the assembly
     pub build: fn(&str) -> Result<Assembly, String>,
+    /// what comes off it in a crash (none: the reduction's own closures and mounts)
+    pub breakaway: Option<&'static super::loose::Breakaway>,
 }
 
 /// A ladder frame on two axles with a deck and a block on it: the least thing that is a
@@ -56,13 +58,13 @@ fn frame_cart(_params: &str) -> Result<Assembly, String> {
 }
 
 pub static WHOLES: &[Whole] = &[
-    Whole { name: "kit_frame", title: "Ladder frame cart (kit core's test)", build: frame_cart },
+    Whole { name: "kit_frame", title: "Ladder frame cart (kit core's test)", build: frame_cart, breakaway: None },
     // any measured object from its fit file (local data; `{"fit": PATH}`)
-    Whole { name: "kit_fit", title: "Built from a fit file", build: super::fitted::from_fit },
+    Whole { name: "kit_fit", title: "Built from a fit file", build: super::fitted::from_fit, breakaway: None },
     // the mid-size sedan: its fit, lumps and parameters committed in one file, built from source
-    Whole { name: "kit_midsize", title: "Mid-size sedan (vehicle kit)", build: midsize },
+    Whole { name: "kit_midsize", title: "Mid-size sedan (vehicle kit)", build: midsize, breakaway: None },
     // a rally car written as code alone: its shape, structure, cage and drawing
-    Whole { name: super::rally::NAME, title: "Rally hatch (vehicle kit)", build: super::rally::build },
+    Whole { name: super::rally::NAME, title: "Rally hatch (vehicle kit)", build: super::rally::build, breakaway: Some(&super::rally::loose::BREAKAWAY) },
 ];
 
 /// The mid-size sedan's drawn grids (`twin_recipe.py --freeze` writes them apart from the

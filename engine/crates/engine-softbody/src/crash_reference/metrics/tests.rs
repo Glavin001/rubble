@@ -994,3 +994,4 @@ fn crash_series_side_crush_in_the_fitted_frame() {
 
 // (Split out: this file is at the 1000-line limit.)
 mod com_order;
+mod free_parts;

@@ -14,6 +14,7 @@ mod grips;
 mod hood_seals;
 mod lamp;
 mod liners;
+mod loose;
 mod mirrors;
 mod rail_stop;
 use super::bind::MeshInfo;
@@ -301,8 +302,8 @@ pub fn build(name: &str, params: &str, work: &Path) -> Result<KitCar, String> {
 
 // The experimental front assembly has its own contact controls. Neither
 // a replay directory nor the runner's wall flags select a design.
-fn contact_profile(hints: &Hints, stock_inserts: bool) -> ContactProfile {
-    if hints.lens_span && stock_inserts && std::env::var_os("FE_LAMP_TIP").is_none() {
+fn contact_profile(hints: &Hints, stock_inserts: bool, solid: bool) -> ContactProfile {
+    if solid || hints.lens_span && stock_inserts && std::env::var_os("FE_LAMP_TIP").is_none() {
         ContactProfile::WallContact
     } else {
         ContactProfile::Default
@@ -398,7 +399,7 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         r.car.validate()?;
     }
 
-    let host = r
+    let mut host: std::collections::HashMap<String, String> = r
         .report
         .decisions
         .iter()
@@ -448,6 +449,8 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         groups.extend(r.car.parts[before..].iter().map(|p| p.name.clone()));
     }
     contact_skin::generate(&mut r.car, super::super::gen2::fe_summary::stock_midsize(name, params))?;
+    // What the design says comes off, each a body of its own that its drawing goes with.
+    let loosened = loose::of_design(name, &mut r.car, &s, &glb, &mut host, &mut groups, &mut r.report.substitutions)?;
     if o.hints.lens_span {
         lamp::verify_span(&r.car, &glb, &mut r.report.substitutions)?;
     }
@@ -464,11 +467,14 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         prepare_coachwork(&mut glb);
     }
     let stock_inserts = openings.is_some() && std::env::var("KIT_IMPACT_BIND").as_deref() != Ok("0");
-    let info = if stock_inserts {
+    let mut info = if stock_inserts {
         visual_meshes_with_inserts(&names, &groups, &host, &looks, true)
     } else {
         visual_meshes(&names, &groups, &host, &looks)
     };
+    for m in info.iter_mut().filter(|m| loosened.meshes.contains(&m.name)) {
+        (m.part, m.rigid) = (host[&m.name].clone(), true);
+    }
     let mut drawing = super::bind::DrawOpts::of(&o.hints);
     drawing.convex_reinforcement = openings.is_some();
     drawing.front_fascia = stock_inserts;
@@ -477,9 +483,9 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         Some((&glb, &info[..])),
         &drawing,
         openings.as_ref(),
-        contact_profile(&o.hints, stock_inserts),
+        contact_profile(&o.hints, stock_inserts, loosened.tyres),
     )?;
-    contact_skin::verify(&c.car, &c.gate.desc)?;
+    contact_skin::verify(&c.car, &c.gate.desc, &loosened.points)?;
     if std::env::var("FE_COVER_WRAP").as_deref() == Ok("1") {
         contact_skin::verify_grips(&c.car, &c.gate.desc)?;
     }

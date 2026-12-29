@@ -76,6 +76,11 @@ pub(crate) fn clears(a: Face, b: Face) -> bool {
     })
 }
 
+/// Whether a face comes within `r` of `p`.
+pub(super) fn reaches(t: Face, p: Vec3, r: f32) -> bool {
+    tri_dist_pub(p, t[0], t[1], t[2]) < r
+}
+
 // Eight corners in mass::lump_frame order. An axis moment node on the face
 // splits it into four triangles, so the contact also loads that node.
 fn panels(pos: &[DVec3]) -> Result<Vec<Vec<[usize; 3]>>, String> {
@@ -269,6 +274,8 @@ pub(super) fn generate(c: &mut CoarseCar, stock: bool) -> Result<(), String> {
 pub(super) fn verify(
     car: &CoarseCar,
     loaded: &engine_softbody::desc::SoftVehicleDesc,
+    // (parts the design says are met by their points and beams: `kit::loose::Loose::faces`)
+    points: &[String],
 ) -> Result<(), String> {
     let owners: std::collections::HashMap<_, _> = car
         .nodes
@@ -285,6 +292,9 @@ pub(super) fn verify(
     for p in &car.parts {
         let owns = |i: u32| groups[i as usize] == Some(p.name.as_str());
         let n = (0..groups.len() as u32).filter(|&i| owns(i)).count();
+        if p.class == PartClass::Tyre {
+            continue;
+        }
         if p.class == PartClass::Wheel
             && loaded.wheels.iter().any(|w| {
                 w.node1 != w.node2
@@ -296,7 +306,7 @@ pub(super) fn verify(
         {
             continue;
         }
-        if !surface.iter().any(|&i| owns(i)) {
+        if !surface.iter().any(|&i| owns(i)) && !points.contains(&p.name) {
             missing.push(format!(
                 "{} ({n} nodes, no usable part-local collision faces)",
                 p.name
@@ -471,19 +481,19 @@ mod tests {
         let (mut c, mut d) = sample();
         generate(&mut c, false).unwrap();
         assert_eq!(c.triangles.len(), 4);
-        assert!(verify(&c, &d).unwrap_err().contains("bar (4 nodes"));
+        assert!(verify(&c, &d, &[]).unwrap_err().contains("bar (4 nodes"));
         d.triangles.push(SoftTriangle {
             nodes: [0, 1, 2],
             collision: false,
             ..Default::default()
         });
-        assert!(verify(&c, &d).is_err());
+        assert!(verify(&c, &d, &[]).is_err());
         d.triangles[0].collision = true;
-        verify(&c, &d).unwrap();
+        verify(&c, &d, &[]).unwrap();
         c.nodes[2].part = "door".into();
-        assert!(verify(&c, &d).is_err());
+        assert!(verify(&c, &d, &[]).is_err());
         d.triangles[0].nodes = [0, 1, 1];
-        assert!(verify(&c, &d).is_err());
+        assert!(verify(&c, &d, &[]).is_err());
     }
 
     #[test]
@@ -545,7 +555,7 @@ mod tests {
     fn a_hub_needs_a_working_axle() {
         let (mut c, mut d) = sample();
         c.parts[0].class = PartClass::Wheel;
-        assert!(verify(&c, &d).is_err());
+        assert!(verify(&c, &d, &[]).is_err());
         d.wheels.push(SoftWheel {
             node1: 0,
             node2: 1,
@@ -553,12 +563,12 @@ mod tests {
             width: 0.2,
             ..Default::default()
         });
-        verify(&c, &d).unwrap();
+        verify(&c, &d, &[]).unwrap();
         d.wheels[0].node2 = 0;
-        assert!(verify(&c, &d).is_err());
+        assert!(verify(&c, &d, &[]).is_err());
         d.wheels[0].node2 = 1;
         c.nodes[1].part = "door".into();
-        assert!(verify(&c, &d).is_err());
+        assert!(verify(&c, &d, &[]).is_err());
     }
 
     #[test]
@@ -602,7 +612,7 @@ mod tests {
         generate(&mut c, false).unwrap();
         let checked = super::super::super::convert(&c.to_json()).unwrap();
         assert_eq!(checked.gate.hard, 0, "{}", checked.gate.failure_detail());
-        verify(&c, &checked.gate.desc).unwrap();
+        verify(&c, &checked.gate.desc, &[]).unwrap();
     }
 
     #[test]

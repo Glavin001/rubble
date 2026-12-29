@@ -1,0 +1,538 @@
+//! What comes off ([`engine_vehiclegen::kit::loose`]), made on the finished coarse car: each part a
+//! body of its own on its own bolts, every hinge and mount letting go once it is drawn out, and the
+//! wheels solid to walls and to other cars.
+//!
+//! **A part.** Its mass leaves the nodes that carried it, nearest first. A flat one (thinner than
+//! [`FLAT`]) is its four corners and a point behind them that gives the frame depth; a small one ([`SMALL`]) is a tetrahedron on its box; any other is the eight corners. The
+//! frame is rigid: it is the bolts that give.
+//!
+//! **A fastening.** The design's own points where the part is fastened to something else, those
+//! within [`ONE_MOUNT`] taken as one. Links run from the part's two nearest nodes to three of the
+//! carrier's that span three directions. n links spread over all directions hold n/3 of one link's
+//! force in any one, so each is given 3/n of the fastening's. They yield at 0.6 of it (a bracket
+//! bends before its bolt tears out) and go together, by force or once drawn out by `travel_m`.
+//!
+//! **A wheel** is otherwise a ray to the ground, which no wall stops. Six points round the tread on
+//! each shoulder, from just above the ground at the front, over the top, to the back, ride the hub's
+//! carrier. They do not turn with the wheel, so nothing drags on them, and they meet the ground only
+//! when the car is off its wheels. Their spokes are one spring for the tyre and the rim behind it: on
+//! a wall at 100 km/h the axle comes 5 cm nearer than the tread, at 190 km/h 13 cm.
+//! The sill, the hinge pillar and the door behind a wheel that a wall drives back are held off its axle
+//! by push-only stops of the tyre's radius: without them the cabin ran on 40 cm past it at 100 km/h.
+//!
+//! **Faces.** Only a part that stands clear of the car has any. A hull packed among the car's own
+//! panels is pressed on from all sides, and there contact made energy (0.26 % of a pole crash's, and
+//! none once the hulls were gone). The rest meet walls and other cars by their points and by the beams
+//! between them. A tyre has faces on the side that looks out of the car, ahead of a front wheel and
+//! behind a rear one: with none, two cars' wheels ran through each other head-on, and with faces all
+//! round, those against its own sill made 0.12 % of energy.
+use super::super::coarse::*;
+use super::super::draft::MIN_BEAM;
+use super::super::summary::Summary;
+use crate::glb::Glb;
+use engine_vehiclegen::crash::Zone;
+use engine_vehiclegen::kit::loose::{right, Breakaway, Loose};
+use glam::DVec3;
+use std::collections::HashMap;
+
+const FLAT: f64 = 0.13;
+const SMALL: f64 = 0.33;
+/// How far (m) a flat part's point stands behind its corners, and its share of the mass.
+const DEPTH: f64 = 0.08;
+const DEPTH_SHARE: f64 = 0.1;
+/// How far (m) a hull's corner may stand from the drawing's.
+const MOVE_MOST: f64 = 0.20;
+/// The contact range (m): what starts nearer than this never collides.
+const APART: f32 = 0.021;
+const ONE_MOUNT: f64 = 0.12;
+/// How far (m) a fastening's links reach into the carrier.
+const REACH: f64 = 0.65;
+/// A tyre's points: on each shoulder, and the first and last angle (degrees from straight ahead, up).
+const ROUND: usize = 6;
+const ANGLES: [f64; 2] = [-20.0, 200.0];
+/// A tyre and its wheel's outer half, of the hub's own mass (kg), and one spoke's spring (N/m), stiffer
+/// than air alone: with half of it the axle came 5 cm further into the tyre at 190 km/h.
+const TYRE_KG: f64 = 6.0;
+const SPOKE: f64 = 8.0e5;
+/// What a tyre can be driven against: how far beside its width it may stand, and beyond its tread (m).
+const BESIDE: f64 = 0.08;
+const AHEAD: f64 = 0.40;
+
+/// A part made: its name, and the drawn meshes that go with it.
+pub(super) struct Made {
+    pub name: String,
+    pub meshes: Vec<String>,
+    pub faces: bool,
+}
+
+fn link(part: &str, a: &str, b: &str, role: BeamRole) -> CoarseBeam {
+    CoarseBeam {
+        a: a.into(),
+        b: b.into(),
+        part: part.into(),
+        role,
+        kind: BeamKind::Normal,
+        yield_n: None,
+        break_n: None,
+        k: None,
+        break_group: None,
+        deform_group: None,
+        deform_limit: None,
+        deform_limit_expansion: None,
+        break_at_expansion: false,
+        tension_yield_n: None,
+        sheet_sites: None,
+        precompression: None,
+    }
+}
+
+fn at(car: &CoarseCar, i: usize) -> DVec3 {
+    DVec3::from_array(car.nodes[i].pos)
+}
+
+/// Every fastening the design lists between this part and what stays: its point, and the group that
+/// carries it there.
+fn fastenings(part: &Loose, meshes: &[String], flip: bool, s: &Summary, host: &HashMap<String, String>) -> Vec<(DVec3, String)> {
+    if let Some(d) = &part.drawn {
+        let on = if flip { right(d.on) } else { d.on.into() };
+        let side = if flip { -1.0 } else { 1.0 };
+        return d.bolts.iter().map(|p| (DVec3::new(side * p[0], p[1], p[2]), on.clone())).collect();
+    }
+    let named = |id: i64| s.part_index.get(&id).map(|&i| s.model.parts[i].name.as_str());
+    let mut out = Vec::new();
+    for j in &s.model.joins {
+        let (Some(a), Some(b)) = (named(j.a), named(j.b)) else { continue };
+        let of = |n: &str| meshes.iter().any(|m| m == n);
+        let to = match (of(a), of(b)) {
+            (true, false) => b,
+            (false, true) => a,
+            _ => continue,
+        };
+        if let Some(h) = host.get(to) {
+            out.extend(j.points_m.iter().map(|&p| (DVec3::from_array(p), h.clone())));
+        }
+    }
+    out
+}
+
+/// Fastenings close together on one carrier hold as one: where, on what, and how many.
+fn mounts(points: Vec<(DVec3, String)>) -> Vec<(DVec3, String, f64)> {
+    let mut out: Vec<(DVec3, String, f64)> = Vec::new();
+    for (p, h) in points {
+        match out.iter_mut().find(|m| m.1 == h && m.0.distance(p) < ONE_MOUNT) {
+            Some(m) => {
+                m.0 = (m.0 * m.2 + p) / (m.2 + 1.0);
+                m.2 += 1.0;
+            }
+            None => out.push((p, h, 1.0)),
+        }
+    }
+    out
+}
+
+/// The part's nodes (the last is a flat one's point where `true`) and the triangles round them.
+fn frame(lo: DVec3, hi: DVec3, centre: DVec3) -> (Vec<DVec3>, Vec<[usize; 3]>, bool) {
+    let (mid, mut half) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
+    let size = half * 2.0;
+    let thin = (0..3).min_by(|&a, &b| size[a].total_cmp(&size[b])).unwrap();
+    let corner = |half: DVec3, k: usize| mid + DVec3::new([-1.0, 1.0][k & 1] * half.x, [-1.0, 1.0][k >> 1 & 1] * half.y, [-1.0, 1.0][k >> 2] * half.z);
+    if size.max_element() < SMALL {
+        for a in 0..3 {
+            half[a] = half[a].max(0.05);
+        }
+        let p = [0, 3, 5, 6].map(|k| corner(half, k)).to_vec();
+        return (p, vec![[0, 1, 2], [0, 3, 1], [0, 2, 3], [1, 3, 2]], false);
+    }
+    if size[thin] < FLAT {
+        let (u, v) = ((thin + 1) % 3, (thin + 2) % 3);
+        let mut p: Vec<DVec3> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+            .iter()
+            .map(|&(a, b)| {
+                let mut q = mid;
+                q[u] += a * half[u];
+                q[v] += b * half[v];
+                q
+            })
+            .collect();
+        // Behind it: on the car's side.
+        let mut back = mid;
+        let side = if centre[thin] >= mid[thin] { 1.0 } else { -1.0 };
+        back[thin] += DEPTH * side;
+        p.push(back);
+        // Its base, and four faces to the point; turned where the point is on the other side.
+        let mut t = vec![[0, 2, 1], [0, 3, 2], [0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]];
+        if side < 0.0 {
+            t.iter_mut().for_each(|t| t.swap(1, 2));
+        }
+        return (p, t, true);
+    }
+    let p = (0..8).map(|k| corner(half, k)).collect();
+    let t = vec![
+        [0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4],
+        [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5],
+    ];
+    (p, t, false)
+}
+
+type Face = [glam::Vec3; 3];
+
+/// The faces of every part whose faces close round a solid.
+fn solids(car: &CoarseCar, pos: &HashMap<&str, glam::Vec3>) -> Vec<Vec<Face>> {
+    let mut out = Vec::new();
+    for p in &car.parts {
+        let own: Vec<&CoarseTri> = car.triangles.iter().filter(|t| t.part == p.name).collect();
+        let mut edges: HashMap<(&str, &str), i32> = HashMap::new();
+        for t in &own {
+            for k in 0..3 {
+                let (a, b) = (t.nodes[k].as_str(), t.nodes[(k + 1) % 3].as_str());
+                *edges.entry((a.min(b), a.max(b))).or_default() += if a < b { 1 } else { -1 };
+            }
+        }
+        if !own.is_empty() && edges.values().all(|&n| n == 0) {
+            out.push(own.iter().map(|t| t.nodes.each_ref().map(|n| pos[n.as_str()])).collect());
+        }
+    }
+    out
+}
+
+/// Whether a line from `p` leaves the solid once more than it enters.
+fn within(solid: &[Face], p: glam::Vec3) -> bool {
+    let d = glam::Vec3::new(0.531, 0.642, 0.553).normalize();
+    let hits = solid.iter().filter(|t| {
+        let (e, f) = (t[1] - t[0], t[2] - t[0]);
+        let h = d.cross(f);
+        let det = e.dot(h);
+        if det.abs() < 1e-12 {
+            return false;
+        }
+        let s = p - t[0];
+        let u = s.dot(h) / det;
+        let q = s.cross(e);
+        let v = d.dot(q) / det;
+        u >= 0.0 && v >= 0.0 && u + v <= 1.0 && f.dot(q) / det > 0.0
+    });
+    hits.count() % 2 == 1
+}
+
+/// The hull where it crosses nothing of the car at rest: a coarse skin cuts through a lamp or a skirt
+/// that lies in it. Of the smaller and shifted hulls that are clear, the one whose corners move least
+/// from the drawing, and how far (m) the worst corner moves; none past [`MOVE_MOST`].
+fn beside(car: &CoarseCar, pts: &[DVec3], faces: &[[usize; 3]]) -> Option<(Vec<DVec3>, f64)> {
+    let pos: HashMap<&str, glam::Vec3> = car.nodes.iter().map(|n| (n.name.as_str(), DVec3::from_array(n.pos).as_vec3())).collect();
+    let mid = pts.iter().sum::<DVec3>() / pts.len() as f64;
+    let reach = pts.iter().map(|p| p.distance(mid)).fold(0.0, f64::max) + MOVE_MOST + 0.05;
+    let near: Vec<Face> = car
+        .triangles
+        .iter()
+        .map(|t| t.nodes.each_ref().map(|n| pos[n.as_str()]))
+        .filter(|t| super::contact_skin::reaches(*t, mid.as_vec3(), reach as f32))
+        .collect();
+    let corners: Vec<glam::Vec3> = car.nodes.iter().filter(|n| n.contact).map(|n| DVec3::from_array(n.pos).as_vec3()).filter(|p| f64::from(p.distance(mid.as_vec3())) < reach).collect();
+    let solids = solids(car, &pos);
+    let mut tries: Vec<(f64, Vec<DVec3>)> = Vec::new();
+    for s in [1.0, 0.9, 0.8, 0.7, 0.6] {
+        for k in 0..343 {
+            let shift = 0.04 * (DVec3::new((k % 7) as f64, (k / 7 % 7) as f64, (k / 49) as f64) - 3.0);
+            let q: Vec<DVec3> = pts.iter().map(|p| mid + (*p - mid) * s + shift).collect();
+            let moved = q.iter().zip(pts).map(|(a, b)| a.distance(*b)).fold(0.0, f64::max);
+            if moved <= MOVE_MOST {
+                tries.push((moved, q));
+            }
+        }
+    }
+    tries.sort_by(|a, b| a.0.total_cmp(&b.0));
+    tries.into_iter().find(|(_, q)| {
+        let p: Vec<glam::Vec3> = q.iter().map(|p| p.as_vec3()).collect();
+        let free = |p: glam::Vec3| near.iter().all(|&o| !super::contact_skin::reaches(o, p, APART)) && !solids.iter().any(|s| within(s, p));
+        p.iter().all(|&p| free(p))
+            && faces.iter().map(|f| f.map(|i| p[i])).all(|f| {
+                near.iter().all(|&o| super::contact_skin::clears(f, o)) && corners.iter().all(|&c| !super::contact_skin::reaches(f, c, APART))
+            })
+    }).map(|(m, q)| (q, m))
+}
+
+/// Three of the carrier's nodes round a fastening: the nearest, then the one most across it, then the
+/// one most out of their plane.
+fn holders(car: &CoarseCar, carrier: &[usize], from: DVec3, at_m: DVec3) -> Vec<usize> {
+    let mut picks: Vec<(usize, DVec3)> = Vec::new();
+    for k in 0..3 {
+        let best = carrier
+            .iter()
+            .filter(|&&i| !picks.iter().any(|p| p.0 == i) && at(car, i).distance(from) >= MIN_BEAM && at(car, i).distance(at_m) < REACH)
+            .map(|&i| {
+                let d = (at(car, i) - from).normalize();
+                let new = match k {
+                    0 => 1.0,
+                    1 => 1.0 - d.dot(picks[0].1).powi(2),
+                    _ => d.dot(picks[0].1.cross(picks[1].1).normalize_or_zero()).abs(),
+                };
+                (i, d, new / (at(car, i).distance(at_m) + 0.1))
+            })
+            .max_by(|a, b| a.2.total_cmp(&b.2));
+        let Some((i, d, _)) = best else { break };
+        picks.push((i, d));
+    }
+    picks.into_iter().map(|p| p.0).collect()
+}
+
+/// Take `kg` from the nodes of `from`, the nearest to `p` first and at most half of any.
+fn lighten(car: &mut CoarseCar, from: &str, p: DVec3, kg: f64) -> Result<(), String> {
+    let own: Vec<usize> = (0..car.nodes.len()).filter(|&i| car.nodes[i].part == from).collect();
+    let mut left = kg;
+    let floor: HashMap<usize, f64> = own.iter().map(|&i| (i, 0.5 * car.nodes[i].mass)).collect();
+    for _ in 0..60 {
+        let near = |i: usize| 1.0 / (at(car, i).distance_squared(p) + 0.04);
+        let free: Vec<(usize, f64)> = own.iter().filter(|&&i| car.nodes[i].mass > floor[&i] + 1e-9).map(|&i| (i, near(i))).collect();
+        let sum: f64 = free.iter().map(|f| f.1).sum();
+        if left < 1e-9 || free.is_empty() {
+            break;
+        }
+        let share = left / sum;
+        for (i, w) in free {
+            let take = (w * share).min(car.nodes[i].mass - floor[&i]);
+            car.nodes[i].mass -= take;
+            left -= take;
+        }
+    }
+    if left > 1e-6 {
+        return Err(format!("{from} cannot give up {kg:.1} kg"));
+    }
+    Ok(())
+}
+
+fn one(car: &mut CoarseCar, part: &Loose, flip: bool, travel: f64, s: &Summary, glb: &Glb, host: &HashMap<String, String>, notes: &mut Vec<String>) -> Result<Made, String> {
+    let name = if flip { right(part.name) } else { part.name.into() };
+    let meshes: Vec<String> = part.meshes.iter().map(|m| if flip { right(m) } else { (*m).into() }).collect();
+    let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
+    for m in glb.meshes.iter().filter(|m| meshes.contains(&m.name)) {
+        for p in m.prims.iter().flat_map(|p| p.idx.iter().map(|&i| DVec3::from(p.pos[i as usize].map(f64::from)))) {
+            (lo, hi) = (lo.min(p), hi.max(p));
+        }
+    }
+    if lo.x > hi.x {
+        return Err(format!("{name}: nothing drawn"));
+    }
+    let sheets: Vec<_> = s.model.parts.iter().filter(|p| meshes.contains(&p.name)).collect();
+    let (kg, from) = match &part.drawn {
+        Some(d) => (d.kg, if flip { right(d.on) } else { d.on.into() }),
+        None => {
+            let first = sheets.first().ok_or_else(|| format!("{name}: no such sheet"))?;
+            let from = host.get(&first.name).ok_or_else(|| format!("{name}: nothing carries it"))?;
+            (sheets.iter().map(|p| p.total_kg()).sum(), from.clone())
+        }
+    };
+    let mid = (lo + hi) * 0.5;
+    lighten(car, &from, mid, kg)?;
+    let carrier = car.parts.iter().find(|p| p.name == from).ok_or_else(|| format!("{name}: no part {from}"))?;
+    // (what unbolts from the survival cell is no part of it)
+    let zone = if carrier.zone == Zone::Cabin { Zone::Door } else { carrier.zone };
+    let own = carrier.self_group.clone().unwrap_or(from.clone());
+    car.parts.push(CoarsePart { name: name.clone(), class: PartClass::Other, zone, self_group: Some(own) });
+    let (pts, faces, apex) = frame(lo, hi, DVec3::new(0.0, 0.6, 0.0));
+    let faces = if part.faces { faces } else { Vec::new() };
+    let (pts, moved) = beside(car, &pts, &faces).ok_or_else(|| format!("{name}: no room for its hull beside the car's skin"))?;
+    let first = car.nodes.len();
+    let ids: Vec<String> = (0..pts.len()).map(|i| format!("{name}_n{i}")).collect();
+    let share = if apex { (1.0 - DEPTH_SHARE) / (pts.len() - 1) as f64 } else { 1.0 / pts.len() as f64 };
+    for (i, p) in pts.iter().enumerate() {
+        let back = apex && i + 1 == pts.len();
+        car.nodes.push(CoarseNode {
+            name: ids[i].clone(),
+            part: name.clone(),
+            pos: p.to_array().map(|x| (x * 1e4).round() / 1e4),
+            mass: kg * if back { DEPTH_SHARE } else { share },
+            contact: true,
+            zone: None,
+        });
+        for j in 0..i {
+            if pts[j].distance(*p) > MIN_BEAM + 1e-3 {
+                car.beams.push(link(&name, &ids[j], &ids[i], BeamRole::Brace));
+            }
+        }
+    }
+    for f in faces {
+        car.triangles.push(CoarseTri { nodes: f.map(|k| ids[k].clone()), part: name.clone(), inner: true, break_group: None });
+    }
+    let bolts = mounts(fastenings(part, &meshes, flip, s, host));
+    if bolts.is_empty() {
+        return Err(format!("{name}: nothing fastens it"));
+    }
+    let mut taken: std::collections::HashSet<(usize, usize)> = Default::default();
+    for (k, (p, on, n)) in bolts.iter().enumerate() {
+        let carrier: Vec<usize> = (0..first).filter(|&i| car.nodes[i].part == *on).collect();
+        let mut near: Vec<usize> = (first..first + pts.len()).collect();
+        near.sort_by(|&a, &b| at(car, a).distance(*p).total_cmp(&at(car, b).distance(*p)));
+        let few = if bolts.len() < 3 { 3 } else { 2 };
+        let mut pairs: Vec<(usize, usize)> = Vec::new();
+        for &a in near.iter().take(few) {
+            let free: Vec<usize> = carrier.iter().copied().filter(|&b| !taken.contains(&(a, b))).collect();
+            pairs.extend(holders(car, &free, at(car, a), *p).into_iter().map(|b| (a, b)));
+        }
+        taken.extend(&pairs);
+        if pairs.len() < 4 {
+            return Err(format!("{name}: {on} has too few nodes round its fastening at {p:.2}"));
+        }
+        let each = 3.0 * part.hold_n * n / pairs.len() as f64;
+        for (a, b) in pairs {
+            let long = at(car, a).distance(at(car, b));
+            car.beams.push(CoarseBeam {
+                yield_n: Some(0.6 * each),
+                break_n: Some(each),
+                break_group: Some(format!("{name}_bolt{k}")),
+                break_at_expansion: true,
+                deform_limit_expansion: Some(travel / long),
+                ..link(&name, &car.nodes[a].name, &car.nodes[b].name, BeamRole::Mount)
+            });
+        }
+    }
+    notes.push(format!("{name}: {kg:.1} kg off {from}, on {} fastenings of {:.1} kN; its hull {:.0} mm from its drawing", bolts.len(), part.hold_n * 1e-3, moved * 1e3));
+    Ok(Made { name, meshes, faces: part.faces })
+}
+
+/// Hinges, latches and mounts let go once drawn out by `travel`, whatever their force.
+fn let_go(car: &mut CoarseCar, travel: f64) -> usize {
+    let pos: HashMap<String, DVec3> = car.nodes.iter().map(|n| (n.name.clone(), DVec3::from_array(n.pos))).collect();
+    let mut n = 0;
+    for b in &mut car.beams {
+        if b.break_group.is_some() && b.break_n.is_some() && b.yield_n.is_some() && b.kind == BeamKind::Normal && !b.break_at_expansion && b.sheet_sites.is_none() {
+            b.break_at_expansion = true;
+            b.deform_limit_expansion = Some(travel / pos[&b.a].distance(pos[&b.b]));
+            n += 1;
+        }
+    }
+    n
+}
+
+/// A point on a face of its own part meets nothing that the face does not, and the strictest contact
+/// takes no car that has one: it is met by the face alone.
+fn faces_own_points(car: &mut CoarseCar) -> usize {
+    let pos: HashMap<&str, glam::Vec3> = car.nodes.iter().map(|n| (n.name.as_str(), DVec3::from_array(n.pos).as_vec3())).collect();
+    let on: Vec<usize> = (0..car.nodes.len())
+        .filter(|&i| {
+            let n = &car.nodes[i];
+            let mut own = car.triangles.iter().filter(|t| t.part == n.part).peekable();
+            n.contact
+                && own.peek().is_some()
+                && !car.triangles.iter().any(|t| t.nodes.contains(&n.name))
+                && own.any(|t| super::contact_skin::reaches(t.nodes.each_ref().map(|k| pos[k.as_str()]), pos[n.name.as_str()], 1e-3))
+        })
+        .collect();
+    for &i in &on {
+        car.nodes[i].contact = false;
+    }
+    on.len()
+}
+
+fn tyres(car: &mut CoarseCar, body: &str, loose: &[Made]) -> Result<(), String> {
+    let hubs: Vec<String> = car.parts.iter().filter(|p| p.class == PartClass::Wheel).map(|p| p.name.clone()).collect();
+    let structure: Vec<usize> = (0..car.nodes.len())
+        .filter(|&i| car.nodes[i].contact && !hubs.contains(&car.nodes[i].part) && !loose.iter().any(|m| m.name == car.nodes[i].part))
+        .collect();
+    let middle = car.wheels.iter().map(|w| w.center[2]).sum::<f64>() / car.wheels.len().max(1) as f64;
+    for w in car.wheels.clone() {
+        let hub = car.nodes.iter().find(|n| n.name == w.hub[0]).ok_or("a wheel without its hub")?.part.clone();
+        let zone = car.parts.iter().find(|p| p.name == hub).ok_or("a hub without its part")?.zone;
+        let name = format!("tyre_{}", w.name.to_ascii_lowercase());
+        let c = DVec3::from_array(w.center);
+        lighten(car, &hub, c, TYRE_KG)?;
+        let knuckle: Vec<usize> = (0..car.nodes.len()).filter(|&i| car.nodes[i].part == hub).collect();
+        // What stands round the tread comes no nearer the axle than the tyre's radius.
+        for &i in &structure {
+            let p = at(car, i);
+            let round = (p - c).with_x(0.0).length();
+            if (p.x - c.x).abs() < 0.5 * w.width + BESIDE && round > w.radius && round < w.radius + AHEAD {
+                let far = |n: &String| car.nodes.iter().find(|x| x.name == *n).map_or(f64::MAX, |x| DVec3::from_array(x.pos).distance(p));
+                let axle = w.hub.iter().min_by(|a, b| far(a).total_cmp(&far(b))).unwrap();
+                let precompression = Some(w.radius / far(axle));
+                let row = CoarseBeam { kind: BeamKind::Support, k: Some(SPOKE), precompression, ..link(&hub, axle, &car.nodes[i].name, BeamRole::Stop) };
+                match car.beams.iter().position(|b| (&b.a, &b.b) == (&row.a, &row.b) || (&b.a, &b.b) == (&row.b, &row.a)) {
+                    None => car.beams.push(row),
+                    // (a softer stop that it had already)
+                    Some(j) if car.beams[j].kind == BeamKind::Support => car.beams[j] = row,
+                    Some(_) => {}
+                }
+            }
+        }
+        // The knuckle itself stops at a wall too, when a tyre has been folded aside.
+        for &i in &knuckle {
+            car.nodes[i].contact = true;
+        }
+        car.parts.push(CoarsePart { name: name.clone(), class: PartClass::Tyre, zone, self_group: Some(body.into()) });
+        let out = c.x.signum();
+        let id = |k: usize, side: usize| format!("{name}_{k}{}", ["i", "o"][side]);
+        for k in 0..ROUND {
+            let a = (ANGLES[0] + (ANGLES[1] - ANGLES[0]) * k as f64 / (ROUND - 1) as f64).to_radians();
+            for side in 0..2 {
+                let across = out * w.width * (side as f64 - 0.5);
+                let p = c + DVec3::new(across, w.radius * a.sin(), w.radius * a.cos());
+                car.nodes.push(CoarseNode { name: id(k, side), part: name.clone(), pos: p.to_array().map(|x| (x * 1e4).round() / 1e4), mass: TYRE_KG / (2 * ROUND) as f64, contact: true, zone: None });
+                for &h in &knuckle {
+                    if at(car, h).distance(p) > MIN_BEAM + 1e-3 {
+                        let to = car.nodes[h].name.clone();
+                        car.beams.push(CoarseBeam { k: Some(SPOKE), ..link(&name, &id(k, side), &to, BeamRole::Brace) });
+                    }
+                }
+            }
+            car.beams.push(CoarseBeam { k: Some(SPOKE), ..link(&name, &id(k, 0), &id(k, 1), BeamRole::Brace) });
+            for (p, q) in [(0, 0), (1, 1), (0, 1), (1, 0)].into_iter().filter(|_| k > 0) {
+                car.beams.push(CoarseBeam { k: Some(SPOKE), ..link(&name, &id(k - 1, p), &id(k, q), BeamRole::Brace) });
+            }
+            // A face to what comes from outside the car, ahead of a front wheel and behind a rear one.
+            let mid = (ROUND - 1) as f64 / 2.0;
+            if k > 0 && (k as f64 - 0.5 < mid) == (c.z > middle) && k as f64 - 0.5 != mid {
+                let quad = [id(k - 1, 0), id(k - 1, 1), id(k, 1), id(k, 0)];
+                for t in [[0, 1, 2], [0, 2, 3]] {
+                    let t = if out > 0.0 { t } else { [t[0], t[2], t[1]] };
+                    car.triangles.push(CoarseTri { nodes: t.map(|i| quad[i].clone()), part: name.clone(), inner: true, break_group: None });
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn apply(car: &mut CoarseCar, b: &Breakaway, s: &Summary, glb: &Glb, host: &HashMap<String, String>, notes: &mut Vec<String>) -> Result<Vec<Made>, String> {
+    let mut made = Vec::new();
+    for part in b.parts {
+        for flip in [false, true].into_iter().take(if part.paired() { 2 } else { 1 }) {
+            made.push(one(car, part, flip, b.travel_m, s, glb, host, notes)?);
+        }
+    }
+    let n = let_go(car, b.travel_m);
+    notes.push(format!("{n} links of hinges, latches and mounts let go once drawn out {:.0} mm", b.travel_m * 1e3));
+    if b.tyres {
+        let body = car.parts.iter().find(|p| p.name == "body").ok_or("no body")?;
+        let group = body.self_group.clone().unwrap_or(body.name.clone());
+        tyres(car, &group, &made)?;
+    }
+    let n = faces_own_points(car);
+    notes.push(format!("{n} points in the middle of a face of their own part are met by the face"));
+    car.validate()?;
+    Ok(made)
+}
+
+/// What a design's breakaway parts leave for the rest of the build to know.
+#[derive(Default)]
+pub(super) struct Loosened {
+    /// The drawings that go with them.
+    pub meshes: Vec<String>,
+    /// Those met by their points alone ([`Loose::faces`]).
+    pub points: Vec<String>,
+    pub tyres: bool,
+}
+
+/// What the design `name` says comes off, each a body of its own that its drawing goes with. Nothing
+/// for a design that says nothing.
+pub(super) fn of_design(name: &str, car: &mut CoarseCar, s: &Summary, glb: &Glb, host: &mut HashMap<String, String>, groups: &mut Vec<String>, notes: &mut Vec<String>) -> Result<Loosened, String> {
+    let Some(b) = engine_vehiclegen::kit::wholes::whole(name).and_then(|w| w.breakaway) else { return Ok(Loosened::default()) };
+    let mut out = Loosened { tyres: b.tyres, ..Default::default() };
+    for m in apply(car, b, s, glb, host, notes)? {
+        host.extend(m.meshes.iter().map(|x| (x.clone(), m.name.clone())));
+        out.meshes.extend(m.meshes);
+        if !m.faces {
+            out.points.push(m.name.clone());
+        }
+        groups.push(m.name);
+    }
+    Ok(out)
+}

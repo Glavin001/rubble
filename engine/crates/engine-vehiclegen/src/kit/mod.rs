@@ -38,6 +38,7 @@ pub mod front;
 pub mod greenhouse;
 pub mod join;
 pub mod layout;
+pub mod loose;
 pub mod mech;
 #[cfg(test)]
 mod no_base;

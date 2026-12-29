@@ -382,7 +382,7 @@ impl SkinView {
         let mut who: Vec<String> = comp.iter().take(6).map(|&i| self.name(i)).collect();
         who.sort();
         let label = format!("{:.2} m round at ({:.2}, {:.2}, {:.2}): {}", len, c.x, c.y, c.z, who.join(","));
-        // A loop whose nodes are all one door's or the lid's is that panel's own outline or
+        // A loop whose nodes are all one door's, the lid's or a tyre's is that piece's own outline or
         // window (glass is visual only): an opening by design, whatever its length.
         let panel = |i: u32| {
             let n = &self.names[i as usize];
@@ -390,6 +390,7 @@ impl SkinView {
             let (a, b) = (it.next().unwrap_or(""), it.next().unwrap_or(""));
             match a {
                 "door" => Some(format!("door_{b}")),
+                "tyre" => Some(format!("tyre_{b}")),
                 "tk" => Some("tk".to_string()),
                 _ => None,
             }
@@ -461,7 +462,7 @@ impl SkinView {
 ///   holds a car's own surfaces that far apart and excludes none;
 /// * `skin_holes` (hard): no hole (a loop of open edges) shorter than [`SKIN_HOLE_MAX`]
 ///   round; longer loops, and a door's or the lid's own outline or window (glass is
-///   visual only), are listed as openings;
+///   visual only) or a strip of tread's outline, are listed as openings;
 /// * `skin_manifold` (warn): no edge on more than two triangles;
 /// * `skin_slivers` (warn): no triangle under [`SKIN_SLIVER`] of its longest edge high.
 pub fn collision_skin(d: &SoftVehicleDesc) -> Vec<Finding> {

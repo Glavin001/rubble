@@ -169,7 +169,7 @@ From `engine/` it builds in about a minute and a half:
 cargo run --locked --release -p engine-softbody-lab --example vehicle_gen_rig -- kit_rally --out "$PWD/out/gen/kit_rally_new"
 ```
 
-It reduces to 299 nodes and 2,144 beams at 1,230 kg with two people, no rulebook band failed or
+It reduces to 420 nodes and 2,937 beams at 1,230 kg with two people, no rulebook band failed or
 waived, and draws 504,000 vertices.
 
 What writing it taught:
@@ -184,28 +184,68 @@ What writing it taught:
   its steel's strength (Y1). Points in the middle of the cage's crossbars moved the strength across
   the car by 0.02 and broke Y1 elsewhere, so they were left out.
 
+### What comes off, and solid wheels
+
+A design may list what is bolted on (`kit::loose::Breakaway`, given in `kit::wholes`; `kit_midsize`
+gives none and is built byte for byte as before). `kit_rally` lists its splitter, lamps, skirts,
+wing, mirrors, radiator, intercooler, battery and airbox. The converter
+(`fe_import::kit_car::loose`) then does three things:
+
+- **Each is a body of its own**: four to eight nodes round its drawing, with the mass that the
+  design gave it, on the fastenings that the design's joins list. A fastening holds what its
+  hardware does (a bolt tearing out of its sheet is `loose::tears_out`, 2.5 f d t from EN 1993-1-8).
+- **A joint lets go once drawn out by 20 mm**, whatever its force: these and every hinge, latch and
+  mount. Before, a joint only yielded. Its beams stretched 14 to 32 cm and nothing parted.
+- **Wheels are solid**: a raycast wheel meets the ground along one line and nothing else, so walls
+  and other cars went through it. Twelve points round each tread meet them now, without friction
+  (they do not turn), and push-only stops hold the sill, pillar and door off the axle by the tyre's
+  radius.
+
+What finding that out taught:
+
+- Hulls packed among the car's own panels are pressed on from all sides, and there contact made
+  0.26 % of energy. Without faces they made none. A part has faces only where it stands clear.
+- Without faces on the tyres two cars' wheels ran through each other head-on. With faces all round
+  they made 0.12 %. Faces on the side that looks out of the car do neither.
+- `detached_parts` counts a stop as a bond, so it read 0 with parts lying on the floor. `free_parts`
+  leaves the stops out.
+
+The replay (`tools/crash-replay`, `debris.js`) draws the glass, splinters and flakes that such a crash
+scatters. They are worked out from the finished recording and nothing of them goes back into it.
+
+### What it does in a crash
+
 One run a crash, continuous contact, `DAT_RESPONSE=vel`, on the CPU. Crush and spring-back are
 those of a point in the cabin (`ref.dyn_crush`, `ref.restitution`), as real tests measure them:
 
-| | Crush | Springs back | Car shorter at the most | Energy created | Seconds of one core for 1.2 s |
+| | Crush | Springs back | Parts off | Of 104 joints, opened | Energy created |
 |---|---|---|---|---|---|
-| Wall, 40 km/h | 0.39 m | 0.26 | 0.48 m | 0.00 % | 1.2 |
-| Wall, 56 km/h | 0.54 m | 0.20 | 0.70 m | 0.01 % | 1.2 |
-| Wall, 100 km/h | 1.18 m | 0.08 | 1.47 m | 0.00 % | 1.4 |
-| Wall, 190 km/h | 1.71 m | 0.12 | 1.83 m | 0.03 % | 2.2 |
+| Wall, 40 km/h | 0.43 m | 0.27 | 5 (29 kg) | 20 | 0.00 % |
+| Wall, 56 km/h | 0.61 m | 0.19 | 6 (31 kg) | 23 | 0.00 % |
+| Wall, 100 km/h | 1.18 m | 0.11 | 10 (35 kg) | 34 | 0.00 % |
+| Wall, 190 km/h | 1.80 m | 0.12 | 17 (183 kg) | 73 | 0.00 % |
+| Head-on, 56 km/h each | 0.62 m | 0.18 | 7 and 7 | 26 and 26 | 0.00 % |
+| Half head-on, 56 km/h each | 1.23 m | 0.03 | 4 and 5 | 23 and 23 | 0.00 % |
+| Head-on, 100 km/h each | 1.11 m | 0.09 | 11 and 11 | 39 and 37 | 0.01 % |
+| Offset block, 64 km/h | 1.03 m | 0.12 | 8 (33 kg) | 27 | 0.06 % |
+| Pole, 32 km/h | 0.18 m | 0.14 | 1 (0.7 kg) | 5 | 0.00 % |
 
 Real sedans at 56 km/h crush 0.67 m and spring back 0.13 to 0.20. This is a lighter car with a
-welded cage, for which there is no test to hold it to.
+welded cage, for which there is no test to hold it to. No colliding node is in a wall at any
+sampled moment of these runs (before: the wheels' hubs by 0.07 m at 100 km/h and 0.44 m at 190).
 
 Not right yet:
 
-- At 190 km/h hubs and bonnet go up to 0.37 m into the wall (the bar is 0.05). `kit_midsize`
-  does it too, by 0.23 m, so it is the solver's.
-- Half head-on at 56 km/h creates 0.22 % of energy, over the bar of 0.1 %; `kit_midsize` passes the
-  same crash. The offset block at 64 km/h is at the bar.
+- At 190 km/h one point inside the right door, which meets nothing itself, is 0.12 m in the wall
+  (the bar is 0.05).
 - What contact removes is UNVERIFIED: between two cars its meter reads more than the crash's whole
-  energy.
-- None of its 62 fastenings opens up to 100 km/h, and five do at 190. Little comes off.
+  energy, and at 190 km/h into a wall 1,266 of 1,714 kJ.
+- The exhaust, mudflaps, skid plate and wings (fenders) do not come off yet.
+- What holds each part is worked out from its hardware. No pull test has checked it.
+- It costs more: 420 nodes and 2,937 beams, from 299 and 2,144. A second of the 100 km/h wall crash
+  takes 0.85 s of one CPU core with discrete contact, from 0.58, and its worst sixtieth of a second
+  21 ms, from 16. With continuous contact it takes 3.1 s, from 2.5.
+- The replay draws strips of torn sheet through the wheels: the drawn skin does not know of them.
 - It has not been driven, or run on a GPU.
 
 ## What a kit car models, and what it leaves out

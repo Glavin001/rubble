@@ -9,6 +9,7 @@
 pub mod draw;
 pub mod frame;
 pub mod gear;
+pub mod loose;
 pub mod patch;
 pub mod shape;
 pub mod skin;

@@ -9,6 +9,7 @@
 // the drawing that each go where the metal round them goes. The rest is the graphics card's.
 
 import { Torn, cuts } from './torn.js';
+import { Litter } from './litter.js';
 
 const LIGHT = `
 uniform vec3 eye, sun; uniform highp sampler2DShadow shade0, shade1; uniform mat4 from0, from1;
@@ -82,8 +83,8 @@ vec3 here;
 out float lost; out vec3 was, now;
 // How much of the paint has come off there.
 out float worn;
-// A triangle's strain, and 2 more once it has cracked or 4 once it has fallen to dice: of those nothing is drawn.
-bool gone(float strain) { return strain > 3.; }
+// A triangle's strain, and 2 more once it has cracked or 4 once it is gone (fallen to dice, or off as a piece): over 3 nothing is drawn,
+// so that a triangle of the drawing that lies only half on what is gone is cut there.
 vec3 carry(out vec3 n, out float strain) {
   vec3 w = vec3(1. - on.x - on.y, on), p = vec3(0.), a[3];
   vec3 own = vec3(fold, 1. - abs(fold.x) - abs(fold.y)); if (own.z < 0.) own.xy = (1. - abs(own.yx)) * vec2(own.x < 0. ? -1. : 1., own.y < 0. ? -1. : 1.);
@@ -163,11 +164,11 @@ export class Scene {
       // Structure lies under the paint, trim on it, and the back of a sheet behind its front. The metal of two sheets never
       // crosses, but each drawing stands off its own: so the skin that is looked at from outside counts as a little closer than
       // it is (4), what is on it closer still (2), what is in it further (1), and a door's lining, from behind, much further (3).
-      float deep=under[look]+(dot(nn,eye-w)<0.?(layer==3?.15:.01):(layer==4?-.02:0.))+(layer==1?(fine>0?.03:.01):layer==2?-.032:0.);if(deep!=0.){vec4 q=m*vec4(w+normalize(w-eye)*deep,1.);gl_Position.z=q.z/q.w*gl_Position.w;}if(gone(strain))gl_Position=vec4(2.,2.,2.,1.);}`;
+      float deep=under[look]+(dot(nn,eye-w)<0.?(layer==3?.15:.01):(layer==4?-.02:0.))+(layer==1?(fine>0?.03:.01):layer==2?-.032:0.);if(deep!=0.){vec4 q=m*vec4(w+normalize(w-eye)*deep,1.);gl_Position.z=q.z/q.w*gl_Position.w;}}`;
     // Its back is seen where it faces away as a whole: a small triangle in a crease may have turned over alone.
     this.paint = this.program(vert, LIGHT + CRACKS + BRIDGE + FLAKES + `
       in vec3 w,nn;flat in int look;in vec4 col;in float strain;in vec2 pane;uniform vec4 colors[16],ways[16];uniform vec3 body;uniform float dents,clear;out vec4 o;
-      void main(){vec3 n=normalize(nn),g=cross(dFdx(w),dFdy(w));if(bridge())discard;vec3 v=normalize(eye-w);if(dot(g,v)<0.)g=-g;bool back=dot(n,g)<0.&&dot(n,v)<0.;if(back)n=-n;
+      void main(){vec3 n=normalize(nn),g=cross(dFdx(w),dFdy(w));if(strain>3.||bridge())discard;vec3 v=normalize(eye-w);if(dot(g,v)<0.)g=-g;bool back=dot(n,g)<0.&&dot(n,v)<0.;if(back)n=-n;
       vec4 c=colors[look]*col,k=ways[look];bool painted=k.w>1.5;if(painted){vec3 own=body.x<0.?c.rgb:body;c.rgb=back?own*.35:own;}
       if(clear>.5){float nv=abs(dot(n,v)),f=.045+.955*pow(1.-nv,5.);vec3 r=hall(reflect(-v,n),.03);float a=clamp(c.a+f,0.,.94);
         vec3 h=normalize(v+sun);o=vec4(film((r*f+c.rgb*c.a*ambient(n)+pow(max(dot(n,h),0.),900.)*6.)/a),a);
@@ -176,7 +177,7 @@ export class Scene {
       vec3 made=vec3(k.x*(1.-dents*float(painted)),k.y,painted?.9:k.z);float off=back||dents>.5?0.:flaked(was);
       if(off>0.){float bare=max(0.,2.*off-1.),half_=min(1.,2.*off);base=mix(mix(base,vec3(.20,.205,.20),half_),vec3(.50,.50,.49),bare);made=mix(mix(made,vec3(0.,.8,0.),half_),vec3(.95,.42,0.),bare);}
       o=vec4(film(surface(w,n,base,made.x,made.y,made.z)),1.);}`);
-    this.dark = this.program(CARRY + `void main(){vec3 n;float s;gl_Position=m*vec4(carry(n,s),1.);if(gone(s))gl_Position=vec4(2.,2.,2.,1.);}`, BRIDGE + 'uniform vec3 id;out vec4 o;void main(){if(bridge())discard;o=vec4(id,1.);}');
+    this.dark = this.program(CARRY + `out float strain;void main(){vec3 n;gl_Position=m*vec4(carry(n,strain),1.);}`, BRIDGE + 'uniform vec3 id;in float strain;out vec4 o;void main(){if(strain>3.||bridge())discard;o=vec4(id,1.);}');
     this.dim = this.program(`in vec3 p;uniform mat4 m;void main(){gl_Position=m*vec4(p,1.);}`, 'void main(){}');
     this.dice = this.program(`in vec4 p;uniform mat4 m;uniform float tall;flat out float seed;out vec3 w;out float thin;
       void main(){w=p.xyz;seed=p.w;gl_Position=m*vec4(w,1.);float px=(.006+.006*fract(seed*91.7))*tall/gl_Position.w;thin=min(1.,px*px/2.);gl_PointSize=max(1.4,px);}`, LIGHT + `
@@ -184,6 +185,7 @@ export class Scene {
       void main(){vec3 r=fract(seed*vec3(917.3,531.7,277.9));float t=r.x*6.283;vec2 c=mat2(cos(t),sin(t),-sin(t),cos(t))*(gl_PointCoord-.5);if(max(abs(c.x),abs(c.y))>.42)discard;
       vec3 n=normalize(r*2.-1.+vec3(0.,.4,0.)),v=normalize(eye-w);n*=sign(dot(n,v)+1e-4);float f=.08+.92*pow(1.-dot(n,v),3.);
       o=vec4(film(vec3(.30,.40,.37)*ambient(n)*mix(.4,1.,lit(shade1,from1,w+n*.01,.02,.0012))+f*hall(reflect(-v,n),.1)),thin);}`);
+    this.litter = new Litter(this, LIGHT);
     this.maps = [4096, 384].map(n => this.map(n));
     this.buf = Object.fromEntries('pcsfd'.split('').map(k => [k, gl.createBuffer()]));
     this.vao = this.vertex(this.metal, [['p', 'p', 3], ['c', 'c', 3], ['s', 's', 1]]);
@@ -327,11 +329,13 @@ export class Scene {
   }
   /// The dice of the panes that have shattered: `n` of them, each at four of these numbers.
   strew(place, n) { const gl = this.gl; this.strewn = n; if (n) { gl.bindBuffer(gl.ARRAY_BUFFER, this.buf.d); gl.bufferData(gl.ARRAY_BUFFER, place, gl.DYNAMIC_DRAW, 0, 4 * n) } }
+  /// What else the crash scatters (debris.js), or nothing.
+  scatter(debris, T) { this.litter.use(debris); this.litter.pose(T) }
   get dressed() { return this.cars?.length > 0 }
 
   /// Where every corner of the metal is at a `time`, and how strained: `v` and `s` are filled in.
   pose(painted, time) {
-    const gl = this.gl;
+    const gl = this.gl; this.time = time;
     for (const [b, d] of [['p', this.v], ['s', this.s]]) { gl.bindBuffer(gl.ARRAY_BUFFER, this.buf[b]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, d) }
     if (!painted || !this.dressed) return;
     this.rend(time);
@@ -437,7 +441,7 @@ export class Scene {
     this.maps.forEach((map, k) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, map.f); gl.viewport(0, 0, map.n, map.n); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2);
       if (on) this.cars.forEach((_, c) => { this.set(this.dark, { ...this.carried(c), m: from[k] }); this.solid(c, 'dark') });
-      gl.bindVertexArray(this.vaoDim); this.set(this.dim, { m: from[k] }); gl.drawArrays(gl.TRIANGLES, rest, n - rest); gl.disable(gl.POLYGON_OFFSET_FILL);
+      gl.bindVertexArray(this.vaoDim); this.set(this.dim, { m: from[k] }); gl.drawArrays(gl.TRIANGLES, rest, n - rest); this.litter.shadow(from[k]); gl.disable(gl.POLYGON_OFFSET_FILL);
     });
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cv.width, cv.height); gl.clearColor(.298, .305, .298, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const all = { m: see.m, eye: see.eye, sun, shade0: { ...this.maps[0], unit: 0 }, shade1: { ...this.maps[1], unit: 1 }, from0: from[0], from1: from[1], mesh: opt.mesh, dents: opt.dents };
@@ -446,7 +450,7 @@ export class Scene {
       gl.bindVertexArray(this.vaoFloor); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf.f); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([x - g, y, z - g, x + g, y, z - g, x - g, y, z + g, x + g, y, z + g]), gl.DYNAMIC_DRAW);
       this.set(this.floor, { ...all, mid, cell: see.size > 3 ? 1 : .1, size: see.size * 1.9 }); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
-    gl.bindVertexArray(this.vao); this.set(this.metal, all); gl.drawArrays(gl.TRIANGLES, rest, n - rest);
+    gl.bindVertexArray(this.vao); this.set(this.metal, all); gl.drawArrays(gl.TRIANGLES, rest, n - rest); this.litter.draw(all, body);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     if (this.strewn) { gl.enable(gl.BLEND); gl.bindVertexArray(this.vaoDice); this.set(this.dice, { ...all, tall: cv.height / Math.tan(.25) / 2 }); gl.drawArrays(gl.POINTS, 0, this.strewn); gl.disable(gl.BLEND) }
     if (!on) return;
@@ -454,7 +458,7 @@ export class Scene {
     const car = (c, clear) => this.set(this.paint, { ...all, ...this.carried(c), colors: w.colors, ways: w.ways, under: w.under, body: body[c % body.length], clear });
     this.cars.forEach((_, c) => { car(c, 0); this.solid(c, 'paint') });
     gl.enable(gl.BLEND); gl.depthMask(false);
-    this.cars.forEach((_, c) => { car(c, 1); gl.bindVertexArray(this.worn(c).vao.paint); gl.drawElements(gl.TRIANGLES, 3 * w.h.clear, gl.UNSIGNED_INT, 12 * w.h.solid) });
+    this.cars.forEach((_, c) => { car(c, 1); const own = this.worn(c); gl.bindVertexArray(own.vao.paint); if (!this.litter.clear(c, w.ids, w.h.solid, this.time, own.ib)) gl.drawElements(gl.TRIANGLES, 3 * w.h.clear, gl.UNSIGNED_INT, 12 * w.h.solid) });
     gl.depthMask(true); gl.disable(gl.BLEND);
   }
 }
