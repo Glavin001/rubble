@@ -26,6 +26,12 @@ before (7 of 8, then 6), no crash gains energy, and at the side pole the cabin g
 takes, at the median: wall 20 → 26 kJ, offset 39 → 30 kJ, both within the spread of the runs (13 to 53). One offset run of
 eight took 76 kJ, as one did with the folding bonnet; the cause is not known. Next to test: that run by itself.
 
+Every Kit test, those that are ignored too, ends as it did without the rule but one: `whole_car_mirror_scrape` asked for
+0.40 m between the tip of a torn-off mirror and the door at 0.4 s, and got 0.35. The mirror was free: from its last
+fastening on it fell at 9.4 m/s², 1.26 m off at 0.8 s. It tumbled, and its tip swung past the door. The bar did not tell
+a loose mirror from a held one either, whose tip is 0.41 m off. The test now takes the housing's middle: 0.4 s after a
+release over twice as far as built (4.4 times at least), and within 1.25 times while a mount holds.
+
 **2026-12-28 · A bonnet that folds (trial, off by default).** `FE_CLOSURE_SECTION=1
 FE_LOCAL_HOOD_LATCH=1` makes the midsize's bonnet fold along one line across it in place of
 being pressed shorter all over. Measured over 8 wall crashes at 54.5 to 58 km/h: it keeps 0.93 of its
