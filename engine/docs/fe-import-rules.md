@@ -308,6 +308,7 @@ no tolerance. No number in the sources.
 | N7 | panel nodes within 4 cm of a crease or edge | no pass share in the sources | B | new check |
 | N8 | boxed members with nodes on two faces | all | B | new check |
 | N9 | spacing along members; NN p50 | 0.25–0.50 m; 0.16–0.22 m | B | new check |
+| N9 | longest run of a closed member with no node on it | 0.50 m, judged for bumper bars, reported for the rest | B | `fe_import::member_gaps`; until 2026-12-29 only the median was checked |
 | N10 | mount node mass / shell median | ≥ 1.3 | H | new check (study rule 11 not built) |
 | N11 | edge node tie spread | ≥ 0.05 | H | builder (`EDGE_SPREAD`); new check on output |
 | N12 | hardware within reach of markers | 0.15 m | H | `lint::lint` `hardware` |

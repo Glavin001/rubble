@@ -169,7 +169,7 @@ From `engine/` it builds in about a minute and a half:
 cargo run --locked --release -p engine-softbody-lab --example vehicle_gen_rig -- kit_rally --out "$PWD/out/gen/kit_rally_new"
 ```
 
-It reduces to 420 nodes and 2,955 beams at 1,230 kg with two people, no rulebook band failed or
+It reduces to 420 nodes and 2,964 beams at 1,230 kg with two people, no rulebook band failed or
 waived, and draws 504,000 vertices.
 
 What writing it taught:
@@ -228,17 +228,17 @@ those of a point in the cabin (`ref.dyn_crush`, `ref.restitution`), as real test
 
 | | Crush | Springs back | Parts off | Of 104 joints, opened | Energy created |
 |---|---|---|---|---|---|
-| Wall, 40 km/h | 0.41 m | 0.47 | 6 (30 kg) | 22 | 0.00 % |
-| Wall, 56 km/h | 0.55 m | 0.34 | 7 (32 kg) | 26 | 0.00 % |
-| Wall, 100 km/h | 0.90 m | 0.14 | 8 (33 kg) | 37 | 0.00 % |
-| Wall, 190 km/h | 1.43 m | 0.06 | 14 (136 kg) | 51 | 0.00 % |
-| Head-on, 56 km/h each | 0.53 m | 0.31 | 7 and 8 | 23 and 28 | 0.00 % |
-| Half head-on, 56 km/h each | 0.88 m | 0.02 | 5 and 6 | 25 and 26 | 0.00 % |
-| Head-on, 100 km/h each | 0.79 m | 0.16 | 10 and 11 | 41 and 40 | 0.00 % |
-| Offset block, 64 km/h | 0.75 m | 0.12 | 7 (32 kg) | 26 | 0.06 % |
-| Pole, 32 km/h | 0.15 m | 0.25 | 2 (2 kg) | 7 | 0.01 % |
+| Wall, 40 km/h | 0.40 m | 0.49 | 5 (29 kg) | 21 | 0.00 % |
+| Wall, 56 km/h | 0.54 m | 0.40 | 8 (33 kg) | 29 | 0.00 % |
+| Wall, 100 km/h | 0.89 m | 0.13 | 8 (33 kg) | 38 | 0.00 % |
+| Wall, 190 km/h | 1.37 m | 0.07 | 16 (143 kg) | 61 | 0.00 % |
+| Head-on, 56 km/h each | 0.50 m | 0.31 | 7 and 8 | 28 and 28 | 0.00 % |
+| Half head-on, 56 km/h each | 0.82 m | 0.13 | 5 and 5 | 24 and 22 | 0.00 % |
+| Head-on, 100 km/h each | 0.79 m | 0.19 | 10 and 11 | 37 and 42 | 0.00 % |
+| Offset block, 64 km/h | 0.72 m | 0.16 | 7 (32 kg) | 26 | 0.07 % |
+| Pole, 32 km/h | 0.15 m | 0.15 | 2 (2 kg) | 7 | 0.00 % |
 
-In the offset crash the struck footwell goes back 21 to 24 cm over five runs a few millimetres apart
+In the offset crash the struck footwell goes back 20 to 23 cm over five runs a few millimetres apart
 (43 to 47 before the front was rebuilt).
 
 Real sedans at 56 km/h crush 0.67 m and spring back 0.13 to 0.20. This is a lighter car with a
@@ -248,16 +248,22 @@ sampled moment of these runs (before: the wheels' hubs by 0.07 m at 100 km/h and
 Not right yet:
 
 - **It springs back too far at 40 and 56 km/h.** Its whole mass leaves the wall at 0.28 of the speed it
-  came with at 56 (0.19 before the front was rebuilt), and the cabin point at 0.34, because the car
+  came with at 56 (0.19 before the front was rebuilt), and the cabin point at 0.40 (0.34 before the front bar could bend), because the car
   pitches. Thinner front rails, and engine stops that yield, did not change it. The cause is not known.
 - At 100 km/h the floor by the rear axle still goes 14 % shorter for a moment, and stays 10 % short.
-- At 190 km/h one point inside the right door, which meets nothing itself, is 0.13 m in the wall
+- At 190 km/h one point inside the right door, which meets nothing itself, is 0.10 m in the wall
   (the bar is 0.05).
 - What contact removes is UNVERIFIED: between two cars its meter reads more than the crash's whole
   energy, and at 190 km/h into a wall 1,266 of 1,714 kJ.
+- Its nose takes only part of the shape of the block it hits in the offset crash. The bar between the front
+  rails had no node on it for 0.62 m, so it stayed a straight rod. It has one in the middle now, and the build
+  fails for a bumper bar with a longer run than 0.50 m (`fe_import::member_gaps`, rule N9).
+- Twelve other members have longer runs than that, up to 1.3 m (the cage's cross tubes, the rear rails, the toe
+  cross member). The report names them and does not fail: the finder can take two members that pass
+  close by for one, as it does for the sill, whose nodes do stand on it.
 - The exhaust, mudflaps, skid plate and wings (fenders) do not come off yet.
 - What holds each part is worked out from its hardware. No pull test has checked it.
-- It costs more: 420 nodes and 2,955 beams, from 299 and 2,144 before parts came off. A second of the
+- It costs more: 420 nodes and 2,964 beams, from 299 and 2,144 before parts came off. A second of the
   100 km/h wall crash takes 0.83 s of one CPU core with discrete contact, from 0.58, and its worst
   sixtieth of a second 22 ms, from 16. With continuous contact it takes about 4 s.
 - The solver leaves nodes in the wheels: up to 16 of a car at the worst moment of the head-on crash at 100 km/h, 3 to 6 at

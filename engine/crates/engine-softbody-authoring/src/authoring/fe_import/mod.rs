@@ -34,6 +34,7 @@ pub mod kit_car;
 pub mod local_points;
 pub mod lump_sag;
 pub mod mass;
+pub mod member_gaps;
 pub mod members;
 pub mod mount_check;
 pub mod mount_share;

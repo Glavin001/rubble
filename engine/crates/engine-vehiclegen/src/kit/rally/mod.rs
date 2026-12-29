@@ -48,8 +48,10 @@ fn stations(a: &mut Assembly) {
     let tunnel = [0.70, 0.12, -0.32, -0.76].map(|z| ("tunnel_c", 0.0, 0.432, z));
     let tail = [("roof_rail_l", 0.655, 0.980, -1.620), ("cage_stay_l", 0.445, 0.830, -1.330), ("cage_stay_l", 0.500, 1.300, -0.672)];
     let front = [("rail_front_l", 0.455, 0.540, 1.610), ("rail_drop_l", 0.453, 0.415, 1.045), ("rail_drop_l", 0.455, 0.366, 0.790)];
+    // Between its rails a bumper's bar would else be one straight rod, and could not fold round what it hits.
+    let bars = [("bumper_beam_front", 0.0, 0.550, 1.922), ("bumper_beam_rear", 0.0, 0.480, -1.888)];
     let rear = [("floor_longeron_l", 0.457, 0.262, -0.300), ("rail_rear_l", 0.457, 0.292, -0.680), ("rail_rear_l", 0.455, 0.410, -1.000), ("rail_rear_l", 0.455, 0.466, -1.600)];
-    for (k, (sheet, x, y, z)) in sill.into_iter().chain(root).chain(foot).chain(tunnel).chain(tail).chain(front).chain(rear).enumerate() {
+    for (k, (sheet, x, y, z)) in sill.into_iter().chain(root).chain(foot).chain(tunnel).chain(tail).chain(front).chain(rear).chain(bars).enumerate() {
         let side = if x > 0.0 { "_l" } else { "" };
         a.points.push(HardPoint { name: format!("station_{k}{side}"), sheet: sheet.into(), pos: DVec3::new(x, y, z) });
     }
