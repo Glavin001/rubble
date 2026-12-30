@@ -5,7 +5,7 @@
 //! that way on Modal's CPUs (no GPU, no Slang) for the destruction scorecard's reference.
 //!
 //!   cargo run --release -p stress-rubble --example stress_bench_oracle -- \
-//!       --set shots|accuracy|realtime|standing|impacts [--only REGIME] [--config realtime] [--seconds 0.25]
+//!       --set shots|accuracy|realtime|standing|impacts|holdouts [--only REGIME] [--config realtime] [--seconds 0.25]
 //!       [--repeats 1] [--feature NAME=on|off ...] [--method NAME=on|off ...]
 //!
 //! A line matches `stress_bench --solver oracle`'s for the same arguments (its digest the
@@ -57,6 +57,7 @@ fn main() {
         "shots" => bench_sets::shots(seconds),
         "standing" => scenes::standing(seconds),
         "impacts" => scenes::impacts(seconds),
+        "holdouts" => scenes::holdouts(seconds),
         "realtime" => bench_sets::regimes(seconds),
         // Each scene at its own duration (`--seconds` does not apply).
         "lost_supports" => lost_supports::lost_supports(),

@@ -447,6 +447,61 @@ pub fn impacts(seconds: f64) -> Vec<(&'static str, Scene)> {
     out
 }
 
+/// The held-out hits of the load-based destruction work (`stress_bench --set holdouts` and the
+/// oracle on it): other speeds, masses, angles and walls than the scorecard's shots and impacts
+/// sets. Chosen on 2026-12-30, before the impact model they judge was written: score a finished
+/// model on them, never tune one on them (`engine/docs/load-based-destruction.md`). Every
+/// striker is a steel-surfaced sphere started by [`aimed_ball`]'s rule.
+/// - `ho_panel_shot_v90`, `ho_thick_shot_v300`: the shots set's 4.1 kg ball into a 0.1 m and a
+///   0.3 m wall;
+/// - `ho_tall_ball_v45`, `_v110`: the 30 kg ball into the three-storey wall;
+/// - `ho_glance30_v45`, `ho_glance60_v80`: 30 and 60 degrees from b5's wall's normal;
+/// - `ho_b5_heavy_v6` (2500 kg, r 0.3 m), `ho_b5_ball_v25` (500 kg, r 0.15 m),
+///   `ho_b5_corner_v50` (the 30 kg ball by the free top corner);
+/// - `ho_house_ball_v100` (30 kg), `ho_house_ram_v20` (400 kg), `ho_house_heavy_v12` (2000 kg);
+/// - `ho_brick_ball_v20`, `_v60`: a 30 kg, r 0.15 m ball into a running-bond brick wall in
+///   mortar (benchmark 7's).
+pub fn holdouts(seconds: f64) -> Vec<(&'static str, Scene)> {
+    let hit = |mut s: Scene, radius: f64, mass: f64, target: [f64; 3], v: [f64; 3]| {
+        s.impactors.clear();
+        s.materials.entry("projectile".into()).or_insert_with(stress_ref::builders::elastic_steel);
+        let shot = aimed_ball(&s, radius, mass, target, v);
+        s.impactors.push(shot);
+        realtime(s, seconds)
+    };
+    let house_hit = |radius: f64, mass: f64, speed: f64| {
+        let s = house();
+        let (lo, hi) = stress_ref::scenes::bounds(&s);
+        let mid = (lo + hi) * 0.5;
+        hit(s, radius, mass, [0.0, mid.y, mid.z], [speed, 0.0, 0.0])
+    };
+    let at = |speed: f64, degrees: f64| [speed * degrees.to_radians().sin(), speed * degrees.to_radians().cos(), 0.0];
+    let (shot, ball) = (0.05, 0.0977);
+    let (shot_kg, ball_kg) = (steel_ball_mass(shot), steel_ball_mass(ball));
+    let b5 = || anchored_wall(20, "b5");
+    let brick = |speed: f64| hit(stress_ref::builders::masonry_wall(speed, "brick"), 0.15, 30.0, [0.0, 0.0, 0.75], [0.0, speed, 0.0]);
+    let mut out = vec![
+        ("ho_panel_shot_v90", hit(shot_wall(1, true), shot, shot_kg, [0.05, 0.0, 0.55], at(90.0, 0.0))),
+        ("ho_thick_shot_v300", hit(shot_wall(3, true), shot, shot_kg, [0.05, 0.0, 0.55], at(300.0, 0.0))),
+        ("ho_tall_ball_v45", hit(anchored_wall(60, "tall"), ball, ball_kg, [0.0, 0.0, 2.6], at(45.0, 0.0))),
+        ("ho_tall_ball_v110", hit(anchored_wall(60, "tall"), ball, ball_kg, [0.0, 0.0, 2.6], at(110.0, 0.0))),
+        ("ho_glance30_v45", hit(b5(), ball, ball_kg, [0.0, 0.0, 1.0], at(45.0, 30.0))),
+        ("ho_glance60_v80", hit(b5(), ball, ball_kg, [0.0, 0.0, 1.0], at(80.0, 60.0))),
+        ("ho_b5_heavy_v6", hit(b5(), 0.3, 2500.0, [0.0, 0.0, 1.2], at(6.0, 0.0))),
+        ("ho_b5_ball_v25", hit(b5(), 0.15, 500.0, [0.3, 0.0, 1.3], at(25.0, 0.0))),
+        ("ho_b5_corner_v50", hit(b5(), ball, ball_kg, [0.85, 0.0, 1.85], at(50.0, 0.0))),
+        ("ho_house_ball_v100", house_hit(ball, ball_kg, 100.0)),
+        ("ho_house_ram_v20", house_hit(0.15, 400.0, 20.0)),
+        ("ho_house_heavy_v12", house_hit(0.4, 2000.0, 12.0)),
+        ("ho_brick_ball_v20", brick(20.0)),
+        ("ho_brick_ball_v60", brick(60.0)),
+    ];
+    for (label, s) in &mut out {
+        s.name = label.to_string();
+    }
+    out
+}
+
 /// The scale scene of the portable fracture fixtures: `nx` by `ny` anchored walls of
 /// [`shot_wall`]'s (2 layers: 220 chunks each), 1.5 m apart along x and 0.5 m along +y,
 /// and a 4.1 kg steel ball at `speed` into each wall of the front row, the ball into column

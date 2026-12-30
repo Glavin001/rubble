@@ -999,6 +999,7 @@ fn main() {
         "shots" => named(shots(seconds)),
         "standing" => named(stress_rubble::scenes::standing(seconds)),
         "impacts" => named(stress_rubble::scenes::impacts(seconds)),
+        "holdouts" => named(stress_rubble::scenes::holdouts(seconds)),
         // Each scene at its own duration (`--seconds` does not apply).
         "lost_supports" => named(stress_rubble::lost_supports::lost_supports()),
         "packs" if !pack_paths.is_empty() => packs_at(&pack_paths, seconds),
