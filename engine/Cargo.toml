@@ -27,6 +27,8 @@ members = [
     "crates/engine-gpu-wait",
     "crates/engine-world",
     "crates/engine-world-wasm",
+    "crates/engine-world-web-tests",
+    "crates/engine-world-web-tests/test-macro",
     "crates/engine-ffi",
     "crates/engine-vehiclegen",
     "crates/engine-vehiclegen-wasm",

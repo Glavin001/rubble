@@ -3,13 +3,32 @@
 #
 #   tools/platform-tests/run.sh PLATFORM [runner.py's options]     (from engine/)
 #
-# PLATFORM: metal, vulkan, cuda, gpu (the machine's best) or software. The tests are the same
-# program everywhere; only RUBBLE_GPU differs. cuda builds the CUDA kernel library, which
+# PLATFORM: metal, vulkan, cuda, gpu (the machine's best), software, or chrome. The tests are
+# the same everywhere; only RUBBLE_GPU differs. cuda builds the CUDA kernel library, which
 # needs nvcc. RUBBLE_CARGO_ARGS adds to the build (a profile, a target directory).
+#
+# chrome: the same tests in headless Chrome on this machine's GPU, a page each. It needs Chrome
+# 137 or newer (or CHROME=its executable), the wasm32-unknown-unknown target and wasm-pack
+# (scripts/build-web.sh fetches one). A software renderer is refused (runner.py), and with
+# `--gpu nvidia` so is every other GPU. RUBBLE_WEB_TESTS=DIR runs a build made elsewhere (a
+# machine with the GPU but no Rust), --build-only makes one. RUBBLE_WEB_PROFILE=fast builds
+# quicker, for work on the harness, not for times.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-platform=${1:?a platform: metal, vulkan, cuda, gpu or software}
+platform=${1:?a platform: metal, vulkan, cuda, gpu, software or chrome}
 shift
+if [[ $platform = chrome ]]; then
+    web=${RUBBLE_WEB_TESTS:-$PWD/out/web-tests}
+    if [[ -z ${RUBBLE_WEB_TESTS:-} ]]; then
+        profile=(--release)
+        [[ ${RUBBLE_WEB_PROFILE:-release} = fast ]] && profile=(--profile fast --no-opt)
+        PATH="$PATH:$(printf '%s:' "${RUBBLE_TOOLS:-$HOME/.cache/rubble-tools}"/wasm-pack-*)"
+        RUBBLE_KERNELS=embed wasm-pack build crates/engine-world-web-tests "${profile[@]}" \
+            --target web --no-typescript --out-dir "$web" -- --locked
+    fi
+    [[ ${1:-} = --build-only ]] && exit
+    exec python3 tools/platform-tests/runner.py --platform chrome "$@" "$web"
+fi
 features=()
 [[ $platform = cuda ]] && features=(--features engine-world/cuda,engine-gpu/cuda)
 build() { # the test programs' paths, from cargo's messages

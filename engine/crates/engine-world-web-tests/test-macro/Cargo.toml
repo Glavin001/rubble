@@ -1,0 +1,11 @@
+[package]
+name = "engine-web-test-macro"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "`#[test]` for a page: exports the test under its name, for engine-world-web-tests"
+
+[lib]
+proc-macro = true
+test = false
+doctest = false

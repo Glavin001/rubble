@@ -918,6 +918,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "engine-web-test-macro"
+version = "0.1.0"
+
+[[package]]
 name = "engine-webgpu"
 version = "0.1.0"
 dependencies = [
@@ -1055,6 +1059,36 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "wgpu",
+]
+
+[[package]]
+name = "engine-world-web-tests"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "engine-exec",
+ "engine-fracture",
+ "engine-gpu",
+ "engine-gpu-wait",
+ "engine-scenes",
+ "engine-schema",
+ "engine-softbody",
+ "engine-terrain",
+ "engine-vehicle",
+ "engine-web-test-macro",
+ "engine-webgpu",
+ "engine-world",
+ "glam",
+ "js-sys",
+ "serde",
+ "serde_json",
+ "stress-gpu",
+ "stress-ref",
+ "stress-rubble",
+ "wasm-bindgen",
+ "web-time",
  "wgpu",
 ]
 

@@ -1,22 +1,33 @@
 #!/usr/bin/env python3
 """Runs World's shared tests on one platform, and says what passed, failed and was skipped.
 
-    runner.py --platform cuda|metal|vulkan|gpu|software PROGRAM... [--only REGEX] [--jobs N]
-              [--out DIR] [--timeout SECS]
+    runner.py --platform cuda|metal|vulkan|gpu|software|chrome PROGRAM... [--only REGEX]
+              [--jobs N] [--out DIR] [--timeout SECS] [--gpu gpu|nvidia|software] [--timed SCENES]
 
-PROGRAM is a built test program (`cargo test -p engine-world --test platforms --no-run`).
+PROGRAM is a built test program (`cargo test -p engine-world --test platforms --no-run`), or
+for chrome the folder of the same tests built for a page (chrome.py).
 Every test runs in a process of its own with RUBBLE_GPU=PLATFORM, so that one that aborts
 takes no other with it, and each says the device it ran on: a run that finds two devices, or a
-software renderer where a GPU was asked for, fails. What the platform skips is skips.txt
-beside this file, each with its reason; every other test runs. `#[ignore]`d tests
-(measurements and fingerprints, run by hand on every platform) are counted.
+software renderer where a GPU was asked for, fails.
+
+On chrome RUBBLE_GPU is --gpu: `gpu` (the default) takes any real GPU, `nvidia` only an NVIDIA
+one. Chrome is asked for its device before anything else, and a run that gets another stops
+there with an error. `software` is only for working on this harness without a GPU: its summary
+says it proves nothing about one. --timed a,b also builds and steps those scenes, each in a
+new Chrome with no cache and then again with it: the difference is what a first load compiles.
+
+What the platform skips is skips.txt beside this file, each with its reason; every other
+test runs. `#[ignore]`d tests (measurements and fingerprints, run by hand on every platform)
+are counted.
 
 Writes DIR/summary.txt (one line a test) and each test's output. Exits 1 on any failure.
 """
 import argparse
+import atexit
 import concurrent.futures as cf
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -37,10 +48,38 @@ def skips(platform):
     return out
 
 
-def listed(program, ignored=False):
-    args = [program, "--list"] + (["--ignored"] if ignored else [])
-    text = subprocess.run(args, capture_output=True, text=True, check=True).stdout
-    return [line[: -len(": test")] for line in text.splitlines() if line.endswith(": test")]
+class Program:
+    """A native test program."""
+
+    def __init__(self, program, platform):
+        self.program, self.env = os.path.abspath(program), dict(os.environ, RUBBLE_GPU=platform)
+
+    def listed(self, by_hand=False):
+        args = [self.program, "--list"] + (["--ignored"] if by_hand else [])
+        text = subprocess.run(args, capture_output=True, text=True, check=True).stdout
+        return [line[: -len(": test")] for line in text.splitlines() if line.endswith(": test")]
+
+    def run(self, test, log, timeout):
+        with open(log, "w") as f:
+            try:
+                return subprocess.run([self.program, "--exact", test, "--nocapture"], stdout=f, stderr=subprocess.STDOUT, env=self.env, timeout=timeout).returncode
+            except subprocess.TimeoutExpired:
+                return "timeout"
+
+
+def timed(host, scenes, out, timeout, say):
+    """Each scene built and stepped live in Chrome, first with no cache, then with it."""
+    ok = True
+    for scene in scenes:
+        profile = os.path.join(host.profiles, f"timed-{scene}")
+        for load in ("first load, nothing cached", "second load, kernels cached"):
+            log = os.path.join(out, f"timed.{scene}.{load.split()[0]}.txt")
+            code, _ = host.page("timed", log, timeout, {"RUBBLE_SCENE": scene}, profile)
+            ok &= code == 0
+            say(f"timed {scene}, {load}" + ("" if code == 0 else f": FAIL [{code}]"))
+            for line in open(log).read().strip().splitlines():
+                say(f"    {line}")
+    return ok
 
 
 def main():
@@ -51,16 +90,34 @@ def main():
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--out", default=os.path.join(HERE, "..", "..", "out", "platform-tests"))
     ap.add_argument("--timeout", type=float, default=300)
+    ap.add_argument("--gpu", choices=["gpu", "nvidia", "software"], default="gpu", help="chrome only")
+    ap.add_argument("--timed", default="", help="chrome only: scenes (play presets) to time")
     a = ap.parse_args()
     out = os.path.join(a.out, a.platform)
     os.makedirs(out, exist_ok=True)
-    env = dict(os.environ, RUBBLE_GPU=a.platform)
+    if a.platform == "chrome":
+        import chrome
+
+        programs = [chrome.Chrome(p, a.gpu) for p in a.programs]
+        for p in programs:
+            atexit.register(p.close)
+            p.complete()
+
+        def stop(*_):
+            for p in programs:
+                p.close()
+            os._exit(1)
+
+        signal.signal(signal.SIGTERM, stop)
+        signal.signal(signal.SIGINT, stop)
+        print(programs[0].device(out), flush=True)
+    else:
+        programs = [Program(p, a.platform) for p in a.programs]
     skip = skips(a.platform)
     todo, skipped, ignored = [], [], 0
-    for program in a.programs:
-        program = os.path.abspath(program)
-        by_hand = set(listed(program, True))
-        for t in listed(program):
+    for program in programs:
+        by_hand = set(program.listed(True))
+        for t in program.listed():
             if not re.search(a.only, t):
                 continue
             why = next((r for p, r in skip if p.fullmatch(t)), None)
@@ -81,11 +138,7 @@ def main():
         program, test = job
         start = time.time()
         log = os.path.join(out, test.replace("::", ".") + ".txt")
-        with open(log, "w") as f:
-            try:
-                code = subprocess.run([program, "--exact", test, "--nocapture"], stdout=f, stderr=subprocess.STDOUT, env=env, timeout=a.timeout).returncode
-            except subprocess.TimeoutExpired:
-                code = "timeout"
+        code = program.run(test, log, a.timeout)
         text = open(log, errors="replace").read()
         device = re.search(r"^rubble: running on (.*)$", text, re.M)
         why = next((l for l in text.splitlines() if "panicked at" in l or l.startswith("wgpu error")), "") if code else ""
@@ -98,6 +151,7 @@ def main():
         return test, code, time.time() - start, device.group(1) if device else None, why
 
     failed, devices = 0, {}
+    slow = not timed(programs[0], a.timed.split(","), out, a.timeout, say) if a.timed else False
     with cf.ThreadPoolExecutor(a.jobs) as pool:
         for done in cf.as_completed([pool.submit(run, job) for job in todo]):
             test, code, secs, device, why = done.result()
@@ -109,11 +163,14 @@ def main():
         say(f"skip {t}: {why}")
     for d, n in devices.items():
         say(f"device: {d} ({n} tests)")
-    bad_device = len(devices) > 1 or (a.platform != "software" and any("not a GPU" in d for d in devices))
+    software = "software" in (a.platform, a.gpu)
+    bad_device = len(devices) > 1 or (not software and any("not a GPU" in d for d in devices))
     if bad_device:
         say("FAIL: these tests did not all run on the one device that was asked for")
+    if a.platform == "chrome" and software:
+        say("SOFTWARE RENDERER: this run checks the harness and proves nothing about a GPU")
     say(f"{a.platform}: {len(todo) - failed} passed, {failed} failed, {len(skipped)} skipped, {ignored} run by hand only")
-    sys.exit(1 if failed or bad_device or not todo else 0)
+    sys.exit(1 if failed or bad_device or slow or not (todo or a.timed) else 0)
 
 
 if __name__ == "__main__":
