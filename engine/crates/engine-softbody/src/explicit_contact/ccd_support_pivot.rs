@@ -2,7 +2,7 @@
 //! a slider can meet parallel or nearly parallel faces at different gaps.
 //! The normal of a nearer face can match that of a looser row exactly.
 //! Dropping whichever row is last can then leave the nearer one closing.
-use super::chol_solve;
+use super::Factor;
 
 /// Given a Cholesky rejection at k, write the row as the orthogonal
 /// projection on prior independent rows. Increase its nonnegative impulse
@@ -10,7 +10,9 @@ use super::chol_solve;
 /// For exact dependence the velocity is unchanged and only the linear term
 /// of the dual changes. For near dependence check the full quadratic change.
 /// Re-solve the new free set, and still require all rows to pass settlement.
-pub(super) fn exchange(
+/// `factor` may hold rows already factored.
+pub(super) fn exchange_with(
+    factor: &mut Factor,
     a: &[f64],
     free: &[usize],
     k: usize,
@@ -22,7 +24,7 @@ pub(super) fn exchange(
     let j = free[k];
     let basis = &free[..k];
     let column: Vec<_> = (0..p).map(|i| -a[i * p + j]).collect();
-    let alpha = chol_solve(a, p, basis, &column).ok()?;
+    let alpha = factor.solve(a, basis, &column).ok()?;
     let terms = || basis.iter().copied().zip(alpha.iter().copied());
     let (leave, step) = terms()
         .filter(|&(_, weight)| weight > 0.)
@@ -43,4 +45,9 @@ pub(super) fn exchange(
     impulse[leave] = 0.;
     impulse[j] += step;
     Some(leave)
+}
+
+#[cfg(test)]
+pub(super) fn exchange(a: &[f64], free: &[usize], k: usize, gradient: &[f64], impulse: &mut [f64], tol: f64) -> Option<usize> {
+    exchange_with(&mut Factor::new(impulse.len()), a, free, k, gradient, impulse, tol)
 }
