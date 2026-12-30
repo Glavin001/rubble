@@ -46,6 +46,7 @@ mod prewarm;
 mod queries;
 mod quiet_gate;
 mod reactions;
+mod rigid_scenes;
 mod snapshot_import;
 mod stress_block;
 mod stress_models;

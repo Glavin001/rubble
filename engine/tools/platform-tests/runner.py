@@ -2,7 +2,7 @@
 """Runs World's shared tests on one platform, and says what passed, failed and was skipped.
 
     runner.py --platform cuda|metal|vulkan|gpu|software PROGRAM... [--only REGEX] [--jobs N]
-              [--out DIR] [--timeout SECS]
+              [--out DIR] [--timeout SECS] [--shard K/N]
 
 PROGRAM is a built test program (`cargo test -p engine-world --test platforms --no-run`).
 Every test runs in a process of its own with RUBBLE_GPU=PLATFORM, so that one that aborts
@@ -51,6 +51,7 @@ def main():
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--out", default=os.path.join(HERE, "..", "..", "out", "platform-tests"))
     ap.add_argument("--timeout", type=float, default=300)
+    ap.add_argument("--shard", default="1/1", help="K/N: every Nth test, from the Kth (1 to N)")
     a = ap.parse_args()
     out = os.path.join(a.out, a.platform)
     os.makedirs(out, exist_ok=True)
@@ -70,6 +71,10 @@ def main():
                 skipped.append((t, why))
             else:
                 todo.append((program, t))
+    shard, shards = map(int, a.shard.split("/"))
+    if not 1 <= shard <= shards:
+        sys.exit(f"--shard {a.shard}: K/N with K from 1 to N")
+    todo = todo[shard - 1 :: shards]
     summary = open(os.path.join(out, "summary.txt"), "w")
 
     def say(line):
