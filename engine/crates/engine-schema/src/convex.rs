@@ -998,11 +998,14 @@ pub struct HierGridGeometry {
 }
 
 impl HierGridGeometry {
-    /// `None` without a collider other than planes.
+    /// `None` without a collider other than planes. Colliders that collide with nothing (a
+    /// world's retired shapes and its spare ones, millimetres wide) do not count: more of
+    /// them than of real ones made the base cell theirs, and a ball then had 61 million
+    /// cells to search, which the WGSL's loop cap cut short.
     pub fn new(cols: &[crate::Collider]) -> Option<Self> {
         let mut diameters: Vec<f32> = cols
             .iter()
-            .filter(|c| c.shape != crate::ShapeType::Plane as u32)
+            .filter(|c| c.shape != crate::ShapeType::Plane as u32 && !CollisionFilter::collides_with_nothing(c))
             .map(|c| 2.0 * collider_radius(c) + 0.0004)
             .collect();
         if diameters.is_empty() {

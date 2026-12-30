@@ -168,7 +168,7 @@ fn frames_carry_the_live_surface_until_it_bakes_and_the_patch_follows_it() {
         }
     }
     assert!(checked_patch);
-    assert_eq!(bakes.len(), 1, "one area baked");
+    assert_eq!(bakes.len(), 1, "one area baked; {} frames still to come, the last one's {:?}", w.readbacks_in_flight(), w.terrain_last_report());
     assert_eq!(bakes[0].shape, ground);
     let v = last.expect("frames carried the surface");
     // The bake's frame: the host's copy of the field already holds the bake.

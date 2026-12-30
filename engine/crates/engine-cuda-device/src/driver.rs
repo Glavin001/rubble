@@ -247,7 +247,7 @@ impl Driver {
                 let mut counts = [0u32; 3];
                 result::memcpy_dtoh_async(&mut counts, *at, self.stream.0).map_err(said("counts"))?;
                 result::stream::synchronize(self.stream.0).map_err(said("counts"))?;
-                groups = Some(counts);
+                groups = Some(if counts.iter().any(|&n| n > crate::objects::MAX_GROUPS) { [0; 3] } else { counts });
             }
             let threads = (k.threads[0], k.threads[1], k.threads[2]);
             match (groups, grid) {

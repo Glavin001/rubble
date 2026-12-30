@@ -104,6 +104,11 @@ impl Gpu {
         pollster::block_on(Self::open(None, None))
     }
 
+    /// The platform and device, as every result records them (`Apple Metal, Apple M4 Max`).
+    pub fn device_line(&self) -> String {
+        engine_gpu::describe(&self.adapter_info)
+    }
+
     /// A device on `instance` able to present to `surface` (if given).
     pub async fn with_instance(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> Result<Gpu, String> {
         Self::open(Some(instance), surface).await

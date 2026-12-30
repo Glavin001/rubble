@@ -4937,7 +4937,8 @@ pub struct SoftEvents {
 /// Whether two runs of colliders have the same shapes and sizes, one for one (what the
 /// hierarchical grid's kept geometry depends on).
 fn same_sizes(a: &[Collider], b: &[Collider]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.shape == y.shape && x.params == y.params)
+    let nothing = engine_schema::convex::CollisionFilter::collides_with_nothing;
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.shape == y.shape && x.params == y.params && nothing(x) == nothing(y))
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

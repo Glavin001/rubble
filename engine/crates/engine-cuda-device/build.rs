@@ -15,6 +15,9 @@ use engine_kernel_manifest::world;
 use engine_slang_build::cuda_layout::{compile_kernel_at, deferred_load_hazards, fatbin_threads, grid_stride_entry, CudaKernel};
 use std::path::{Path, PathBuf};
 
+/// WebGPU's `maxComputeWorkgroupsPerDimension` (`lib.rs` gives the device the same).
+const MAX_GROUPS: u32 = 65535;
+
 struct Job {
     module: String,
     entry: String,
@@ -75,6 +78,24 @@ fn jobs(slang: &Path, stress: &Path) -> Result<Vec<Job>> {
     Ok(jobs)
 }
 
+/// Every loop of the CUDA source (Slang writes each as `for(;;)`) counting its passes
+/// (`checked.h` `rubble_loop`), named by the Slang line it comes from.
+fn counted_loops(text: &str) -> String {
+    let (mut file, mut line, mut out) = (String::new(), String::new(), String::new());
+    for l in text.lines() {
+        if let Some(rest) = l.strip_prefix("#line ") {
+            let (n, path) = rest.split_once(' ').unwrap_or((rest, ""));
+            line = n.into();
+            if let Some(p) = path.trim_matches('"').rsplit('/').next().filter(|p| !p.is_empty()) {
+                file = p.into();
+            }
+        }
+        out += &l.replace("for(;;)", &format!("for(unsigned int rubble_pass = 0; rubble_loop(\"{file}:{line}\", ++rubble_pass);)"));
+        out.push('\n');
+    }
+    out
+}
+
 fn main() -> Result<()> {
     engine_slang_build::report_slangc_for_cargo();
     for v in ["NVCC", "ENGINE_CUDA_ARCH", "ENGINE_CUDA_SASS", "ENGINE_CUDA_LOAD_CACHE", "ENGINE_CUDA_FMAD", "ENGINE_CUDA_REQUIRE_PTX", "ENGINE_CUDA_CHECKED"] {
@@ -119,8 +140,12 @@ fn main() -> Result<()> {
         );
         // A second entry for indirect dispatches: the counts read on the GPU.
         let mut text = grid_stride_entry(&text, &j.entry).with_context(|| name.clone())?;
+        // As WebGPU: counts past the limit run nothing (a kernel can leave them unset).
+        let counts = "const uint nz = rubble_counts[2];\n";
+        anyhow::ensure!(text.matches(counts).count() == 1, "{name}: no indirect entry");
+        text = text.replace(counts, &format!("{counts}    if (nx > {MAX_GROUPS}u || ny > {MAX_GROUPS}u || nz > {MAX_GROUPS}u) return;\n"));
         if checked {
-            text = format!("#define RUBBLE_KERNEL \"{name}\"\n{}{text}", include_str!("src/checked.h"));
+            text = format!("#define RUBBLE_KERNEL \"{name}\"\n{}{}", include_str!("src/checked.h"), counted_loops(&text));
         }
         std::fs::write(&cu, text)?;
         let Some(nvcc) = &nvcc else { return Ok((kernel, Vec::new())) };

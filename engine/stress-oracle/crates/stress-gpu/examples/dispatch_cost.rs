@@ -30,7 +30,7 @@ fn main() {
         ("one dispatch, 256 threads, a barrier a round".into(), looped(256), 1, 1, 1, false),
     ];
     let period = q.get_timestamp_period() as f64 * 1e-3;
-    println!("{} ({:?}): us a round ({ROUNDS} rounds; the least of 5)", gpu.adapter_info.name, gpu.adapter_info.backend);
+    println!("{}: us a round ({ROUNDS} rounds; the least of 5)", gpu.device_line());
     for (name, code, buffers, groups, dispatches, indirect) in cases {
         let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(code.into()) });
         let pipe = d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: None, layout: None, module: &module, entry_point: Some("main"), compilation_options: Default::default(), cache: None });

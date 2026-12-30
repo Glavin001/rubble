@@ -43,6 +43,9 @@
 //!                           a glancing hit; `scenes::impacts`)
 //!       [--only A,B,...]    (those regimes of the set)
 //!       [--safety F]        (the reference's step fractions times F: its own spread)
+//!       [--nudge]           (repeat k starts with every impactor's velocity and gravity k
+//!                           last bits (f32) higher: the scene's own spread, what
+//!                           scripts/platform_agreement.py allows between platforms)
 //!       Every line with a striker carries `damage`: held / holed / toppled per structure
 //!       (`bench_sets::damage`, the same function for the reference and the fracture world)
 //!       [--set lost_supports] (scheduled removals of chunks and supports, scene loads: b4, b8,
@@ -385,7 +388,7 @@ impl BenchVideo {
             })
             .unwrap_or_default();
         let profile = PROFILE.get().map_or("default".to_string(), |p| p.name().to_string());
-        let title = format!("RUBBLE GPU RIGIDS + GPU STRESS SOLVER ({}), {}, PROFILE {}", gpu.adapter_info.name.to_uppercase(), name.to_uppercase(), profile.to_uppercase());
+        let title = format!("RUBBLE GPU RIGIDS + GPU STRESS SOLVER ({}), {}, PROFILE {}", gpu.device_line().to_uppercase(), name.to_uppercase(), profile.to_uppercase());
         BenchVideo { renderer: None, sink: stress_rubble::render::FfmpegSink::new(out, width, height, 60).expect("ffmpeg"), cam, times, title, width, height, clusters0: w.solver.mirror.clusters.len(), ids0: w.solver.mirror.clusters.iter().map(|c| c.id).collect(), impacts: Vec::new(), last_v: Vec::new(), last_impact: None }
     }
 
@@ -956,6 +959,7 @@ fn main() {
     let mut only: Option<String> = None;
     let mut seconds = 0.25;
     let mut repeats = 1usize;
+    let mut nudge = false;
     let mut safety = 1.0f64;
     let mut set = "realtime".to_string();
     let mut pack_paths: Vec<std::path::PathBuf> = Vec::new();
@@ -999,6 +1003,7 @@ fn main() {
             "--seconds" => seconds = args.next().and_then(|v| v.parse().ok()).expect("--seconds S"),
             "--safety" => safety = args.next().and_then(|v| v.parse().ok()).expect("--safety F"),
             "--repeats" => repeats = args.next().and_then(|v| v.parse().ok()).expect("--repeats N"),
+            "--nudge" => nudge = true,
             // The fracture world's options (`--solver fracture-gpu`; FRACTURE_OPTIONS).
             #[cfg(feature = "gpu")]
             flag @ ("--contact-fracture" | "--strike" | "--strike-prediction" | "--impact-response" | "--toi-ccd" | "--crush") => {
@@ -1026,8 +1031,8 @@ fn main() {
     }
     #[cfg(feature = "gpu")]
     let gpu = (solver != "oracle").then(|| stress_gpu::gpu::Gpu::new().expect("GPU"));
-    // What it ran on, in every line: a machine without its GPU's driver falls back to the CPU.
-    let adapter = gpu.as_ref().map(|g| format!("{} ({:?})", g.adapter_info.name, g.adapter_info.backend));
+    // What it ran on, in every line (`RUBBLE_GPU` refuses anything but what it names).
+    let adapter = gpu.as_ref().map(|g| g.device_line());
     let named = |l: Vec<(&'static str, Scene)>| l.into_iter().map(|(n, s)| (n.to_string(), s)).collect::<Vec<_>>();
     let list = match set.as_str() {
         "accuracy" => named(accuracy(seconds)),
@@ -1053,7 +1058,15 @@ fn main() {
         }
         let _ = islands;
         let sampled = set == "lost_supports";
+        let exact = scene.clone();
         for repeat in 0..repeats.max(1) {
+            if nudge {
+                let by = 1.0 + repeat as f64 * f64::from(f32::EPSILON);
+                scene.gravity = exact.gravity.map(|x| x * by);
+                for (i, from) in scene.impactors.iter_mut().zip(&exact.impactors) {
+                    i.velocity = from.velocity.map(|x| x * by);
+                }
+            }
             // A run that panics (an engine failure) is reported as failed and the next
             // scene runs, so one failing rung still reports the others.
             let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match solver.as_str() {
@@ -1075,11 +1088,11 @@ fn main() {
                 Ok(run) => run,
                 Err(e) => {
                     let why = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
-                    println!("{}", serde_json::json!({"solver": solver, "config": config, "regime": name, "repeat": repeat, "failed": why}));
+                    println!("{}", serde_json::json!({"adapter": adapter, "solver": solver, "config": config, "regime": name, "repeat": repeat, "failed": why}));
                     continue;
                 }
             };
-            let mut line = serde_json::json!({"adapter": adapter, "solver": solver, "config": config, "features": overrides.iter().map(|(n, on)| format!("{n}={}", if *on { "on" } else { "off" })).collect::<Vec<_>>(), "regime": name, "repeat": repeat, "seconds": seconds, "frame_dt": scene.sim.frame_dt,
+            let mut line = serde_json::json!({"adapter": adapter, "nudge": nudge, "solver": solver, "config": config, "features": overrides.iter().map(|(n, on)| format!("{n}={}", if *on { "on" } else { "off" })).collect::<Vec<_>>(), "regime": name, "repeat": repeat, "seconds": seconds, "frame_dt": scene.sim.frame_dt,
                     "frame_ms": run.frames, "frame_wait_ms": run.waits, "engine_ms": stress_rubble::profile::take(), "ram": run.ram, "shot_v0": stress_rubble::bench_sets::shot_v0(&scene), "shot_v": run.shot_v, "shot_depth": run.shot_p.and_then(|p| stress_rubble::bench_sets::shot_depth(&scene, p)), "fragments": run.fragments, "broken_bonds": run.broken, "redone_frames": run.redone, "unverified_fractures": run.unverified, "profile": run.profile, "metrics": run.metrics, "damage": run.damage, "digest": run.digest});
             // The lost-support record only on its set's lines (every other line as before).
             if let Some(lost) = run.lost {

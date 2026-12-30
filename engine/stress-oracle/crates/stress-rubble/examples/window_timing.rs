@@ -19,7 +19,7 @@ fn main() {
     let which = args.first().cloned().unwrap_or_else(|| "wall_ball_ram".into());
     let count: usize = args.get(1).map_or(40, |s| s.parse().expect("STEPS"));
     let gpu = Gpu::new().expect("GPU");
-    println!("{} ({:?})", gpu.adapter_info.name, gpu.adapter_info.backend);
+    println!("{}", gpu.device_line());
     let all: Vec<(&str, Scene)> = stress_rubble::scenes::shots(0.5).into_iter().chain(stress_rubble::scenes::impacts(0.5)).chain(stress_rubble::scenes::holdouts(0.5)).collect();
     for (name, scene) in all.into_iter().filter(|(n, _)| which.split(',').any(|w| w == *n)) {
         let mut scene = scene.with_derived();
