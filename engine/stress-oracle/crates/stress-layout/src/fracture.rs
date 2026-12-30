@@ -451,6 +451,8 @@ pub struct FractureParams {
     pub gx: f32,
     pub gy: f32,
     pub gz: f32,
+    /// The load path's recurrence; `lp_c1` negative: on free bodies too
+    /// (`stress_ref::load_path::Momentum`).
     pub lp_c1: f32,
     pub lp_c2: f32,
     pub ext_chunks: u32,
@@ -476,6 +478,13 @@ pub struct FractureParams {
     pub sw_span: f32,
     pub sw_loose: f32,
     pub sw_h: f32,
+}
+
+/// The load path's displacement in chunk record `c` (`fracture.slang` `lp_swings`): on a free
+/// body in the step's place.
+pub fn lp_settled(c: &[[f32; 4]]) -> [[f32; 4]; 2] {
+    let at = if c[4][3] < 0.0 { 0 } else { 4 };
+    [c[at], c[at + 1]]
 }
 
 /// What a fracture's tables hold room for (stress-gpu `GpuFracture::with_capacity`): its layout is
@@ -655,14 +664,14 @@ impl Layout {
     pub fn a_strike(&self) -> u32 {
         self.a_counters() + COUNTER_WORDS as u32
     }
-    /// Per body slot 14 words of the load path's sums.
+    /// Per body slot 16 words of the load path's sums.
     pub fn a_lp(&self) -> u32 {
         self.a_strike() + 9 * self.b
     }
     /// Per body slot 6 words of the analytic strike: its run's end, its tube's count, its
     /// plug's mass, its tube's start and fill.
     pub fn a_il(&self) -> u32 {
-        self.a_lp() + 14 * self.b
+        self.a_lp() + 16 * self.b
     }
     /// Per shot ([`MAX_SHOTS`]) the earliest strike time of the frame.
     pub fn a_first(&self) -> u32 {

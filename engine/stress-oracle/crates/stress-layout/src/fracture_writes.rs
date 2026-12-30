@@ -356,6 +356,8 @@ pub struct FrameHost {
     /// The stress solver decides the bonds.
     pub solver: bool,
     pub stress_view: bool,
+    /// What each joint carries (`fr_lp_view_force`): the load path with the strike window only.
+    pub force_view: bool,
     /// The frame opens its event lists ([`FrameState::frame_events`]).
     pub events: bool,
     /// The host's breaks this frame ([`FrameState::host_breaks`]).
@@ -387,6 +389,7 @@ pub fn frame_opts(p: &FractureParams, l: &Layout, c: &CrushParams, h: FrameHost)
         response: p.gi_mode != 0,
         shots: p.shot_count,
         stress_view: h.stress_view,
+        force_view: h.force_view,
         events: h.events,
         host_breaks: h.host_breaks,
         timed: h.timed,

@@ -46,6 +46,7 @@ pub mod gpu_pass;
 pub mod gpu_split;
 pub mod ingest;
 pub mod fracture;
+pub mod window_film;
 pub mod resident;
 pub mod routing;
 pub mod gate;
@@ -322,10 +323,13 @@ pub mod shaders {
             ("fr_lp_sum", (64, 1, 1)),
             ("fr_lp_relief", (64, 1, 1)),
             ("fr_lp_block", (64, 1, 1)),
+            ("fr_lp_along", (64, 1, 1)),
+            ("fr_lp_restart", (64, 1, 1)),
             ("fr_lp_sweep_even", (64, 1, 1)),
             ("fr_lp_sweep_odd", (64, 1, 1)),
             ("fr_lp_breaks", (64, 1, 1)),
             ("fr_lp_view", (64, 1, 1)),
+            ("fr_lp_view_force", (64, 1, 1)),
             ("fr_stress_clear", (64, 1, 1)),
             ("fr_stress_breaks", (64, 1, 1)),
             ("fr_il_first_reset", (64, 1, 1)),

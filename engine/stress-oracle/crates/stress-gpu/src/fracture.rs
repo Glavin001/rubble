@@ -193,14 +193,17 @@ pub const CRUSH_ENTRIES: [&str; 14] = [
 /// fracture run (`FractureTables::load_model`, `strike_model`, `contact_sweeps`): built only
 /// with one of them, so the threshold rule needs no more storage buffers per stage than its
 /// core kernels bind (8, WebGPU's default limit; `fr_cs_solve` binds 10).
-pub const MODEL_ENTRIES: [&str; 52] = [
+pub const MODEL_ENTRIES: [&str; 55] = [
     "fr_gi_begin",
     "fr_gi_solve",
     "fr_lp_view",
+    "fr_lp_view_force",
     "fr_lp_clear",
     "fr_lp_sum",
     "fr_lp_relief",
     "fr_lp_block",
+    "fr_lp_along",
+    "fr_lp_restart",
     "fr_lp_sweep_even",
     "fr_lp_sweep_odd",
     "fr_lp_breaks",
@@ -288,7 +291,7 @@ pub fn entries() -> &'static [&'static str] {
     &ENTRIES
 }
 
-const ENTRIES: [&str; 136] = [
+const ENTRIES: [&str; 139] = [
     "fr_loads",
     "fr_breaks",
     "fr_gate",
@@ -323,6 +326,8 @@ const ENTRIES: [&str; 136] = [
     "fr_lp_sum",
     "fr_lp_relief",
     "fr_lp_block",
+    "fr_lp_along",
+    "fr_lp_restart",
     "fr_lp_sweep_even",
     "fr_lp_sweep_odd",
     "fr_lp_breaks",
@@ -385,6 +390,7 @@ const ENTRIES: [&str; 136] = [
     "fr_frame_begin",
     "fr_quiet",
     "fr_lp_view",
+    "fr_lp_view_force",
     "fr_stress_clear",
     "fr_stress_breaks",
     "fr_strike_radial",
@@ -514,7 +520,7 @@ pub struct GpuFracture {
     room: Capacity,
     /// One per `ENTRIES` entry; `None` for the crush entries without crushing.
     kernels: Vec<Option<Kernel>>,
-    params: FractureParams,
+    pub(crate) params: FractureParams,
     params_buf: wgpu::Buffer,
     scan_new: wgpu::Buffer,
     scan_free: wgpu::Buffer,
@@ -538,6 +544,10 @@ pub struct GpuFracture {
     /// mode into `lp` at [`Layout::lp_view`], for a host to draw. Off by default; the load
     /// path only. The frame's breaks are the same with it or without.
     pub stress_view: bool,
+    /// What each joint carries and how far each chunk is from balance ([`Self::set_force_view`]).
+    force_view: bool,
+    /// [`Self::film_window`].
+    pub(crate) film: Option<crate::window_film::WindowFilm>,
     /// Per engine contact row the in-step contact fracture's saved anchors (2 float4).
     /// `STRESS_CS_TIMING=1`: its stages' timestamps.
     cs_timing: Option<CsTiming>,
@@ -691,6 +701,8 @@ impl GpuFracture {
         let log = crate::fracture_log::FractureLog::new(gpu, layout, &work, &frames, &t.chunk_body, &t.frames);
         let mut f = GpuFracture {
             stress_view: false,
+            force_view: false,
+            film: None,
             layout,
             room,
             kernels,
@@ -795,6 +807,27 @@ impl GpuFracture {
     }
 
     /// Whether hits are worked out in the strike window.
+    /// The force view (`fr_lp_view_force`): each frame, what every joint carries and how far
+    /// every chunk's forces are from balance, for a host to draw ([`Self::force_view_range`]).
+    /// Off by default; the frame's breaks are the same with it or without. It goes in the strike
+    /// window's records, so it needs a load path with one.
+    pub fn set_force_view(&mut self, on: bool) -> Result<(), String> {
+        let room = self.params.sw_pieces as u64 * stress_layout::fracture::SW_PIECE as u64 + self.params.sw_sides as u64 * stress_layout::fracture::SW_SIDE as u64;
+        let need = (self.layout.e + self.layout.n) as u64;
+        if on && (self.params.load_model != 1 || need > room) {
+            return Err(format!("the force view needs the load path with a strike window of {need} records; this has {room}"));
+        }
+        self.force_view = on;
+        Ok(())
+    }
+
+    /// Where the force view is: its buffer, offset and size, per bond a float4 (its force along
+    /// its two tangents and its normal, pulled positive (N); its largest failure index), then per
+    /// chunk one (force left over, load (N); couple left over (N m); most of a joint (N)).
+    pub fn force_view_range(&self) -> Option<(&wgpu::Buffer, u64, u64)> {
+        self.force_view.then(|| (&self.window, 16 * stress_layout::fracture::SW_HEAD as u64, 16 * (self.layout.e + self.layout.n) as u64))
+    }
+
     pub fn has_strike_window(&self) -> bool {
         self.params.sw_pieces > 0
     }
@@ -1063,7 +1096,7 @@ impl GpuFracture {
         // Opened before the step's in-step contact fracture, which recorded into them.
         let events = self.state.frame_events(&self.layout);
         let load_path = self.params.load_model == 1;
-        let host = writes::FrameHost { gated, solver: self.blast.is_some(), stress_view: self.stress_view, events, host_breaks, timed: self.cs_timing.is_some(), split: split_on(), host: host_events };
+        let host = writes::FrameHost { gated, solver: self.blast.is_some(), stress_view: self.stress_view, force_view: self.force_view, events, host_breaks, timed: self.cs_timing.is_some(), split: split_on(), host: host_events };
         let opts = writes::frame_opts(&self.params, &self.layout, &self.crush, host);
         self.replay(encoder, &plan::frame(&opts), merge.map(|m| (gpu, m.0, m.1, m.2, m.3)));
         if let (true, Some(t)) = (load_path, &self.cs_timing) {
@@ -1106,7 +1139,15 @@ impl GpuFracture {
                         match cmd {
                             Cmd::Dispatch { module: plan::Module::Fracture, entry, items } => self.direct(&mut pass, entry, items as usize),
                             Cmd::DispatchRows { module: plan::Module::Fracture, entry, groups, row } => self.direct_rows(&mut pass, entry, groups as usize, row),
-                            Cmd::Indirect { module: plan::Module::Fracture, entry, arg, scan } => self.indirect(&mut pass, entry, arg, scan.map(usize::from)),
+                            Cmd::Indirect { module: plan::Module::Fracture, entry, arg, scan } => {
+                                self.indirect(&mut pass, entry, arg, scan.map(usize::from));
+                                if entry == "fr_sw_step" && self.film.as_mut().is_some_and(|f| f.due()) {
+                                    // A copy goes between passes: the next goes on from here.
+                                    drop(pass);
+                                    self.film.as_mut().expect("filming").copy(encoder, &self.window, self.params.sw_pieces);
+                                    pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label, timestamp_writes: None });
+                                }
+                            }
                             Cmd::Indirect { module: plan::Module::FractureLog, entry, arg, .. } => self.log.indirect(&mut pass, entry, &self.args, 12 * arg),
                             Cmd::Dispatch { .. } | Cmd::DispatchRows { .. } => unreachable!("the fracture log's entries are indirect"),
                             _ => break,
@@ -1175,7 +1216,7 @@ impl GpuFracture {
             };
             drop(encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: Some(at(0)) }));
             let loads: &[&str] = if crush { &["fr_loads", "fr_crush_loads"] } else { &["fr_loads"] };
-            let stages: [&[&str]; 5] = [loads, &["fr_lp_clear", "fr_lp_sum", "fr_lp_relief"], &["fr_lp_block"], &[], &["fr_lp_breaks"]];
+            let stages: [&[&str]; 5] = [loads, &["fr_lp_clear", "fr_lp_sum", "fr_lp_relief"], &["fr_lp_block", "fr_lp_along", "fr_lp_restart"], &[], &["fr_lp_breaks"]];
             for (i, names) in stages.iter().enumerate() {
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: Some(at(i as u32 + 1)) });
                 for name in names.iter() {
@@ -1231,6 +1272,8 @@ impl GpuFracture {
                 self.direct(&mut pass, "fr_lp_sum", n);
                 self.direct(&mut pass, "fr_lp_relief", n);
                 self.direct(&mut pass, "fr_lp_block", n);
+                self.direct(&mut pass, "fr_lp_along", n);
+                self.direct(&mut pass, "fr_lp_restart", n);
                 for s in 0..self.params.sweeps {
                     self.direct(&mut pass, if s % 2 == 0 { "fr_lp_sweep_even" } else { "fr_lp_sweep_odd" }, n);
                 }
@@ -1794,7 +1837,7 @@ impl GpuFracture {
     /// structure frame), as the last frame's sweeps left it.
     pub fn lp_displacements(&self, gpu: &Gpu) -> Vec<[[f32; 4]; 2]> {
         let w: Vec<[f32; 4]> = gpu.read_range(&self.lp, 0, (LP_CHUNK * self.layout.n) as usize);
-        w.chunks_exact(LP_CHUNK as usize).map(|c| [c[0], c[1]]).collect()
+        w.chunks_exact(LP_CHUNK as usize).map(stress_layout::fracture::lp_settled).collect()
     }
 
     /// Diagnostic read: each chunk's relieved load-path load (force with its fixed flag,

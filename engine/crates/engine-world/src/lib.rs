@@ -65,6 +65,8 @@ mod rig;
 #[cfg(feature = "stress")]
 pub mod scenario;
 mod snapshot_import;
+#[cfg(feature = "stress")]
+mod stress_view;
 mod support_loss;
 mod terrain;
 mod threshold;
@@ -135,6 +137,8 @@ pub use threshold::{IslandStrike, Projectile, StressSource};
 #[cfg(feature = "stress")]
 #[doc(hidden)]
 pub use threshold::StressRun;
+#[cfg(feature = "stress")]
+pub use stress_view::{JointForce, PieceBalance};
 
 pub use engine_schema::convex::{CollisionFilter as Filter, ConvexHull};
 pub use engine_schema::heightfield::{HeightField, HeightFieldError};

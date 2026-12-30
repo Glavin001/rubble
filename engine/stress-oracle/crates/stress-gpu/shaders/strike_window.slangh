@@ -772,8 +772,8 @@ void fr_sw_pack(uint3 id: SV_DispatchThreadID)
     m.w = w_b;
     // A free body carries no load, so no displacement: the load path's words still hold what it
     // had when it last stood (millimetres over a stiff joint: tens of kJ from nowhere).
-    float3 u_s = held ? rotate(q, lp[st_x(k, LP_STATE, 0)].xyz) : float3(0.0);
-    float3 r_s = held ? rotate(q, lp[st_x(k, LP_STATE, 0) + 1].xyz) : float3(0.0);
+    float3 u_s = held ? rotate(q, lp[st_x(k, LP_STATE, lp_settled(k))].xyz) : float3(0.0);
+    float3 r_s = held ? rotate(q, lp[st_x(k, LP_STATE, lp_settled(k)) + 1].xyz) : float3(0.0);
     m.u = u_s + m.v * t0;
     m.q = sw_small_turn(r_s + w_b * t0);
     m.t = t0;

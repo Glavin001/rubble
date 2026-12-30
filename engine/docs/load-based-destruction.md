@@ -2,7 +2,8 @@
 
 Goal: one stress solver for a building's standing load and for hits, on the GPU, in real time.
 This page says what works, what it was measured with, and what is still wrong. Newest first.
-Physics numbers are from 30 Dec 2026 (code `f00d2293`) unless a row says otherwise. Nothing here
+Physics numbers are from 30 Dec 2026, on software Vulkan, with free bodies settling as under
+"The standing load", unless a row says otherwise. Nothing here
 is on by default.
 
 **Correction, 30 Dec 2026: the scores on this page are from a software renderer, not a GPU.** This
@@ -18,7 +19,7 @@ refuses a software one. What did run on a T4 since, through CUDA, is under "On a
 | 0 Baseline | done |
 | 1 Impact maths on the CPU | passes the scores; the count of broken joints does not settle for large walls (below) |
 | 2 On the GPU, through `World` | works for balls, boxes, bodies of several, flying blocks. `World` itself has only run on a software device; the strike window has run on a T4 |
-| 3 Street, debug view, playable scenes, videos | not started |
+| 3 Street, debug view, playable scenes, videos | started: films through `World` (`destruction_film`), with each joint's force and the inside of a hit. No street, no playable page yet |
 | 4 Speed | started: a step with a hit takes 36 to 87 ms at worst on a T4 for one structure; the target is 8 ms |
 | 5 Mini city | not started |
 
@@ -37,7 +38,8 @@ placed, and there is no radius or threshold on contact.
 
 ## Scores against stress-ref
 
-Mean score (outcomes right). The first three rows are the same bench on the same kind of
+Mean score (outcomes right). The shots' rise from 80 is one scene, `wall_row_shot`: a coin toss
+(below) that came up right this time, so do not count on it. The first three rows are the same bench on the same kind of
 (software) device at the start of this work.
 
 | Model | Standing | All impacts | Ball shots | Heavy rams | City-scale | Lost supports | Held-out hits |
@@ -45,16 +47,17 @@ Mean score (outcomes right). The first three rows are the same bench on the same
 | `load_path` | 93 (10/10) | 73 | 31 | 87 | 76 | 87 (8/8) | 67 |
 | + `dynamic` | 93 (10/10) | 74 | 40 | 88 | 73 | 87 (8/8) | 67 |
 | + `pulse_plug` | 93 (10/10) | 74 | 78 | 92 | 41 | 87 (8/8) | 55 |
-| **+ `window`** | **96 (10/10)** | **94 (15/16)** | **80 (2/3)** | **97 (8/8)** | **97 (5/5)** | **90 (8/8)** | **96 (14/14)** |
+| + `window`, one rule for every body | 96 (10/10) | 94 (15/16) | 80 (2/3) | 97 (8/8) | 97 (5/5) | 90 (8/8) | 96 (14/14) |
+| **+ `window`, free bodies settle** | **99 (10/10)** | **97 (16/16)** | **97 (3/3)** | **99 (8/8)** | **96 (5/5)** | **90 (8/8)** | **96 (14/14)** |
 | bar | 93 (10/10) | 84 | 79 | 93 | 74 | | |
 
 The held-out hits (`scenes::holdouts`) were chosen before the model was tried on them. The
 older models' held-out means are over the first 12 of the 14; two brick walls were added later
 (`load_path` and `dynamic` score 92 on those two, `window` 99).
 
-Broken joints are within 2x of the reference in all 16 impacts (worst 1.45x) and all 14 held-out
-hits (worst 1.75x). They are not in `house_car_ball`, which the scorecard keeps under lost
-supports: 603 against 135.
+Broken joints are within 2x of the reference in all 16 impacts (worst 1.37x) and all 14 held-out
+hits (worst 1.75x). They are not in `house_car_ball` (366 against 135) and `s_house_settlement`
+(1223 against 459), which the scorecard keeps under lost supports.
 
 ## End-to-end tests through `World`
 
@@ -126,16 +129,55 @@ So no playable scene uses this work yet.
   read the huge first force as a real load (fixed, `131992ff`).
 - The window's 25 kernels were missing from the list the Metal path builds from (fixed). Metal
   itself has not been run.
+- **Cars fell apart before anything touched them** (114 of 115 joints in a second). Two causes,
+  both fixed. A wheel on wide ground was now and then given a contact at the ground's far rim,
+  200 m off (`convex_sat_body.slang`: an edge pair that does not cross; the engine's narrow phase,
+  so it could happen to any hull). And the standing load swung past what it settles to (next
+  section). `engine-world/tests/car_stands.rs` has both, with the old behaviour as its control.
+- A chunk that moved twice in one step (its body split by the hit, then again by the loads) could
+  be left on the wrong body in the host's copy, and the run stopped later with `fracture frame of
+  body … missing` (fixed; unit test in `threshold_adopt.rs`).
 
 ## The three mismatches asked about
 
 - **`wall_row_shot`** (stops, should go through). First a buffer that filled up; fixed. What is
   left is a coin toss: with the ball moved 3 to 12 mm the reference gets through 5 times of 8,
-  this model 3 of 8, and at half its step the reference passes by 2 cm. Ours stops. Counted as a
-  miss in the scores.
+  this model 3 of 8 (before free bodies settled), and at half its step the reference passes by
+  2 cm. It now leaves at 3.1 m/s (reference 8.2).
 - **`wall_row2_ball`** was 33.9 m/s, now 22.6 (reference 20.5, 20.1, 19.4 as its step shrinks).
 - **`wall_shot_spall`** was 28.8 m/s, now 25.1 (reference 9.4). The reference has no settled
   answer: 9.4, 28.9 and 13.5 m/s at its step, half and a quarter. Joints: 53 against 73 to 75.
+
+## The standing load: which bodies swing
+
+The load path does 16 sweeps a frame and carries its state over. Its old rule (a constant momentum)
+swings a new load to as much as 2.04 times what it settles to, over 46 to 163 frames. For a
+building that loses a column at once that is close to right: the real frame swings to 1.94 times
+(exact integration; 1.00 if the column goes slowly). For a car it is wrong: a car rings through
+many times within a step and carries what it settles to.
+
+So the rule now depends on the body. **On supports: as before. Free (a car, debris): a momentum
+that grows from nothing and starts again when it works against the loads**, 1.08 times at most and
+settled in 6 frames for the car, against 3.00 and 184.
+
+Tried first: the new rule everywhere. It is the exact static answer, and with it
+`b8_frame_sudden` and `s_supports_one_by_one` stand where the reference collapses (lost supports
+90 to 71), though `s_house_settlement` breaks 404 joints rather than 1259 (reference 459).
+
+What is still wrong: a building's swing has the right size and the wrong time, several times too
+slow. The remedy is the building's own mass in this solve. Four ways were tried in a prototype
+against exact integration, on seven structures of 17 to 1332 pieces, with a rule set beforehand
+(peak within 10 % for a sudden and a slow loss, at today's work a frame). None passed:
+
+| Way | What it needs |
+|---|---|
+| implicit step, conjugate gradients | 60 to 400 iterations a step |
+| implicit step, Chebyshev | 80 to 4,600 |
+| each body as one oscillator round its settled answer | within 10 % on five of seven, but only given that answer exactly |
+| implicit step, multigrid | 4 to 25 cycles, two to ten times today's work |
+
+All four fail for one reason: a load crosses a building too slowly at 16 sweeps. It waits for
+stage 4, whose coarse solve is what fixes that.
 
 ## Does it settle as the step shrinks?
 
@@ -213,8 +255,12 @@ checkpoints over 60 steps (on the software device).
 - `engine-cuda` on a T4: `fracture_kernels` (4) and `fracture_world` (3) pass; the new one is a ball
   through two walls. Its first tolerance (1 %) was less than the scene's own spread and failed at
   1.001 %; it is now that measured spread and half as much again on either side.
-- One `World` test, a vehicle-sized box through a wall, crashes the software Vulkan driver in the
-  engine's own broad phase. The committed code from before does the same. Not explained.
+- One `World` test, a vehicle-sized box through a wall, crashed the software Vulkan driver in the
+  engine's own broad phase. It is Mesa's bug: it reads a buffer's size through a null address in a
+  branch no lane takes. `tools/software-vulkan/null_lane.c` steps over it, and the test passes.
+- `fracture_models.rs`: two of 12 fail, `a_strike_keeps_momentum_and_a_slow_shot_does_not_pass`
+  and `holed_at_and_above_the_ballistic_limit_and_exit_speed_rises`. They test the older
+  `impact_local` model and fail with the same numbers on `a0485c0b`, from before this work.
 - Not run: Metal, Chrome, the lab page's new `window` choice.
 
 ## The questions asked at the start
@@ -237,8 +283,8 @@ checkpoints over 60 steps (on the software device).
    100 to 200 pieces and their neighbours a few substeps on in its own memory, so that a launch does
    four or more substeps. (The stop rule set before this round, 50 ms a hit on one house without
    changing a result, is just met.)
-3. `house_car_ball`: why 4.5 times the joints. A shorter window is not the answer (1 ms: 516
-   joints, 5 ms: 473, on software Vulkan).
+3. `house_car_ball`: why 2.7 times the joints. 603 at first; 366 since free bodies settle. A
+   shorter window is not the answer (tried before that: 1 ms 516 joints, 5 ms 473).
 4. The joint count's rise with finer steps in large walls.
 
 ## Reproduce

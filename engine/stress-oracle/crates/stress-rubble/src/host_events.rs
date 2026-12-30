@@ -76,7 +76,8 @@ impl ThresholdWorld {
         let lp_chunk = stress_gpu::fracture::LP_CHUNK_WORDS as u64;
         for (k, d) in x.iter().enumerate() {
             let rec = [[d[0] as f32, d[1] as f32, d[2] as f32, 0.0], [d[3] as f32, d[4] as f32, d[5] as f32, 0.0]];
-            for copy in 0..2u64 {
+            // (Its third copy: at rest, whichever way its body is swept.)
+            for copy in 0..3 {
                 gpu.write_buffer(&self.fracture.lp, 16 * (lp_chunk * k as u64 + 2 * copy), bytemuck::cast_slice(&rec));
             }
         }

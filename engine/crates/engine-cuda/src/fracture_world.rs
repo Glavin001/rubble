@@ -492,6 +492,17 @@ impl FractureFixture {
             setup.params.cs_sweeps,
             record.contact_sweeps
         );
+        // A file of another layout of the shared words: its kernels would read past the end.
+        let (has, need) = (
+            setup
+                .buffer(stress_layout::fracture_setup::Buffer::Atom)
+                .size,
+            4 * setup.layout.atom_words() as u64,
+        );
+        anyhow::ensure!(
+            has >= need,
+            "the fracture's words take {has} bytes, this build's layout {need}: write the file again"
+        );
         let d: [u32; 4] = p.pod(names::INGEST_DIMS).map_err(e)?;
         Ok(FractureFixture {
             rigid,
@@ -636,6 +647,7 @@ impl FractureFixture {
             gated: self.drive.gated != 0,
             solver: opts.is_some(),
             stress_view: false,
+            force_view: false,
             events: state.frame_events(l),
             host_breaks: 0,
             timed: false,

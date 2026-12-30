@@ -81,8 +81,8 @@ struct FractureParams
     float gx;            // gravity (the stress frame)
     float gy;
     float gz;
-    float lp_c1;         // the load path's recurrence (stress-ref load_path.rs `momentum_coefficients`)
-    float lp_c2;
+    float lp_c1;         // the load path's recurrence (stress-ref load_path.rs `momentum_coefficients`);
+    float lp_c2;         // `lp_c1` negative: free bodies go by it too (`lp_floats`)
     uint ext_chunks;     // `ext` offsets (float4s): the chunks' records, their bonds' list, the materials
     uint ext_adj;
     uint ext_mat;
@@ -1608,19 +1608,27 @@ void fr_strike_radial(uint3 id: SV_DispatchThreadID)
 //
 // The bond graph's quasi-static equilibrium `K x = f`, each chunk's small displacement
 // `x = (u, theta)` (structure frame) carried from frame to frame, solved by `sweeps` sweeps
-// a frame of block Jacobi accelerated by Chebyshev's recurrence at its limit (`d = c1 d +
-// c2 D^-1 r`, `x += d`). The loads: gravity, the engine's contact forces and moments
-// (`fr_loads`), and on an unsupported dynamic body the d'Alembert loads of its rigid
-// acceleration (inertia relief: its loads balance). Supports hold still; so does an
-// unsupported body's lowest chunk. Then every intact bond's force is checked against its
-// strengths (joint.slang `failure_indices`): tension, shear, compression, buckling.
+// a frame of block Jacobi. On a body that stands on supports, accelerated by Chebyshev's
+// recurrence at its limit (`d = c1 d + c2 D^-1 r`, `x += d`; load_path.rs `Network::sweep`):
+// it swings past a sudden change of load as the structure would, and hardly past a slow one.
+// On a free body (a car, a piece of debris: stiff, its loads the engine's contacts, balanced
+// step by step) with a momentum that grows from nothing and starts again when it works
+// against the body's loads (`Network::settle`): no swing. The loads: gravity, the engine's
+// contact forces and moments (`fr_loads`), and on a free body the d'Alembert loads of its
+// rigid acceleration (inertia relief: its loads balance). Supports hold still; a free body
+// floats. Then every intact bond's force is checked against its strengths (joint.slang
+// `failure_indices`): tension, shear, compression, buckling.
 //
 //   fr_lp_clear        one thread per body: its sums;
 //   fr_lp_sum          one thread per chunk: its load (structure frame), its body's sums
 //                      (force and moment about its centre of mass, 64-bit fixed point), its
 //                      body's lowest chunk and whether it is supported;
-//   fr_lp_relief       one thread per chunk: the relieved load, whether it holds still;
+//   fr_lp_relief       one thread per chunk: the relieved load, whether it holds still, and
+//                      its state set for the way its body is swept now (`lp_swings`);
 //   fr_lp_block        one thread per chunk: its diagonal block's Cholesky factor;
+//   fr_lp_along        one thread per chunk of a free body: whether its body's momentum works with
+//                      its loads (per body the work of what is left of them along the last step);
+//   fr_lp_restart      one thread per chunk: its momentum dropped where it does not;
 //   fr_lp_sweep_even, fr_lp_sweep_odd
 //                      one thread per chunk: a sweep from one copy of `x` to the other;
 //   fr_lp_breaks       one thread per bond.
@@ -1632,7 +1640,9 @@ void fr_strike_radial(uint3 id: SV_DispatchThreadID)
 // (DIF max (0: none), Poisson's ratio, Young's modulus, -)), the bonds' list from
 // `ext_adj` (4 to a float4, as bits), the JointMaterials from `ext_mat` (5 float4 each).
 [[vk::binding(23, 0)]] StructuredBuffer<float4> ext;
-// Per chunk 22 float4: the load path's state (`x` twice (2 each), the step `d` (2), its
+// Per chunk 22 float4: the load path's state (`x` twice (2 each) and the step `d` (2), its w
+// -1; on a free body `x` carried on by the momentum, twice, and `x` itself, its w the sweeps
+// since the momentum started: `lp_swings`), its
 // load (2: force and fixed flag, moment)), its block's factor (6: 21 floats), then the
 // in-step contact fracture's increment (`fr_cs_*`: its `x` twice, `d`, load, as the load
 // path's); then per body slot 7 float4: the analytic strike's record (`fr_il_strike`, 2),
@@ -1672,20 +1682,23 @@ static const uint CS_STATE = 14;
 uint st_x(uint k, uint state, uint copy) { return LP_CHUNK * k + state + 2 * copy; }
 uint st_d(uint k, uint state) { return LP_CHUNK * k + state + 4; }
 uint st_f(uint k, uint state) { return LP_CHUNK * k + state + 6; }
-uint lp_x(uint k, uint copy) { return st_x(k, LP_STATE, copy); }
+// Chunk `k`'s state goes by the recurrence (its body stands on supports), by its own tag. If
+// not, its `x` is in the step's place, which `st_x` takes as a third copy.
+bool lp_swings(uint k) { return lp[LP_CHUNK * k + LP_STATE + 4].w < 0.0; }
+uint lp_settled(uint k) { return lp_swings(k) ? 0 : 2; }
 uint lp_d(uint k) { return st_d(k, LP_STATE); }
 uint lp_f(uint k) { return st_f(k, LP_STATE); }
 uint lp_l(uint k) { return LP_CHUNK * k + 8; }
 uint lp_body(uint b) { return LP_CHUNK * params.chunk_count + 7 * b; }
 
-// `atom`: per body slot 14 words of the load path's sums (force, moment: 3 x 64 bits each;
-// lowest chunk; supported), then per body slot 6 words of the analytic strike: its run's
+// `atom`: per body slot 16 words of the load path's sums (force, moment: 3 x 64 bits each;
+// lowest chunk; supported; `fr_lp_along`'s work, 64 bits), then per body slot 6 words of the analytic strike: its run's
 // end along the path, its tube's count, its plug's mass (64-bit fixed point, `scale_m`),
 // its tube's start in the list and fill (`fr_il_tube_*`).
-uint a_lp(uint b) { return a_strike() + 9 * params.body_count + 14 * b; }
-uint a_il(uint b) { return a_strike() + 23 * params.body_count + 6 * b; }
+uint a_lp(uint b) { return a_strike() + 9 * params.body_count + 16 * b; }
+uint a_il(uint b) { return a_strike() + 25 * params.body_count + 6 * b; }
 // Per shot (`MAX_SHOTS`): the earliest strike time of this frame's strikes (float bits).
-uint a_first(uint shot) { return a_strike() + 29 * params.body_count + shot; }
+uint a_first(uint shot) { return a_strike() + 31 * params.body_count + shot; }
 // The tubes listed so far (`fr_il_tube_base`), after the shots' words (`MAX_SHOTS`).
 uint a_il_cursor() { return a_first(0) + MAX_SHOTS; }
 // `work`: the struck bodies' tubes (2 words per chunk: its interval along the path), listed
@@ -1781,10 +1794,10 @@ uint adj_bond(uint at)
 }
 
 // Bond `i`'s generalised force (local: shear t1, t2, axial; bending t1, t2, torsion),
-// tension positive, from the `x` copy `c` (load_path.rs `Network::force`).
-void lp_force(LpBond b, uint ka, uint kb, uint c, out float3 q_lin, out float3 q_ang)
+// tension positive, as the last sweep left it (load_path.rs `Network::force`).
+void lp_force(LpBond b, uint ka, uint kb, out float3 q_lin, out float3 q_ang)
 {
-    st_force(b, ka, kb, LP_STATE, c, q_lin, q_ang);
+    st_force(b, ka, kb, LP_STATE, lp_settled(ka), q_lin, q_ang);
 }
 
 // As `lp_force`, from state `state`'s copy `c`.
@@ -1816,6 +1829,8 @@ void fr_lp_clear(uint3 id: SV_DispatchThreadID)
         atom[at + w].store(0u);
     atom[at + 12].store(NONE);
     atom[at + 13].store(0u);
+    atom[at + 14].store(0u);
+    atom[at + 15].store(0u);
 }
 
 [shader("compute")]
@@ -1858,11 +1873,26 @@ void fr_lp_relief(uint3 id: SV_DispatchThreadID)
     uint slot = body_of(k);
     uint at = a_lp(slot);
     bool supported = atom[at + 13].load() != 0;
-    bool fixed = (info[k] & INFO_SUPPORT) != 0 || (!supported && atom[at + 12].load() == k);
-    float4 f = lp[lp_f(k)];
-    float4 t = lp[lp_f(k) + 1];
     uint b = BODY_WORDS * slot;
     float inv_mass = bodies[b].w;
+    // A free body floats: its relieved loads balance, so no rigid motion builds up. (Its lowest
+    // chunk pinned, a car rocks about it.) A chunk with no bond has nothing to solve.
+    bool floats = !supported && inv_mass > 0.0 && params.lp_c1 > 0.0;
+    bool fixed = (info[k] & INFO_SUPPORT) != 0 || (floats ? lp_intact(k) == 0 : !supported && atom[at + 12].load() == k);
+    if (floats == lp_swings(k))
+    {
+        // It came off its supports (or this is its first frame): it goes on from the same `x`
+        // the other way, at rest.
+        uint c = lp_settled(k);
+        float3 x0 = lp[st_x(k, LP_STATE, c)].xyz;
+        float3 x1 = lp[st_x(k, LP_STATE, c) + 1].xyz;
+        lp[st_x(k, LP_STATE, 0)] = float4(x0, 0.0);
+        lp[st_x(k, LP_STATE, 0) + 1] = float4(x1, 0.0);
+        lp[lp_d(k)] = floats ? float4(x0, 0.0) : float4(0.0, 0.0, 0.0, -1.0);
+        lp[lp_d(k) + 1] = floats ? float4(x1, 0.0) : float4(0.0);
+    }
+    float4 f = lp[lp_f(k)];
+    float4 t = lp[lp_f(k) + 1];
     if (!supported && inv_mass > 0.0)
     {
         float3 force = read64w3(at, params.lp_scale);
@@ -2031,10 +2061,86 @@ bool lp_factor_shifted(uint k, float d[6][6], uint intact)
     return false;
 }
 
+// A sweep of the load path. On a free body (load_path.rs `Network::settle`; `growing_momentum`'s
+// coefficients): the gradient point `x' = y + D^-1 r / 2` of the carried-on point `y` (copy
+// `from`), then `y' = x' + beta (x' - x) + gamma (x' - y)` (the other copy).
 void lp_sweep(uint k, uint from)
 {
-    st_sweep(k, LP_STATE, from, params.lp_c1, params.lp_c2);
+    if (lp_swings(k))
+    {
+        st_sweep(k, LP_STATE, from, abs(params.lp_c1), params.lp_c2);
+        return;
+    }
+    uint to = 1 - from;
+    float4 y0 = lp[st_x(k, LP_STATE, from)];
+    float4 y1 = lp[st_x(k, LP_STATE, from) + 1];
+    LpStep s = st_step(k, LP_STATE, from);
+    if (s.held)
+    {
+        lp[st_x(k, LP_STATE, to)] = y0;
+        lp[st_x(k, LP_STATE, to) + 1] = y1;
+        lp[st_d(k, LP_STATE)] = float4(y0.xyz, 0.0);
+        lp[st_d(k, LP_STATE) + 1] = y1;
+        return;
+    }
+    float4 x0 = lp[st_d(k, LP_STATE)];
+    float4 x1 = lp[st_d(k, LP_STATE) + 1];
+    float count = x0.w;
+    float beta = count / (count + 3.0);
+    float gamma = (count + 2.0) / (count + 3.0);
+    float3 n0 = y0.xyz + 0.5 * s.z_lin;
+    float3 n1 = y1.xyz + 0.5 * s.z_ang;
+    // (Into the variables read: Slang's CUDA output else reads `x1` after the first store.)
+    x0.xyz = n0 + beta * (n0 - x0.xyz) + gamma * (n0 - y0.xyz);
+    x1.xyz = n1 + beta * (n1 - x1.xyz) + gamma * (n1 - y1.xyz);
+    lp[st_x(k, LP_STATE, to)] = float4(x0.xyz, 0.0);
+    lp[st_x(k, LP_STATE, to) + 1] = float4(x1.xyz, 0.0);
+    // (Counted no further than where the coefficients are within a part in 10^5 of their ends.)
+    lp[st_d(k, LP_STATE)] = float4(n0, min(count + 1.0, 262144.0));
+    lp[st_d(k, LP_STATE) + 1] = float4(n1, 0.0);
 }
+
+// `fr_lp_along`'s fixed point: 2^36 to the joule, a chunk's part at most a kilojoule either way
+// (only the sum's sign is read; far from settled it is that much, and wrong by none).
+static const float LP_ALONG_SCALE = 68719476736.0;
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_lp_along(uint3 id: SV_DispatchThreadID)
+{
+    uint k = id.x;
+    if (k >= params.chunk_count)
+        return;
+    float4 x0 = lp[st_d(k, LP_STATE)];
+    if (x0.w <= 0.0 || lp[st_f(k, LP_STATE)].w != 0.0)
+        return;
+    LpStep s = st_step(k, LP_STATE, 0);
+    float3 step_lin = lp[st_x(k, LP_STATE, 0)].xyz + 0.5 * s.z_lin - x0.xyz;
+    float3 step_ang = lp[st_x(k, LP_STATE, 0) + 1].xyz + 0.5 * s.z_ang - lp[st_d(k, LP_STATE) + 1].xyz;
+    float along = dot(s.r_lin, step_lin) + dot(s.r_ang, step_ang);
+    add64w(a_lp(body_of(k)) + 14, clamp(along, -1000.0, 1000.0), LP_ALONG_SCALE);
+}
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_lp_restart(uint3 id: SV_DispatchThreadID)
+{
+    uint k = id.x;
+    if (k >= params.chunk_count || lp_swings(k))
+        return;
+    if ((atom[a_lp(body_of(k)) + 15].load() & 0x80000000u) != 0)
+        lp[st_d(k, LP_STATE)].w = 0.0;
+}
+
+// What a chunk's equilibrium leaves over, and the move of the chunk alone that would mend it.
+struct LpStep
+{
+    float3 r_lin;
+    float3 r_ang;
+    float3 z_lin;
+    float3 z_ang;
+    bool held;
+};
 
 // A sweep of state `state` (its load and fixed flag, its `x` from copy `from` to the
 // other, its step `d = c1 d + c2 D^-1 r`), with chunk `k`'s factored block.
@@ -2043,15 +2149,37 @@ void st_sweep(uint k, uint state, uint from, float c1, float c2)
     uint to = 1 - from;
     float4 x0 = lp[st_x(k, state, from)];
     float4 x1 = lp[st_x(k, state, from) + 1];
-    float4 f = lp[st_f(k, state)];
-    if (f.w != 0.0)
+    float4 d0 = lp[st_d(k, state)];
+    LpStep s = st_step(k, state, from);
+    if (s.held)
     {
         lp[st_x(k, state, to)] = x0;
         lp[st_x(k, state, to) + 1] = x1;
-        lp[st_d(k, state)] = float4(0.0);
+        lp[st_d(k, state)] = float4(0.0, 0.0, 0.0, d0.w);
         lp[st_d(k, state) + 1] = float4(0.0);
         return;
     }
+    float4 d1 = lp[st_d(k, state) + 1];
+    d0.xyz = c1 * d0.xyz + c2 * s.z_lin;
+    d1.xyz = c1 * d1.xyz + c2 * s.z_ang;
+    lp[st_d(k, state)] = d0;
+    lp[st_d(k, state) + 1] = d1;
+    lp[st_x(k, state, to)] = float4(x0.xyz + d0.xyz, 0.0);
+    lp[st_x(k, state, to) + 1] = float4(x1.xyz + d1.xyz, 0.0);
+}
+
+// Chunk `k`'s residual `r = f - K x` (`x` from copy `from`) and its block's solve of it.
+LpStep st_step(uint k, uint state, uint from)
+{
+    LpStep out_step;
+    out_step.r_lin = float3(0.0);
+    out_step.r_ang = float3(0.0);
+    out_step.z_lin = float3(0.0);
+    out_step.z_ang = float3(0.0);
+    float4 f = lp[st_f(k, state)];
+    out_step.held = f.w != 0.0;
+    if (out_step.held)
+        return out_step;
     float r[6] = { f.x, f.y, f.z, 0.0, 0.0, 0.0 };
     float3 t = lp[st_f(k, state) + 1].xyz;
     r[3] = t.x; r[4] = t.y; r[5] = t.z;
@@ -2119,14 +2247,11 @@ void st_sweep(uint k, uint state, uint from, float c1, float c2)
             s -= l[tri(uint(p2), uint(i3))] * z[p2];
         z[i3] = s / l[tri(uint(i3), uint(i3))];
     }
-    float4 d0 = lp[st_d(k, state)];
-    float4 d1 = lp[st_d(k, state) + 1];
-    d0.xyz = c1 * d0.xyz + c2 * float3(z[0], z[1], z[2]);
-    d1.xyz = c1 * d1.xyz + c2 * float3(z[3], z[4], z[5]);
-    lp[st_d(k, state)] = d0;
-    lp[st_d(k, state) + 1] = d1;
-    lp[st_x(k, state, to)] = float4(x0.xyz + d0.xyz, 0.0);
-    lp[st_x(k, state, to) + 1] = float4(x1.xyz + d1.xyz, 0.0);
+    out_step.r_lin = float3(r[0], r[1], r[2]);
+    out_step.r_ang = float3(r[3], r[4], r[5]);
+    out_step.z_lin = float3(z[0], z[1], z[2]);
+    out_step.z_ang = float3(z[3], z[4], z[5]);
+    return out_step;
 }
 
 [shader("compute")]
@@ -2156,7 +2281,7 @@ void fr_lp_breaks(uint3 id: SV_DispatchThreadID)
     LpBond b = lp_bond(i);
     float3 q_lin;
     float3 q_ang;
-    lp_force(b, bond.x, bond.y, 0, q_lin, q_ang);
+    lp_force(b, bond.x, bond.y, q_lin, q_ang);
     Measures m = stress_measures(b.law, q_lin, q_ang);
     float4 idx = failure_indices(lp_material(b.law.ids.x), b.law, m, b.law.geom1.w);
     float worst = max(max(idx.x, idx.y), max(idx.z, idx.w));
@@ -2195,11 +2320,65 @@ void fr_lp_view(uint3 id: SV_DispatchThreadID)
         LpBond b = lp_bond(i);
         float3 q_lin;
         float3 q_ang;
-        lp_force(b, bond.x, bond.y, 0, q_lin, q_ang);
+        lp_force(b, bond.x, bond.y, q_lin, q_ang);
         Measures m = stress_measures(b.law, q_lin, q_ang);
         worst = max(worst, failure_indices(lp_material(b.law.ids.x), b.law, m, b.law.geom1.w));
     }
     lp[lp_view(k)] = worst;
+}
+
+// The force view (opt-in, `GpuFracture::force_view`; where `fr_lp_view` goes): what each joint
+// carries, and how far each chunk's forces are from balance. In the strike window's records,
+// which hold nothing between two steps: from the first
+// piece on, per bond (its force across
+// its normal, along `t1` and `t2`, and along it, pulled positive (N); its largest failure
+// index), 0 once broken; then per chunk (the force left over, its load's (N); the couple left over (N m); the
+// most a joint puts on it (N)). Read by a host to draw; no kernel reads it.
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_lp_view_force(uint3 id: SV_DispatchThreadID)
+{
+    uint k = id.x;
+    if (k >= params.chunk_count)
+        return;
+    float4 load = lp[st_f(k, LP_STATE)];
+    float3 left = load.xyz;
+    float3 left_ang = lp[st_f(k, LP_STATE) + 1].xyz;
+    float most = 0.0;
+    float4 range = ext[params.ext_chunks + 4 * k];
+    uint first = asuint(range.x);
+    uint count = asuint(range.y);
+    for (uint e = 0; e < count; e++)
+    {
+        uint i = asuint(lp_side(5 * (first + e)).w);
+        uint4 bond = bonds[i];
+        bool own = bond.x == k;
+        if (work[w_alive() + i] == 0)
+        {
+            if (own)
+                sw[sw_piece(0) + i] = float4(0.0);
+            continue;
+        }
+        LpBond b = lp_bond(i);
+        float3 q_lin;
+        float3 q_ang;
+        lp_force(b, bond.x, bond.y, q_lin, q_ang);
+        float size = length(q_lin);
+        most = max(most, size);
+        if (own)
+        {
+            Measures m = stress_measures(b.law, q_lin, q_ang);
+            float4 idx = failure_indices(lp_material(b.law.ids.x), b.law, m, b.law.geom1.w);
+            sw[sw_piece(0) + i] = float4(q_lin, max(max(idx.x, idx.y), max(idx.z, idx.w)));
+        }
+        float3 t2 = cross(b.n, b.t1);
+        float sign = own ? 1.0 : -1.0;
+        float3 f = sign * (b.t1 * q_lin.x + t2 * q_lin.y + b.n * q_lin.z);
+        left += f;
+        left_ang += sign * (b.t1 * q_ang.x + t2 * q_ang.y + b.n * q_ang.z) + cross(b.centroid - chunks[4 * k].xyz, f);
+    }
+    bool held = load.w != 0.0;
+    sw[sw_piece(0) + params.bond_count + k] = float4(held ? 0.0 : length(left), length(load.xyz), held ? 0.0 : length(left_ang), most);
 }
 
 // ---- Local impact (stress-ref impact_local.rs, `capability::StrikeModel::Analytic`) ----
@@ -3522,7 +3701,7 @@ void cs_break(uint i, uint s)
     {
         float3 b_lin;
         float3 b_ang;
-        lp_force(b, bond.x, bond.y, 0, b_lin, b_ang);
+        lp_force(b, bond.x, bond.y, b_lin, b_ang);
         q_lin += b_lin;
         q_ang += b_ang;
     }
@@ -3800,7 +3979,7 @@ void gi_break(uint i, uint s, float scale, float3 contact, float local)
     {
         float3 b_lin;
         float3 b_ang;
-        lp_force(b, bond.x, bond.y, 0, b_lin, b_ang);
+        lp_force(b, bond.x, bond.y, b_lin, b_ang);
         q_lin += b_lin;
         q_ang += b_ang;
     }
@@ -3917,7 +4096,7 @@ void gi_verdict_break(uint i, uint s, float scale, float3 contact, float depth, 
     {
         float3 b_lin;
         float3 b_ang;
-        lp_force(b, bond.x, bond.y, 0, b_lin, b_ang);
+        lp_force(b, bond.x, bond.y, b_lin, b_ang);
         q_lin += b_lin;
         q_ang += b_ang;
     }
@@ -4029,7 +4208,7 @@ void gp_verdict_break(uint i, uint s, float scale, float3 contact, float3 axis, 
     {
         float3 b_lin;
         float3 b_ang;
-        lp_force(b, bond.x, bond.y, 0, b_lin, b_ang);
+        lp_force(b, bond.x, bond.y, b_lin, b_ang);
         q_lin += b_lin;
         q_ang += b_ang;
     }

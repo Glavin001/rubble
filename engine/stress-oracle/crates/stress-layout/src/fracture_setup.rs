@@ -8,6 +8,7 @@
 use crate::fracture::{self as fr, Capacity, CrushParams, FractureParams, FractureTables, Layout, ScanParams, CRUSH_POOL_SPAN, LP_CHUNK, LP_SCALE, MAX_SHOTS};
 use crate::plan::arg;
 use stress_ref::capability::{LoadModel, PulseModel, StrikeModel};
+use stress_ref::load_path::Momentum;
 
 /// A chunk's body before it is placed, and a free slot's (`ingest.rs` `NONE`).
 pub const NONE: u32 = u32::MAX;
@@ -420,6 +421,7 @@ fn params(t: &FractureTables, room: Capacity, layout: &Layout, needs_ext: bool) 
                 return Err(format!("fracture: {sweeps} load-path sweeps; an even count of at least 2"));
             }
             let (c1, c2) = stress_ref::load_path::momentum_coefficients(stress_ref::load_path::LOWER);
+            let c1 = if Momentum::from_env()? == Momentum::Constant { -c1 } else { c1 };
             (sweeps, c1 as f32, c2 as f32)
         }
         LoadModel::Threshold => (0, 0.0, 0.0),
@@ -554,8 +556,9 @@ fn buffers(t: &FractureTables, room: Capacity, layout: &Layout, params: &Fractur
     out.push(storage_sized(Buffer::Shots, "fracture strike shots", 16 * fr::SHOT_WORDS as u64 * MAX_SHOTS as u64, Vec::new()));
     // + per contact row 2 (`fracture.slang` `lp_anchor`).
     let mut lp_words = vec![[0.0f32; 4]; (layout.lp_words() + 2 * t.max_contacts) as usize];
+    // (Its third copy: at rest, whichever way its body is swept.)
     for (k, x) in t.lp_init.iter().enumerate() {
-        for copy in 0..2 {
+        for copy in 0..3 {
             lp_words[LP_CHUNK as usize * k + 2 * copy] = x[0];
             lp_words[LP_CHUNK as usize * k + 2 * copy + 1] = x[1];
         }

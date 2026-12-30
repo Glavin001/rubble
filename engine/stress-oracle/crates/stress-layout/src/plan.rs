@@ -222,6 +222,7 @@ pub struct FrameOpts {
     pub response: bool,
     pub shots: u32,
     pub stress_view: bool,
+    pub force_view: bool,
     /// Open the frame's event lists (not already opened by the in-step contact fracture).
     pub events: bool,
     /// Bonds the host breaks this frame.
@@ -302,7 +303,7 @@ pub fn frame(o: &FrameOpts) -> Vec<Cmd> {
             (false, true) => &["fr_loads", "fr_host_loads"],
             (false, false) => &["fr_loads"],
         };
-        let stages: [&[&'static str]; 5] = [loads, &["fr_lp_clear", "fr_lp_sum", "fr_lp_relief"], &["fr_lp_block"], &[], &["fr_lp_breaks"]];
+        let stages: [&[&'static str]; 5] = [loads, &["fr_lp_clear", "fr_lp_sum", "fr_lp_relief"], &["fr_lp_block", "fr_lp_along", "fr_lp_restart"], &[], &["fr_lp_breaks"]];
         for (i, names) in stages.iter().enumerate() {
             out.push(Cmd::Pass { label: None, stamp: at(i as u32 + 1) });
             for &name in names.iter() {
@@ -346,11 +347,16 @@ pub fn frame(o: &FrameOpts) -> Vec<Cmd> {
             direct(out, "fr_lp_sum", n);
             direct(out, "fr_lp_relief", n);
             direct(out, "fr_lp_block", n);
+            direct(out, "fr_lp_along", n);
+            direct(out, "fr_lp_restart", n);
             for s in 0..sweeps {
                 direct(out, sweep(s), n);
             }
             if o.stress_view {
                 direct(out, "fr_lp_view", n);
+            }
+            if o.force_view {
+                direct(out, "fr_lp_view_force", n);
             }
             direct(out, "fr_lp_breaks", e);
         } else {
@@ -1148,6 +1154,7 @@ mod tests {
             response: false,
             shots: 0,
             stress_view: false,
+            force_view: false,
             events: true,
             host_breaks: 0,
             timed: false,
@@ -1172,10 +1179,10 @@ mod tests {
         // The analytic strike: 7 shared, 8 of its own, its breaks' mark and breaks, the carry.
         let analytic = FrameOpts { strike: Strike::Analytic, ..shots };
         assert_eq!(dispatches(&frame(&analytic)), 28 + 7 + 10 + 1);
-        // The load path with 16 sweeps: loads, 4, the sweeps, its breaks, in place of
-        // loads and breaks.
+        // The load path with 16 sweeps: loads, 6 (the free bodies' momentum has 2 of them), the
+        // sweeps, its breaks, in place of loads and breaks.
         let load_path = FrameOpts { load_path: Some(16), ..threshold() };
-        assert_eq!(dispatches(&frame(&load_path)), 28 - 2 + 1 + 4 + 16 + 1);
+        assert_eq!(dispatches(&frame(&load_path)), 28 - 2 + 1 + 6 + 16 + 1);
         // Crushing: its loads, its bonds' gate, its bonds, then mark, gate and 5 gated.
         let crush = FrameOpts { crush: true, ..threshold() };
         let f = frame(&crush);

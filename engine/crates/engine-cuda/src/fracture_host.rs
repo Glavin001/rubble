@@ -742,6 +742,7 @@ impl CudaFracture {
             gated,
             solver: self.solver.is_some(),
             stress_view: false,
+            force_view: false,
             events,
             host_breaks: host_breaks as u64,
             timed: false,

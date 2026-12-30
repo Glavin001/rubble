@@ -12,7 +12,8 @@ use crate::fracture::{CrushParams, Events, FractureParams, Layout};
 use crate::fracture_setup::{BufferSpec, Init, Kind, Setup};
 
 pub const MAGIC: &[u8; 8] = b"RUBBLEFX";
-pub const VERSION: u32 = 2;
+/// Raised with every change of what the buffers hold: an older file is refused.
+pub const VERSION: u32 = 3;
 
 /// Named blobs, in order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
