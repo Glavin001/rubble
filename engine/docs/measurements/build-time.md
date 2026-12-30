@@ -189,6 +189,8 @@ The website's builds had begun to run into Vercel's 45 minutes, on every branch.
   | vehicle_gen_rig | 334 | 227 for both |
   | the Physics Lab's recorder | 326 | |
 
+  The generator itself runs 10 to 20 % slower this way (the rally car, one core: 32.3 and
+  34.6 s in release, 35.4 and 41.3 s now), well under a minute over all the designs.
   Every file of the ten generated designs and the Physics Lab's page are the same bytes
   either way. `scene_export` stays a release build: without link-time optimisation one
   value of `motorfield10k.bin`, the same in 5,000 places, differs in its last bit.
@@ -196,6 +198,9 @@ The website's builds had begun to run into Vercel's 45 minutes, on every branch.
   and `trim-cargo-target.mjs` found nothing to remove in it (0 MB), so the build cache could
   only grow past what Vercel keeps. It now removes the workspace's crates in both layouts
   (535 MB of a 706 MB directory of host tools), and an old layout's leftovers.
+
+The first Vercel build with both took about 36 minutes; the seven before it, on three
+branches, had all failed at about 45.
 
 ## Where the time still goes
 
