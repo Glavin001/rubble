@@ -1,0 +1,45 @@
+name: Vercel deployment
+
+# Requests a Vercel deployment (production from main, a preview from any other branch)
+# for pushes that change what the site is built from, and for no others. Vercel's own
+# automatic deployments are off (vercel.json git.deploymentEnabled): every push made one,
+# and a deployment its Ignored Build Step skipped still counted towards the plan's 100 a
+# day. Vercel still does the build, from Git with vercel.json.
+#
+# The paths are the ones engine/scripts/vercel-ignore.sh compares: change both together.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'engine/**'
+      - 'vercel.json'
+      - '!engine/docs/**'
+      - '!engine/*.md'
+      - '!engine/stress-oracle/findings/**'
+      - '!engine/stress-oracle/reference/**'
+      - '!engine/stress-oracle/crates/*/tests/**'
+      - '!engine/stress-oracle/crates/*/examples/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One request a branch: a newer push replaces a request not yet sent.
+concurrency:
+  group: vercel-deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Request the deployment
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - name: Request the deployment
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          BRANCH: ${{ github.ref_name }}
+        run: bash .github/scripts/vercel-deploy.sh "$BRANCH"
