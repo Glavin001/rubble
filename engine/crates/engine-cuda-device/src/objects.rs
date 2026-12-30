@@ -461,7 +461,9 @@ impl ComputePassInterface for Pass {
     }
 
     fn dispatch_workgroups(&mut self, x: u32, y: u32, z: u32) {
-        if x > 0 && y > 0 && z > 0 {
+        if x.max(y).max(z) > MAX_GROUPS {
+            self.shared.check::<()>(Err(anyhow::anyhow!("a dispatch of {x} x {y} x {z} workgroups: at most {MAX_GROUPS} each way")));
+        } else if x > 0 && y > 0 && z > 0 {
             self.launch(Grid::Groups([x, y, z]), None);
         }
     }
@@ -489,6 +491,10 @@ impl ComputePassInterface for Pass {
     fn pop_debug_group(&mut self) {}
     fn transition_resources<'a>(&mut self, _: &mut dyn Iterator<Item = wgpu::wgt::BufferTransition<&'a DispatchBuffer>>, _: &mut dyn Iterator<Item = wgpu::wgt::TextureTransition<&'a DispatchTextureView>>) {}
 }
+
+/// WebGPU's `maxComputeWorkgroupsPerDimension`. Counts a kernel wrote that are past it run
+/// nothing, there and here (`build.rs`, and `driver.rs` when the host reads them).
+pub const MAX_GROUPS: u32 = 65535;
 
 impl Buf {
     pub fn writable(&self) -> bool {

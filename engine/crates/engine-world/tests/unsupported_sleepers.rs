@@ -147,6 +147,7 @@ fn a_sleeper_on_a_roof_comes_down_with_the_building() {
             bonds: LabBonds::Model(StrengthModel::Threshold),
             support_loss: true,
             blast_loading: true,
+            gpu_timing: GpuTiming::Off,
             ..LabSettings::default()
         },
     };

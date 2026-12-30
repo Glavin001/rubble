@@ -698,7 +698,7 @@ impl GpuFracture {
         let mut made: Vec<Option<wgpu::Buffer>> = s.buffers.iter().map(|spec| Some(make(gpu, spec))).collect();
         let mut take = |b: Buffer| made[Buffer::ALL.iter().position(|&a| a == b).expect("a fracture buffer")].take().expect("set up once");
         let (work, frames) = (take(Buffer::Work), take(Buffer::Frames));
-        let log = crate::fracture_log::FractureLog::new(gpu, layout, &work, &frames, &t.chunk_body, &t.frames);
+        let log = crate::fracture_log::FractureLog::new(gpu, layout, &work, &frames, t);
         let mut f = GpuFracture {
             stress_view: false,
             force_view: false,
@@ -865,6 +865,9 @@ impl GpuFracture {
         let (parts_room, geometry_bytes) = (self.parts.size() / 32, self.geometry.size());
         let (ws, placed) = writes::append(&self.layout, &mut self.params, parts_room, geometry_bytes, at, t, frames, free, scales);
         self.apply_all(gpu, &ws);
+        if placed.is_ok() {
+            self.log.placed(gpu, at, t, frames);
+        }
         placed
     }
 
@@ -874,6 +877,7 @@ impl GpuFracture {
     pub fn retire(&self, gpu: &Gpu, at: Base, chunks: u32, bonds: u32, slots: &[u32]) {
         self.state.reset_quiet();
         self.apply_all(gpu, &writes::retire(&self.layout, at, chunks, bonds, slots));
+        self.log.freed(gpu, at, chunks, bonds);
     }
 
     /// The fracture's own buffer `b`.

@@ -113,6 +113,8 @@ kernels/pose_pack.slang 2
 kernels/vehicle_step_persistent.slang 2
 kernels/abi_probe.slang 1
 kernels/explicit_loop_cap_test.slang 1
+kernels/gpu_mark.slang 1
+kernels/motion_totals.slang 1
 kernels/mpm_material_probe.slang 1
 kernels/soft_skin.slang 1
 kernels/state_extent.slang 1

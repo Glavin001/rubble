@@ -51,6 +51,7 @@ pub mod lab;
 pub mod play;
 mod math;
 mod motion;
+mod motion_totals;
 mod queries;
 mod pose_export;
 mod pose_order;
@@ -122,6 +123,7 @@ pub use motion::{
     CharacterEventKind, CharacterId, CharacterOutput, GroundState, ProjectileDef, ProjectileEvent,
     ProjectileEventKind, ProjectileId, ProjectileOutput,
 };
+pub use motion_totals::MotionTotals;
 pub use queries::{ExplosionDef, OverlapResult, QueryFilter, QueryId};
 pub use readback::Backpressure;
 pub use render_manifest::{RenderGroup, RenderManifest, RenderPlane, RenderTag};
@@ -356,6 +358,7 @@ enum Extra {
     /// after this step: nonzero fails the step.
     ExplicitLoopCap,
     CouplingStatus,
+    MotionTotals,
     /// The live surface's heights, for these views of the ground shape.
     TerrainSurface(ShapeId, Vec<engine_terrain::surface::SurfaceViewRange>),
     /// The surface pass's debris gather.
@@ -575,6 +578,7 @@ pub struct World {
     fracture: threshold::Fracture,
     blasts: blast::Blasts,
     motion: motion::MotionState,
+    motion_totals: Option<motion_totals::Totaller>,
     /// Deformable terrain, once enabled.
     terrain: Option<terrain::TerrainHost>,
     /// Explicit soft-body vehicles ([`World::add_explicit_vehicles`]).
@@ -700,6 +704,7 @@ impl World {
             contact_storage: contacts,
             threshold_wheel_loads: def.threshold_wheel_loads,
             motion: Default::default(),
+            motion_totals: None,
             resync: false,
             vehicles: Vec::new(),
             soft_outputs: Vec::new(),
@@ -2502,6 +2507,7 @@ impl World {
                     });
                 }
                 extras.extend(motion::extras(&self.sim, &self.motion, casts));
+                extras.extend(self.motion_totals.iter().map(|t| t.encode(&self.sim, &mut enc)));
                 if explicit_read.is_some() {
                     // The runaway guards, every step: the frame's loop-cap flag and the
                     // coupling's status (read with the step, no wait).
@@ -2542,11 +2548,7 @@ impl World {
                 mapped = Some(slot);
             } else {
                 self.resync = true;
-                let dropped = Pending::Empty {
-                    step,
-                    dropped: true,
-                };
-                self.readback.pending.push_back(dropped);
+                self.readback.pending.push_back(Pending::Empty { step, dropped: true });
             }
             self.newest_ran = Some(step);
         } else {
@@ -3050,6 +3052,7 @@ impl World {
         let mut terrain_surface = Vec::new();
         let mut terrain_debris = Vec::new();
         let mut gpu_time = None;
+        let mut motion_totals = None;
         let mut contact_events = ContactEvents::default();
         let mut sensor_events = SensorEvents::default();
         let mut overlap_results = Vec::new();
@@ -3145,10 +3148,12 @@ impl World {
                     terrain_surface = Self::terrain_surface_views(*shape, views, bytes)
                 }
                 Extra::TerrainDebris => terrain_debris = self.terrain_debris(step, bytes)?,
+                Extra::MotionTotals => motion_totals = Some(MotionTotals::read(bytes)),
                 Extra::GpuTimes(names) => {
                     let ticks: Vec<u64> = bytemuck::pod_collect_to_vec(bytes);
                     let period = f64::from(self.sim.timestamp_period_ns());
                     gpu_time = StepGpuTime::from_ticks(names, &ticks, period);
+                    self.last_step_gpu_time = gpu_time.clone().or(self.last_step_gpu_time.take());
                 }
             }
         }
@@ -3180,11 +3185,7 @@ impl World {
             terrain_bakes: Vec::new(),
             gpu_time,
             explicit_sleep,
-        })
-        .inspect(|f| {
-            if f.gpu_time.is_some() {
-                self.last_step_gpu_time = f.gpu_time.clone();
-            }
+            motion_totals,
         })
     }
 

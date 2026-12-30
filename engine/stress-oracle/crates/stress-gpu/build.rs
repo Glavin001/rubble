@@ -58,7 +58,8 @@ fn reflect_bindings(paths: &[PathBuf], out: &Path) {
             .unwrap_or_else(|e| panic!("{}: {}", wgsl.display(), e.emit_to_string(&source)));
         let group0 = |g: &naga::GlobalVariable| g.binding.as_ref().filter(|b| b.group == 0).map(|b| b.binding);
         let storage = module.global_variables.iter().filter(|(_, g)| group0(g).is_some() && matches!(g.space, naga::AddressSpace::Storage { .. })).count();
-        modules.push_str(&format!("    (\"{name}\", {storage}),\n"));
+        let buffers = module.global_variables.iter().filter(|(_, g)| group0(g).is_some()).count();
+        modules.push_str(&format!("    (\"{name}\", {storage}, {buffers}),\n"));
         for (i, ep) in module.entry_points.iter().enumerate() {
             let uses = info.get_entry_point(i);
             let reached: Vec<&naga::GlobalVariable> = module.global_variables.iter().filter(|(h, _)| !uses[*h].is_empty()).map(|(_, g)| g).collect();
@@ -70,7 +71,7 @@ fn reflect_bindings(paths: &[PathBuf], out: &Path) {
         }
     }
     let text = format!(
-        "/// (module, storage buffers its group 0 declares)\npub static MODULE_STORAGE: &[(&str, u32)] = &[\n{modules}];\n\
+        "/// (module, storage buffers its group 0 declares, buffers of every kind)\npub static MODULE_STORAGE: &[(&str, u32, u32)] = &[\n{modules}];\n\
          /// (module, entry point, group-0 bindings the entry point uses, storage buffers among them, workgroup size)\npub static ENTRY_BINDINGS: &[(&str, &str, &[u32], u32, (u32, u32, u32))] = &[\n{entries}];\n"
     );
     std::fs::write(out, text).expect("write entry_bindings.rs");

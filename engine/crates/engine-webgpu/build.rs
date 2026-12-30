@@ -105,6 +105,11 @@ fn main() -> Result<()> {
         ));
     }
     table.push_str("];\n");
+    table.push_str("pub static MODULES: &[crate::kernel::Kernel] = &[\n");
+    for m in engine_kernel_manifest::world::MODULES {
+        table.push_str(&format!("    crate::kernel::kernel!({:?}),\n", m.name));
+    }
+    table.push_str("];\n");
     std::fs::write(out_dir.join("direct_wgsl.rs"), table)?;
     Ok(())
 }

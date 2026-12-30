@@ -427,7 +427,7 @@ fn main() {
     let mut renderer = Renderer::new(&gpu, &w.solver.mirror, &w.solver.impactors, width, height);
     renderer.ground = scene.ground.is_some();
     let zero_g = scene.gravity.iter().all(|g| *g == 0.0);
-    let adapter = gpu.adapter_info.name.to_uppercase();
+    let adapter = gpu.device_line().to_uppercase();
     let title = match (readout, zero_g) {
         (true, true) => format!("GPU STRESS SOLVER + RUBBLE AVBD ({adapter}), ZERO GRAVITY, STEPPED LIVE AT 1/60 S"),
         (true, false) => format!("GPU STRESS SOLVER + RUBBLE AVBD ({adapter}), STEPPED LIVE AT 1/60 S"),

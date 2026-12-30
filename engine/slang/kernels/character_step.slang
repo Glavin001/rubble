@@ -720,23 +720,31 @@ void char_post(uint3 tid : SV_DispatchThreadID)
 // query_batch: in-step scene queries, one workgroup each (results are read
 // back asynchronously by the host after the step).
 // ---------------------------------------------------------------------------
-struct CapsuleVisitor : IColliderVisitor
+// The nearest collider a ray, a sphere (`rad`) or an upright capsule (`hh` too) meets, and
+// where. One cast in the kernel for all of them.
+struct QueryVisitor : IColliderVisitor
 {
-    float3 o; float3 d; float maxT; float r; float hh;
+    float3 o; float3 d; float maxT; float rad; float hh; bool capsule;
     float3 mn; float3 mx;
     QueryFilter filter;
-    float bestT; uint bestC;
+    float bestT; uint bestC; float3 bestN;
     [mutating] void visit(uint ci)
     {
         Collider col = gColliders[ci];
         if (!queryAccepts(col, filter)) return;
         if (col.shape != SHAPE_PLANE && !segmentHitsAabb(mn, mx, gAabbs[HOST_S(1) + ci])) return;
-        float t;
-        float3 n;
-        if (shapeCastCollider(capsuleShape(r, hh), o, float4(0, 0, 0, 1), d, maxT, ci, t, n) && t <= maxT && t < bestT)
+        float t = 0.0;
+        float3 n = -d;
+        bool hit = false, shapeCast = true;
+        Collider moving = capsuleShape(rad, hh);
+        float reach = maxT;
+        if (!capsule) hit = rayColliderOr(ci, o, d, rad, t, n, shapeCast, moving, reach);
+        if (shapeCast) hit = shapeCastCollider(moving, o, float4(0, 0, 0, 1), d, reach, ci, t, n);
+        if (hit && t <= maxT && t < bestT)
         {
             bestT = t;
             bestC = ci;
+            bestN = n;
         }
     }
 };
@@ -761,35 +769,29 @@ void query_batch(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
     // grid walk is checked against).
     bool capsule = (k.z & 1u) != 0u;
     bool full = charFullScan() || (k.z & 256u) != 0u;
-    if (capsule)
-    {
-        CapsuleVisitor v;
-        v.o = a.xyz; v.d = dir; v.maxT = a.w; v.r = b.w; v.hh = hh;
-        float3 e = a.xyz + dir * a.w;
-        v.mn = min(a.xyz, e) - (b.w + hh);
-        v.mx = max(a.xyz, e) + (b.w + hh);
-        v.filter = f;
-        v.bestT = 1e30;
-        v.bestC = NO_INDEX;
-        sceneWalk(lane, live, a.xyz, e, b.w + hh, full, v);
-        gsRayT[lane] = v.bestT;
-        gsRayC[lane] = v.bestC;
-    }
-    else
-        rayLaneWalk(lane, live, a.xyz, dir, a.w, b.w, -2.0, 0.0, f, full);
+    float3 e = a.xyz + dir * a.w;
+    float around = capsule ? b.w + hh : b.w;
+    QueryVisitor v;
+    v.o = a.xyz; v.d = dir; v.maxT = a.w; v.rad = b.w; v.hh = hh; v.capsule = capsule;
+    v.mn = min(a.xyz, e) - around;
+    v.mx = max(a.xyz, e) + around;
+    v.filter = f;
+    v.bestT = 1e30;
+    v.bestC = NO_INDEX;
+    v.bestN = -dir;
+    sceneWalk(lane, live, a.xyz, e, around, full, v);
+    gsRayT[lane] = v.bestT;
+    gsRayC[lane] = v.bestC;
     rayReduce(lane);
-    if (!live || lane != 0u) return;
     uint best = gsRayC[0];
-    if (best == NO_INDEX)
+    if (live && lane == 0u && best == NO_INDEX)
     {
         CSet(qr + Q_OUT0, float4(0, 0, 0, -1.0));
         CSet(qr + Q_OUT1, float4(0, 0, 0, asfloat(NO_INDEX)));
-        return;
     }
-    float t;
-    float3 n;
-    if (capsule) shapeCastCollider(capsuleShape(b.w, hh), a.xyz, float4(0, 0, 0, 1), dir, a.w, best, t, n);
-    else rayCollider(best, a.xyz, dir, b.w, t, n);
+    // The lane that found it answers (each collider is one lane's).
+    if (!live || best == NO_INDEX || v.bestC != best) return;
+    float3 n = v.bestN;
     float tHit = max(gsRayT[0], 0.0);
     if (gsRayT[0] < 0.0) n = -dir;
     if (dot(n, dir) > 0.0) n = -n;

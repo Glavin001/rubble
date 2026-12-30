@@ -322,6 +322,8 @@ pub const MODULES: &[Module] = &[
     Module { name: "soft_skin", source: "soft_skin.slang", entries: &["soft_skin_vertices", "soft_skin_faces", "soft_skin_normals"] },
     // The extent of each buffer's used words (compact snapshots).
     Module { name: "state_extent", source: "state_extent.slang", entries: &["state_extent"] },
+    // Mass, momentum and kinetic energy of the moving bodies.
+    Module { name: "motion_totals", source: "motion_totals.slang", entries: &["motion_totals"] },
     // The least a timed pass can run.
     Module { name: "gpu_mark", source: "gpu_mark.slang", entries: &["gpu_mark"] },
 ];

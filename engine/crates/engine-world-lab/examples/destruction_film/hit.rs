@@ -173,6 +173,7 @@ pub fn draw(from: &str, hit: &str, to: &str, options: &[String]) -> anyhow::Resu
             }
         }
         caption(&mut o, m, &lines, &hit, slower, most);
+        crate::draw::platform(&mut o, &rec.device);
         match &mut film {
             Some(f) => (0..if k + 1 == count { 60 } else { each }).try_for_each(|_| f.write(&image))?,
             None => crate::draw::save_png(to, &image)?,

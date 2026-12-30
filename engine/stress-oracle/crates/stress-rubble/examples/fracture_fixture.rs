@@ -162,7 +162,7 @@ fn main() {
         spec.init = Init::Bytes(v);
     }
     p.put_setup(names::FRACTURE, &s);
-    let (_, mut log) = log_setup::setup(&w.fracture.layout, &w.tables.chunk_body, &w.tables.frames);
+    let (_, mut log) = log_setup::setup(&w.fracture.layout, w.tables.bond_count(), &w.tables.chunk_body, &w.tables.frames);
     read_back(&gpu, &mut log, &w.fracture.log.owned_buffers());
     p.put_specs(names::LOG, &log, |b| log_setup::Buffer::ALL.iter().position(|&a| a == b).expect("a log buffer"));
     let d = w.ingest.dims();

@@ -81,7 +81,7 @@ fn device_barrier(@builtin(local_invocation_index) t: u32) {
 
 fn main() {
     let gpu = Gpu::new().expect("GPU");
-    println!("{} ({:?})", gpu.adapter_info.name, gpu.adapter_info.backend);
+    println!("{}", gpu.device_line());
 
     println!("\n## Island kernel: one island, one threadgroup of 256 threads, 2000 substeps");
     println!("| slab | chunks | bonds | bonds/thread | us/substep | batches | gpu wait us/substep | readback us/substep |");

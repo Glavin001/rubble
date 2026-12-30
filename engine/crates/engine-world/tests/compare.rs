@@ -174,6 +174,7 @@ fn the_blast_gpu_stress_view_shows_the_load_and_changes_nothing() {
         let mut def = Scenario::Balcony.lab_def(Approach::StressSolver);
         def.settings.bonds = LabBonds::Model(StrengthModel::BlastGpu);
         def.settings.fracture = FractureOptions::default();
+        def.settings.gpu_timing = GpuTiming::Off;
         let plan = LabPlan::new(&def).unwrap();
         let mut world = World::new(GpuContext::Default, &plan.world_def().unwrap()).unwrap();
         let mut lab = Lab::place(&mut world, &plan).unwrap();

@@ -26,7 +26,7 @@ mod kernel_compile {
     use std::path::{Path, PathBuf};
     include!("kernel_build.rs");
 }
-pub use kernel::Kernel;
+pub use kernel::{module, Kernel};
 use kernel::kernel;
 
 /// Measurement (`kernels --closures`, tools/build-time/fanout.py): every kernel of this

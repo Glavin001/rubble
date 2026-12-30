@@ -88,7 +88,7 @@ fn run(name: &str, out: &str, options: &[String]) -> anyhow::Result<()> {
     }
     w.set_stress_forces(forces)?;
     let mut shots: Vec<Option<BodyId>> = vec![None; take.shots.len()];
-    let mut record = Recorded::new(name, parts.iter().map(|p| p.desc.chunks.len() as u32).collect(), take.shots.len() as u32);
+    let mut record = Recorded::new(name, stress_gpu::gpu::describe(&w.device().adapter_info()), parts.iter().map(|p| p.desc.chunks.len() as u32).collect(), take.shots.len() as u32);
     let mut broken = 0;
     let started = std::time::Instant::now();
     for k in 0..steps {

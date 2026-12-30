@@ -92,8 +92,9 @@ pub fn with_wgsl_edit<T>(edit: impl Fn(&str, &str) -> String + 'static, f: impl 
     f()
 }
 
-/// An instance to make a surface on, and whether an adapter is the CPU at work.
-pub use engine_gpu::{instance, software};
+/// An instance to make a surface on, whether an adapter is the CPU at work, and the platform
+/// and device as every result records them.
+pub use engine_gpu::{describe, instance, software};
 
 impl Gpu {
     /// The device `RUBBLE_GPU` picks (`engine_gpu`: CUDA, Metal, Vulkan; WebGPU in a browser).
@@ -102,6 +103,11 @@ impl Gpu {
     /// as every `RUBBLE_GPU` that names a GPU does.
     pub fn new() -> Result<Gpu, String> {
         engine_gpu::block_on(Self::open(None, None))
+    }
+
+    /// The platform and device, as every result records them (`Apple Metal, Apple M4 Max`).
+    pub fn device_line(&self) -> String {
+        engine_gpu::describe(&self.adapter_info)
     }
 
     /// A device on `instance` able to present to `surface` (if given).
@@ -177,17 +183,31 @@ impl Gpu {
         true
     }
 
+    /// Whether one kernel may bind every buffer `set` declares: within the device's storage
+    /// buffers per stage (WebGPU: 10) and its buffers of every kind (Metal: 29).
+    fn whole_group_fits(&self, set: &ShaderSet) -> bool {
+        use crate::reflection::{module_buffers, module_storage};
+        module_storage(set.name).unwrap_or(0) <= self.storage_limit
+            && module_buffers(set.name).unwrap_or(0) <= self.device.limits().max_buffers_and_acceleration_structures_per_shader_stage
+    }
+
+    /// The form `set`'s kernels run in: a Metal library binds its module's whole group 0, so
+    /// where that is more buffers than the device allows they run from WGSL, each binding its own.
+    fn path(&self, set: &ShaderSet) -> ShaderPath {
+        if self.whole_group_fits(set) { self.shader_path } else { ShaderPath::Wgsl }
+    }
+
     /// The shader module of a Slang file, in the form this device runs.
     pub fn module(&self, set: &ShaderSet) -> wgpu::ShaderModule {
         if let Some(wgsl) = WGSL_EDIT.with_borrow(|e| e.as_ref().map(|edit| edit(set.name, set.wgsl))) {
-            assert!(self.shader_path == ShaderPath::Wgsl, "a WGSL edit needs the WGSL path");
+            assert!(self.path(set) == ShaderPath::Wgsl, "a WGSL edit needs the WGSL path");
             // Another name where the text is another: a platform that runs the kernel built
             // from the Slang source (CUDA) has none by it and says so, instead of running the
             // kernel as it was.
             let label = if wgsl == set.wgsl { set.name.to_string() } else { format!("{} (edited WGSL)", set.name) };
             return self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(&label), source: wgpu::ShaderSource::Wgsl(wgsl.into()) });
         }
-        let path = match self.shader_path {
+        let path = match self.path(set) {
             ShaderPath::MetalLib if set.metallib.is_empty() => ShaderPath::MetalSource,
             p => p,
         };
@@ -248,7 +268,7 @@ impl Gpu {
         // not): there the generated WGSL's declarations, the shader's own, say read or
         // read-write.
         let wgsl_bindings;
-        let bindings = if self.shader_path == ShaderPath::Wgsl {
+        let bindings = if self.path(set) == ShaderPath::Wgsl {
             wgsl_bindings = wgsl_access(set.wgsl, bindings);
             &wgsl_bindings[..]
         } else {
@@ -284,7 +304,7 @@ impl Gpu {
     /// Whether `entry` of `set` binds no more storage buffers than this device allows per
     /// stage (on the Metal path a pipeline binds its module's whole group 0).
     pub fn entry_fits(&self, set: &ShaderSet, entry: &str) -> bool {
-        let storage = if self.shader_path == ShaderPath::Wgsl { crate::reflection::entry_storage(set.name, entry) } else { crate::reflection::module_storage(set.name) };
+        let storage = if self.path(set) == ShaderPath::Wgsl { crate::reflection::entry_storage(set.name, entry) } else { crate::reflection::module_storage(set.name) };
         storage.unwrap_or(0) <= self.storage_limit
     }
 
@@ -300,11 +320,11 @@ impl Gpu {
         Staged { kernels: entries.iter().map(|e| self.compute(set, e, bindings)).collect() }
     }
 
-    /// The bindings `entry`'s own layout holds, when its module declares more storage
-    /// buffers than this device allows per stage (`None`: the module's whole group 0, as
-    /// always on the Metal path, whose buffer slots follow the layout's order).
+    /// The bindings `entry`'s own layout holds, when its module declares more buffers than
+    /// this device allows per stage (`None`: the module's whole group 0, as always for a Metal
+    /// library, whose buffer slots follow the layout's order).
     fn entry_subset(&self, set: &ShaderSet, entry: &str) -> Option<&'static [u32]> {
-        if self.shader_path != ShaderPath::Wgsl || crate::reflection::module_storage(set.name).unwrap_or(0) <= self.storage_limit {
+        if self.whole_group_fits(set) {
             return None;
         }
         Some(crate::reflection::entry_bindings(set.name, entry).unwrap_or_else(|| panic!("no binding reflection for {}::{entry}", set.name)))
