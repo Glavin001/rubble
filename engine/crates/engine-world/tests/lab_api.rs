@@ -278,7 +278,7 @@ fn cross_host_tower_block_reference() {
     let steps: u32 = std::env::var("LAB_CROSS_HOST_STEPS").map_or(480, |v| v.parse().unwrap());
     let def = LabDef {
         source: LabSource::Pack {
-            bytes: Arc::new(std::fs::read(&path).unwrap()),
+            bytes: Arc::new(engine_gpu_wait::read_file(&path).unwrap()),
         },
         arrangement: LabArrangement::TowerBlock { meteor: false },
         settings: LabSettings {
@@ -323,7 +323,7 @@ fn ball_into_house_trace() {
         "cuboid" => LabSource::Cuboid(Default::default()),
         _ => LabSource::Glb {
             // Read at run time from the package directory (the test's working directory).
-            bytes: Arc::new(std::fs::read("../engine-webgpu/fracture/assets/veneer-house.glb").expect("veneer-house.glb")),
+            bytes: Arc::new(rubble::play::repo_asset("veneer-house.glb").unwrap()),
             level: 1,
             max_hull_vertices: None,
         },

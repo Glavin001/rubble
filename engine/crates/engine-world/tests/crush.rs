@@ -19,7 +19,7 @@ fn crush_wall_json() -> serde_json::Value {
         env!("CARGO_MANIFEST_DIR"),
         "/../engine-webgpu/fracture/packs/crush-wall.json"
     );
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    serde_json::from_slice(&engine_gpu_wait::read_file(path).unwrap()).unwrap()
 }
 
 /// The wall without its footing, lowered onto the ground: one free cluster.

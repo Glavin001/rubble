@@ -317,8 +317,8 @@ fn preloaded_assets_start_asleep_and_hold_their_own_weight() {
 /// check and step count, and the settled poses from frames rather than a GPU read.
 #[test]
 fn the_frame_by_frame_preload_settles_as_the_blocking_one() {
-    let glb = include_bytes!("../../engine-webgpu/fracture/assets/veneer-house.glb");
-    let desc = DestructibleAssetDesc::from_glb(glb, 0).unwrap();
+    let glb = rubble::play::repo_asset("veneer-house.glb").unwrap();
+    let desc = DestructibleAssetDesc::from_glb(&glb, 0).unwrap();
     let solver = desc.solver.unwrap();
     let preload = |blocking: bool| {
         let def = WorldDef {

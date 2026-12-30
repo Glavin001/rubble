@@ -5,13 +5,15 @@
 
 use rubble::play::broadside::*;
 use rubble::GpuContext;
-use std::time::Instant;
+use web_time::Instant;
 
-const GLB: &[u8] = include_bytes!("../../engine-webgpu/fracture/assets/galleon-stern.glb");
+fn glb() -> Vec<u8> {
+    rubble::play::repo_asset("galleon-stern.glb").unwrap()
+}
 
 #[test]
 fn the_take() {
-    let mut b = Broadside::new(GpuContext::Default, GLB).unwrap();
+    let mut b = Broadside::new(GpuContext::Default, &glb()).unwrap();
     // The reference poses once the first step's readback has placed every body.
     b.step().unwrap();
     b.poll_blocking().unwrap();
@@ -52,7 +54,7 @@ fn the_take() {
 #[test]
 #[ignore]
 fn volley_only() {
-    let mut b = Broadside::new(GpuContext::Default, GLB).unwrap();
+    let mut b = Broadside::new(GpuContext::Default, &glb()).unwrap();
     b.scripted = false;
     for f in 0..240u32 {
         if f == 30 {
@@ -84,7 +86,7 @@ fn dump_frames() {
         .split(',')
         .map(|s| s.parse().unwrap())
         .collect();
-    let mut b = Broadside::new(GpuContext::Default, GLB).unwrap();
+    let mut b = Broadside::new(GpuContext::Default, &glb()).unwrap();
     let mut frames = Vec::new();
     let mut colors = serde_json::Map::new();
     for (c, f) in b.fragment.iter().enumerate() {
@@ -224,7 +226,7 @@ fn loose(b: &Broadside, rest: &[rubble::Transform]) -> Vec<(&'static str, usize,
 #[ignore]
 fn destruction() {
     let level = std::env::var("BROADSIDE_LEVEL").map_or(LEVEL, |s| s.parse().unwrap());
-    let mut b = Broadside::at_level(GpuContext::Default, GLB, level).unwrap();
+    let mut b = Broadside::at_level(GpuContext::Default, &glb(), level).unwrap();
     // The reference poses once the first step's readback has placed every body.
     b.step().unwrap();
     b.poll_blocking().unwrap();
@@ -351,7 +353,7 @@ fn loose_in(
 #[test]
 fn the_raze() {
     let level = std::env::var("BROADSIDE_LEVEL").map_or(LEVEL, |s| s.parse().unwrap());
-    let mut b = Broadside::with_take(GpuContext::Default, GLB, level, Take::Raze).unwrap();
+    let mut b = Broadside::with_take(GpuContext::Default, &glb(), level, Take::Raze).unwrap();
     b.step().unwrap();
     b.poll_blocking().unwrap();
     let rest = b.chunk_poses();
@@ -397,7 +399,7 @@ fn the_raze() {
 #[test]
 #[ignore]
 fn world_bounds() {
-    let mut b = Broadside::with_take(GpuContext::Default, GLB, 2, Take::Raze).unwrap();
+    let mut b = Broadside::with_take(GpuContext::Default, &glb(), 2, Take::Raze).unwrap();
     b.step().unwrap();
     b.poll_blocking().unwrap();
     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);

@@ -19,7 +19,7 @@
 
 use rubble::city::*;
 use rubble::*;
-use std::time::Instant;
+use web_time::Instant;
 
 struct Run {
     k: usize,

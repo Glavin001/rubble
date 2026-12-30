@@ -5,9 +5,11 @@
 
 use rubble::play::timber_yard::*;
 use rubble::GpuContext;
-use std::time::Instant;
+use web_time::Instant;
 
-const GLB: &[u8] = include_bytes!("../../engine-webgpu/fracture/assets/timber-yard.glb");
+fn glb() -> Vec<u8> {
+    rubble::play::repo_asset("timber-yard.glb").unwrap()
+}
 
 fn level() -> u8 {
     std::env::var("TIMBER_LEVEL").map_or(LEVEL, |s| s.parse().unwrap())
@@ -15,7 +17,7 @@ fn level() -> u8 {
 
 /// The yard settled one step, and its rest poses.
 fn yard(take: YardTake) -> (TimberYard, Vec<rubble::Transform>) {
-    let mut y = TimberYard::new(GpuContext::Default, GLB, level(), take).unwrap();
+    let mut y = TimberYard::new(GpuContext::Default, &glb(), level(), take).unwrap();
     y.step().unwrap();
     y.poll_blocking().unwrap();
     let rest = y.chunk_poses();
@@ -212,7 +214,7 @@ fn the_raze() {
 #[test]
 fn every_level_loads_and_steps() {
     for level in 0..=2 {
-        let mut y = TimberYard::new(GpuContext::Default, GLB, level, YardTake::Free).unwrap();
+        let mut y = TimberYard::new(GpuContext::Default, &glb(), level, YardTake::Free).unwrap();
         shoot_from_front(&mut y, [-3.0, 1.2, yard::WALL_FACE_Z]);
         run(&mut y, 0.5);
         eprintln!(

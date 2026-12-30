@@ -45,8 +45,7 @@ impl World {
     /// [`World::save_state`] in a fraction of the GPU memory when the world's buffers
     /// are mostly unused (a scene before it runs): each buffer is copied up to its
     /// last non-zero word and restored with zeros past it, the same bytes. Waits for
-    /// the GPU's measure (native hosts; the web uses [`World::measure_state`]).
-    #[cfg(not(target_arch = "wasm32"))]
+    /// the GPU's measure (a page that must not wait uses [`World::measure_state`]).
     pub fn save_state_compact(&self) -> anyhow::Result<WorldSnapshot> {
         self.check_restorable()?;
         self.snapshot_with(self.sim.save_state_compact()?)

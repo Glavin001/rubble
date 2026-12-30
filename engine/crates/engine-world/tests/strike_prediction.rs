@@ -13,7 +13,7 @@ fn crush_wall() -> DestructibleAssetDesc {
         env!("CARGO_MANIFEST_DIR"),
         "/../engine-webgpu/fracture/packs/crush-wall.json"
     );
-    DestructibleAssetDesc::from_pack(&std::fs::read(path).unwrap()).unwrap()
+    DestructibleAssetDesc::from_pack(&engine_gpu_wait::read_file(path).unwrap()).unwrap()
 }
 
 fn capacity(asset: &DestructibleAssetDesc) -> WorldCapacity {

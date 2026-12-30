@@ -4,9 +4,11 @@
 #![cfg(feature = "stress")]
 
 use rubble::*;
-use std::time::Instant;
+use web_time::Instant;
 
-const GLB: &[u8] = include_bytes!("../../engine-webgpu/fracture/assets/galleon-stern.glb");
+fn glb() -> Vec<u8> {
+    rubble::play::repo_asset("galleon-stern.glb").unwrap()
+}
 /// The leaf level: every member split into grain-stretched cells.
 const LEVEL: u8 = 2;
 
@@ -43,7 +45,7 @@ fn capacity(asset: &DestructibleAssetDesc) -> WorldCapacity {
 
 #[test]
 fn galleon_stands_under_its_own_weight() {
-    let asset = DestructibleAssetDesc::from_glb(GLB, LEVEL).unwrap();
+    let asset = DestructibleAssetDesc::from_glb(&glb(), LEVEL).unwrap();
     let solver = asset.solver_for(StrengthModel::Threshold).unwrap();
     let def = WorldDef {
         capacity: capacity(&asset),

@@ -572,9 +572,8 @@ impl WgpuSim {
         Ok(self.save_into(Vec::new(), Some(&sizes)))
     }
 
-    /// A compact snapshot, waiting for the measure (native hosts; the web maps
+    /// A compact snapshot, waiting for the measure (a page that must not wait maps
     /// [`StateMeasure::buffer`] itself).
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn save_state_compact(&self) -> anyhow::Result<SimSnapshot> {
         let m = self.measure_state();
         let slice = m.staging.slice(..);
@@ -583,7 +582,7 @@ impl WgpuSim {
             let _ = tx.send(r);
         });
         let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
-        rx.recv()??;
+        engine_gpu_wait::recv(&rx)?;
         let extents: Vec<u32> = bytemuck::cast_slice(&slice.get_mapped_range().expect("mapped")).to_vec();
         m.staging.unmap();
         self.save_state_measured(&m, &extents)

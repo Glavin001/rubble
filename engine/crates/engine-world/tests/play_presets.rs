@@ -39,7 +39,7 @@ fn every_placed_preset_builds_and_steps() {
             continue;
         }
         // Each phase's time: making the world, placing the scene, its first steps.
-        let t = std::time::Instant::now();
+        let t = web_time::Instant::now();
         let wd = def
             .world_def()
             .unwrap_or_else(|e| panic!("{}: {e:#}", p.name));

@@ -231,7 +231,7 @@ fn scale_solo() {
         let mut ms = Vec::with_capacity(steps);
         let mut bodies = 0;
         for _ in 0..steps {
-            let t = std::time::Instant::now();
+            let t = web_time::Instant::now();
             lab.step(&mut world).unwrap();
             world.poll_blocking().unwrap();
             ms.push(t.elapsed().as_secs_f64() * 1e3);
