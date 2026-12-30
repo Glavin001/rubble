@@ -28,7 +28,7 @@ fn throw(strict: bool, bodies: usize, off: f32, gap: f32) -> (f32, f32, f32) {
     });
     let mut w = ExplicitBeamsWorld::new(cars.collect());
     let mut dat = Dat::new(0.08, 0.85);
-    (dat.velocity, dat.require_deformable, dat.velocity_restitution) = (true, strict, 0.);
+    (dat.velocity, dat.require_deformable, dat.velocity_laws, dat.velocity_restitution) = (true, strict, strict, 0.);
     w.continuous = Some(dat);
     for _ in 0..100 {
         w.step();
@@ -89,7 +89,7 @@ fn sweep_past(kind: BeamKind, strict: bool, aside: f32) -> (f32, f32, f32, usize
     };
     let mut w = ExplicitBeamsWorld::new(vec![body(&panel, Vec3::Z * SPEED), body(&bar, Vec3::ZERO)]);
     let mut dat = Dat::new(0.08, 0.85);
-    (dat.velocity, dat.require_deformable, dat.velocity_restitution) = (true, strict, 0.);
+    (dat.velocity, dat.require_deformable, dat.velocity_laws, dat.velocity_restitution) = (true, strict, strict, 0.);
     w.continuous = Some(dat);
     let mut crossed = 0;
     for _ in 0..60 {

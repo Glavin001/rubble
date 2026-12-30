@@ -201,6 +201,7 @@ mod tests {
                 sheet(-0.001, 0.3, 1.0, 0.0, guard),
             ]);
             let mut dat = Dat::new(0.08, 0.85);
+            dat.velocity_laws = false;
             dat.velocity = velocity;
             dat.iters = iters;
             dat.restitution = 0.0;
@@ -284,6 +285,7 @@ mod tests {
             dat.velocity = true;
             dat.velocity_restitution = 0.0;
             dat.require_deformable = strict;
+            dat.velocity_laws = strict;
             dat.measure_energy = true;
             w.continuous = Some(dat);
             let energy = |w: &ExplicitBeamsWorld| -> f64 {

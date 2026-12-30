@@ -285,6 +285,7 @@ mod tests {
             let mut dat = Dat::new(0.08, 0.85);
             dat.ground_guard = guard;
             dat.require_deformable = strict;
+            dat.velocity_laws = strict;
             dat.velocity = velocity;
             dat.iters = iters;
             dat.restitution = 0.0;
