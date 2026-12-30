@@ -3,6 +3,7 @@
 
     runner.py --platform cuda|metal|vulkan|gpu|software|chrome PROGRAM... [--only REGEX]
               [--jobs N] [--out DIR] [--timeout SECS] [--gpu gpu|nvidia|software] [--timed SCENES]
+              [--steps N]
 
 PROGRAM is a built test program (`cargo test -p engine-world --test platforms --no-run`), or
 for chrome the folder of the same tests built for a page (chrome.py).
@@ -67,14 +68,14 @@ class Program:
                 return "timeout"
 
 
-def timed(host, scenes, out, timeout, say):
+def timed(host, scenes, steps, out, timeout, say):
     """Each scene built and stepped live in Chrome, first with no cache, then with it."""
     ok = True
     for scene in scenes:
         profile = os.path.join(host.profiles, f"timed-{scene}")
         for load in ("first load, nothing cached", "second load, kernels cached"):
             log = os.path.join(out, f"timed.{scene}.{load.split()[0]}.txt")
-            code, _ = host.page("timed", log, timeout, {"RUBBLE_SCENE": scene}, profile)
+            code, _ = host.page("timed", log, timeout, {"RUBBLE_SCENE": scene, "RUBBLE_STEPS": steps}, profile)
             ok &= code == 0
             say(f"timed {scene}, {load}" + ("" if code == 0 else f": FAIL [{code}]"))
             for line in open(log).read().strip().splitlines():
@@ -92,6 +93,7 @@ def main():
     ap.add_argument("--timeout", type=float, default=300)
     ap.add_argument("--gpu", choices=["gpu", "nvidia", "software"], default="gpu", help="chrome only")
     ap.add_argument("--timed", default="", help="chrome only: scenes (play presets) to time")
+    ap.add_argument("--steps", type=int, default=300, help="chrome only: how many steps of each")
     a = ap.parse_args()
     out = os.path.join(a.out, a.platform)
     os.makedirs(out, exist_ok=True)
@@ -151,7 +153,7 @@ def main():
         return test, code, time.time() - start, device.group(1) if device else None, why
 
     failed, devices = 0, {}
-    slow = not timed(programs[0], a.timed.split(","), out, a.timeout, say) if a.timed else False
+    slow = not timed(programs[0], a.timed.split(","), a.steps, out, a.timeout, say) if a.timed else False
     with cf.ThreadPoolExecutor(a.jobs) as pool:
         for done in cf.as_completed([pool.submit(run, job) for job in todo]):
             test, code, secs, device, why = done.result()

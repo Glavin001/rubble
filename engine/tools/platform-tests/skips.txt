@@ -1,3 +1,5 @@
 # Tests a platform does not run, and why (runner.py): platform | test (a regex, whole name) | reason
 # A test that fails is not listed here: it fails.
 cuda | strike_through::caught_.* | puts a bug back by editing the kernel's WGSL text, which CUDA does not compile; it proves the checks, not the platform
+chrome | crush::eight_storage_buffers_place_without_crush_and_refuse_crush | runs this program again as a child process with another device limit in its environment; a page can do neither
+chrome | car_stands::.* | its negative control switches the solver's law by an environment variable, which a page does not have
