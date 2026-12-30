@@ -202,7 +202,10 @@ fn bind_section(
         // 100 mm apart. The fit spans adjacent supports and carries the
         // residual box depth in a shared rotating frame.
         Section::Reinforcement => (DVec3::splat(0.14), DVec3::splat(0.021)),
-        Section::Radiator => (DVec3::new(0.2, 0.2, 0.4), DVec3::new(0.25, 0.04, 0.4)),
+        // One support spacing (0.2 m) and half of it, as the layered pressing. Fitted over its
+        // whole height (0.4 m) the hoop hung 23 cm from the point its nodes carry, and that arm
+        // swung 97 mm into a half wall when the corner turned round it; so, 11 cm and 34 mm.
+        Section::Radiator => (DVec3::splat(0.2), DVec3::new(0.1, 0.04, 0.1)),
     };
     let front = ids
         .iter()

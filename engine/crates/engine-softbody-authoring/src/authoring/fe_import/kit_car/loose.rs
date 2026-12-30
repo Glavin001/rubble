@@ -26,7 +26,7 @@
 //! between them. A tyre has faces on the side that looks out of the car, ahead of a front wheel and
 //! behind a rear one: with none, two cars' wheels ran through each other head-on, and with faces all
 //! round, those against its own sill made 0.12 % of energy.
-mod gives;
+pub(super) mod gives;
 mod hull;
 
 use super::super::bumper::{clips::divisors, COVER_CLIP};
@@ -629,8 +629,10 @@ pub(super) struct Loosened {
 /// for a design that says nothing.
 pub(super) fn of_design(name: &str, car: &mut CoarseCar, s: &Summary, glb: &Glb, host: &mut HashMap<String, String>, groups: &mut Vec<String>, rep: &mut Report) -> Result<Loosened, String> {
     let Some(b) = engine_vehiclegen::kit::wholes::whole(name).and_then(|w| w.breakaway) else {
-        rep.rules.extend(clip_rule(car, false));
-        rep.rules.push(gives::rule(car, false));
+        let judged = engine_vehiclegen::kit::wholes::judged(name);
+        rep.rules.extend(clip_rule(car, judged));
+        rep.rules.push(gives::rule(car, judged));
+        rep.rules.push(gives::strongest(car, judged));
         return Ok(Loosened::default());
     };
     let mut out = Loosened { tyres: b.tyres, ..Default::default() };
@@ -644,6 +646,7 @@ pub(super) fn of_design(name: &str, car: &mut CoarseCar, s: &Summary, glb: &Glb,
     }
     rep.rules.extend(clip_rule(car, true));
     rep.rules.push(gives::rule(car, true));
+    rep.rules.push(gives::strongest(car, true));
     Ok(out)
 }
 
@@ -676,7 +679,7 @@ mod tests {
         let mut car = car();
         assert_eq!(clip_rule(&car, true)[0].pass, Some(false));
         assert_eq!(clip_rule(&car, false)[0].pass, None);
-        let b = Breakaway { parts: &[], covers: &[("bumper_F", 2.9e3)], knuckle_n: 57e3, solids: &[], cage_nodes: 0, knuckle_gives_n: 1e6, spoke_n: 1e5, travel_m: 0.02, tyres: false };
+        let b = Breakaway { parts: &[], covers: &[("bumper_F", 2.9e3)], knuckle_n: 57e3, solids: &[], bend_nodes: 0, knuckle_gives_n: 1e6, spoke_n: 1e5, travel_m: 0.02, tyres: false };
         covers(&mut car, &b).unwrap();
         assert_eq!(clip_rule(&car, true)[0].pass, Some(true));
         let all: f64 = car.beams.iter().filter_map(|b| b.break_n).sum();
@@ -705,7 +708,7 @@ mod tests {
             (b.part, b.yield_n, b.break_n) = ("hub_fl".into(), Some(155e3), Some(300e3));
         }
         assert_eq!(clip_rule(&car, true)[0].pass, Some(false));
-        knuckles(&mut car, &Breakaway { parts: &[], covers: &[], knuckle_n: 57e3, solids: &[], cage_nodes: 0, knuckle_gives_n: 1e6, spoke_n: 1e5, travel_m: 0.02, tyres: false }).unwrap();
+        knuckles(&mut car, &Breakaway { parts: &[], covers: &[], knuckle_n: 57e3, solids: &[], bend_nodes: 0, knuckle_gives_n: 1e6, spoke_n: 1e5, travel_m: 0.02, tyres: false }).unwrap();
         assert_eq!(clip_rule(&car, true)[0].pass, Some(true));
     }
 }

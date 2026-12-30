@@ -116,7 +116,7 @@ pub fn gaps(s: &Summary, cls: &Classification, d: &Draft) -> Vec<Gap> {
 }
 
 /// A bumper bar with a run over [`S_N9`] fails the build, and so does any other member of a design
-/// that says how it comes apart (`judged`); the stock sedan's are named.
+/// that says how it comes apart (`judged`), as every shipped one does; another's are named.
 pub fn rules(gaps: &[Gap], judged: bool) -> Vec<Rule> {
     let row = |quantity: &str, bar: bool| {
         let most = if bar { S_N9 } else { S_ANY };

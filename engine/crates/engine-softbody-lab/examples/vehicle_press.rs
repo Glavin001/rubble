@@ -38,6 +38,21 @@ fn main() -> Result<(), String> {
                 let n = |i: u32| (&t.desc.nodes[i as usize].name, (car.nodes[i as usize].pos + car.origin).to_array());
                 println!("    {:9.0} kN {:?} {:?} rest {:.3} of {:.3}, {:.3} long, gives {:.0} kN", f * 1e-3, n(b.a), n(b.b), b.rest, b.rest0, car.nodes[b.a as usize].pos.distance(car.nodes[b.b as usize].pos), b.gate * 1e-3);
             }
+            // what each part puts on the two plates, by the nodes that touch one
+            let mut on: std::collections::BTreeMap<&str, [f32; 2]> = Default::default();
+            for (i, n) in car.nodes.iter().enumerate() {
+                let far = (n.pos + car.origin)[way.axis()] - p.face;
+                let plate = [far, p.gap() - far].iter().position(|d| *d < 2.0e-3);
+                let part = t.desc.parts.iter().find(|x| x.nodes.contains(&(i as u32))).map_or("other", |x| x.name.as_str());
+                if let Some(k) = plate {
+                    on.entry(part).or_default()[k] += shove[i] * 1e-3;
+                }
+            }
+            let mut on: Vec<_> = on.into_iter().collect();
+            on.sort_by(|a, b| b.1[1].total_cmp(&a.1[1]));
+            for (part, [still, moving]) in on.iter().filter(|x| x.1[0].max(x.1[1]) > 20.0) {
+                println!("    {part}: {still:.0} kN on the still plate, {moving:.0} on the moving one");
+            }
             // what presses on each node that is no link: its change of speed less its links' and its weight
             let mut push: Vec<(f32, usize)> = shove.iter().copied().enumerate().map(|(i, f)| (f, i)).collect();
             push.sort_by(|a, b| b.0.total_cmp(&a.0));

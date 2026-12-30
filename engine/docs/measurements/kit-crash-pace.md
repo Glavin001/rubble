@@ -4,7 +4,7 @@
 other take 14.2 and 16.4 ms: about twice the 8 ms target.** On an NVIDIA L4, not in Chrome: the target's verdict is
 Chrome's, and is not measured here.
 
-Stock `kit_midsize` (481 nodes, 4,073 beams), 56 km/h a car, discrete contact, self-collision on, 2 kHz, one second,
+Stock `kit_midsize` as it was then (481 nodes, 4,073 beams; now 534, not measured again), 56 km/h a car, discrete contact, self-collision on, 2 kHz, one second,
 GPU ms for each 1/60 s. Four counted runs, which agree within 0.1 ms but for one T4 run (5.3 ms where the rest give
 4.9). The GPU's cars end as long and as fast as the CPU reference's, to the centimetre.
 

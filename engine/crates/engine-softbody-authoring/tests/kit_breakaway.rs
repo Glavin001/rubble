@@ -85,6 +85,11 @@ fn wheel_links(d: &engine_softbody::desc::SoftVehicleDesc, wheel: usize) -> Vec<
     (0..d.beams.len()).filter(|&i| d.beams[i].kind != BeamKind::Support && (ties(d.beams[i].a, d.beams[i].b) || ties(d.beams[i].b, d.beams[i].a))).collect()
 }
 
+/// Half way between the axles (m, along the car).
+fn middle(d: &engine_softbody::desc::SoftVehicleDesc) -> f32 {
+    d.wheels.iter().map(|x| d.nodes[x.node1 as usize].position[2]).sum::<f32>() / d.wheels.len() as f32
+}
+
 /// Into a block 3 m high whose middle is `x` m beside the car's and that is `half` m wide to either side.
 fn wall(t: &Template, parts: &[(String, Vec<u32>)], (x, half): (f32, f32), speed: f32, steps: usize) -> Hit {
     let d = &t.desc;
@@ -102,7 +107,7 @@ fn wall(t: &Template, parts: &[(String, Vec<u32>)], (x, half): (f32, f32), speed
     let mut dat = Dat::new(0.08, 0.85);
     (dat.velocity, dat.require_deformable) = (true, true);
     w.continuous = Some(dat);
-    let fronts: Vec<[u32; 2]> = d.wheels.iter().filter(|x| d.nodes[x.node1 as usize].position[2] > 0.0).map(|x| [x.node1, x.node2]).collect();
+    let fronts: Vec<[u32; 2]> = d.wheels.iter().filter(|x| d.nodes[x.node1 as usize].position[2] > middle(d)).map(|x| [x.node1, x.node2]).collect();
     let axles = d.wheels.iter().map(|x| d.nodes[x.node1 as usize].position[2]);
     let (rear, front) = (axles.clone().fold(f32::MAX, f32::min) + 0.6, axles.fold(f32::MIN, f32::max) - 0.6);
     // from the floor's nodes about the rear axle to those 1.3 m before them: over a shorter stretch it hangs on which nodes are in it
@@ -174,7 +179,7 @@ fn what_a_design_says_comes_off_does() {
         println!("{name}: wheels on {all:?} links, {:?} left at 100 km/h, {:?} on the pole at 84", fast.wheels, pole.wheels);
         for (w, x) in d.wheels.iter().enumerate() {
             let at = d.nodes[x.node1 as usize].position;
-            if at[2] < 0.0 {
+            if at[2] < middle(d) {
                 assert_eq!(pole.wheels[w], all[w], "{name}: a rear wheel lost a joint on a pole that the nose met");
             } else if at[0] > 0.0 {
                 assert!(pole.wheels[w] < all[w], "{name}: the wheel that the pole met keeps all of its {} links", all[w]);
@@ -183,7 +188,7 @@ fn what_a_design_says_comes_off_does() {
         let hard = wall(&t, &parts, WALL, 112.0 / 3.6, 240);
         println!("{name}: 112 km/h, the floor from the cabin to the rear axle {:.1} % shorter", hard.floor * 100.0);
         assert!(hard.floor < 0.15, "{name}: the floor from the cabin to the rear axle folded by {:.0} %", hard.floor * 100.0);
-        assert!(fast.off.len() >= 4, "{name}: only {:?} came off", fast.off);
+        assert!(b.parts.is_empty() || fast.off.len() >= 4, "{name}: only {:?} came off", fast.off);
         assert!(fast.node <= 1e-3, "{name}: a colliding node {:.1} mm in the wall", fast.node * 1e3);
         assert!(slow.fold.abs() < 1.0 && fast.fold.abs() < 20.0, "{name}: the tail turned {:.0}° and {:.0}° against the cabin", slow.fold, fast.fold);
         assert!(!b.tyres || fast.rim >= 0.5, "{name}: a front rim crushed to {:.2} of its reach", fast.rim);

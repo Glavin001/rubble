@@ -16,7 +16,7 @@ pub enum Way {
 }
 
 impl Way {
-    fn axis(self) -> usize {
+    pub fn axis(self) -> usize {
         match self {
             Way::Side => 0,
             Way::Top => 1,
@@ -27,8 +27,8 @@ impl Way {
 
 /// The plate's mass (kg): so large that a step's push hardly slows it before its speed is set again.
 const PLATE: f32 = 4.0e5;
-/// How far out of the car's way the plates reach past it (m).
-const PAST: f32 = 2.0;
+/// How far the plates reach past the car (m): a bumper's corner torn off flew round the end of plates 2 m longer.
+const PAST: f32 = 6.0;
 
 pub struct Press {
     pub world: ExplicitBeamsWorld,
@@ -36,7 +36,7 @@ pub struct Press {
     /// The car's size along the press at rest (m).
     pub size: f32,
     /// Where the fixed face is, and how fast the plate comes at it (m/s).
-    face: f32,
+    pub face: f32,
     speed: f32,
     /// The mean force on the plate over the last [`Press::run`] (N), and the work it has done (J).
     pub force: f64,
@@ -77,6 +77,9 @@ impl Press {
         let mut world = ExplicitBeamsWorld::new(vec![car, plate]);
         let mut dat = Dat::new(0.08, 0.85);
         (dat.velocity, dat.ground_guard) = (true, true);
+        // A crash holds what its rounds leave unsettled rigid for the step. Here that stopped the plate dead (1,300 MN)
+        // where a bonnet lay on an engine that stood on the ground, whatever either could carry.
+        dat.solve_stalled_exactly(true);
         world.continuous = Some(dat);
         let mut press = Self { world, way, size, face, speed, force: 0.0, work: 0.0 };
         press.steady();

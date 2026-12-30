@@ -314,7 +314,7 @@ fn survey_wall(
         body.series_bar = true;
         if stock {
             assert!(body.weighted_split && body.static_guard && body.budgeted_shift);
-            assert_eq!(body.nodes.len(), 481);
+            assert_eq!(body.nodes.len(), 534);
         }
         let (centre, half) = built.layout.boxes[0];
         if seed == 0 {

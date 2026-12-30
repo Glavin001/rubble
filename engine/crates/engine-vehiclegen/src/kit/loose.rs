@@ -46,9 +46,9 @@ pub struct Breakaway {
     /// How far (m) a hinge, a latch or a mount is drawn out before it lets go. A bolt tears out of its
     /// sheet, and a bracket comes off its weld, within one or two diameters of the bolt.
     pub travel_m: f64,
-    /// The body's nodes past the count a road car's body has: a cage is a second frame inside the first, and
-    /// its tubes must bend too.
-    pub cage_nodes: usize,
+    /// The body's nodes past the count its size gives it: for members that would else go so far with no node
+    /// that they could not bend (rule N9), such as a cage's tubes.
+    pub bend_nodes: usize,
     /// The wheels stop at a wall and at other cars. A wheel is otherwise a ray to the ground.
     pub tyres: bool,
 }
@@ -78,6 +78,27 @@ pub const fn section(kg: f64, density: f64, long: f64, yield_pa: f64) -> f64 {
 pub const fn crush(t: f64, flow: f64, cube_root: f64) -> f64 {
     52.22 * flow * t * t / 4.0 * cube_root
 }
+
+/// The force (N) at which a round hollow casting's wall (m) yields all the way round, `across` its middle (m): too
+/// thick to fold as a pressed box does ([`crush`]), it squashes and cracks.
+pub const fn squash(across: f64, wall: f64, yield_pa: f64) -> f64 {
+    std::f64::consts::PI * across * wall * yield_pa
+}
+
+/// Engine and gearbox, where they are weakest: the gearbox's case, 0.35 m across with 5 mm walls of cast aluminium
+/// (160 MPa). Their weight is no guide: as one solid bar of it they would hold 17 MN, and a press of 1.87 MN cracks
+/// a bare engine ([`PRESS_N`]).
+pub const POWERTRAIN: f64 = squash(0.35, 5.0e-3, 160e6);
+/// A scrap press of 210 short tons (N), by its maker enough to crack bare engines: nothing on a car holds more.
+pub const PRESS_N: f64 = 210.0 * 8896.4;
+
+/// A 14 mm stud of a ball joint or of a strut's foot.
+pub const STUD: f64 = shears(115e-6);
+/// A knuckle of cast iron (300 MPa): 6 of the 22 kg, the rest its bearing, disc and brake.
+pub const KNUCKLE: f64 = section(6.0, 7200.0, 0.29, 300e6);
+/// A cast wheel has five spokes of 30 by 40 mm (200 MPa) round its 360 degrees. Each of the tread's points
+/// stands for 44 degrees of one shoulder, and hangs on four links that lie some 0.75 along the spoke.
+pub const SPOKE: f64 = 30e-3 * 40e-3 * 200e6 * 5.0 * (44.0 / 360.0) / 2.0 / (4.0 * 0.75);
 
 impl Loose {
     pub fn paired(&self) -> bool {

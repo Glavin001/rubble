@@ -23,6 +23,13 @@ impl Dat {
         self.require_deformable || (self.velocity && super::super::ccd_vel::Warm::strict_laws())
     }
 
+    /// Solve what the iterations leave unsettled directly, one connected group at a time, before anything is held rigid.
+    /// A stack pressed between two things that do not move needs it: held rigid it cannot give, so the same step comes
+    /// back unsettled for good.
+    pub fn solve_stalled_exactly(&mut self, enabled: bool) {
+        self.warm.exact = enabled;
+    }
+
     /// Record the rigid projections in each velocity step, across relists.
     /// The subsequent road response is separate.
     pub fn trace_rigid_zones(&mut self, enabled: bool) {

@@ -40,6 +40,7 @@ pub mod join;
 pub mod layout;
 pub mod loose;
 pub mod mech;
+pub mod midsize;
 #[cfg(test)]
 mod no_base;
 pub mod part;

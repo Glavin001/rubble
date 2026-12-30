@@ -125,7 +125,7 @@ The list must be a real design: every part with its place, metal and gauge, and 
 That is the work in a new vehicle. The tool does what used to need knowing:
 
 - **Nodes for what crosses the cabin.** The converter shares nodes by the outer surface, and its
-  check of strength (Y1) looks along the car only. The stock sedan gets round this with 61 hard
+  check of strength (Y1) looks along the car only. `kit_midsize` gets round this with 61 hard
   points fitted by hand. A first car from a list had none and passed: its floor had one beam
   across the middle, and its roll cage did nothing. `ask` now takes the points from the members.
 - **The check across the car**, which the converter does not make: the beams' strength as a share
@@ -202,7 +202,7 @@ Before this, `kit_rally` stopped the plate dead: 36 MN from above, 34 MN from th
   `Loose::gives_n`, `fe_import::kit_car::loose::gives`). Rule B16 fails the build if any body is held by links that never give.
 - **Every member has a node to bend at.** Rule N9 now follows the steel of each part. It allows a run of 0.50 m on a bumper bar
   and 0.70 m on anything else, and a longer one fails the build. The old finder mixed up members that
-  passed close by, so its twelve finds could not be judged. The cage's 20 nodes for this (`Breakaway::cage_nodes`) are paid for beside the skin's.
+  passed close by, so its twelve finds could not be judged. The cage's 20 nodes for this (`Breakaway::bend_nodes`) are paid for beside the skin's.
 - **A part that comes off is drawn round by its frame.** `loose::hull` follows the drawing in rings, up to four bays long. The
   side skirt was a straight box through the sill and the door; torn loose by a pole it passed through the cabin. Now it does so in 0 of 175 sampled moments.
 - **A ring needs all its links.** The converter makes no link under 0.12 m, so a lamp's narrow rings lost eight of 27, could fold for
@@ -210,25 +210,57 @@ Before this, `kit_rally` stopped the plate dead: 36 MN from above, 34 MN from th
 - **A point with no face still has to meet walls.** The points behind a part's skin, and those that give the bonnet its depth, met
   nothing: up to 0.44 m in the wall at 190 km/h. They meet walls and other cars now, and still not their own.
 
-Gap and force from above, at the nose and from the side, at 2 m/s, nothing past a plate and no crossing:
+- **A block has no strength of its own.** An engine's links together held what solid metal of its weight holds, 17 MN. They
+  now hold what a gearbox case that wide does before it crushes, 0.88 MN whichever way it is pressed (`kit::loose::squash`).
+  Rule B16's second row bounds the strongest single body at 1.87 MN, the 210 tons of a press that cracks bare engines.
+- **Bending points leave the car's own nodes alone.** `local_points` take the last numbers and move no other node. Links
+  and stops near them are chosen afresh, so the bumper bar's bolts now reach the new one in the radiator support.
+- **The radiator support's drawing hung on a 23 cm arm.** It was fitted over the support's whole height, so when the nose
+  turned round a half wall the arm swung 97 mm into it. Fitted over one node spacing it is 11 cm, and at most 41 mm in eight starts.
 
-| Pressed | To | Most force | Real machines |
-|---|---|---|---|
-| From above | 0.47 m | 1.7 MN | a car crusher closes to 0.61 m with 1.41 MN |
-| On the nose | 0.84 m of 3.98 | 1.0 MN | car balers push with 1.5 to 1.6 MN |
-| From the side | 0.73 m of 2.03 | 1.6 MN | the same |
+Every shipped design is judged, `kit_midsize` with the rest, from `kit::midsize`. Most force on the way, at 2 m/s, with
+nothing past a plate and no crossing:
 
-`kit_press` holds these for each design that says how it comes apart. **The stock `kit_midsize` fails it all three ways**:
-above 1,000 MN from above at 0.49 m, 33 MN from the side at 0.75 m, 16.6 MN at the nose at 0.76 m, by the same solid blocks. It serves as
-the test's control. Mending it changes its physics, which is the owner's choice.
+| Pressed | To | `kit_midsize` | before | `kit_rally` |
+|---|---|---|---|---|
+| From above | 33 % of its height | 1.9 MN | 6.9 MN | 1.3 MN |
+| On the nose | 25 % of its length | 0.8 MN | 0.3 MN | 0.3 MN |
+| From the side | 35 % of its width | 1.8 MN | 9.5 MN | 0.9 MN |
+
+`kit_press` allows 2.94 MN, what the strongest car balers have. Most have 1.5 to 1.6 MN, but take stripped bodies. A crusher closes
+on whole cars to 0.61 m with 1.41 MN; the sedan takes 1.2 to 1.4 MN there. The test's control makes the sedan's engine and tank blocks again: 5.1 MN.
+
+What the press does not say:
+
+- **A packed car is about twice as strong as a real one.** Links of 0.25 to 0.6 m that stop shortening at 0.1 m
+  (`MIN_REST`) cannot fold as fine as sheet. So the test stops at a third, and a real baler goes on.
+- **The force varies by a third or more** between runs that differ in nothing but the solver's iterations.
+- **The press finishes contact that a crash gives up on.** A stack caught between the plate and the ground does not settle in 32
+  iterations, and the solver then holds all that touches rigid for that step: the plate stopped at over 1,000 MN, whatever the
+  car's strength. The press solves the groups left over directly (`Dat::solve_stalled_exactly`). Crashes do not, so one that
+  squeezes a car between something heavy and the ground can still freeze it for a step.
+
+The sedan pays for it in time: 1.07 s of the 100 km/h wall crash, loading included, takes 1.51 s of one CPU core with the everyday contact
+(1.21 before) and 4.2 s with the velocity form (2.9). It has 534 nodes for 481. No GPU has timed it.
+
+What is still wrong with `kit_midsize`, each a test that fails:
+
+- **Its sheet and plastic never tear**, on either car: only joints let go. In the half wall at 108 km/h two points of the bumper
+  cover end 2.4 times as far apart as they were, and its drawing stretches 1.66 times against 1.6 (`kit_bumper`). The
+  sedan before did so in four of eight starts, though not in the one that the test runs.
+- **A boot-lid brace is too stiff for the little it holds**: 58 N at 0.12 mm. On its wheels at 50 km/h it yields by 0.001 mm
+  (`kit_unstruck`). Before, it stood at 99.9 % of that load.
+- **Contact adds 0.6 J in one step of the pile-up's third car** (`sedan_crush`, `pressed_hit`), by the freeze above. The sedan before does too, with 24 or
+  28 iterations.
 
 The machines' figures are their sellers': [crusher](https://recyclingproductnews.com/product/5356/model-10-hs),
-[baler](https://surplusrecord.com/listing/enerpat-amb-sce-6000-mobile-car-logger-baler-34-x-26-bale-hardox-500-new-1105606/).
+[baler](https://surplusrecord.com/listing/enerpat-amb-sce-6000-mobile-car-logger-baler-34-x-26-bale-hardox-500-new-1105606/),
+[the range of balers](https://pdf.directindustry.com/pdf/enerpat-america/car-baler/62589-1139300.html).
 
 ### What comes off, and solid wheels
 
-A design may list what is bolted on (`kit::loose::Breakaway`, given in `kit::wholes`; `kit_midsize`
-gives none and is built byte for byte as before). `kit_rally` lists its splitter, lamps, skirts,
+A design lists what is bolted on (`kit::loose::Breakaway`, given in `kit::wholes`; `kit_midsize`
+lists nothing yet, only its solids, wheels and joints). `kit_rally` lists its splitter, lamps, skirts,
 wing, mirrors, radiator, intercooler, battery and airbox. The converter
 (`fe_import::kit_car::loose`) then does three things:
 
@@ -280,7 +312,7 @@ fails for either now:
 - The bar between the front rails had no node on it for 0.62 m, so it could not fold. It has one in the middle; rule
   N9 allows a bumper bar 0.50 m (`fe_import::member_gaps`).
 - The plastic cover held on by 1,032 kN. The converter gave each of a clip's nine links or so the whole of its
-  strength, and only the stock sedan's front shared it out. A cover's bolt now holds what tears it out of 2.6 mm of
+  strength, and only `kit_midsize`'s front shared it out. A cover's bolt now holds what tears it out of 2.6 mm of
   plastic, 2.9 kN (`Breakaway::covers`), and rule P3 allows one fastening 12 kN. The cover comes off the body at 64 km/h
   into the block, and stays on at 5 km/h into a wall.
 

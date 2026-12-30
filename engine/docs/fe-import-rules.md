@@ -136,7 +136,7 @@ softer, not more detailed (Lessons §3). Spacing sets how a car deforms, never w
 | B13 | A stop is SUPPORT with rest length = the length it engages at; never a spring-less BOUNDED beam | H | Lessons §14; lint `bound_wall`, `tether` | — |
 | B14 | A part's mount holds it in all three directions (not only in a plane) | H (via B1) | Lessons §23 | brackets fore and aft between stations |
 | B15 | Each closure and fender has 1–3 rigidifier nodes 0.2–0.4 m behind its skin (the builder uses 0.22 m), non-colliding (in a design with a `Breakaway` they meet walls and other cars: 0.41 m into a wall at 200 km/h before), beamed to ≥ half its nodes with beams yielding below the surface beams | H | Study rule 20, §5.1; `zones.rs:278` | the inner panel's FE nodes or the door's intrusion beam give the depth |
-| B16 | No body is held together by links that can neither yield nor break: engine, tank, wheels and loose parts give at what their own section holds | H | a slow press: `tests/kit_press.rs` | `kit_car::loose::gives`; judged for a design with a `Breakaway`, reported for the stock sedan |
+| B16 | No body is held together by links that can neither yield nor break: engine, tank, wheels and loose parts give at what their own section holds | H | a slow press: `tests/kit_press.rs` | `kit_car::loose::gives`; judged for a design with a `Breakaway`, as every shipped one has |
 
 ## 3. Stiffness and damping at 2 kHz
 
@@ -309,7 +309,7 @@ no tolerance. No number in the sources.
 | N7 | panel nodes within 4 cm of a crease or edge | no pass share in the sources | B | new check |
 | N8 | boxed members with nodes on two faces | all | B | new check |
 | N9 | spacing along members; NN p50 | 0.25–0.50 m; 0.16–0.22 m | B | new check |
-| N9 | longest run of a member with no node on it | 0.50 m on a bumper bar, 0.70 m on any other | B | `fe_import::member_gaps`, along each part's own steel; other members are judged for a design with a `Breakaway`, reported for the stock sedan |
+| N9 | longest run of a member with no node on it (nodes a design adds for this, `local_points`, are counted apart in N1 and N2) | 0.50 m on a bumper bar, 0.70 m on any other | B | `fe_import::member_gaps`, along each part's own steel; other members are judged for a design with a `Breakaway`, as every shipped one has |
 | N10 | mount node mass / shell median | ≥ 1.3 | H | new check (study rule 11 not built) |
 | N11 | edge node tie spread | ≥ 0.05 | H | builder (`EDGE_SPREAD`); new check on output |
 | N12 | hardware within reach of markers | 0.15 m | H | `lint::lint` `hardware` |
@@ -330,6 +330,7 @@ no tolerance. No number in the sources.
 | B12 | SUPPORT share; share precompressed | 7–11 % (§11); 36–46 % | B | `lint::lint` `support_share` (band 10–17 %) |
 | B13 | spring-less BOUNDED stops | 0 | H | `lint::energy_bombs` (`bound_wall`, `tether`) |
 | B16 | bodies held by links that never give | 0 | H | `kit_car::loose::gives::rule` |
+| B16 | the most a body of its own holds, whichever way it is pressed | 1,868 kN, a press that cracks bare engines | H | `kit_car::loose::gives::strongest` |
 | B15 | rigidifiers per closure and fender | 1–3 at 0.2–0.4 m | H | new check (builder places them) |
 | S1 | Σk/m max; p50 | ≤ 8.5e6; ≥ 6.5e6 | H / B | `Report::failures` (rule 9, shell only); new check for the whole car |
 | S2 | whole-car ω·h | ≤ 1.92 pass, > 2.0 fail; target 1.85 | H | `lint::omega_h` (`stability`) |
@@ -348,7 +349,7 @@ no tolerance. No number in the sources.
 | P1 | separate parts present | §5 P1 list | H | new check |
 | P2 | parts with a breakable named mount; groups over 16 beams | all; 0 (subframes excepted) | H | new check (study rule 18 not built) |
 | P3 | bolt-on groups and strengths | §5 P3 | B | new check |
-| P3 | what one fastening of a bumper cover holds in all | 12 kN, judged for designs that say how they come apart, reported for the rest (the stock sedan's rear cover has nine links of 12 kN each on most) | B | `kit_car/loose.rs` `clip_rule` |
+| P3 | what one fastening of a bumper cover holds in all | 12 kN, judged for designs that say how they come apart (every shipped one), reported for the rest | B | `kit_car/loose.rs` `clip_rule` |
 | P4 | door hinge groups | ≥ 2 of 4–14 beams | B | `lint::lint` `hinges` |
 | P5 | latch couplers | door 35–85 kN | B | `lint::lint` `latch` (doors only); new for hood and lid |
 | P6 | door seals | 4–30 | B | `lint::lint` `seals_support` |

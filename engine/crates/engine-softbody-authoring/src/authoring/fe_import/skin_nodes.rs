@@ -280,7 +280,7 @@ pub fn image(d: &Draft, g: usize, fe: Option<&super::summary::Grid>, own: &super
 /// skinned part's surface nodes and their beams, within each part's node budget
 /// (`budget::Budget::room`: the skin's nodes are counted in the part's count, never on top);
 /// returns how many nodes were moved or added (the masses are assigned again when any).
-pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification, faces: &F, budget: &super::budget::Budget, cands: &[Option<super::nodes::Cands>]) -> usize {
+pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification, faces: &F, budget: &super::budget::Budget, cands: &[Option<super::nodes::Cands>], locals: &[(usize, DVec3)]) -> usize {
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
         eprintln!("flat before the skin's nodes (B3): {:?}", super::report::flat_nodes(d));
     }
@@ -303,6 +303,7 @@ pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification,
             eprintln!("pre-snap {}: {} structure nodes; within 2 cm {}, 2-3 cm {}, 3-10 cm {}, 10-20 cm {}, farther {}", gr.name, ns.len(), c(-1.0, 0.02), c(0.02, 0.03), c(0.03, 0.10), c(0.10, 0.20), c(0.20, f64::MAX));
         }
     }
+    let apart: Vec<Vec<usize>> = (0..cls.groups.len()).map(|g| d.of(g).into_iter().filter(|&i| !locals.is_empty() && super::local_points::others(locals, g, &[d.p(i)]).is_empty()).collect()).collect();
     let moved = if std::env::var("FE_SKIN_SNAP").is_ok_and(|v| v == "0") { Vec::new() } else { super::skin_snap::snap(d, cls, surface, low.as_deref()) };
     if std::env::var("FE_NODE_USE").is_ok() {
         eprintln!("snapped onto the surface: {} nodes", moved.len());
@@ -316,9 +317,10 @@ pub fn add<F: skin_surface::Faces + ?Sized>(d: &mut Draft, cls: &Classification,
             continue;
         }
         let sym = !matches!(gr.kind, Kind::Door);
-        let have: Vec<DVec3> = d.of(g).into_iter().filter(|i| !d.rigid.contains(i)).map(|i| d.p(i)).collect();
+        let own: Vec<usize> = d.of(g).into_iter().filter(|i| !d.rigid.contains(i)).collect();
+        let have: Vec<DVec3> = own.iter().filter(|i| !apart[g].contains(i)).map(|&i| d.p(i)).collect();
         // within the budget's room (the car's ends first, then the farthest gaps)
-        let mut room = budget.room(g, have.len());
+        let mut room = budget.room(g, own.len());
         let others = super::summary::Grid::new((0..surface.len()).filter(|&h| h != g).flat_map(|h| surface[h].iter().filter(|s| s.kind != skin_surface::GLASS).map(|s| s.p)).collect(), 0.05);
         // rulebook B3 by construction: a place where the part could not hold a node out of its
         // plane (every node of the part within the holds reach lies near one plane through it:

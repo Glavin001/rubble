@@ -112,6 +112,21 @@ impl Ctx<'_> {
         self.solve_stalled(rows, l, vel, st, scope)
     }
 
+    /// The groups that the iterations left unsettled, solved directly (`Dat::solve_stalled_exactly`). Kept only when
+    /// every row then holds.
+    pub(super) fn solve_left(&self, rows: &mut [VRow], base: &[Vec<Vec3>], vel: &mut [Vec<Vec3>], st: &mut super::CcdStats) -> bool {
+        let mut l: Vec<f32> = rows.iter().map(|r| r.l).collect();
+        self.solve_stalled(rows, &mut l, vel, st, Scope::All);
+        let mut v = base.to_vec();
+        self.velocities(rows, &l, 1.0, base, &mut v);
+        let held = self.held(rows, &l, &v, false);
+        if held {
+            rows.iter_mut().zip(l).for_each(|(r, l)| r.l = l);
+            vel.clone_from_slice(&v);
+        }
+        held
+    }
+
     fn solve_stalled(&self, rows: &[VRow], l: &mut [f32], vel: &[Vec<Vec3>], st: &mut super::CcdStats, scope: Scope<'_>) -> bool {
         let comp = self.clusters(rows);
         let prec = self.precision(rows, l, vel);

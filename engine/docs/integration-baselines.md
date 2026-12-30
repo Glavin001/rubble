@@ -50,7 +50,8 @@ lens, including three lens corners with collision faces. The cover, grille and
 louvres share a local deformation fit. The hood keeps its exposed lip over
 the recessed lamp. Both stock mirrors now have folding, breakaway mounts.
 The inventory changed from 469 nodes and 372 faces to 481 nodes and 388
-collision faces. Rebuild exports that predate the mirror parts. Matching
+collision faces, and to 534 and 410 when its solid parts, tyres and long members
+could give ([why](vehicle-kit.md)). Rebuild exports that predate either. Matching
 counts alone cannot identify a recording. Regenerate the physical rig, skin,
 CPU poses and films together before comparing with the historical trials.
 

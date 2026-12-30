@@ -64,6 +64,8 @@ pub struct Warm {
     pub(super) require_deformable: bool,
     pub(super) failed_pass: Option<String>,
     pub precise: bool,
+    /// Solve a group of rows that the iterations leave unsettled directly (`ccd_exact`), as `DAT_EXACT=1` does.
+    pub exact: bool,
     pub zone_trace: Option<Vec<super::ZoneWork>>,
     pub unsettled: Vec<UnsettledRow>,
     // Experimental moving skin. The starting positions precede any
@@ -887,7 +889,7 @@ impl Ctx<'_> {
             if std::env::var("DAT_VDBG").is_ok() {
                 eprintln!("vdbg round {} in {round_no} hits {} fresh {} relin {} settled {} rows {}", st.rounds, hit.len(), fresh, relin, settled, rows.len());
             }
-            settled = self.solve_rows(&mut rows, &vb, vel, st, warm.laws(), round_no + 1 >= rounds, &mut wide);
+            settled = self.solve_rows(&mut rows, &vb, vel, st, warm.laws(), round_no + 1 >= rounds, &mut wide) || warm.exact && self.solve_left(&mut rows, &vb, vel, st);
             if warm.refine_rows(settled, round_no + 1 >= rounds) && self.pressed(&mut rows, &vb, vel, vpre, warm, st) {
                 settled = true;
                 wide = self.precise;
