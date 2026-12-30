@@ -107,6 +107,7 @@ fn cradle_car(mounts: &[(f64, f64)]) -> (CoarseCar, Vec<f64>) {
         gauges: Vec::new(),
         expect: Expect { total_mass: 0.0 },
         tri_aero: None,
+        friction: None,
         visual: None,
     };
     let mut ks = Vec::new();

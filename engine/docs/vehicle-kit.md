@@ -294,6 +294,10 @@ Strict contact may not fall back on moving a pinched patch rigidly, so it stops 
 were in 15. `kit_breakaway` has one start of each and now meets it: the sedan at 112 km/h, the rally car on the pole. From 111.5 km/h
 the sedan passes the whole test. Neither more iterations nor the direct solve cures it. Ordinary contact finishes them all.
 
+`whole_car_mirror_scrape` fails since the sedan's body can be crushed. It drives the car's side past a post at 50 km/h and wants a
+mirror torn off. Mirror and mounts are the same as before. The post used to sink 6 to 12 cm into the body and drag the mirror with
+it; now it stays within 1 cm of the surface, and the mirror folds back 66 degrees with only its detent released.
+
 A tear also exposed a gap in strict contact between two cars. A link between two skin points is not guarded, so another car's panel
 may already lie across it when the skin on one end tears away. It was then guarded while crossed, which nothing can prevent. Now it
 is guarded from the first step that starts clear of it (`dat_surface::surfaces_at`).
