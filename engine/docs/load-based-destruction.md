@@ -2,8 +2,16 @@
 
 Goal: one stress solver for a building's standing load and for hits, on the GPU, in real time.
 This page says what works, what it was measured with, and what is still wrong. Newest first.
-Physics numbers are from a Tesla T4 through Vulkan on 30 Dec 2026 (code `f00d2293`) unless a row
-says otherwise. Nothing here is on by default.
+Physics numbers are from 30 Dec 2026 (code `f00d2293`) unless a row says otherwise. Nothing here
+is on by default.
+
+**Correction, 30 Dec 2026: no number on this page is from a real GPU.** This page, the pull
+request and the reports said "Tesla T4". The runs were in containers with a T4, but those
+containers have no NVIDIA graphics driver (`libGLX_nvidia.so.0` is missing), the image had Mesa,
+and wgpu fell back to its CPU renderer (llvmpipe) without a word. The T4 sat at 0 % use. The
+scores, tests and hashes hold as results of the same kernels on a software device. **The frame
+times say nothing about a GPU, and the speed of a hit on one is not known.** Benches now print and
+record their adapter, and `STRESS_REQUIRE_GPU=1` refuses a software one.
 
 ## Where it stands
 
@@ -11,9 +19,9 @@ says otherwise. Nothing here is on by default.
 |---|---|
 | 0 Baseline | done |
 | 1 Impact maths on the CPU | passes the scores; the count of broken joints does not settle for large walls (below) |
-| 2 On the GPU, through `World` | works for balls, boxes, bodies of several, flying blocks; one end-to-end test fails (below) |
+| 2 On the GPU, through `World` | works for balls, boxes, bodies of several, flying blocks, on a software device only; one end-to-end test fails (below) |
 | 3 Street, debug view, playable scenes, videos | not started |
-| 4 Speed | not started: a step with a hit costs 0.5 to 1.6 s, about 100 to 200 times the 8 ms allowed |
+| 4 Speed | started; not yet measured on a real GPU (0.5 to 1.6 s a step with a hit on a CPU renderer) |
 | 5 Mini city | not started |
 
 ## The approach: the strike window
@@ -31,8 +39,8 @@ placed, and there is no radius or threshold on contact.
 
 ## Scores against stress-ref
 
-Mean score (outcomes right). The first three rows are the same bench on the same GPU type at
-the start of this work.
+Mean score (outcomes right). The first three rows are the same bench on the same kind of
+(software) device at the start of this work.
 
 | Model | Standing | All impacts | Ball shots | Heavy rams | City-scale | Lost supports | Held-out hits |
 |---|---|---|---|---|---|---|---|
@@ -81,8 +89,8 @@ never stopped or turned back, that momentum balances (0.5 %) and that no energy 
 
 **The failure.** A 250 m/s ball loses almost all its speed to two walls (under 1 m/s left) and a
 piece of debris nine steps later turns it back at 0.25 m/s. The reference leaves it 8.06, 1.05
-and 3.19 m/s at its step, half and a quarter of it. It fails on the T4 (two builds, two runs)
-and passes on software Vulkan (3.03 m/s). The check stays as it is.
+and 3.19 m/s at its step, half and a quarter of it. It fails on Mesa's software OpenGL (two
+builds, two runs) and passes on its software Vulkan (3.03 m/s): rounding decides it. The check stays as it is.
 
 **The tests catch the bugs they are for.** With the old behaviour put back:
 
@@ -108,7 +116,7 @@ From runs, not from the defaults.
 | `World` with load path and `window` | load path | on |
 | city (4 houses), broadside, timber yard | **threshold** | **off**; strikes predicted a frame ahead |
 | showcase | no stress model ran in 90 steps | — |
-| impact preset | could not be run on the T4 (assets, limits) | not known |
+| impact preset | could not be run (assets, limits) | not known |
 
 So no playable scene uses this work yet.
 
@@ -157,10 +165,11 @@ free wall and its ball balances to 3e-7.
 
 ## Speed
 
-Tesla T4, one structure, ms a step: idle 30 to 85; a step with a hit 500 to 1,250 at the 95th
-percentile, 1,600 at worst. The target is 8 ms at worst for a whole city in Chrome. No Chrome
-number exists yet. Rigid scenes are unchanged: seven scenes hash bit for bit the same as before
-this work at eight checkpoints over 60 steps.
+Not known on a GPU. On a CPU renderer, one structure, ms a step: idle 30 to 85, of which nearly all
+was wgpu checking the arguments of 1,032 indirect dispatches (the bench now leaves that out, as the
+engine does); a step with a hit 500 to 1,250 at the 95th percentile, 1,600 at worst. The target is
+8 ms at worst for a whole city in Chrome. Rigid scenes are unchanged: seven scenes hash bit for bit the same as before
+this work at eight checkpoints over 60 steps (on the software device).
 
 ## Other tests
 
@@ -182,12 +191,14 @@ this work at eight checkpoints over 60 steps.
 3. *`load_path` on a city of 10k, 100k, 700k pieces.* Not measured.
 4. *Controls that exist.* `play.html` and `broadside.html` shoot balls. Driving, flying and a
    rolling ball inside a fracture scene: not checked.
-5. *GPU.* Modal T4 and L4 (Vulkan, CUDA). Locally only software Vulkan.
+5. *GPU.* Modal T4 and L4 through CUDA only: their containers no longer carry the driver Vulkan
+   needs (checked on both, in sandboxes and functions). Locally only software Vulkan.
 6. *Reference results in the repo.* 44 before; the 14 held-out hits are added.
 
 ## Next
 
-1. Speed (stage 4) before the street: at a second a hit nothing is playable. Stop encoding
+1. A hit on a real GPU, through CUDA: do the results hold, and what does it cost? Then speed (stage
+   4) before the street, if it is too slow to play. Stop encoding
    substeps when no striker is near, end the window when nothing pushes, gather per joint side,
    then tiles in workgroup memory with ghost zones. Stop rule: if the sum does not reach 50 ms a
    hit on one house without changing a result, rethink the substep itself.
