@@ -60,10 +60,11 @@ void warmstart_joints(uint3 tid : SV_DispatchThreadID)
         float ag = p.alpha * p.gamma;
         gJoints[i].c0Lo.xyz = C;
         gJoints[i].lambdaLo.xyz = j.linStiffness >= JOINT_HARD ? j.lambdaLo.xyz * ag : float3(0.0);
-        gJoints[i].penaltyLo.xyz = clamp(j.penaltyLo.xyz * p.gamma, float3(p.kStart), float3(p.kMaxN));
+        float kBall = j.linStiffness >= JOINT_HARD ? clamp(jointMassFloor(ja, jb, p.dt, false), p.kStart, p.kMaxN) : p.kStart;
+        gJoints[i].penaltyLo.xyz = clamp(j.penaltyLo.xyz * p.gamma, float3(kBall), float3(p.kMaxN));
         return;
     }
-    jointWarmstart(j, ja, jb, p.alpha, p.gamma, p.kStart, p.kMaxN);
+    jointWarmstart(j, ja, jb, p.alpha, p.gamma, p.kStart, p.kMaxN, p.dt);
     gJoints[i].lambdaLo = j.lambdaLo; gJoints[i].lambdaHi = j.lambdaHi;
     gJoints[i].penaltyLo = j.penaltyLo; gJoints[i].penaltyHi = j.penaltyHi;
     gJoints[i].c0Lo = j.c0Lo; gJoints[i].c0Hi = j.c0Hi;

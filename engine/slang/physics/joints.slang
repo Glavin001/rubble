@@ -557,10 +557,30 @@ void jointContributePrimal(inout Mat6 A, inout Vec6 rhs, Joint j, BodyState a, B
 }
 
 // Step-start bookkeeping (three-avbd Joint::initialize / Eq. 19).
+// The least stiffness a hard row starts a step at: the lighter body's mass over dt²
+// (its inertia over dt² for an angular row), as a contact's normal (finishWarmContact).
+// Below it a rigid joint between heavy bodies barely acts within a step's iterations:
+// a 2.5 t piece welded under gravity sagged 15 cm (tests/weld_statics.rs).
+float jointMassFloor(BodyState a, BodyState b, float dt, bool angular)
+{
+    float dt2 = max(dt * dt, 1e-16);
+    if (!angular)
+    {
+        float mA = a.invMass > 1e-12 ? 1.0 / a.invMass : 1e20;
+        float mB = b.invMass > 1e-12 ? 1.0 / b.invMass : 1e20;
+        return min(mA, mB) / dt2;
+    }
+    float iA = a.invMass > 1e-12 ? 1.0 / max(max(a.invInertia.x, a.invInertia.y), max(a.invInertia.z, 1e-20)) : 1e20;
+    float iB = b.invMass > 1e-12 ? 1.0 / max(max(b.invInertia.x, b.invInertia.y), max(b.invInertia.z, 1e-20)) : 1e20;
+    return min(iA, iB) / dt2;
+}
+
 void jointWarmstart(inout Joint j, BodyState a, BodyState b, float alpha, float gamma,
-                    float kStart, float kMax)
+                    float kStart, float kMax, float dt)
 {
     JointCtx c = jointContext(j, a, b);
+    float kLin = jointMassFloor(a, b, dt, false);
+    float kAng = jointMassFloor(a, b, dt, true);
     [unroll]
     for (uint slot = 0u; slot < 7u; slot++)
     {
@@ -575,7 +595,13 @@ void jointWarmstart(inout Joint j, BodyState a, BodyState b, float alpha, float 
         bool hard = r.kSoft == 0.0;
         jointSetLambda(j, slot, hard ? jointGetLambda(j, slot) * alpha * gamma : 0.0);
         // Bond penalties are fixed (proportional to the baked springs).
-        if (!jointIsBond(j)) jointSetPenalty(j, slot, clamp(jointGetPenalty(j, slot) * gamma, kStart, kMax));
+        if (!jointIsBond(j))
+        {
+            // Hard rows start no softer than the bodies' own inertia (an angular row's
+            // stiffness is its penalty times the torque arm squared).
+            float floorK = hard ? (r.angular ? kAng / max(r.scale * r.scale, 1e-12) : kLin) : kStart;
+            jointSetPenalty(j, slot, clamp(jointGetPenalty(j, slot) * gamma, clamp(floorK, kStart, kMax), kMax));
+        }
     }
 }
 
