@@ -74,8 +74,19 @@ pub struct Driver {
     /// `RUBBLE_CUDA_INDIRECT=host`: an indirect dispatch reads its counts back to the host
     /// (the plain way; the default lets the GPU read them, [`Kernel::indirect`]).
     counts_on_host: bool,
+    profile: Option<Mutex<Profile>>,
     kernels: Mutex<HashMap<(String, String), Arc<Kernel>>>,
     pending: Mutex<Pending>,
+}
+
+/// `RUBBLE_CUDA_PROFILE=1`: the GPU time of every launch, by kernel, printed when the device
+/// closes. (The events around each launch are in it: about a microsecond a launch.)
+#[derive(Default)]
+struct Profile {
+    open: Vec<(String, [Raw<sys::CUevent>; 2])>,
+    spare: Vec<[Raw<sys::CUevent>; 2]>,
+    /// Launches and milliseconds.
+    kernels: HashMap<String, (u64, f64)>,
 }
 
 impl std::fmt::Debug for Driver {
@@ -114,6 +125,7 @@ impl Driver {
                 library,
                 sync_each: std::env::var("ENGINE_CUDA_SYNC").is_ok_and(|v| v == "1"),
                 counts_on_host: std::env::var("RUBBLE_CUDA_INDIRECT").is_ok_and(|v| v == "host"),
+                profile: std::env::var("RUBBLE_CUDA_PROFILE").is_ok_and(|v| v == "1").then(Default::default),
                 kernels: Default::default(),
                 pending: Default::default(),
             })
@@ -227,6 +239,47 @@ impl Driver {
 
     /// Runs `k` over `grid` workgroups with `bank` as its buffers.
     pub fn launch(&self, k: &Kernel, bank: &[u8], grid: &Grid) -> Result<()> {
+        let Some(p) = &self.profile else { return self.launch_now(k, bank, grid) };
+        let mut p = lock(p);
+        let [mut a, mut b] = p.spare.pop().map_or([None; 2], |e| e.map(Some));
+        self.stamp(&mut a)?;
+        self.launch_now(k, bank, grid)?;
+        self.stamp(&mut b)?;
+        p.open.push((k.name.clone(), [a.expect("stamped"), b.expect("stamped")]));
+        if p.open.len() == 4096 {
+            self.sum_up(&mut p)?;
+        }
+        Ok(())
+    }
+
+    /// Waits for the launches timed so far and adds them to their kernels.
+    fn sum_up(&self, p: &mut Profile) -> Result<()> {
+        self.enter();
+        // SAFETY: this device's stream.
+        unsafe { result::stream::synchronize(self.stream.0) }.map_err(said("the GPU work failed"))?;
+        for (name, e) in std::mem::take(&mut p.open) {
+            let k = p.kernels.entry(name).or_default();
+            *k = (k.0 + 1, k.1 + self.between(e[0], e[1])? * 1e-6);
+            p.spare.push(e);
+        }
+        Ok(())
+    }
+
+    fn print_profile(&self) -> Result<()> {
+        let Some(p) = &self.profile else { return Ok(()) };
+        let mut p = lock(p);
+        self.sum_up(&mut p)?;
+        p.spare.drain(..).flatten().for_each(|e| self.drop_event(e));
+        let mut rows: Vec<_> = p.kernels.drain().collect();
+        rows.sort_by(|a, b| b.1 .1.total_cmp(&a.1 .1));
+        eprintln!("RUBBLE_CUDA_PROFILE: {:.2} ms in {} launches\n{:>10} {:>9} {:>9}  kernel", rows.iter().map(|r| r.1 .1).sum::<f64>(), rows.iter().map(|r| r.1 .0).sum::<u64>(), "ms", "launches", "us each");
+        for (name, (n, ms)) in rows {
+            eprintln!("{ms:>10.3} {n:>9} {:>9.2}  {name}", ms * 1e3 / n as f64);
+        }
+        Ok(())
+    }
+
+    fn launch_now(&self, k: &Kernel, bank: &[u8], grid: &Grid) -> Result<()> {
         self.enter();
         let mut groups = match *grid {
             Grid::Groups(g) => Some(g),
@@ -379,6 +432,9 @@ impl Driver {
 
 impl Drop for Driver {
     fn drop(&mut self) {
+        if let Err(e) = self.print_profile() {
+            eprintln!("RUBBLE_CUDA_PROFILE: {e:#}");
+        }
         // SAFETY: nothing of this device is used after it; every handle here is its own.
         unsafe {
             if result::ctx::set_current(self.context.0).is_err() {
@@ -387,8 +443,8 @@ impl Drop for Driver {
             let _ = result::stream::synchronize(self.stream.0);
             let mut p = std::mem::take(&mut *lock(&self.pending));
             p.freed.drain(..).for_each(|f| self.free_now(f.1));
-            p.events.iter().map(|e| e.1).chain(p.spare).for_each(|e| drop(event::destroy(e.0)));
-            lock(&self.kernels).drain().for_each(|(_, k)| drop(result::module::unload(k.module.0)));
+            p.events.iter().map(|e| e.1).chain(p.spare).for_each(|e| _ = event::destroy(e.0));
+            lock(&self.kernels).drain().for_each(|(_, k)| _ = result::module::unload(k.module.0));
             let _ = result::stream::destroy(self.stream.0);
             let _ = result::primary_ctx::release(self.device);
         }

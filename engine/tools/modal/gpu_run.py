@@ -390,6 +390,7 @@ def _run_impl(archive_key: str, spec: dict) -> dict:
         # Device code (SASS for the T4 / Ada, PTX otherwise) is in the binaries: no
         # compile here, no shader cache, no warm-up.
         base["ENGINE_CUDA_DEVICE"] = "1"
+        base.setdefault("RUBBLE_GPU", "cuda")
         cache_on = False
         spec = {**spec, "allow_cold": True, "warm": False}
         _say("CUDA route: device code built locally; nothing compiles on this host")

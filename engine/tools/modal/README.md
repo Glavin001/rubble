@@ -1171,7 +1171,7 @@ World's shared tests (`platforms.rs` and the device's own, the same files every 
 runs) and timed scenes, in headless Chrome:
 
 ```bash
-engine/tools/modal/chrome_run.sh --jobs 2 --timed pyramid,wall              # on Modal
+engine/tools/modal/platform_tests.sh chrome --jobs 2 --timed pyramid,wall  # on Modal
 engine/tools/platform-tests/run.sh chrome --gpu nvidia --timed pyramid,wall # on a machine with the GPU
 ```
 
@@ -1212,7 +1212,7 @@ measured in our own image with every library the driver needs (driver 620.70.10)
 So the libraries were missing as suspected, and putting them back is not enough. We did not
 look for a way around it: it is Modal's limit to lift. In November the same T4 ran Vulkan here
 (driver 620.70.06, below), so it may also return without our doing anything:
-`chrome_run.sh --only '^device::'` says so in under a minute.
+`platform_tests.sh chrome --only '^device::'` says so in under a minute.
 
 **Elsewhere.** The second command needs a Linux machine with an NVIDIA GPU, its full driver
 (on Ubuntu `libnvidia-gl-<branch>`, not only the compute packages), `libvulkan1`, Chrome 137 or
@@ -1225,7 +1225,7 @@ pass `RUBBLE_WEB_TESTS`. Not run on such a machine yet. Where to get one (prices
 | AWS `g4dn.xlarge` (4 cores, 16 GB) | T4 | [$0.526 an hour, spot about $0.27](https://instances.vantage.sh/aws/ec2/g4dn.xlarge) | the cheapest whole machine that can be scripted; an hour is more than a run needs |
 | Google Compute Engine, `n1` | T4 | [$0.35 an hour](https://cloud.google.com/products/compute/gpus-pricing) and the machine | |
 | GitHub Actions, GPU runner | T4 | [$0.052 a minute](https://docs.github.com/en/billing/reference/actions-runner-pricing) ($3.12 an hour) | Team and Enterprise Cloud organisations |
-| Modal, Enterprise plan | any | by contract | `chrome_run.sh` as it is |
+| Modal, Enterprise plan | any | by contract | `platform_tests.sh chrome` as it is |
 
 Without a GPU, `--gpu software` checks this harness on Chrome's SwiftShader and proves nothing
 about a GPU. It runs the device's tests and those that step no World: compiling the kernels of

@@ -104,9 +104,10 @@ def main() -> None:
     is_test = any(a in ("--test", "--tests", "--lib", "--bench", "--benches", "--doc") for a in cargo_args)
     cmd = (["test", "--no-run"] if is_test else ["build"]) + cargo_args
 
-    # The CUDA route (engine-cuda: device code built here by nvcc, nothing compiled on
-    # the GPU host) needs no Vulkan adapter probe.
-    cuda = "engine-cuda" in cargo_args
+    # The CUDA route (engine-cuda, or a crate with its `cuda` feature: device code built here
+    # by nvcc, nothing compiled on the GPU host) needs no Vulkan adapter probe.
+    named = " ".join(cargo_args).replace("--features=", "--features ").split("--features ")[1:]
+    cuda = "engine-cuda" in cargo_args or any("cuda" in [f.split("/")[-1] for f in n.split()[0].split(",")] for n in named)
     probe = [] if cuda else cargo_json(["build", "-p", "engine-webgpu", "--bin", "gpu_adapter"])
     msgs = probe + cargo_json(cmd)
     exes: list[dict] = []

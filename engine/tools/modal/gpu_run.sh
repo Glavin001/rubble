@@ -57,9 +57,9 @@
 #                        `--` are matrix.py's (SWITCH | --baseline | --make, rows)
 #   --base REF           --matrix-cuda: also build explicit_replay from commit REF
 #                        (build_ref.sh, cached by commit) and ship it as the base of
-#                        matrix.py --two-builds (BASE_BIN); with engine-cuda's
-#                        fracture_replay as the selection, that example from REF
-#                        (the destruction matrix's --two-builds, tools/destruction-matrix)
+#                        matrix.py --two-builds (BASE_BIN); with stress-rubble's
+#                        destruction_matrix as the selection, that example from REF
+#                        (its own --two-builds, tools/destruction-matrix)
 #   --head REF           the same for the head (default: the working tree's build)
 #   --build modal|local  where to compile (or RUBBLE_BUILD=modal|local): `modal` on
 #                        Modal's CPUs (remote_build.sh; only changed source files leave
@@ -284,7 +284,8 @@ fi
 # build's (README, "Build speed"); GPU_RUN_X86=1 builds in the x86_64 image instead.
 wt_key="$(printf '%s' "$repo" | shasum -a 256 | cut -c1-12)"
 cuda_route=0
-case " $* " in *" engine-cuda "*|*" -p engine-cuda"*) cuda_route=1 ;; esac
+# (engine-cuda, or any crate with its `cuda` feature: World and all above it.)
+case " $* " in *" engine-cuda "*|*" -p engine-cuda"*|*"features cuda "*|*"features="*cuda*|*/cuda*) cuda_route=1 ;; esac
 if [ "$(uname -m)" = arm64 ] && [ "${GPU_RUN_X86:-0}" != 1 ]; then
   platform=linux/arm64
   image="rubble-gpurun-build:arm64-$(shasum -a 256 "$here/build/Dockerfile" | cut -c1-12)"
@@ -304,19 +305,17 @@ t0=$(date +%s)
 echo "gpu_run: building in Docker ($platform, target volume $target_vol)" >&2
 # ENGINE_* variables reach the build (engine-cuda: ENGINE_CUDA_EXPLICIT_MODULES,
 # ENGINE_CUDA_SASS, ...). The CUDA route embeds SASS for the GPU it runs on only.
-case " $* " in *" engine-cuda "*|*" -p engine-cuda"*)
-  if [ -z "${ENGINE_CUDA_SASS:-}" ]; then
-    if [ "$gpu" = T4 ]; then export ENGINE_CUDA_SASS=75; else export ENGINE_CUDA_SASS=89; fi
-  fi ;;
-esac
+if [ "$cuda_route" = 1 ] && [ -z "${ENGINE_CUDA_SASS:-}" ]; then
+  if [ "$gpu" = T4 ]; then export ENGINE_CUDA_SASS=75; else export ENGINE_CUDA_SASS=89; fi
+fi
 # The two-build A/B: the base's (and --head's) explicit_replay built from their commits,
 # shipped beside the selection (gpu_run.py gives them to matrix.py as BASE_BIN, HEAD_BIN).
 if [ -n "${base_ref:-}${head_ref:-}" ]; then
   refs_example=explicit_replay
   if [ -z "${matrix_cuda:-}" ]; then
     case " $* " in
-      *" fracture_replay "*) refs_example=fracture_replay ;;
-      *) echo "gpu_run: --base/--head are for --matrix-cuda or engine-cuda's fracture_replay" >&2; exit 2 ;;
+      *" destruction_matrix "*) refs_example=destruction_matrix ;;
+      *) echo "gpu_run: --base/--head are for --matrix-cuda or the destruction matrix" >&2; exit 2 ;;
     esac
   fi
   [ -n "${base_ref:-}" ] || { echo "gpu_run: --head needs --base" >&2; exit 2; }

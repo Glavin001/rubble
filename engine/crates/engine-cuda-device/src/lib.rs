@@ -15,6 +15,8 @@
 //! - Buffer accesses are not bounds-checked, where WebGPU's are: a kernel that strays faults
 //!   (`ENGINE_CUDA_SYNC=1` names it) instead of reading zero.
 //! - It only computes: a texture, a render pass or a surface panics by name.
+//!
+//! `RUBBLE_CUDA_PROFILE=1` prints every kernel's GPU time when the device closes.
 
 mod driver;
 mod library;
