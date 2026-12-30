@@ -62,6 +62,8 @@ pub struct UnsettledRow {
 #[derive(Default, Clone, Debug)]
 pub struct Warm {
     pub(super) require_deformable: bool,
+    /// [`super::super::Dat::velocity_laws`], set at each step's start.
+    pub(crate) velocity_laws: bool,
     pub(super) failed_pass: Option<String>,
     pub precise: bool,
     pub zone_trace: Option<Vec<super::ZoneWork>>,
@@ -105,14 +107,23 @@ pub struct Warm {
 /// about 2 J a second of 200 kJ.
 pub(super) const PUSH_TOL: f32 = 1.0e-5;
 
+/// A measurement's switch, read from the environment once: these are asked for every row of every
+/// iteration, and reading the environment was a tenth of the solve.
+macro_rules! once {
+    ($t:ty, $read:expr) => {{
+        static READ: std::sync::OnceLock<$t> = std::sync::OnceLock::new();
+        *READ.get_or_init(|| $read)
+    }};
+}
+
 /// The settle test's closing slack, a share of what a row may close to (`DAT_GAP_SHARE`, a
 /// measurement; default [`ROW_GAP_SHARE`]): near 1 lets a row close nearly to the collision skin.
 fn gap_share() -> f32 {
-    std::env::var("DAT_GAP_SHARE").ok().and_then(|v| v.parse().ok()).unwrap_or(ROW_GAP_SHARE)
+    once!(f32, std::env::var("DAT_GAP_SHARE").ok().and_then(|v| v.parse().ok()).unwrap_or(ROW_GAP_SHARE))
 }
 
 fn push_tol() -> f32 {
-    std::env::var("DAT_PUSH_TOL").ok().and_then(|v| v.parse().ok()).unwrap_or(PUSH_TOL)
+    once!(f32, std::env::var("DAT_PUSH_TOL").ok().and_then(|v| v.parse().ok()).unwrap_or(PUSH_TOL))
 }
 
 /// A pair already a row is linearised again only when it ends closer than this share of what it
@@ -125,11 +136,11 @@ fn relin_share() -> f32 {
 /// Or a pushing row parts past its bound by at most this share of the bound's speed (`DAT_PUSH_SHARE`):
 /// the work bound alone asks a 55 m/s impact's row for 1e-6 m/s, below an f32's resolution there.
 fn push_share() -> f32 {
-    std::env::var("DAT_PUSH_SHARE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0e-5)
+    once!(f32, std::env::var("DAT_PUSH_SHARE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0e-5))
 }
 
 fn settle_sum() -> bool {
-    std::env::var("DAT_SETTLE").is_ok_and(|v| v == "sum")
+    once!(bool, std::env::var("DAT_SETTLE").is_ok_and(|v| v == "sum"))
 }
 
 fn lever() -> bool {
@@ -196,6 +207,9 @@ struct VRow {
     imp: bool,
 }
 
+#[path = "ccd_sum.rs"]
+mod sum;
+
 struct Ctx<'a> {
     precise: bool,
     pairs: &'a [CcdPair],
@@ -213,44 +227,6 @@ struct Ctx<'a> {
 impl Ctx<'_> {
     fn mi(&self, k: (usize, u32)) -> f32 {
         self.im[k.0][k.1 as usize]
-    }
-
-    /// vel = base + M⁻¹Jᵀ·(s·λ), the impulses summed per node in fixed point (the kernels'
-    /// scale, `VEL_FIXED`) as 64-bit integers: order free and exact, with no range to overflow.
-    /// (In 32 bits, ±476 m/s, the accelerated iterates of a 130 km/h head-on's impact rows,
-    /// many on one node, wrapped 902 times: 2026-11-27.) A term past 2⁶² units is counted.
-    fn velocities(&self, rows: &[VRow], l: &[f32], s: f32, base: &[Vec<Vec3>], vel: &mut [Vec<Vec3>]) {
-        if self.precise { return self.wide_velocities(rows, l, s, base, vel); }
-        let mut sums: Vec<Vec<[i64; 3]>> = base.iter().map(|x| vec![[0i64; 3]; x.len()]).collect();
-        for (r, &l) in rows.iter().zip(l) {
-            if l == 0.0 {
-                continue;
-            }
-            for j in 0..4 {
-                let m = self.mi(r.k[j]);
-                if m > 0.0 && r.w[j] != 0.0 {
-                    let d = r.n * (r.w[j] * if m < precise::HEAVY { 1.0 } else { m } * l * s);
-                    let e = &mut sums[r.k[j].0][r.k[j].1 as usize];
-                    for (k, c) in d.to_array().into_iter().enumerate() {
-                        let f = (c as f64 * VEL_FIXED as f64).round_ties_even();
-                        if !(f.abs() < 4.6e18) {
-                            super::ccd::FIXED_OVERFLOWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        }
-                        e[k] = e[k].wrapping_add(f.clamp(-4.6e18, 4.6e18) as i64);
-                    }
-                }
-            }
-        }
-        vel.clone_from_slice(base);
-        for (v, row) in sums.iter().enumerate() {
-            for (i, a) in row.iter().enumerate() {
-                if *a != [0; 3] {
-                    let sum = Vec3::new((a[0] as f64 / VEL_FIXED as f64) as f32, (a[1] as f64 / VEL_FIXED as f64) as f32, (a[2] as f64 / VEL_FIXED as f64) as f32);
-                    let m = self.im[v][i];
-                    vel[v][i] += if m < precise::HEAVY { sum * m } else { sum };
-                }
-            }
-        }
     }
 
     /// A row's closing speed J v (separating positive).
@@ -753,6 +729,7 @@ impl Ctx<'_> {
         // twice a pass, then its direction frozen and only its bound tightened, one way.)
         let bounded = std::env::var("DAT_BOUNDED").is_ok_and(|v| v == "1");
         let mut refits: std::collections::HashMap<usize, u32> = Default::default();
+        let mut returned: std::collections::HashSet<usize> = Default::default();
         let mut settled = false;
         let keep_rows = std::env::var("DAT_KEEPROWS").is_ok_and(|v| v == "1");
         // DAT_SPEC also lists start constraints reachable by this drift.
@@ -807,7 +784,7 @@ impl Ctx<'_> {
                 let mut quiet = false;
                 if let Some(i) = old {
                     let r = &rows[i];
-                    let (s_end, gt, s_true) = self.end_gaps(r, b);
+                    let (s_end, gt, s_true) = self.held_gaps(r, b, warm.laws());
                     let all = std::env::var("DAT_RELIN_ALL").is_ok_and(|v| v == "1");
                     let passes = self.sweep_passes(r, a, b, s_end.min(s_true), warm);
                     quiet = passes;
@@ -832,31 +809,16 @@ impl Ctx<'_> {
                             continue;
                         }
                     }
-                    if std::env::var("DAT_CORNERS").is_ok() && s_end > 0.0 && s_end >= relin_share() * r.s0.min(pr.xi) {
-                        // (A measurement: a pair the true gap alone sends back; its corner pairs'
-                        // separations along the row's normal at the start and the end, over ξ,
-                        // and the true gap's length over ξ.)
-                        let (a0, a1) = (pos(self.x0, &pr.k), b);
-                        let nn = pr.nn;
-                        let corners = |x: &[Vec3; 4]| -> Vec<f32> { let mut v = Vec::new(); for i in 0..nn { for j in nn..4 { v.push(r.n.dot(x[j] - x[i])); } } v };
-                        let c0 = corners(&a0).iter().fold(f32::MAX, |m, &x| m.min(x));
-                        let c1 = corners(&a1).iter().fold(f32::MAX, |m, &x| m.min(x));
-                        eprintln!("CORNERS nn {nn} start-min/xi {:.3} end-min/xi {:.3} s_true/xi {:.3} |true|/xi {:.3} limit/xi {:.3}", c0 / pr.xi, c1 / pr.xi, s_true / pr.xi, closest(nn, a1).1.length() / pr.xi, relin_share() * r.s0.min(pr.xi) / pr.xi);
-                    }
-                    if std::env::var("DAT_RELINWHY").is_ok() {
-                        let lim = relin_share() * r.s0.min(pr.xi);
-                        eprintln!("RELINWHY end {} true {} | s_end/lim {:.4} s_true/lim {:.4} s0/xi {:.3}", s_end <= 0.0 || s_end < lim, s_true <= 0.0 || s_true < lim, s_end / lim, s_true / lim, r.s0 / pr.xi);
-                    }
+                    self.refit_dbg(r, a, b, (s_end, s_true));
                 }
                 let t = match old {
                     Some(i) if warm.laws() || closest(pr.nn, b).1.dot(rows[i].n) > 0. => 1.,
                     _ => t,
                 };
                 let at = [0, 1, 2, 3].map(|j| a[j] + (b[j] - a[j]) * t);
-                let (mut w, gv) = closest(pr.nn, at);
-                let mut n = gv.normalize_or_zero();
+                let (mut w, mut n) = if warm.laws() { pr.line(at) } else { let (w, gv) = closest(pr.nn, at); (w, gv.normalize_or_zero()) };
                 if let Some(r) = old.filter(|_| warm.laws()) {
-                    (w, n) = rows[r].refit(w, n, pr.nn == 2 && round_no >= rounds, pr, a, b);
+                    (w, n) = rows[r].refit(w, n, (round_no / rounds) as u8, pr, a, b);
                 }
                 if warm.surface_impacts && round_no == 0 && hit.len() == 1 && old.is_none()
                     && self.first_sphere.is_some_and(|first| pr.k[3].0 >= first) {
@@ -870,7 +832,7 @@ impl Ctx<'_> {
                     continue;
                 }
                 if flight.is_none() {
-                    (w, n) = active::lever_arm(pr.nn, a, w, n, warm.laws().then_some((at, pr.xi)), st);
+                    (w, n) = active::lever_arm(pr.nn, a, w, n, warm.laws().then(|| (at, pr.xi.min(closest(pr.nn, a).1.length()))), st);
                 }
                 if !quiet {
                     fresh += 1;
@@ -881,8 +843,17 @@ impl Ctx<'_> {
                 // from the rounds' start positions cut side 60's zones from 2,750 to 30 but let
                 // head 100 cross 7 times, 2026-11-27.)
                 let mut r = VRow { q, k: pr.k, w, n, b: (s0 - pr.xi).max(0.0) / self.h, l: warm.prev.get(&pr.k).copied().unwrap_or(0.0), s0, imp: false };
-                let event = warm.laws() && old.is_some() && r.s0 <= 0. && self.event_row(&mut r, a, b);
-                self.fit_bound(&mut r, vpre, &vb, warm, old.map(|i| &rows[i]), st);
+                // A row past the ordinary rounds that carries nothing while the motion tried still
+                // crosses was read off that motion's far side, and would be again: fit where they met.
+                let astray = old.is_some_and(|i| r.s0 <= 0. || round_no >= rounds && rows[i].l == 0.);
+                let event = warm.laws() && astray && self.event_fit(&mut r, a, b, st);
+                // The fit to the last step's closest points is one row, whatever this step's drift: a
+                // pair it did not resolve would alternate between it and the ordinary fit.
+                if returned.contains(&q) {
+                    self.impact_bound(&mut r, vpre, &vb, warm);
+                } else if self.fit_bound(&mut r, vpre, &vb, warm, old.map(|i| &rows[i]), st) {
+                    returned.insert(q);
+                }
                 match old {
                     // Two contacts at opposite ends must act on the same drift.
                     Some(i) if event || keep_rows || (warm.laws() && pr.nn == 2

@@ -214,6 +214,8 @@ fn final_round_rechecks_redirected_tray() {
         let mut world = ExplicitBeamsWorld::new(vec![tray, striker, catcher]);
         let mut d = Dat::new(0.08, 0.85);
         d.velocity = true;
+        // The contact that velocity contact replaced (`Dat::velocity_laws`).
+        d.velocity_laws = false;
         d.measure_energy = true;
         d.min_gap = GAP;
         d.verify_final_sweep(true);
@@ -246,6 +248,52 @@ fn final_round_rechecks_redirected_tray() {
             assert!(node.vel.distance(Vec3::Z * common) <= dv);
             assert!(striker.pos.z - node.pos.z >= 0.99 * GAP);
             assert!(node.pos.z - catcher.pos.z >= 0.99 * GAP);
+        }
+    }
+}
+
+// The same strike as above with the catcher touching. The tray was leaving the catcher at 2 m/s, so
+// a step earlier it was 1 mm nearer, and strict contact's laws let it back that far at no cost.
+// It may go no nearer: the step after, all three share one speed and 52 J are gone.
+#[test]
+fn a_tray_struck_off_its_catcher_stops_against_it() {
+    let tray = body(
+        &[
+            Vec3::new(-1., -1., 0.),
+            Vec3::new(1., -1., 0.),
+            Vec3::new(0., 2., 0.),
+        ],
+        1.,
+        2. * Vec3::Z,
+        0,
+    );
+    let striker = body(&[GAP * Vec3::Z], 3., -6. * Vec3::Z, 0);
+    let catcher = body(&[-GAP * Vec3::Z], 3., Vec3::ZERO, 0);
+    let mut world = ExplicitBeamsWorld::new(vec![tray, striker, catcher]);
+    let mut d = Dat::new(0.08, 0.85);
+    d.velocity = true;
+    d.measure_energy = true;
+    d.min_gap = GAP;
+    world.continuous = Some(d);
+    world.enable_ledger();
+    let nearest = GAP - 2. * STEP;
+    for (step, loss) in [(1, 48.), (2, 52.), (3, 52.)] {
+        world.step();
+        let d = world.continuous.as_ref().unwrap();
+        assert_eq!((d.total.ccd.unresolved, d.total.ccd.zones), (0, 0));
+        let joules = 8. * f64::from(f32::EPSILON) * 60.;
+        assert!(
+            (d.total.contact_work + loss).abs() <= joules,
+            "step {step}: {} J",
+            d.total.contact_work
+        );
+        let catcher = &world.vehicles[2].nodes[0];
+        for node in &world.vehicles[0].nodes {
+            assert!(node.pos.z - catcher.pos.z >= 0.99 * nearest, "step {step}");
+            if step > 1 {
+                assert!((node.vel.z + 4. / 3.).abs() < 0.001);
+                assert!((catcher.vel.z + 4. / 3.).abs() < 0.001);
+            }
         }
     }
 }

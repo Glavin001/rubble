@@ -75,6 +75,12 @@ fn first_impact(
         single()
     };
     let mut shot = approach(spawn(1.).0, other);
+    // (With the laws the offset sedan's inner nodes touch its own skin before the wall does: 3 mJ,
+    // where this asks for none.)
+    let laws = free.vehicles[0].contact_offset.iter().all(|&o| o == 0.);
+    for w in [&mut free, &mut shot] {
+        w.continuous.as_mut().unwrap().velocity_laws = laws;
+    }
     shot.continuous.as_mut().unwrap().fixed_face_first = face_first;
     shot.continuous.as_mut().unwrap().support_projection = support;
     for _ in 4..step {

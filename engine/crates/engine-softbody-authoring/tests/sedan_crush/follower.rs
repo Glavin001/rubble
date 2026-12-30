@@ -49,7 +49,10 @@ pub(super) fn intersections(
             n.pos = x;
         }
     }
-    let mesh = world(separate);
+    let mut mesh = world(separate);
+    // (Skin against skin. With the laws a car's inner beams are swept too, and only its skin is
+    // moved out to the contact surface here.)
+    mesh.continuous.as_mut().unwrap().velocity_laws = false;
     let mut hits = Vec::new();
     mesh.visit_mesh_crossings(|i, e, j, face| {
         let xyz = |k: usize, n: u32| {

@@ -162,7 +162,7 @@ impl Solids<'_> {
     }
 
     /// The first solid the move `a` → `b` gets into: its entry face, and its proxy shape.
-    fn entry(&self, a: Vec3, b: Vec3) -> Option<(Vec3, Option<usize>)> {
+    pub(crate) fn entry(&self, a: Vec3, b: Vec3) -> Option<(Vec3, Option<usize>)> {
         let own = self.boxes.iter().find_map(|s| box_entry(s, a, b));
         let own = own.or_else(|| self.shapes.iter().zip(self.bounds).find_map(|(s, d)| shape_entry(s, d, a, b)));
         own.map(|n| (n, None)).or_else(|| {

@@ -1,7 +1,7 @@
 //! Internal structure against panels, reduced from two head-on crashes that contact held together.
 //! A bumper bar left through its own cover and passed behind the other car's panel. A panel's edge
 //! swept through the beams of a rail node and ended up behind it.
-use crate::desc::{SoftBeam, SoftNode, SoftTriangle, SoftVehicleDesc};
+use crate::desc::{BeamKind, SoftBeam, SoftNode, SoftTriangle, SoftVehicleDesc};
 use crate::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings};
 use crate::explicit_contact::{Dat, ExplicitBeamsWorld};
 use glam::Vec3;
@@ -28,7 +28,7 @@ fn throw(strict: bool, bodies: usize, off: f32, gap: f32) -> (f32, f32, f32) {
     });
     let mut w = ExplicitBeamsWorld::new(cars.collect());
     let mut dat = Dat::new(0.08, 0.85);
-    (dat.velocity, dat.require_deformable, dat.velocity_restitution) = (true, strict, 0.);
+    (dat.velocity, dat.require_deformable, dat.velocity_laws, dat.velocity_restitution) = (true, strict, strict, 0.);
     w.continuous = Some(dat);
     for _ in 0..100 {
         w.step();
@@ -64,6 +64,10 @@ fn an_internal_point_stays_inside_its_own_skin() {
 /// `aside` metres past its end: the bar's speed, the panel's leading edge's, and how far the edge
 /// is past the bar.
 fn sweep(strict: bool, aside: f32) -> (f32, f32, f32, usize) {
+    sweep_past(BeamKind::Normal, strict, aside)
+}
+
+fn sweep_past(kind: BeamKind, strict: bool, aside: f32) -> (f32, f32, f32, usize) {
     let node = |position| SoftNode { position, mass: CORNER, collision: true, contacter: true, ..Default::default() };
     let settings = ExplicitBeamsSettings { drag: false, ..Default::default() };
     let panel = SoftVehicleDesc {
@@ -74,7 +78,7 @@ fn sweep(strict: bool, aside: f32) -> (f32, f32, f32, usize) {
     // The bar stands across the edge, off its own body's skin, which is a metre behind.
     let bar = SoftVehicleDesc {
         nodes: vec![node([0., aside - 0.1, 0.]), node([0., aside + 0.1, 0.]), node([-0.3, 0., 1.]), node([0.3, 0., 1.]), node([0., 0.3, 1.])],
-        beams: vec![SoftBeam { a: 0, b: 1, spring: 1.0e5, damp: 10., ..Default::default() }],
+        beams: vec![SoftBeam { a: 0, b: 1, kind, spring: 1.0e5, damp: 10., ..Default::default() }],
         triangles: vec![SoftTriangle { nodes: [2, 3, 4], ..Default::default() }],
         ..Default::default()
     };
@@ -85,7 +89,7 @@ fn sweep(strict: bool, aside: f32) -> (f32, f32, f32, usize) {
     };
     let mut w = ExplicitBeamsWorld::new(vec![body(&panel, Vec3::Z * SPEED), body(&bar, Vec3::ZERO)]);
     let mut dat = Dat::new(0.08, 0.85);
-    (dat.velocity, dat.require_deformable, dat.velocity_restitution) = (true, strict, 0.);
+    (dat.velocity, dat.require_deformable, dat.velocity_laws, dat.velocity_restitution) = (true, strict, strict, 0.);
     w.continuous = Some(dat);
     let mut crossed = 0;
     for _ in 0..60 {
@@ -109,4 +113,14 @@ fn a_panel_edge_does_not_pass_through_an_internal_member() {
         let (bar, edge, past, _) = sweep(strict, aside);
         assert!(past > 0.1 && bar.abs() < 1e-3 && (edge - SPEED).abs() < 1e-3, "{past} m, {bar} and {edge} m/s");
     }
+}
+
+/// The same with a support in place of the bar. A support only pushes two parts apart when they
+/// press together, so nothing is there for an edge to meet: the panel flies on and the two points
+/// stay at rest. Kit, 100 km/h head on, 2 mm over: one car's hood edge caught on the support between
+/// the other's hood and body, which pulled with 19 kN, and the cars could not back apart.
+#[test]
+fn a_panel_edge_passes_between_two_parts_a_support_holds_apart() {
+    let (bar, edge, past, crossed) = sweep_past(BeamKind::Support, true, 0.);
+    assert!(past > 0.1 && bar.abs() < 1e-3 && (edge - SPEED).abs() < 1e-3 && crossed == 0, "{past} m, {bar} and {edge} m/s, {crossed} crossings");
 }

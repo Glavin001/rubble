@@ -19,6 +19,7 @@
 //! mixed-support clusters. All rows must still meet the original settlement criteria.
 
 use super::{Ctx, VRow};
+use factor::{Factor, Matrix};
 use glam::Vec3;
 use std::collections::HashMap;
 
@@ -177,22 +178,16 @@ impl Ctx<'_> {
                 }
             }
         }
-        let mut am = vec![0.0f64; p * p];
-        for list in at.values() {
-            for &(a, u) in list {
-                for &(b, v) in list {
-                    am[a * p + b] += u.dot(v);
-                }
-            }
-        }
+        let am = Matrix::new(p, at.values());
+        let mut factor = Factor::new(p);
         // c = g − Aλ: the gaps with the cluster's own impulses taken out (vel holds them).
         let mut lam: Vec<f64> = idx.iter().map(|&i| l[i] as f64).collect();
         let g: Vec<f64> = idx.iter().map(|&i| {
             let r = &rows[i];
             (0..4).map(|j| r.w[j] as f64 * r.n.as_dvec3().dot(vel[r.k[j].0][r.k[j].1 as usize].as_dvec3())).sum::<f64>() + r.b as f64
         }).collect();
-        let c: Vec<f64> = (0..p).map(|a| g[a] - (0..p).map(|b| am[a * p + b] * lam[b]).sum::<f64>()).collect();
-        let w = |lam: &[f64]| -> Vec<f64> { (0..p).map(|a| c[a] + (0..p).map(|b| am[a * p + b] * lam[b]).sum::<f64>()).collect() };
+        let c: Vec<f64> = g.iter().zip(am.times(&lam)).map(|(g, y)| g - y).collect();
+        let w = |lam: &[f64]| -> Vec<f64> { c.iter().zip(am.times(lam)).map(|(c, y)| c + y).collect() };
         // A row's violation worth freeing: closing past its bound by more than f64 rounding of
         // the speeds involved.
         let scale = g.iter().fold(1.0f64, |s, x| s.max(x.abs())) + c.iter().fold(0.0f64, |s, x| s.max(x.abs()));
@@ -207,11 +202,11 @@ impl Ctx<'_> {
                 // Factor the existing basis first. A dependent newcomer
                 // must compete with the whole basis, regardless of row ID.
                 if exchange { f.sort_by_key(|&i| lam[i] == 0.); }
-                let z = match chol_solve(&am, p, &f, &c) {
+                let z = match factor.solve(&am, &f, &c) {
                     Ok(z) => z,
                     Err(k) => {
                         if exchange {
-                            if let Some(leaving) = pivot::exchange(&am, &f, k, &w(&lam), &mut lam, tol) {
+                            if let Some(leaving) = pivot::exchange_with(&mut factor, &am, &f, k, &w(&lam), &mut lam, tol) {
                                 free[leaving] = false;
                                 // Dependence was established only on the old basis.
                                 stuck.fill(false);
@@ -259,45 +254,6 @@ impl Ctx<'_> {
         }
         pivots
     }
-}
-
-/// Solves A_FF z = −c_F by Cholesky (f64). Err(k) when the k-th free row's pivot is not
-/// positive past rounding (that row is a combination of the ones before it).
-fn chol_solve(am: &[f64], p: usize, f: &[usize], c: &[f64]) -> Result<Vec<f64>, usize> {
-    let n = f.len();
-    let mut lo = vec![0.0f64; n * n];
-    for i in 0..n {
-        for j in 0..=i {
-            let mut s = am[f[i] * p + f[j]];
-            for k in 0..j {
-                s -= lo[i * n + k] * lo[j * n + k];
-            }
-            if i == j {
-                if s <= EXACT_PIVOT * am[f[i] * p + f[i]].max(1e-300) {
-                    return Err(i);
-                }
-                lo[i * n + i] = s.sqrt();
-            } else {
-                lo[i * n + j] = s / lo[j * n + j];
-            }
-        }
-    }
-    let mut y = vec![0.0f64; n];
-    for i in 0..n {
-        let mut s = -c[f[i]];
-        for k in 0..i {
-            s -= lo[i * n + k] * y[k];
-        }
-        y[i] = s / lo[i * n + i];
-    }
-    for i in (0..n).rev() {
-        let mut s = y[i];
-        for k in i + 1..n {
-            s -= lo[k * n + i] * y[k];
-        }
-        y[i] = s / lo[i * n + i];
-    }
-    Ok(y)
 }
 
 #[cfg(test)]
@@ -379,3 +335,6 @@ mod support_tests;
 
 #[path = "ccd_support_pivot.rs"]
 mod pivot;
+
+#[path = "ccd_factor.rs"]
+mod factor;

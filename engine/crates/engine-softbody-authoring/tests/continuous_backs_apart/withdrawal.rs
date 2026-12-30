@@ -218,6 +218,7 @@ pub(super) fn paint_holds(mut w: ExplicitBeamsWorld) {
     for _ in 0..6000 {
         w.step();
         let a = observe(&w);
+        assert!(-a[0][2] - a[1][2] > 0., "lost separating axis");
         let quiet = a[0][1].abs().max(a[1][1].abs()) < 0.005;
         let loaded = w.continuous.as_ref().unwrap().retained_impulse_between(0, 1) > 0.;
         held = if quiet && loaded { held + 1 } else { 0 };
@@ -232,10 +233,15 @@ pub(super) fn paint_holds(mut w: ExplicitBeamsWorld) {
     let mut coast = w.clone();
     let powered = trial(&mut w, STEPS, -1., false, None);
     let idle = trial(&mut coast, STEPS, 0., false, None);
+    for car in w.vehicles.iter().chain(&coast.vehicles) {
+        assert!(!car.tri_dead.iter().any(|dead| *dead));
+    }
+    assert!(powered.min_gap.min(idle.min_gap) > 0., "lost separating axis");
     assert!(powered.gap > idle.gap + RESOLUTION);
     for k in 0..2 {
         assert!(powered.travel[k] > idle.travel[k].max(0.) + RESOLUTION);
         assert!(powered.reverse_work[k] > 0. && idle.reverse_work[k] == 0.);
+        assert!(powered.work[k] > idle.work[k].max(0.));
     }
 }
 

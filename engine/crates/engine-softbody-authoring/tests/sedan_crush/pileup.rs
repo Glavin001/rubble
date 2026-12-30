@@ -58,6 +58,10 @@ fn opening_trial(t: Template, design: &str) {
         cars.push(car);
     }
     let mut eight = world(cars);
+    // (With the laws each of the legacy sedans touches itself, so eight do more contact work than two.)
+    for w in [&mut pair, &mut eight] {
+        w.continuous.as_mut().unwrap().velocity_laws = design != "sedan";
+    }
     let incident: f64 = pair
         .vehicles
         .iter()
