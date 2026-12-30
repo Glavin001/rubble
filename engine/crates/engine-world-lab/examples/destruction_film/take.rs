@@ -19,6 +19,8 @@ pub struct Step {
 
 pub struct Recorded {
     pub name: String,
+    /// The platform and device the World ran on (the film may be drawn on another).
+    pub device: String,
     /// Pieces of each part.
     pub chunks: Vec<u32>,
     pub shots: u32,
@@ -28,14 +30,14 @@ pub struct Recorded {
 }
 
 impl Recorded {
-    pub fn new(name: &str, chunks: Vec<u32>, shots: u32) -> Recorded {
-        Recorded { name: name.into(), chunks, shots, joints: 0, steps: Vec::new() }
+    pub fn new(name: &str, device: String, chunks: Vec<u32>, shots: u32) -> Recorded {
+        Recorded { name: name.into(), device, chunks, shots, joints: 0, steps: Vec::new() }
     }
 
     /// A line of JSON, then each step's records.
     pub fn save(&self, path: &str) -> anyhow::Result<()> {
         let counts: Vec<[u32; 2]> = self.steps.iter().map(|s| [s.broken, s.strikes]).collect();
-        let mut out = serde_json::to_vec(&serde_json::json!({ "take": self.name, "chunks": self.chunks, "shots": self.shots, "joints": self.joints, "steps": counts }))?;
+        let mut out = serde_json::to_vec(&serde_json::json!({ "take": self.name, "device": self.device, "chunks": self.chunks, "shots": self.shots, "joints": self.joints, "steps": counts }))?;
         out.push(b'\n');
         for s in &self.steps {
             out.extend_from_slice(bytemuck::cast_slice(&s.pieces));
@@ -79,6 +81,7 @@ impl Recorded {
                 Ok(step)
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
-        Ok(Recorded { name: head["take"].as_str().unwrap_or_default().into(), chunks, shots, joints, steps })
+        let text = |key: &str| head[key].as_str().unwrap_or_default().to_string();
+        Ok(Recorded { name: text("take"), device: text("device"), chunks, shots, joints, steps })
     }
 }

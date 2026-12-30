@@ -163,6 +163,7 @@ pub fn draw(from: &str, to: &str, options: &[String]) -> anyhow::Result<()> {
                 f.draw(&mut o, &rec, k, &now, &camera);
             }
             caption(&mut o, take.title, s, time, slow, load_view);
+            platform(&mut o, &rec.device);
             match &mut film {
                 Some(f) => f.write(&image)?,
                 None => save_png(to, &image)?,
@@ -173,8 +174,16 @@ pub fn draw(from: &str, to: &str, options: &[String]) -> anyhow::Result<()> {
     if let Some(f) = film {
         f.finish()?;
     }
-    println!("{to}");
+    println!("{to}: simulated on {}, drawn on {}", rec.device, set.gpu.device_line());
     Ok(())
+}
+
+/// What the World ran on, over the caption's bar: every film says it.
+pub fn platform(o: &mut Overlay, device: &str) {
+    let text = format!("simulated on {}", if device.is_empty() { "a platform its file does not name" } else { device });
+    let (w, h) = (Overlay::text_width(&text, 1), o.height as i32);
+    o.rect(0, h - 62, w + 28, 18, [10, 12, 16], 0.55);
+    o.text(20, h - 57, 1, [200, 205, 210], &text);
 }
 
 fn caption(o: &mut Overlay, title: &str, s: &Step, time: f64, slow: usize, load_view: bool) {

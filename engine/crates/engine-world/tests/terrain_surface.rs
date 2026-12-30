@@ -163,6 +163,9 @@ fn frames_carry_the_live_surface_until_it_bakes_and_the_patch_follows_it() {
             assert_eq!(e, 0.0);
             checked_patch = true;
         }
+        if k % 20 == 0 || !bakes.is_empty() {
+            eprintln!("frame {k}: the fastest material {:?} m/s", w.terrain_last_report().map(|r| r.max_speed));
+        }
         if !bakes.is_empty() {
             break;
         }

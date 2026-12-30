@@ -45,6 +45,15 @@ fn centre_shot(lab: &Lab) -> LabAction {
     }
 }
 
+/// The lab's settings without GPU step times, which no test here reads and not every device
+/// can take (`gpu_timing.rs` tests them).
+fn untimed() -> LabSettings {
+    LabSettings {
+        gpu_timing: GpuTiming::Off,
+        ..LabSettings::default()
+    }
+}
+
 /// Every bond model takes the same scene and the same shot; the breakable ones break it.
 #[test]
 fn every_bond_model_runs_the_cuboid_house_and_the_breakable_ones_break_it() {
@@ -56,7 +65,7 @@ fn every_bond_model_runs_the_cuboid_house_and_the_breakable_ones_break_it() {
                 bonds,
                 // The analytic strike holes a wall only above its ballistic limit.
                 ball_speed_scale: if bonds == LabBonds::Model(StrengthModel::ImpactLocal) { 6.0 } else { 1.0 },
-                ..LabSettings::default()
+                ..untimed()
             },
         };
         let (mut world, mut lab) = place(&def).unwrap_or_else(|e| panic!("{}: {e:#}", bonds.name()));
@@ -101,7 +110,7 @@ fn the_district_buildings_stand_and_a_shot_breaks_them() {
             arrangement: LabArrangement::One,
             settings: LabSettings {
                 bonds: LabBonds::Model(StrengthModel::Threshold),
-                ..LabSettings::default()
+                ..untimed()
             },
         };
         let (mut world, mut lab) = place(&def).unwrap_or_else(|e| panic!("{}: {e:#}", scene.key()));
@@ -137,7 +146,7 @@ fn a_rocket_breaks_a_blast_loaded_building() {
             bonds: LabBonds::Model(StrengthModel::Threshold),
             support_loss: true,
             blast_loading,
-            ..LabSettings::default()
+            ..untimed()
         },
     };
     let rocket = |lab: &Lab, tnt_kg| {
@@ -173,7 +182,7 @@ fn the_tower_block_runs_its_volley_under_blast_gpu() {
         settings: LabSettings {
             bonds: LabBonds::Model(StrengthModel::BlastGpu),
             ccd: true,
-            ..LabSettings::default()
+            ..untimed()
         },
     };
     let (mut world, mut lab) = place(&def).unwrap();
@@ -211,12 +220,12 @@ fn combinations_that_cannot_work_say_why() {
     let base = LabDef {
         source: LabSource::Cuboid(Default::default()),
         arrangement: LabArrangement::One,
-        settings: LabSettings::default(),
+        settings: untimed(),
     };
     let e = err(LabDef {
         settings: LabSettings {
             crush: LabCrush::Scene,
-            ..LabSettings::default()
+            ..untimed()
         },
         ..base.clone()
     });
@@ -229,7 +238,7 @@ fn combinations_that_cannot_work_say_why() {
     let e = err(LabDef {
         settings: LabSettings {
             physics_hz: 0.0,
-            ..LabSettings::default()
+            ..untimed()
         },
         ..base.clone()
     });
@@ -240,7 +249,7 @@ fn combinations_that_cannot_work_say_why() {
                 contact_fracture: Some(true),
                 ..FractureOptions::default()
             },
-            ..LabSettings::default()
+            ..untimed()
         },
         ..base.clone()
     });
@@ -251,7 +260,7 @@ fn combinations_that_cannot_work_say_why() {
         arrangement: LabArrangement::TowerBlock { meteor: false },
         settings: LabSettings {
             bonds: LabBonds::Model(StrengthModel::Threshold),
-            ..LabSettings::default()
+            ..untimed()
         },
     };
     let suggested = block.suggested_settings(&block.settings);
@@ -284,7 +293,7 @@ fn cross_host_tower_block_reference() {
         settings: LabSettings {
             bonds: LabBonds::parse(&bonds).expect("a bond model"),
             ccd: true,
-            ..LabSettings::default()
+            ..untimed()
         },
     };
     let (mut world, mut lab) = place(&def).unwrap();
@@ -339,7 +348,7 @@ fn ball_into_house_trace() {
             bonds: LabBonds::Model(StrengthModel::Threshold),
             ccd: var("BALL_CCD").map_or(true, |v| v == "1"),
             fracture,
-            ..LabSettings::default()
+            ..untimed()
         },
     };
     let (mut world, mut lab) = place(&def).unwrap();
@@ -411,7 +420,7 @@ fn the_airliner_launches_under_world_stress_models() {
             settings: LabSettings {
                 bonds: LabBonds::Model(model),
                 physics_hz: std::env::var("LAUNCH_HZ").ok().and_then(|s| s.parse().ok()).unwrap_or(LabSettings::default().physics_hz),
-                ..LabSettings::default()
+                ..untimed()
             },
         };
         let (mut world, mut lab) = place(&def).unwrap();

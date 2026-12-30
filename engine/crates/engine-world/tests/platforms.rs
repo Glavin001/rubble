@@ -37,6 +37,7 @@ mod kernel_replay;
 mod kill_bounds;
 mod kinematic;
 mod lab_api;
+mod live_scale;
 mod motion;
 mod motion_totals;
 mod move_reports;

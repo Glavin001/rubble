@@ -125,7 +125,7 @@ jobs:
         working-directory: engine/crates/engine-world
         run: |
           chmod +x "$RUNNER_TEMP"/programs/*
-          python3 ../../tools/platform-tests/runner.py --platform metal --shard ${{ matrix.shard }}/4 \
+          python3 ../../tools/platform-tests/runner.py --platform metal --virtual --shard ${{ matrix.shard }}/4 \
             --jobs 1 --timeout 900 --out "$RUNNER_TEMP/out" "$RUNNER_TEMP"/programs/*
       - name: Results
         if: ${{ !cancelled() }}

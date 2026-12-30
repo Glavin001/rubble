@@ -2,14 +2,16 @@
 """Runs World's shared tests on one platform, and says what passed, failed and was skipped.
 
     runner.py --platform cuda|metal|vulkan|gpu|software PROGRAM... [--only REGEX] [--jobs N]
-              [--out DIR] [--timeout SECS] [--shard K/N]
+              [--out DIR] [--timeout SECS] [--shard K/N] [--virtual]
 
 PROGRAM is a built test program (`cargo test -p engine-world --test platforms --no-run`).
 Every test runs in a process of its own with RUBBLE_GPU=PLATFORM, so that one that aborts
 takes no other with it, and each says the device it ran on: a run that finds two devices, or a
 software renderer where a GPU was asked for, fails. What the platform skips is skips.txt
 beside this file, each with its reason; every other test runs. `#[ignore]`d tests
-(measurements and fingerprints, run by hand on every platform) are counted.
+(measurements and fingerprints, run by hand on every platform) are counted. --virtual: the
+machine is a virtual one (GitHub's Macs), whose GPU lacks more; `PLATFORM-virtual` lines of
+skips.txt count too, and a run that then finds a real device fails, as it skipped too much.
 
 Writes DIR/summary.txt (one line a test) and each test's output. Exits 1 on any failure.
 """
@@ -24,7 +26,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def skips(platform):
+def skips(platforms):
     out = []
     for n, line in enumerate(open(os.path.join(HERE, "skips.txt")), 1):
         if line.startswith("#") or not line.strip():
@@ -32,7 +34,7 @@ def skips(platform):
         parts = [p.strip() for p in line.split(" | ")]
         if len(parts) != 3 or not all(parts):
             sys.exit(f"skips.txt:{n}: expected `platform | test | reason`")
-        if parts[0] == platform:
+        if parts[0] in platforms:
             out.append((re.compile(parts[1]), parts[2]))
     return out
 
@@ -52,11 +54,12 @@ def main():
     ap.add_argument("--out", default=os.path.join(HERE, "..", "..", "out", "platform-tests"))
     ap.add_argument("--timeout", type=float, default=300)
     ap.add_argument("--shard", default="1/1", help="K/N: every Nth test, from the Kth (1 to N)")
+    ap.add_argument("--virtual", action="store_true")
     a = ap.parse_args()
     out = os.path.join(a.out, a.platform)
     os.makedirs(out, exist_ok=True)
     env = dict(os.environ, RUBBLE_GPU=a.platform)
-    skip = skips(a.platform)
+    skip = skips([a.platform] + ([a.platform + "-virtual"] if a.virtual else []))
     todo, skipped, ignored = [], [], 0
     for program in a.programs:
         program = os.path.abspath(program)
@@ -115,7 +118,10 @@ def main():
     for d, n in devices.items():
         say(f"device: {d} ({n} tests)")
     bad_device = len(devices) > 1 or (a.platform != "software" and any("not a GPU" in d for d in devices))
-    if bad_device:
+    if a.virtual and any("virtual" not in d.lower() for d in devices):
+        bad_device = True
+        say("FAIL: --virtual, but this is a real device: run it without")
+    elif bad_device:
         say("FAIL: these tests did not all run on the one device that was asked for")
     say(f"{a.platform}: {len(todo) - failed} passed, {failed} failed, {len(skipped)} skipped, {ignored} run by hand only")
     sys.exit(1 if failed or bad_device or not todo else 0)

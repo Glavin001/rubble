@@ -145,7 +145,11 @@ fn main() -> Result<()> {
         anyhow::ensure!(text.matches(counts).count() == 1, "{name}: no indirect entry");
         text = text.replace(counts, &format!("{counts}    if (nx > {MAX_GROUPS}u || ny > {MAX_GROUPS}u || nz > {MAX_GROUPS}u) return;\n"));
         if checked {
-            text = format!("#define RUBBLE_KERNEL \"{name}\"\n{}{}", include_str!("src/checked.h"), counted_loops(&text));
+            // The engine's WGSL stops every loop at 65536 passes (`WGSL_LOOP_CAP`); the fracture's
+            // stops none, and some of its loops run over every body: a count only a loop that
+            // never ends reaches.
+            let cap = if j.base.is_some() { 1u32 << 24 } else { 1 << 16 };
+            text = format!("#define RUBBLE_KERNEL \"{name}\"\n#define RUBBLE_LOOP_CAP {cap}u\n{}{}", include_str!("src/checked.h"), counted_loops(&text));
         }
         std::fs::write(&cu, text)?;
         let Some(nvcc) = &nvcc else { return Ok((kernel, Vec::new())) };

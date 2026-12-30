@@ -213,10 +213,15 @@ float heightFieldThickness(uint ci, float3 hp, float3 d, float rad)
     return tOut + eps + 2.0 * rad;
 }
 
-// Sweep a sphere of radius `rad` (0 = ray) from o along d against a collider.
-bool rayCollider(uint ci, float3 o, float3 d, float rad, out float t, out float3 n)
+// Sweep a sphere of radius `rad` (0 = ray) from o along d against a collider; but a sphere
+// against a hull is a shape cast (`shapeCast`): `ball` for `reach`, which the caller makes, so
+// that a kernel casting other shapes as well has that code once.
+bool rayColliderOr(uint ci, float3 o, float3 d, float rad, out float t, out float3 n, out bool shapeCast, out Collider ball, out float reach)
 {
     t = 0.0; n = -d;
+    shapeCast = false;
+    ball = gColliders[ci];
+    reach = 0.0;
     Collider col = gColliders[ci];
     BodyState b = gBodies[col.body];
     float3 c = transformPoint(b.position, b.orientation, col.localPos);
@@ -266,12 +271,21 @@ bool rayCollider(uint ci, float3 o, float3 d, float rad, out float t, out float3
     // Convex hulls: exact against the face planes (ray), or a GJK sphere cast.
     float4 q = quatMul(b.orientation, col.localRot);
     if (rad <= 0.0) return rayHull(o, d, col, c, q, t, n);
-    Collider ball = col;
     ball.shape = SHAPE_SPHERE;
     ball.params = float4(rad, 0.0, 0.0, rad);
     // Any hit lies within the centre distance plus both bounds.
-    float reach = length(c - o) + col.params.w + rad + 1e-3;
-    return shapeCastCollider(ball, o, float4(0, 0, 0, 1), d, reach, ci, t, n);
+    reach = length(c - o) + col.params.w + rad + 1e-3;
+    shapeCast = true;
+    return false;
+}
+
+bool rayCollider(uint ci, float3 o, float3 d, float rad, out float t, out float3 n)
+{
+    bool shapeCast;
+    Collider ball;
+    float reach;
+    bool hit = rayColliderOr(ci, o, d, rad, t, n, shapeCast, ball, reach);
+    return shapeCast ? shapeCastCollider(ball, o, float4(0, 0, 0, 1), d, reach, ci, t, n) : hit;
 }
 
 // Ray against a convex hull collider at pose (pos, rot): the slab test over its
@@ -530,129 +544,184 @@ uint walkLevelCells(float3 mn, float3 mx, uint level)
     return uint(sp.x) * uint(sp.y) * uint(sp.z);
 }
 
-void sceneWalk<V : IColliderVisitor>(uint lane, bool live, float3 a, float3 b, float rad, bool fullScan, inout V v)
+// A lane's place in the walk: what it does next, and the chain of colliders it is on.
+struct SceneWalk
 {
-    uint nColliders = gCounters[0].colliderCount;
-    float3 mn = min(a, b) - rad;
-    float3 mx = max(a, b) + rad;
-    bool hier = HOST_S(18) != 0u;
-    uint occupied = hier ? ALOAD(gScratchAtomics[HIER_LEVEL_MASK_SLOT]) : 1u;
-    uint levels = hier ? HOST_S(18) : 1u;
+    float3 a; float3 b; float rad;
+    float3 mn; float3 mx;
+    uint lane;
+    uint phase; // WALK_*
+    uint k;     // this lane's next index in the phase
+    uint total; // cells
+    float cs; float pad; int3 cell; uint level; // the cell it is in
+    uint table; uint link; uint guard;
+};
+
+static const uint WALK_ALL = 0u;   // every collider
+static const uint WALK_CELLS = 1u; // the cells' chains
+static const uint WALK_LISTS = 2u; // planes, oversized colliders, fast colliders (not in the grid)
+static const uint WALK_END = 3u;
+
+SceneWalk sceneWalkFrom(uint lane, bool live, float3 a, float3 b, float rad, bool fullScan)
+{
+    SceneWalk w;
+    w.a = a; w.b = b; w.rad = rad;
+    w.mn = min(a, b) - rad;
+    w.mx = max(a, b) + rad;
+    w.lane = lane;
+    w.k = lane;
+    w.total = 0u;
+    w.cs = max(PARAMS.gridCellSize, 0.5);
+    w.pad = w.cs; w.cell = int3(0, 0, 0); w.level = 0u;
+    w.table = 2u; w.link = 0xFFFFFFFFu; w.guard = 0u; // (no chain yet)
     // Cells per level (uniform: one level padded by a cell, the entries' reach).
-    float csU = max(PARAMS.gridCellSize, 0.5);
-    uint total = 0u;
     if (live && !fullScan)
     {
-        if (!hier)
+        if (HOST_S(18) == 0u)
         {
             int3 lo;
-            int3 sp = walkSpan(mn, mx, csU, csU, lo);
-            total = uint(sp.x) * uint(sp.y) * uint(sp.z);
+            int3 sp = walkSpan(w.mn, w.mx, w.cs, w.cs, lo);
+            w.total = uint(sp.x) * uint(sp.y) * uint(sp.z);
         }
         else
         {
-            for (uint L = 0u; L < levels; L++)
-                if (((occupied >> L) & 1u) != 0u) total += walkLevelCells(mn, mx, L);
+            uint occupied = ALOAD(gScratchAtomics[HIER_LEVEL_MASK_SLOT]);
+            for (uint L = 0u; L < HOST_S(18); L++)
+                if (((occupied >> L) & 1u) != 0u) w.total += walkLevelCells(w.mn, w.mx, L);
         }
     }
-    if (live && (fullScan || total > WALK_MAX_CELLS))
+    w.phase = !live ? WALK_END : (fullScan || w.total > WALK_MAX_CELLS ? WALK_ALL : WALK_CELLS);
+    return w;
+}
+
+// The heads of the walk's table (0 or 1) and the first link of its cell's chain.
+uint walkHead(SceneWalk w)
+{
+    if (HOST_S(18) != 0u)
     {
-        for (uint ci = lane; ci < nColliders; ci += 64u) v.visit(ci);
-        return;
+        uint heads = restTables() ? (w.table == 1u ? restHeads() : awakeHeads()) : 0u;
+        return ALOAD(gConstraintIds[heads + hierHash(w.cell, w.level)]);
     }
-    uint base = HOST_S(1);
-    if (live)
-    {
-        for (uint k = lane; k < total; k += 64u)
-        {
-            // Which level and cell this lane's index names.
-            uint rem = k, level = 0u;
-            float cs = csU, pad = csU;
-            if (hier)
-            {
-                for (; level < levels; level++)
-                {
-                    if (((occupied >> level) & 1u) == 0u) continue;
-                    uint n = walkLevelCells(mn, mx, level);
-                    if (rem < n) break;
-                    rem -= n;
-                }
-                cs = hierCellSize(level);
-                pad = 0.5 * cs;
-            }
-            int3 lo;
-            int3 sp = walkSpan(mn, mx, cs, pad, lo);
-            int3 cell = lo + int3(int(rem % uint(sp.x)), int((rem / uint(sp.x)) % uint(sp.y)), int(rem / uint(sp.x * sp.y)));
-            float3 cc = (float3(cell) + 0.5) * cs;
-            if (segmentPointDistance(a, b, cc) > rad + 0.8660254 * cs + 1.7320508 * pad) continue;
-            if (!hier)
-            {
-                // The uniform rest tables (world_step.slang restUniform): W then R, R
-                // without its tombstones, through the same visit (one copy of the visitor
-                // in the kernel).
+    // The uniform rest tables (world_step.slang restUniform): W then R, R without its
+    // tombstones.
 #if defined(ENGINE_WGSL)
-                bool restU = restUniform();
+    bool restU = restUniform();
 #else
-                bool restU = false;
+    bool restU = false;
 #endif
-                uint tables = restU || gridSplit() ? 2u : 1u;
-                for (uint t = 0u; t < tables; t++)
-                {
-                    bool rest = restU && t == 1u;
-                    uint heads = restU ? (rest ? restHeads() : awakeHeads()) : t * gridHashSize();
-                    uint link = ALOAD(gConstraintIds[heads + gridHash(cell.x, cell.y, cell.z)]);
-                    uint guard = 0u;
-                    while (link != 0xFFFFFFFFu && guard < 4096u)
-                    {
-                        uint cur = link & GRID_COLLIDER_MASK;
-                        Aabb ab = gAabbs[base + cur];
-                        link = rest ? ALOAD(gConstraintIds[restLinks() + cur]) : (gridSplit() ? asuint(ab._pad1) : gColorLists[cur]);
-                        guard++;
-                        if (all(int3(floor((0.5 * (ab.mn + ab.mx)) / cs)) == cell) && !(rest && restTombstone(cur))) v.visit(cur);
-                    }
-                }
-            }
-            else
-            {
-                uint passes = restTables() ? 2u : 1u;
-                for (uint t = 0u; t < passes; t++)
-                {
-                    bool rest = restTables() && t == 1u;
-                    uint heads = restTables() ? (rest ? restHeads() : awakeHeads()) : 0u;
-                    uint j = ALOAD(gConstraintIds[heads + hierHash(cell, level)]);
-                    uint guard = 0u;
-                    while (j != 0xFFFFFFFFu && guard < nColliders)
-                    {
-                        guard++;
-                        Aabb ab = gAabbs[base + j];
-                        uint next = rest ? ALOAD(gConstraintIds[restLinks() + j]) : asuint(ab._pad1);
-                        if (hierLevel(ab._pad0) == level && all(hierCell(ab, level) == cell) &&
-                            !(rest && bodyMovingOrKinematic(gBodies[gColliders[j].body])))
-                            v.visit(j);
-                        j = next;
-                    }
-                }
-            }
-        }
-        // Lists: planes, oversized colliders, fast colliders (not in the grid).
-        uint nPlanes = min(ALOAD(gScratchAtomics[42]), 8u);
-        uint nLargeDyn = hier ? 0u : min(ALOAD(gScratchAtomics[25]), 16u);
-        uint nLarge = hier ? min(ALOAD(gScratchAtomics[HIER_LARGE_COUNT_SLOT]), HIER_LARGE_MAX) : largeStaticCount();
-        uint nFast = fastCount();
-        uint nList = nPlanes + nLargeDyn + nLarge + nFast;
-        for (uint k = lane; k < nList; k += 64u)
+    uint heads = restU ? (w.table == 1u ? restHeads() : awakeHeads()) : w.table * gridHashSize();
+    return ALOAD(gConstraintIds[heads + gridHash(w.cell.x, w.cell.y, w.cell.z)]);
+}
+
+// The next collider of the walk; NO_INDEX at its end.
+uint sceneWalkNext(inout SceneWalk w)
+{
+    uint nColliders = gCounters[0].colliderCount;
+    uint base = HOST_S(1);
+    bool hier = HOST_S(18) != 0u;
+#if defined(ENGINE_WGSL)
+    bool restU = !hier && restUniform();
+#else
+    bool restU = false;
+#endif
+    uint tables = (hier ? restTables() : (restU || gridSplit())) ? 2u : 1u;
+    if (w.phase == WALK_ALL)
+    {
+        uint ci = w.k;
+        w.k += 64u;
+        return ci < nColliders ? ci : NO_INDEX;
+    }
+    while (w.phase == WALK_CELLS)
+    {
+        // Along the cell's chain, then its other table's.
+        while (w.link != 0xFFFFFFFFu && w.guard < (hier ? nColliders : 4096u))
         {
-            uint ci;
-            if (k < nPlanes) ci = ALOAD(gScratchAtomics[43u + k]);
-            else if (k < nPlanes + nLargeDyn) ci = ALOAD(gScratchAtomics[LEGACY_LARGE_BASE + k - nPlanes]);
-            else if (k < nPlanes + nLargeDyn + nLarge)
-            {
-                uint q = k - nPlanes - nLargeDyn;
-                ci = hier ? ALOAD(gScratchAtomics[HIER_LARGE_COUNT_SLOT + 1u + q]) : largeStaticCollider(q);
-            }
-            else ci = ALOAD(gScratchAtomics[FAST_BASE + k - nPlanes - nLargeDyn - nLarge]);
-            if (ci < nColliders) v.visit(ci);
+            w.guard++;
+            bool rest = (hier || restU) && w.table == 1u;
+            uint cur = hier ? w.link : w.link & GRID_COLLIDER_MASK;
+            Aabb ab = gAabbs[base + cur];
+            if (rest) w.link = ALOAD(gConstraintIds[restLinks() + cur]);
+            else w.link = hier || gridSplit() ? asuint(ab._pad1) : gColorLists[cur];
+            bool here;
+            if (hier)
+                here = hierLevel(ab._pad0) == w.level && all(hierCell(ab, w.level) == w.cell) &&
+                    !(rest && bodyMovingOrKinematic(gBodies[gColliders[cur].body]));
+            else
+                here = all(int3(floor((0.5 * (ab.mn + ab.mx)) / w.cs)) == w.cell) && !(rest && restTombstone(cur));
+            if (here) return cur;
         }
+        w.guard = 0u;
+        w.link = 0xFFFFFFFFu;
+        if (w.table + 1u < tables)
+        {
+            w.table++;
+            w.link = walkHead(w);
+            continue;
+        }
+        if (w.k >= w.total)
+        {
+            w.phase = WALK_LISTS;
+            w.k = w.lane;
+            break;
+        }
+        // Which level and cell this lane's index names.
+        uint rem = w.k;
+        w.k += 64u;
+        if (hier)
+        {
+            uint occupied = ALOAD(gScratchAtomics[HIER_LEVEL_MASK_SLOT]);
+            for (w.level = 0u; w.level < HOST_S(18); w.level++)
+            {
+                if (((occupied >> w.level) & 1u) == 0u) continue;
+                uint n = walkLevelCells(w.mn, w.mx, w.level);
+                if (rem < n) break;
+                rem -= n;
+            }
+            w.cs = hierCellSize(w.level);
+            w.pad = 0.5 * w.cs;
+        }
+        int3 lo;
+        int3 sp = walkSpan(w.mn, w.mx, w.cs, w.pad, lo);
+        w.cell = lo + int3(int(rem % uint(sp.x)), int((rem / uint(sp.x)) % uint(sp.y)), int(rem / uint(sp.x * sp.y)));
+        float3 cc = (float3(w.cell) + 0.5) * w.cs;
+        // (Out of reach: no chain, and no other table's either.)
+        bool reach = !(segmentPointDistance(w.a, w.b, cc) > w.rad + 0.8660254 * w.cs + 1.7320508 * w.pad);
+        w.table = reach ? 0u : tables;
+        if (reach) w.link = walkHead(w);
+    }
+    uint nPlanes = min(ALOAD(gScratchAtomics[42]), 8u);
+    uint nLargeDyn = hier ? 0u : min(ALOAD(gScratchAtomics[25]), 16u);
+    uint nLarge = hier ? min(ALOAD(gScratchAtomics[HIER_LARGE_COUNT_SLOT]), HIER_LARGE_MAX) : largeStaticCount();
+    uint nList = nPlanes + nLargeDyn + nLarge + fastCount();
+    while (w.phase == WALK_LISTS && w.k < nList)
+    {
+        uint k = w.k;
+        w.k += 64u;
+        uint ci;
+        if (k < nPlanes) ci = ALOAD(gScratchAtomics[43u + k]);
+        else if (k < nPlanes + nLargeDyn) ci = ALOAD(gScratchAtomics[LEGACY_LARGE_BASE + k - nPlanes]);
+        else if (k < nPlanes + nLargeDyn + nLarge)
+        {
+            uint q = k - nPlanes - nLargeDyn;
+            ci = hier ? ALOAD(gScratchAtomics[HIER_LARGE_COUNT_SLOT + 1u + q]) : largeStaticCollider(q);
+        }
+        else ci = ALOAD(gScratchAtomics[FAST_BASE + k - nPlanes - nLargeDyn - nLarge]);
+        if (ci < nColliders) return ci;
+    }
+    w.phase = WALK_END;
+    return NO_INDEX;
+}
+
+// Every collider of the walk visited, from one place: a visitor that casts shapes is
+// thousands of statements, and compilers write it out again at every call.
+void sceneWalk<V : IColliderVisitor>(uint lane, bool live, float3 a, float3 b, float rad, bool fullScan, inout V v)
+{
+    SceneWalk w = sceneWalkFrom(lane, live, a, b, rad, fullScan);
+    while (true)
+    {
+        uint ci = sceneWalkNext(w);
+        if (ci == NO_INDEX) break;
+        v.visit(ci);
     }
 }
 

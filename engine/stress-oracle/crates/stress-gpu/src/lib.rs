@@ -68,6 +68,11 @@ pub mod reflection {
         MODULE_STORAGE.iter().find(|m| m.0 == module).map(|m| m.1)
     }
 
+    /// Buffers of every kind (storage and uniform) `module` declares in group 0.
+    pub fn module_buffers(module: &str) -> Option<u32> {
+        MODULE_STORAGE.iter().find(|m| m.0 == module).map(|m| m.2)
+    }
+
     /// The group-0 bindings `entry` of `module` uses, ascending.
     pub fn entry_bindings(module: &str, entry: &str) -> Option<&'static [u32]> {
         ENTRY_BINDINGS.iter().find(|e| e.0 == module && e.1 == entry).map(|e| e.2)
