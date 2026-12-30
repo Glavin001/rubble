@@ -18,9 +18,10 @@ pub(super) fn search_reach(reach: &[f32], a: usize, b: usize, apart: f32) -> f32
 }
 
 impl Dat {
-    /// Strict contact's laws: with strict contact, or by the measurement `strict_laws`.
+    /// Strict contact's laws: with strict contact, and in velocity contact unless a control turns
+    /// them off ([`Self::velocity_laws`]).
     pub(super) fn laws(&self) -> bool {
-        self.require_deformable || (self.velocity && super::super::ccd_vel::Warm::strict_laws())
+        self.require_deformable || (self.velocity && self.velocity_laws)
     }
 
     /// Record the rigid projections in each velocity step, across relists.

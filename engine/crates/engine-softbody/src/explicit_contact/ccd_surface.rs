@@ -46,15 +46,8 @@ impl CcdPair {
 }
 
 impl Warm {
-    /// `DAT_STRICT_LAWS=1`, a measurement: ordinary velocity contact solves by strict contact's
-    /// laws and keeps its own zones for a step they leave unresolved (docs/v1-evidence.md, V8).
-    pub(crate) fn strict_laws() -> bool {
-        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ON.get_or_init(|| std::env::var("DAT_STRICT_LAWS").is_ok_and(|v| v == "1"))
-    }
-
     pub(crate) fn laws(&self) -> bool {
-        self.require_deformable || Self::strict_laws()
+        self.require_deformable || self.velocity_laws
     }
 }
 
@@ -650,10 +643,8 @@ mod tests {
             b[3] -= closer * n;
             assert!(!passes(&warm, b), "{closer} m closer");
         }
-        if !Warm::strict_laws() {
-            warm.require_deformable = false;
-            assert!(!passes(&warm, b), "ordinary velocity contact keeps its own test");
-        }
+        warm.require_deformable = false;
+        assert!(!passes(&warm, b), "the replaced contact keeps its own test");
     }
 
     #[test]

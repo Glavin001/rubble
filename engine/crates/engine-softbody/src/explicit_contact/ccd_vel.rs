@@ -62,6 +62,8 @@ pub struct UnsettledRow {
 #[derive(Default, Clone, Debug)]
 pub struct Warm {
     pub(super) require_deformable: bool,
+    /// [`super::super::Dat::velocity_laws`], set at each step's start.
+    pub(crate) velocity_laws: bool,
     pub(super) failed_pass: Option<String>,
     pub precise: bool,
     pub zone_trace: Option<Vec<super::ZoneWork>>,

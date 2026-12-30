@@ -198,7 +198,7 @@ Contact removes 147 to 151 kJ of the Kits' 1,124 kJ at 100 km/h each, and 29 to 
 **🟢 Edges that turned through each other · 2026-12-22** · The 10.76 m first reported here for the Kit was one run. With strict's laws and the second car 1, 2 or 3 mm over, all three stayed hooked (4.06–4.90 m), with 3 to 7 edges through the other car's hood. Two causes:
 
 - Two hood edges lay 0.00008 mm outside their 0.5 mm gap and were parting when the step began. The sweep's first touch was discarded because the pair was parting, and the rest of the step was only checked for pairs that started inside the gap. The edges then turned through each other. Now the exact sweep checks the rest. `turn_through_tests` holds the closed form.
-- `DAT_STRICT_LAWS=1` did not run the exact sweep that strict mode runs on every pair. Now it does.
+- Strict's laws in velocity contact (then the trial `DAT_STRICT_LAWS=1`) did not run the exact sweep that strict mode runs on every pair. Now it does.
 
 The withdrawal tests now fail on any edge left through the other car. They did not check that before. Strict mode itself caught these crossings but stopped at 1 mm, where one pair of near-parallel edges needs more than 16 rounds to settle. The limit is now 64 rounds and only steps that used to stop reach it. `strict_kit_one_millimetre_over` drives that crash. Ordinary contact gives the same distances and rigid zones as before at 0 and 1 mm.
 
@@ -263,13 +263,69 @@ Deepest point of any colliding panel in the wall, 108 km/h, and contact's work a
 | 50% | 58 mm | 65 mm | **0 mm**, 5.1% |
 | 75% | 11 mm | 29 mm | **0 mm**, 4.6% |
 
-All 16 strict crashes (Kit and legacy sedan, 56 and 108 km/h, 25, 40, 50 and 75% overlap) finish with no panel or node over 0.001 mm inside. The largest energy gain in one step is under 1 mJ in 15 of them. 🔴 The legacy sedan at 56 km/h and 50% gains 0.42 J at step 179. The node guard stops a node that had left the wall dead where it is, instead of letting it return to the face. Reproduce with `PROBE_CONTACT=strict` in the probe above.
+All 16 strict crashes (Kit and legacy sedan, 56 and 108 km/h, 25, 40, 50 and 75% overlap) finish with no panel or node over 0.001 mm inside. The largest energy gain in one step is under 1 mJ in all of them. The legacy sedan at 56 km/h and 50% gained 0.42 J at step 179, because the node guard stopped a node that was leaving the wall dead where it was. Since 2026-12-30 it lets the node go and the gain is 0.0002 J. Reproduce with `PROBE_CONTACT=strict` in the probe above.
 
 🔴 In the same Kit crashes contact still adds energy in single steps: up to 37.6 J with position contact (50% overlap, step 124) and 13.6 J with velocity contact (75%, step 220). Both were there before this change.
 
 🔴 Position and velocity contact still let the edge cut panels. Sweeping the edge there too stops it, but their rigid fallback then freezes parts against the wall and contact absorbs 131 kJ instead of 72 kJ. They are unchanged. Fixed hulls and cylinders have no edge sweep yet. 🔴 The kernels have none of this, so the browser still shows the entry. That work is deferred.
 
-**🔴 Strict laws in ordinary velocity contact: opt-in trial, not adopted** · The large single-step gains in ordinary contact have the cause strict contact already fixes. A pair moving apart is kicked back by its beams and stopped dead, which adds ½ × impulse × parting speed. `DAT_STRICT_LAWS=1` gives velocity contact strict's laws and keeps its rigid zones only for a step they leave unresolved. It is off by default, and off it changes nothing.
+**🟢 Velocity contact solves by strict's laws · 2026-12-30** · Velocity contact is still off by default, and default contact is unchanged. Where velocity contact is on, it used to add energy for two reasons:
+
+- **Rigid blocks.** A step it could not settle was finished by freezing parts into rigid blocks. That changed speeds but kept the impulses already applied, which then belonged to other speeds. Up to 98 J in one step.
+- **Parting pairs stopped dead.** A pair moving apart and kicked back by its beams was held where it was, which adds ½ × impulse × parting speed.
+
+It now solves by strict contact's laws and keeps its rigid blocks only for a step they leave unresolved. The trial variable `DAT_STRICT_LAWS` is gone. `Dat::velocity_laws = false` gives the replaced contact, as a control for tests.
+
+The trial still gained up to 0.043 J and used rigid blocks in some crashes a few millimetres away. Twelve causes, each with a small test that failed before its fix (`ccd_slid_past_tests`, `dat_inner_tests`, `dat_ground`, `dat_static`):
+
+| Cause | Answer by hand |
+|---|---|
+| Two edges that slide past one another were refused and refitted until the rounds ran out | Settles in one solve |
+| A contact point moved to where the hit began was allowed 2% of the clearance, not of the held gap | Keeps the held gap |
+| The wall guard stopped a node that was leaving the wall | 0 J (was 0.42 J in a half-wall crash) |
+| Two fits of one pair alternated for ever | Keeps the fit that passed |
+| The road's last reaction counted a pair that had kept its gap as unresolved | Resolved |
+| A parting pair that also turned was refused the speed it left with | 2 N·s, 0 J (was 1.5 J) |
+| Road friction opposed the slide after the step's kick, so a node turned round was pushed the way it had been going | 0 J (was 3 and 15 J) |
+| A push on a pair that slid in the step acted up to 15 mm off its line and turned the cars | 0 N·m·s (148 of 18,067 pairs turned; the legacy head-on's worst step was 6.3 N·m·s and is 0.6) |
+| A support, which only pushes two parts apart when they press together, was swept as a solid bar. A hood edge hooked on one and held two cars together | Passes at its full 5 m/s (was stopped to 2.5) |
+| A node leaving over a panel's side was sent between two contact directions for ever | Settles (4,732 of 20,000 did not) |
+| Two nearly parallel edges swung between two closest points. Halving the way between fits settles only points that move less than three times as far back | Settles (1,000 of 1,000 did not) |
+| A fit was read off the far side of a motion that took two edges through each other. It found a gap and carried nothing | Held where they met (458 of 1,000 were unresolved) |
+
+**The production check** · All four velocity-opening measurements and all nine reverse measurements against `bd524cf5e` pass, with the check, its limits and its crashes as they were.
+
+| Design · km/h each, main → now | Peak gain (J) | Positive sum (J) | Net removal (kJ) | After reverse (m) |
+|---|---:|---:|---:|---:|
+| Kit · 50 opening | 4.00 → 0 | 19.12 → 0 | 42.1 → 19.9 | |
+| Legacy · 50 opening | 4.38 → 0 | 6.27 → 0 | 38.1 → 10.0 | |
+| Kit · 100 head-on | 0.063 → 0 | 0.203 → 0 | 289.0 → 147.6 | 14.23 → 11.61 |
+| Kit · 60 offset | 0.168 → 0 | 0.725 → 0 | 42.4 → 29.8 | 15.76 → 7.02 |
+| Legacy · 100 head-on | 24.03 → 0 | 50.32 → 0 | 125.1 → 108.1 | 18.85 → 18.96 |
+| Legacy · 60 offset | 75.97 → 0 | 329.53 → 0 | 37.8 → 33.7 | 13.55 → 14.71 |
+
+**Twenty crashes a few millimetres apart** (`velocity_contact_shifts`) · Lowest to highest over the second car 0 to 4 mm further over, before (#210) → now. No crossings, unresolved contacts or rigid blocks in any.
+
+| | Largest gain in a step (J) | Crash energy removed | Rigid blocks | After reverse (m) |
+|---|---:|---:|---:|---:|
+| Kit head-on | 0.11–2.24 → 0 | 22.4–25.8 → 13.1–13.4 % | 10,957–29,265 → 0 | 6.40–12.15 → 11.02–11.61 |
+| Kit offset | 0.46–37.66 → 0.00002 | 9.9–15.0 → 7.4–7.6 % | 5,559–15,499 → 0 | 11.41–15.96 → 6.62–8.91 |
+| Legacy head-on | 7.88–33.89 → 0 | 11.5–15.0 → 9.4–9.9 % | 8,908–63,533 → 0 | 3.71–18.38 → 18.96–20.00 |
+| Legacy offset | 12.73–57.41 → 0.00006 | 7.7–10.9 → 7.6–8.9 % | 5,565–13,406 → 0 | 11.79–14.18 → 14.09–15.73 |
+
+The energy removed has no independent prediction, so that loss is ⚪ UNVERIFIED.
+
+**🟢 Thirty more, outside the test** · The Kit 5 to 14 mm over and the legacy sedan 5 to 9 mm are as clean: at most 0.00008 J, no crossings, unresolved contacts or rigid blocks. 🟡 Five Kit offsets (5, 11, 12, 13 and 14 mm) are only 4.2 to 5.4 m apart after 1 s of reverse. They are slow, not stuck. No contact force acts between the cars at any time in the reverse and they keep speeding up. The slowest, 13 mm, is 19.0 m apart after 2.6 s. Default position contact leaves three of the 15 Kit offsets (0, 2 and 8 mm) hooked at 3.4 m.
+
+**CPU cost** · Over the 0 mm crash of each kind (1.6 s simulated), `step` takes 1.7 times what the replaced velocity contact does (94 and 55 s), with the same bit-identical speedups on both sides: offsets 1.0 and 1.2 times, Kit head-on 2.2, legacy head-on 2.5. The replaced contact gave up early and froze the parts instead. The rest is spread over many functions, and the first is a triangular solve whose order fixes its last bit. 🔴 On a GPU the exact cluster solve is the hard part: up to 4,000 rows, one pivot at a time.
+
+**Known limits**
+
+- Random pairs of one node and one panel, placed and moved at random with 1 kg nodes, still gain energy in about 1% of cases, nearly all with the node on the panel's other side a step earlier.
+- Edge pairs at 1 to 30 µm and panels 3 mm wide are left unresolved in up to 0.3% of cases. Nearly parallel edges with random velocities within 3 m/s of a crash's own are in up to 1.5%, and in up to 37% close to the worst state found. No crash here shows any of these.
+- 🔴 The legacy sedan's skin is moved out from its nodes, and those skins overlap in every contact mode. In its 50 km/h opening they overlap more with the laws: summed over 200 steps, 6,281 cuts against 2,375 with the replaced velocity contact and 781 with default contact. The metal has no crossings in any of them. The Kit's skin is on its nodes, so it has none of this.
+
+**Results of the earlier trial, 2026-12-22**
 
 | Check, velocity contact | Bar | Default | Strict laws |
 |---|---:|---:|---:|
@@ -305,7 +361,7 @@ The side impact now passes, with 0 mm of paint overlap.
 - **Rounding read as lost gap.** The Kit 60 km/h offset crash with the second car 2 mm over stopped on a headlamp folded to a 0.010 mm gap. The step took 0.2% of that gap, but 32-bit dot products of world coordinates read 2.4%. Strict's laws now measure it in 64-bit and allow only the end position's own last place. A 5% loss and a crossing still fail.
 - **A ball met the metal, not the paint.** Contact between cars keeps each car's paint thickness, but a sphere kept only its radius. The door's paint is 46 to 55 mm outside its nodes. Strict's laws now count it. Ordinary contact keeps the old rule, because its rigid zones then remove 12 kJ instead of 7 kJ from the ball. Under strict's laws the removal goes from 4.8 to 5.6 kJ.
 
-**🟡 What still blocks adoption** · One test, `generated_powered_vs_coast`, which measures the old behaviour (next). The pileup below, the held squeezes above and a 0.42 J step at the legacy half wall are also open. Changing the default is the owner's decision.
+**🟡 What is still open** · One test, `generated_powered_vs_coast`, measures the old behaviour and fails (next). Changing it is the owner's decision. The pileup below and the held squeezes above are also open.
 
 Against the flat wall, keeping internal parts inside raises the Kit's restitution from 0.210 to 0.237 at 56 km/h (bar 0.25) and lowers the length lost from 0.333 to 0.315 m (real sedans 0.311–0.602 m). The Kit was already stiffer than real sedans. Medians of 8 strict runs, no energy gain or rigid projection.
 
@@ -323,11 +379,11 @@ Against the flat wall, keeping internal parts inside raises the Kit's restitutio
 
 **🟢 X1 with strict contact, trial only** · The +8.82 J step disappears in both runs. The largest gain is 0.00028 J, against a 0.0001 J limit. Weak brackets release at 88.5 and 89 ms, the canopy lands at 380.5 ms and strong brackets hold. The audit reports up to 8.50 N·s unpaired because it omits the road. That matches the reported road reaction within 0.0003 N·s on the steps checked.
 
-**🔴 Other controls** · All six ordinary velocity work traces matched `c5b2e931d` byte for byte. Thirteen metrics remain worse than production `d5d1e62ab`. Ordinary contact still permits rigid projection.
+**🔴 Other controls** · All six ordinary velocity work traces matched `c5b2e931d` byte for byte. The thirteen metrics that were worse than production pass since velocity contact took strict's laws (2026-12-30, above).
 
 **🔴 Stock V8 remains open.** At step 33 the [work audit](v1-acceptance.md#localize-work-before-changing-the-solver) records 39 failed row conditions across passes (3 excess closing, 36 excess push). The largest 32-node rigid projection loses 311.68 J kinetic energy. Its force-kick term adds 370.86 J to the work calculation, leaving +59.18 J before other contributions. Twenty-four failed rows share nodes with this group. Next isolate the coupled normal residuals on that group. Preserve unilateral bounds, momentum, drift and work checks. Do not apply the fixed-support result to freely moving cars.
 
-**Longer controls** · Local fast profile, identical launch helper and stock export. Each cell gives main → PR. 🟢 All final distances exceed 6 m. 🔴 Nine work comparisons regress. Reproduce with `python3 -B engine/tools/acceptance/production_wall.py --reverse-only`.
+**Longer controls, before strict's laws** · The 2026-12-30 table above replaces these. Local fast profile, identical launch helper and stock export. Each cell gives main → PR. All final distances exceeded 6 m and nine work comparisons regressed. Reproduce with `python3 -B engine/tools/acceptance/production_wall.py --reverse-only`.
 
 | Design · km/h each | Peak gain (J) | Positive sum (J) | Net removal (kJ) | After reverse (m) |
 |---|---:|---:|---:|---:|

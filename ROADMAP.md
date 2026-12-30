@@ -6,9 +6,9 @@
 
 ## Start here
 
-**V8 · P0** 🚨 [CPU handoff and merge checklist](engine/docs/handoff/physics-integration.md). Start with the ordinary two-car opening. Trace the first changed impulse before the Kit’s step 33 work spike. Verify powered withdrawal after any fix.
+**V8 · P0** 🚨 [CPU handoff and merge checklist](engine/docs/handoff/physics-integration.md). The contact work is fixed. Three owner decisions and the rest of the merge checklist remain.
 
-The ranks below cover the product. V8 comes first on this branch because the short opening reproduces a regression against production without running the pileup. Run from the checkout root on committed revisions.
+The ranks below cover the product. V8 comes first on this branch. Check its contact work against production from the checkout root on committed revisions.
 
 ```sh
 git fetch origin main
@@ -18,9 +18,9 @@ python3 -B engine/tools/acceptance/production_wall.py --reverse-only
 
 **Legend** · 🔴 Failing · 🟢 Passed at the stated scope · ⚪ Unverified · 🧪 Opt-in
 
-🔴 **Regression** · Stock Kit peak positive work at 50 km/h per car rose from 4.00 to 4.80 J. All four longer runs separated but each worsened at least one energy metric. 🟢 **Local controls** · V8-12 and V8-13 passed after the refined pressure fix. ⚪ **Unverified** · Independent contact loss prediction. [Evidence and next proof](engine/docs/v1-evidence.md#v8).
+🟢 **Regression fixed** · Velocity contact adds no energy in the 50 km/h opening or the four longer runs, and all four separate. All 20 shifted crashes pass too. It takes 1.7 times the CPU time. 🟢 **Local controls** · V8-12 and V8-13 passed after the refined pressure fix. ⚪ **Unverified** · Independent contact loss prediction. [Evidence and next proof](engine/docs/v1-evidence.md#v8).
 
-🧪 **Strict CPU contact** · [V8-26 and V8-31](engine/docs/v1-acceptance.md#localize-work-before-changing-the-solver) ran without rigid projection. 🟢 The 50 and 100 km/h openings passed all 143 steps at each speed per car. 🟢 The legacy sedan's 12.79 J gain is fixed. 🔴 Six of eight cars exchanged impulses by 300 ms. 🟢 The strict Kits [back apart](engine/docs/v1-evidence.md#v8) after 100 and 60 km/h impacts. The ordinary solver still permits rigid projection.
+🧪 **Strict CPU contact** · [V8-26 and V8-31](engine/docs/v1-acceptance.md#localize-work-before-changing-the-solver) ran without rigid projection. 🟢 The 50 and 100 km/h openings passed all 143 steps at each speed per car. 🟢 The legacy sedan's 12.79 J gain is fixed. 🔴 Six of eight cars exchanged impulses by 300 ms. 🟢 The strict Kits [back apart](engine/docs/v1-evidence.md#v8) after 100 and 60 km/h impacts. Velocity contact uses the same laws and keeps rigid projection only for steps they leave unresolved.
 
 ## Release board
 
