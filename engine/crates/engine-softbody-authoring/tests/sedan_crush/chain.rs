@@ -402,6 +402,7 @@ fn skin_trial(t: Template, last: usize, normal: bool, bind: bool, refine: bool, 
         .as_mut()
         .unwrap()
         .moving_surface_contact(true);
+    pair.continuous.as_mut().unwrap().velocity_laws = !offset; // Offset skins cut with the laws: a known limit, v1-evidence V8.
     pair.continuous.as_mut().unwrap().track_feature_entry(true);
     pair.continuous.as_mut().unwrap().search_moving_skin(bind);
     if refine {
