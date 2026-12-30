@@ -1,7 +1,7 @@
 //! Free spring punch and a single skin with a resolved square shear band.
 use super::*;
 
-fn panel() -> ExplicitBeams {
+pub(super) fn panel() -> ExplicitBeams {
     let mut nodes = vec![json!(["id", "posX", "posY", "posZ"])];
     let mut beams = vec![
         json!(["id1:", "id2:"]),
