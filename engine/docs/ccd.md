@@ -96,6 +96,15 @@ misses a pair `ccd_toi` gave it (a touching pair at TOI 0 is borderline in f32
 across two kernels), it still emits a stopper contact at the stored TOI, normal
 along the motion: a pair the narrowphase left to it always gets a contact.
 
+**With the strike window (`FLAGS_STRIKE_WINDOW`; off by default).** The window
+works a hit out from the contacts of its own step, so every pair that meets
+within the step needs one, not only a CCD body's: `ccd_emit` then casts all
+swept pairs (`meetsInStep`) and emits the same TOI contact. Only a CCD body's
+own contact starts rigid. The others start as usual: a fragment's rigid row
+against a fixed wall was left unconverged at 9e6 N, and the load path took that
+for a load and broke the wall (346 joints against the reference's 90). See
+`load-based-destruction.md`.
+
 **Momentum through the solve (`ccd_trust`, the trust region).** Against a
 free dynamic body the impact goes through the solve, as any contact does. Two
 things used to eat its momentum:

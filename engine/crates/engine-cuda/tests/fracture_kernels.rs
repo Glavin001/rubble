@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, HashSet};
 /// on purpose: the plan that dispatches it is the next thing to change.
 const MODULES: &[(&str, usize)] = &[
     ("coupling", 17),
-    ("fracture", 109),
+    ("fracture", 134),
     ("fracture_log", 3),
     ("blast_fracture", 3),
     ("blast_topology", 13),

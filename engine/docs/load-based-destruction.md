@@ -1,0 +1,222 @@
+# Load-based destruction: progress record
+
+Goal: one stress solver for a building's standing load and for hits, on the GPU, in real time.
+This page says what works, what it was measured with, and what is still wrong. Newest first.
+Physics numbers are from a Tesla T4 through Vulkan on 30 Dec 2026 (code `f00d2293`) unless a row
+says otherwise. Nothing here is on by default.
+
+## Where it stands
+
+| Stage | State |
+|---|---|
+| 0 Baseline | done |
+| 1 Impact maths on the CPU | passes the scores; the count of broken joints does not settle for large walls (below) |
+| 2 On the GPU, through `World` | works for balls, boxes, bodies of several, flying blocks; one end-to-end test fails (below) |
+| 3 Street, debug view, playable scenes, videos | not started |
+| 4 Speed | not started: a step with a hit costs 0.5 to 1.6 s, about 100 to 200 times the 8 ms allowed |
+| 5 Mini city | not started |
+
+## The approach: the strike window
+
+`load_path` carries the standing load, as before. A hit adds a **window**: from the first touch
+to the end of the step (5 ms at least), the struck pieces, their joints, the striker and the
+contacts between them are stepped together at 16 µs. Joints break by strength and fracture
+energy inside it. The bodies then leave with the momentum the window gave them, and the engine's
+contacts of that step are re-anchored to the pieces. Nothing is rewound, no strike point is
+placed, and there is no radius or threshold on contact.
+
+- CPU twin: `stress-ref/src/strike_window.rs`. GPU: `stress-gpu/shaders/strike_window.slangh`.
+- Choose it with `--config load_path --impact-response window` (bench) or
+  `ImpactResponse { pulse: PulseModel::Window, .. }` (`World`).
+
+## Scores against stress-ref
+
+Mean score (outcomes right). The first three rows are the same bench on the same GPU type at
+the start of this work.
+
+| Model | Standing | All impacts | Ball shots | Heavy rams | City-scale | Lost supports | Held-out hits |
+|---|---|---|---|---|---|---|---|
+| `load_path` | 93 (10/10) | 73 | 31 | 87 | 76 | 87 (8/8) | 67 |
+| + `dynamic` | 93 (10/10) | 74 | 40 | 88 | 73 | 87 (8/8) | 67 |
+| + `pulse_plug` | 93 (10/10) | 74 | 78 | 92 | 41 | 87 (8/8) | 55 |
+| **+ `window`** | **96 (10/10)** | **94 (15/16)** | **80 (2/3)** | **97 (8/8)** | **97 (5/5)** | **90 (8/8)** | **96 (14/14)** |
+| bar | 93 (10/10) | 84 | 79 | 93 | 74 | | |
+
+The held-out hits (`scenes::holdouts`) were chosen before the model was tried on them. The
+older models' held-out means are over the first 12 of the 14; two brick walls were added later
+(`load_path` and `dynamic` score 92 on those two, `window` 99).
+
+Broken joints are within 2x of the reference in all 16 impacts (worst 1.45x) and all 14 held-out
+hits (worst 1.75x). They are not in `house_car_ball`, which the scorecard keeps under lost
+supports: 603 against 135.
+
+## End-to-end tests through `World`
+
+`engine-world/tests/strike_through.rs`. Expected values are stress-ref's. The tolerances were
+set before the first run and have not been changed. Each test also checks that the wall breaks
+in the step of contact, that the engine's step keeps the speed the hit gave, that the striker is
+never stopped or turned back, that momentum balances (0.5 %) and that no energy is made (0.1 %).
+
+| Test | Expected exit, m/s | Actual | Expected joints | Actual | Result |
+|---|---|---|---|---|---|
+| ball, free wall | 32.27 ± 4 | 32.91 | 196–798 | 335 | pass |
+| ball, wall at an angle | 32.27 ± 4 | 32.91 | 196–798 | 338 | pass |
+| ball, standing wall | 17.63 ± 2 | 17.92 | 276–1212 | 502 | pass |
+| ball, two walls in one step | 19.45 ± 4 | 21.40 | 398–1648 | 675 | pass |
+| ball, second wall further on | 26.88 ± 4 | 27.08 | 397–1656 | 725 | pass |
+| light shot, one wall | 57.24 ± 25 | 46.63 | 43–182 | 90 | pass |
+| light shot, two walls in one step | 3.19 ± 25, never below 0 | **−0.25** | 116–582 | 221 | **FAIL** |
+| tap the wall can stop | −0.19 ± 0.25 | −0.27 | 0 | 0 | pass |
+| ball rolls up to a wall | −0.10 ± 0.05 | −0.10 | 0 | 0 | pass |
+| box, free wall | 23.81 ± 4 | 23.53 | 148–648 | 291 | pass |
+| box, wall at an angle | 23.81 ± 4 | 23.53 | 148–648 | 289 | pass |
+| box, edge first | 25.55 ± 4 | 25.35 | 208–904 | 385 | pass |
+| box, two walls in one step | 15.56 ± 4 | 16.57 | 354–1550 | 640 | pass |
+| box the wall can stop | −0.14 ± 0.12 | −0.16 | 0 | 0 | pass |
+| vehicle-sized box, standing wall | 10.07 ± 1.5 | 9.84 | 381–1722 | 833 | pass |
+| body of several boxes: flat | 23.81 ± 4 | 23.75 | 148–648 | 325 | pass |
+| body of several boxes: edge first | 25.55 ± 4 | 25.70 | 208–904 | 374 | pass |
+| flying block, one wall | 11.20 ± 4 | 9.08 | 192–774 | 310 | pass |
+| flying block, two walls in one step | 4.79 ± 4 | 3.78 | 290–1196 | 598 | pass |
+
+**The failure.** A 250 m/s ball loses almost all its speed to two walls (under 1 m/s left) and a
+piece of debris nine steps later turns it back at 0.25 m/s. The reference leaves it 8.06, 1.05
+and 3.19 m/s at its step, half and a quarter of it. It fails on the T4 (two builds, two runs)
+and passes on software Vulkan (3.03 m/s). The check stays as it is.
+
+**The tests catch the bugs they are for.** With the old behaviour put back:
+
+| Put back | What fails |
+|---|---|
+| contacts left from before the break | the step changes the speed the hit gave by 18.2 m/s (2.5 allowed) |
+| the sweep's clamp left from before the break | the same by 23.6 m/s; exit −0.58 m/s; five checks in all |
+| fragments and strikers tipped by the hit's couple | exit 18.81 m/s against 23.81 ± 4; four checks |
+| the hit's last pushes lost (`strike_window_gpu.rs`) | ball at 43.24 m/s, its twin at 35.70 |
+
+**Not covered.** Capsule and convex strikers (an error is raised, nothing is guessed). Vehicles
+of several bodies held by joints: the hit does not pass through those joints.
+`house_car_ball` repeats badly from run to run.
+
+## What runs where
+
+From runs, not from the defaults.
+
+| Place | Strength model | Fracture inside the step |
+|---|---|---|
+| bench, `threshold` | threshold | off |
+| bench, `load_path` (alone, `dynamic`, `window`) | load path | on |
+| `World` with load path and `window` | load path | on |
+| city (4 houses), broadside, timber yard | **threshold** | **off**; strikes predicted a frame ahead |
+| showcase | no stress model ran in 90 steps | — |
+| impact preset | could not be run on the T4 (assets, limits) | not known |
+
+So no playable scene uses this work yet.
+
+## Bugs found on the way
+
+- **The last pushes of a hit were lost** (fixed, `f00d2293`). A ball still pushing when the
+  window ended kept momentum the pieces had been given too. Every hit that ended mid-push had it.
+- Contacts made in the step between a fragment and a fixed wall started rigid, and the load path
+  read the huge first force as a real load (fixed, `131992ff`).
+- The window's 25 kernels were missing from the list the Metal path builds from (fixed). Metal
+  itself has not been run.
+
+## The three mismatches asked about
+
+- **`wall_row_shot`** (stops, should go through). First a buffer that filled up; fixed. What is
+  left is a coin toss: with the ball moved 3 to 12 mm the reference gets through 5 times of 8,
+  this model 3 of 8, and at half its step the reference passes by 2 cm. Ours stops. Counted as a
+  miss in the scores.
+- **`wall_row2_ball`** was 33.9 m/s, now 22.6 (reference 20.5, 20.1, 19.4 as its step shrinks).
+- **`wall_shot_spall`** was 28.8 m/s, now 25.1 (reference 9.4). The reference has no settled
+  answer: 9.4, 28.9 and 13.5 m/s at its step, half and a quarter. Joints: 53 against 73 to 75.
+
+## Does it settle as the step shrinks?
+
+The CPU twin, first hit only, 9 ms window. Joints and speed along the hit at 16, 8, 4 and 2 µs.
+
+| Hit | 16 µs (used) | 8 µs | 4 µs | 2 µs |
+|---|---|---|---|---|
+| `house_ball_ram` | 236, 3.48 | 239, 3.42 | 241, 3.38 | 240, 3.38 |
+| `house_heavy_ram_v5` | 212, 3.58 | 210, 3.57 | 213, 3.56 | 212, 3.56 |
+| `wall_ball_ram` | 333, 33.90 | 334, 33.68 | 391, 33.73 | 430, 33.53 |
+| `b5_ball_v15` | 396, 13.64 | 492, 13.59 | 618, 13.51 | 716, 13.48 |
+| `b5_ball_v40` | 878, 36.45 | 886, 36.55 | 1053, 36.59 | 991, 36.59 |
+| `tall_wall_ball_v75` | 854, 23.56 | 929, 21.81 | 1054, 20.86 | 1216, 18.73 |
+| `wall_shot_perforate` | 68, 66.34 | 110, 50.96 | 88, 50.28 | 81, 43.73 |
+| `ho_thick_shot_v300` | 37, 62.33 | 39, 56.72 | 99, 41.57 | 95, 29.68 |
+
+(House rows run at 11.6, 5.8, 2.9 and 1.4 µs.) Houses settle. Rams settle in speed. **Joint
+counts in large walls keep rising, by up to 1.8x, and fast small shots do not settle.** The
+acceptance line "independent of step size beyond the reference's own spread" is not met there.
+
+Energy made in a window, of the striker's: 0.6 % or less in the scorecard's impacts except
+`wall_glance45_v60` (1.2 %) and the wall rows (1.0 to 1.2 %); 1.7 % at worst in the held-out
+hits at the step the GPU uses; at 4 µs it is 0.3 % or less everywhere. Momentum of a
+free wall and its ball balances to 3e-7.
+
+## Speed
+
+Tesla T4, one structure, ms a step: idle 30 to 85; a step with a hit 500 to 1,250 at the 95th
+percentile, 1,600 at worst. The target is 8 ms at worst for a whole city in Chrome. No Chrome
+number exists yet. Rigid scenes are unchanged: seven scenes hash bit for bit the same as before
+this work at eight checkpoints over 60 steps.
+
+## Other tests
+
+- `strike_window_gpu.rs`: GPU against twin in three scenes; same joints (54, 90, 335), exit
+  within 0.5 m/s; passes on software Vulkan.
+- `stress-gpu` on software Vulkan: six tests fail, and three of its `blast` test programs crash the
+  driver. The six fail the same way on the code from before this work (`a0485c0b`):
+  `every_method_is_classified` (eight method switches that came with #209), `two_sum_and_two_product…`,
+  `coupled_frames…`, `solve_modes…`, `overhang_snaps…` and `catalogue_matches…`.
+- CI builds the wasm pages, the C library on three systems and the kernels for CUDA.
+- Not run: a hit on CUDA, Metal, Chrome, the lab page's new `window` choice.
+
+## The questions asked at the start
+
+1. *Anything landed since?* `main` merges cleanly into #209's head; nothing found after 30 Dec.
+2. *The reference on big scenes.* A house hit by a car-sized ball: 19 s on 2 cores for 0.25 s.
+   A house rammed or shot: 235 to 356 s for 0.5 s. Settlement: 131 s for 0.25 s. No vehicle of
+   parts and no building falling on another has been run in it for this work.
+3. *`load_path` on a city of 10k, 100k, 700k pieces.* Not measured.
+4. *Controls that exist.* `play.html` and `broadside.html` shoot balls. Driving, flying and a
+   rolling ball inside a fracture scene: not checked.
+5. *GPU.* Modal T4 and L4 (Vulkan, CUDA). Locally only software Vulkan.
+6. *Reference results in the repo.* 44 before; the 14 held-out hits are added.
+
+## Next
+
+1. Speed (stage 4) before the street: at a second a hit nothing is playable. Stop encoding
+   substeps when no striker is near, end the window when nothing pushes, gather per joint side,
+   then tiles in workgroup memory with ghost zones. Stop rule: if the sum does not reach 50 ms a
+   hit on one house without changing a result, rethink the substep itself.
+2. `house_car_ball`: why 4.5 times the joints. A shorter window is not the answer (1 ms: 516
+   joints, 5 ms: 473, on software Vulkan).
+3. The joint count's rise with finer steps in large walls.
+
+## Reproduce
+
+From `engine/stress-oracle`, with `slangc` on the path:
+
+```bash
+cargo run --release -p stress-rubble --example stress_bench -- --solver fracture-gpu --set impacts --seconds 0.5 --repeats 1 --config load_path --impact-response window > run.jsonl
+```
+
+```bash
+python3 scripts/destruction_score.py --reference ../docs/measurements/destruction-scorecard/reference/impacts__*.json --run window=run.jsonl --md run.md
+```
+
+```bash
+cargo test --release -p stress-rubble --test strike_window_gpu -- --nocapture
+```
+
+```bash
+cargo run --release -p stress-ref --example strike_window -- impacts --ms 9 --safety 0.3825
+```
+
+From `engine`:
+
+```bash
+cargo test --release -p engine-world --features stress --test strike_through -- --nocapture
+```
