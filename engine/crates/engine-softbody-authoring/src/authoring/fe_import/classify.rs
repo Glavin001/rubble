@@ -169,6 +169,8 @@ pub struct Classification {
     pub lump_bolts: bool,
     /// Light lumps riding as mass on their carrier (rulebook P17, `classify_parts::LIGHT_LUMP_KG`).
     pub riding: Vec<Riding>,
+    /// The hints' `tyre_stops`.
+    pub tyre_stops: bool,
 }
 
 /// A light lump that rides as mass (rulebook P17): its FE parts (now its carrier's trim), the
@@ -210,6 +212,30 @@ pub struct Hints {
     /// Light lumps ride as mass (rulebook P17, `classify_parts::light_lump_kg`; off by default).
     #[serde(default)]
     pub light_lumps: bool,
+    /// The share of the body's welded steel a closure or bumper may weigh (default
+    /// [`super::classify_parts::CLOSURE_SHARE`]). A kit car's riding mass is its own pieces, not
+    /// part of its welded body, so a door that carries its own trim, glass and mirror outweighs
+    /// 0.12 of the steel it hangs on.
+    #[serde(default)]
+    pub closure_share: Option<f64>,
+    /// Parts hinted `body` join the body group (off by default): they go into the heaviest
+    /// welded component before the groups are made. Without it a part hinted body is classed
+    /// body and hosted by no group, so its steel, mass, outer surface and hard points are in no
+    /// group (a kit car's fenders: their surface had no skin node and their declared nodes were
+    /// dropped).
+    #[serde(default)]
+    pub body_host: bool,
+    /// With `body_host`, the hosted parts are the body's joined parts (off by default): bolted
+    /// on, as the classifier reads a reference's fender (a welded group joined to the body by
+    /// bolts), so they carry the body's mass, skin and nodes but not its strength
+    /// (`strength_wire::assign`'s masks). Hosted as welded body, a kit fender's steel went into
+    /// the upper rail's chords ahead of the axle (about 100 kN that the reference's never gets).
+    #[serde(default)]
+    pub body_joined: bool,
+    /// The tyre as a solid (`wheels::tyre_stops`; off by default, as `FE_TYRE_STOPS=1`): a car
+    /// built with it carries it here, so its conversion does not depend on the environment.
+    #[serde(default)]
+    pub tyre_stops: bool,
 }
 
 pub(super) struct Ctx<'a> {
@@ -294,15 +320,26 @@ pub fn classify(s: &Summary, hints: &Hints) -> Result<Classification, String> {
     if comps.is_empty() {
         return Err("no welded metal sheet in the model: no body".into());
     }
+    let hinted: Vec<usize> = if hints.body_host { (0..n).filter(|&p| class[p] == Some(Class::Body) && reason[p].starts_with("hint:")).collect() } else { Vec::new() };
+    for &pi in &hinted {
+        class[pi] = None;
+        comps[0].push(pi);
+    }
     super::classify_gear::suspension(&cx, &comps, &wheels, &mut class, &mut host, &mut reason);
     let mut c = super::classify_parts::Sorter::new(&cx, wheels, class, host, reason);
     c.lump_bolts = super::classify_parts::lump_bolts_on(hints.lump_bolts);
     c.light_lumps = hints.light_lumps;
+    c.closure_share = hints.closure_share.unwrap_or(super::classify_parts::CLOSURE_SHARE);
     c.components(comps);
     c.lumps();
     c.trim();
     c.ride_light();
-    Ok(c.finish())
+    let mut out = c.finish();
+    if let Some(g) = out.groups.iter_mut().find(|g| g.kind == Kind::Body).filter(|_| hints.body_joined) {
+        g.joined.extend(hinted);
+    }
+    out.tyre_stops = hints.tyre_stops;
+    Ok(out)
 }
 
 /// Box and mass-weighted centroid of parts.

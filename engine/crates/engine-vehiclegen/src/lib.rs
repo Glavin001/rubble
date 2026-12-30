@@ -30,6 +30,7 @@ pub mod front_rules;
 pub mod crush_law;
 pub mod crash;
 pub mod thin_wall;
+pub mod kit;
 
 pub use assemble::{build, build_with_body, AxleWheel, BuildOpts, Built, Design, Pose, RigSpec};
 

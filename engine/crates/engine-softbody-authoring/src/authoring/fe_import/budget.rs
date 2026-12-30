@@ -84,6 +84,9 @@ pub struct PartBudget {
     /// structure at least `structure_least` ([`least`]).
     pub skin_share: f64,
     pub structure_least: usize,
+    /// No skin of its own: its count is its declared nodes alone (`seed_takes::declared_only`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub skin_none: bool,
     /// Body nodes past the count band, all the skin (rulebook 12.ai, `skin_fit`; 0: none).
     pub skin_extra: usize,
     /// Rules this part's count does not meet, with why.
@@ -241,7 +244,7 @@ impl Budget {
     }
     /// The skin's most for a part's structure of `structure` nodes.
     pub fn skin_most(&self, g: usize) -> usize {
-        self.parts.get(g).and_then(|p| p.as_ref()).map_or(0, |p| {
+        self.parts.get(g).and_then(|p| p.as_ref()).filter(|p| !p.skin_none).map_or(0, |p| {
             let n = p.count - p.skin_extra;
             let base = (SKIN_SHARE * n as f64).floor() as usize;
             p.skin_extra + base.max(((p.skin_share * n as f64).floor() as usize).min(n.saturating_sub(p.structure_least)))
@@ -262,6 +265,13 @@ impl Budget {
     pub fn grow(&mut self, g: usize, n: usize, why: String) {
         if let Some(b) = self.parts[g].as_mut() {
             b.count = n;
+            b.yields.push(why);
+        }
+    }
+    /// Group `g`'s count set to `n` with no skin of its own (a measurement, `FE_DECLARED_ONLY`).
+    pub fn only(&mut self, g: usize, n: usize, why: String) {
+        if let Some(b) = self.parts[g].as_mut() {
+            (b.count, b.skin_extra, b.skin_none) = (n, 0, true);
             b.yields.push(why);
         }
     }

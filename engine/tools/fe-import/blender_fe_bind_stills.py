@@ -4,7 +4,14 @@ from two cameras that frame the car itself: front three-quarter from the left, a
 side. Same files as `engine/tools/vehicle-gen/render_film.py` reads.
 
     Blender -b --factory-startup --python blender_fe_bind_stills.py -- FILM_DIR OUT_DIR [--size 1280x720] [--samples 16]
-        [--engine eevee|cycles] [--video] [--views front_left,right_side]
+        [--engine eevee|cycles] [--video] [--paint R,G,B]
+        [--views front_left,right_side,hood_profile,hood_above,front_right,front_low,top]
+
+`--paint R,G,B` (0-1, off by default) tints the grey paint (a vertex of a neutral grey 0.35-0.7:
+an unpainted body) so the car stands apart from a light background, keeping its shade; glass,
+tyres, lamps and lighter boxes (carried masses) keep their colour. `front_right`, `front_low` and `top` show the front's crush:
+the front three-quarter from the right, a low front view from the left and the car from above,
+each with a large wall drawn as its footprint.
 
 Writes OUT_DIR/<film dir name>_<frame>_<camera>.png. EEVEE (the default) renders on the GPU:
 run it under the GPU lock (engine/scripts/with-gpu-lock.py). `--engine cycles` renders on the
@@ -43,6 +50,11 @@ with open(os.path.join(film, "mesh.bin"), "rb") as f:
     nv, nt = struct.unpack("<II", f.read(8))
     col = np.frombuffer(f.read(nv * 12), dtype="<f4").reshape(nv, 3)
     idx = np.frombuffer(f.read(nt * 12), dtype="<u4").reshape(nt, 3)
+if "--paint" in argv:
+    tint = np.array([float(x) for x in opt("--paint", "1,1,1").split(",")], "f4")
+    m = col.mean(1)
+    grey = (col.max(1) - col.min(1) < 0.08) & (m >= 0.35) & (m <= 0.7)
+    col = np.where(grey[:, None], tint * (m / 0.55)[:, None], col).astype("f4")
 
 
 def frame_pos(k):
@@ -113,7 +125,9 @@ for o in scene.get("obstacles", []):
         bpy.ops.mesh.primitive_cube_add(location=(c[0], -c[2], c[1]))
         bpy.context.object.scale = (h[0], h[2], h[1])
         bpy.context.object.data.materials.append(solid("wall", (0.55, 0.55, 0.52)))
-        walls.append((bpy.context.object, h[1]))
+        # a pole hides little and is the crash's whole story: never flattened
+        if max(h[0], h[2]) > 0.3:
+            walls.append((bpy.context.object, h[1]))
 sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
 sun.data.energy = 3.5
 sun.rotation_euler = (math.radians(40), math.radians(10), math.radians(-35))
@@ -122,6 +136,9 @@ cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
 cam.data.lens = 40
 sc.collection.objects.link(cam)
 sc.camera = cam
+
+
+AT = {}
 
 
 def look(at, frm):
@@ -141,9 +158,20 @@ def cameras(lo, hi):
     span = float(np.max(hi - lo))
     # The car's front is toward Blender -Y; its left is +X.
     at = (c[0], c[1], 0.45 * (lo[2] + hi[2]))
+    # The hood's views look at the front third from close by, the wall drawn as its footprint:
+    # `hood_profile` square on from the left at the hood's height (a fold or a lifted edge
+    # shows as the hood's line), `hood_above` down onto the hood and cowl from the front left.
+    global AT
+    front = (c[0], c[1] - 0.27 * span, 0.62 * hi[2])
+    AT = {"hood_profile": front, "hood_above": front, "front_low": front}
     return at, {
         "front_left": (c[0] + 0.75 * span, c[1] - 0.95 * span, 0.42 * span),
         "right_side": (c[0] - 1.25 * span, c[1] + 0.05 * span, 0.22 * span),
+        "hood_profile": (c[0] + 0.80 * span, c[1] - 0.27 * span, 0.72 * hi[2]),
+        "hood_above": (c[0] + 0.42 * span, c[1] - 0.62 * span, 0.62 * span),
+        "front_right": (c[0] - 0.75 * span, c[1] - 0.95 * span, 0.42 * span),
+        "front_low": (c[0] + 0.55 * span, c[1] - 0.75 * span, 0.55 * hi[2]),
+        "top": (c[0], c[1] - 0.05 * span, 1.45 * span),
     }
 
 
@@ -177,8 +205,8 @@ for k in range(n):
     me.update()
     at, views = fixed if video else cameras(lo, hi)
     for v in todo:
-        look(at, views[v])
-        wall_as_footprint(video and v == "front_left")
+        look(AT.get(v, at), views[v])
+        wall_as_footprint(v.startswith("hood_") or v in ("front_right", "front_low", "top") or (video and v == "front_left"))
         sc.render.filepath = os.path.join(out, v, "f%04d.png" % k) if video else os.path.join(out, "%s_%d_%s.png" % (name, k, v))
         bpy.ops.render.render(write_still=True)
 print("wrote", out)

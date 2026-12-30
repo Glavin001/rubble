@@ -4,7 +4,7 @@
 //! and (unless `--coarse-only`) the vehicle folder `DIR/<name>/...` with `DIR/files.json`.
 //!
 //! ```bash
-//! cargo run --release -p engine-softbody-lab --example fe_convert -- SUMMARY_DIR --out DIR [--nodes 550] [--hints FILE] [--name NAME] [--coarse-only] [--park SECONDS] [--skin-ply] [--visual VISUAL_DIR]
+//! cargo run --release -p engine-softbody-lab --example fe_convert -- SUMMARY_DIR --out DIR [--nodes 550] [--hints FILE] [--name NAME] [--coarse-only] [--park SECONDS] [--skin-ply] [--visual VISUAL_DIR] [--groups FILE]
 //! ```
 //! `--visual VISUAL_DIR`: `fe_visual.py`'s output bound to the car's nodes and written with it
 //! (`fe_import::bind`; `DIR/bind_report.json`). Without it, `fe_emit DIR/coarse.json --out DIR
@@ -13,6 +13,7 @@
 //! A hard lint failure is a non-zero exit (the folder is written anyway, for study).
 //! `--skin-ply` also writes `DIR/skin.ply` (the collision skin, a colour per part) and
 //! `DIR/fe_outer.ply` (the FE triangles of the skinned parts and glass), for a look.
+//! `--groups FILE` writes which summary parts each group hosts (group name: part names).
 //! Guide: `engine/docs/fe-import.md`, "The reduction".
 
 use engine_softbody_authoring::authoring::fe_import::{self, classify::Hints, reduce, summary::Summary};
@@ -90,8 +91,20 @@ fn run() -> Result<(), String> {
         println!("  {} {}: {} (band {}) {p}", x.id, x.quantity, x.value, x.band);
     }
     // the conversion audits (`fe_import::audit`, rulebook 12.ak-12.am): reported, not judged
-    for f in fe_import::audit::run(&s, &fe_import::classify::classify(&s, &o.hints)?, &r.car) {
+    let cls = fe_import::classify::classify(&s, &o.hints)?;
+    for f in fe_import::audit::run(&s, &cls, &r.car) {
         println!("  audit {}: {}", f.code, f.what);
+    }
+    if let Some(f) = opt("--groups") {
+        // which summary parts each group hosts, its trim included (a fitter writes a twin's
+        // lumps from them: a join's side is the group that hosts the part)
+        let mut g: serde_json::Map<String, serde_json::Value> = cls.groups.iter().map(|g| (g.name.clone(), serde_json::json!([]))).collect();
+        for (p, h) in cls.host.iter().enumerate() {
+            if let fe_import::classify::Host::Group(k) = h {
+                g[&cls.groups[*k].name].as_array_mut().unwrap().push(s.model.parts[p].name.clone().into());
+            }
+        }
+        write(Path::new(&f), serde_json::to_string_pretty(&g).map_err(|e| e.to_string())?.as_bytes())?;
     }
     let k = &r.report.skin;
     println!(

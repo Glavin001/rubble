@@ -1,6 +1,6 @@
 //! Beams inside each group.
 //!
-//! **Sheet groups**: (1) a beam between two of the group's nodes (each node's 12 nearest
+//! **Sheet groups**: (1) a beam between two of the group's nodes (each node's 12 nearest, `FE_SHEET_NEAR` to measure another count,
 //! within 1 m) wherever the group's own FE steel runs between them: seven points along it
 //! each within max(0.035, min(0.08, 0.22 L)) of the group's surface. Openings (door
 //! apertures, glass, the cabin) have no steel, so no beam crosses them. (2) A closure's
@@ -176,7 +176,7 @@ pub fn sheet(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, foreign
     for &a in &solid {
         let mut near: Vec<(f64, usize)> = solid.iter().filter(|&&b| b != a).map(|&b| (d.len(a, b), b)).filter(|x| x.0 <= 1.0).collect();
         near.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
-        for &(_, b) in near.iter().take(12) {
+        for &(_, b) in near.iter().take(std::env::var("FE_SHEET_NEAR").ok().and_then(|v| v.parse().ok()).unwrap_or(12)) {
             if !d.has(a, b) && gg.steel(d.p(a), d.p(b)) {
                 let y = yf(d, a, b, role);
                 t.steel += gg.add(d, a, b, g, role, y) as usize;
@@ -205,9 +205,13 @@ pub fn sheet(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, foreign
             }
         }
     }
+    origin_debug(d, "sheet");
     shell_rule(d, cls, g, &mut gg, &mut t);
+    origin_debug(d, "shell rule");
     brace(d, cls, g, &mut gg, &mut t);
+    origin_debug(d, "brace");
     t.pieces_joined = pieces(d, g, &mut gg, kind, cls);
+    origin_debug(d, "pieces");
     if matches!(kind, Kind::Body | Kind::Frame | Kind::Hood | Kind::Trunk | Kind::Bumper) || cls.groups.iter().any(|o| o.mirror == Some(g)) {
         d.mirror_beams(start);
     }
@@ -220,6 +224,20 @@ pub fn sheet(d: &mut Draft, cls: &Classification, g: usize, own: &Cands, foreign
         }
     }
     t
+}
+
+/// Measuring only (`FE_BEAM_ORIGIN=A-B,...`, off): after each step of [`sheet`], whether the named
+/// beams exist yet, so the step that made one is known. Reads the draft, changes nothing.
+fn origin_debug(d: &Draft, step: &str) {
+    let Ok(v) = std::env::var("FE_BEAM_ORIGIN") else { return };
+    let id = |n: &str| d.nodes.iter().position(|x| x.name == n);
+    for pair in v.split(',') {
+        if let Some((a, b)) = pair.split_once('-') {
+            if let (Some(i), Some(j)) = (id(a), id(b)) {
+                eprintln!("beam origin {a}-{b} after {step}: {}", d.has(i, j));
+            }
+        }
+    }
 }
 
 /// The cabin's height over the study's 1.07 m (at least 1): the long-brace lengths scale with

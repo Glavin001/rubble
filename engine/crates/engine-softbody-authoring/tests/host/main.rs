@@ -8,6 +8,7 @@ mod authoring_census;
 mod crash_rigs;
 mod damper_tear;
 mod debris_ttl;
+mod fe_summary;
 mod free_flight;
 mod invariants_small;
 mod own_travel_reach;

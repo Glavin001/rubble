@@ -201,6 +201,10 @@
   after a change to the generator, and say which car a number was measured on.
 - Generated vehicles: read `engine/docs/generated-vehicles-lessons.md` first (lessons,
   measurements, decisions; add to it rather than redoing research).
+- Kit vehicles and twins (a car recreated from a reference by the kit's tools): read the
+  `vehicle-kit-twin` skill (the build/score loop over several layouts, diagnosing a crash
+  difference, drawing-only fixes proven byte for byte, the twin-beside-reference sheets) and
+  `engine/docs/handoff/vehicle-kit.md`.
 - Deformable vehicles: `engine/docs/deformable-vehicles.md` explains the model (keep it
   current when the model changes). Soft-body vehicles in the World: start with `engine/docs/handoff/soft-rigid-world.md`
   (what exists, lessons, how to run and measure) and `engine/docs/handoff/known-bugs.md`.

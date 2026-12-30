@@ -1239,6 +1239,7 @@ Full account: [beam-yield-law.md](beam-yield-law.md) §9 (`front_fold`, `tools/b
 
 ## Changelog
 
+- 2026-12-02: §30, every car on one scale (`crush_profile.py`): the converted cars' and BeamNG's patterns the generated sedan lacks, as rules.
 - 2026-11-27: section 28, the lattice rail buckles before it folds (measured mode by mode; content does not reach it).
 - 2026-11-27: section 27, the front load path read off the Camry and built behind one switch (measured; the cells turn; off).
 - 2026-11-27: section 26, the crash box as a closed cell (built, measured: it still turns; the six rules again; stroke options; defaults).
@@ -1346,3 +1347,1377 @@ Full account: [beam-yield-law.md](beam-yield-law.md) §9 (`front_fold`, `tools/b
   177) and S13 (2 runs, 67-74 J against 57), and one car of S08's two turns the other way in 1
   of 8 runs with edge contact and 2 of 8 with continuous (`engine/docs/crash-reference.md`,
   "Currently failing").
+
+## 30. Every car on one scale: what the converted cars and BeamNG's have that the generated sedan lacks (2026-12-02)
+
+The owner's question: the cars converted from the government's finite-element models look,
+act and crumple well; the BeamNG cars do; the generated sedan is good but does not always
+crumple right. Which patterns do the first two share that the generator does not yet build
+in? Measured here on one scale, with one tool, so that the answer becomes rules the
+generator holds by construction and not a car tuned by hand.
+
+**The tool.** `tools/beamng-structure-study/crush_profile.py DUMP.json ... [--html PAGE]
+[--json OUT]` reads the `structure_dump` files `analyze.py` reads (any JBeam folder: the
+generated designs, a converted car's folder, a BeamNG mod; `run.sh` shows the dump's
+command, `RUBBLE_CENSUS_CARS="name=<folder>,<model>,<file.pc>"`). It classes every beam by
+its part (structure, closure, subframe, lump, running gear, interior), leaves the lumps'
+own beams out (an engine block's are hundreds of kN each and hide the body's), and reports
+the body's yield force across 20 planes nose to tail, by height, across the cabin's width
+and down through the roof, the elastic energy held at yield, and each node against the
+2 kHz budget. `--html` draws every car the same way on one page: side, top and floor-level
+views with each beam coloured by its yield force, seven cross-sections, and the profiles
+overlaid. The page holds the cars' geometry: local only, like the dumps.
+
+The yield force of a plane is an upper bound (a lattice buckles before every member
+yields): it ranks cars and zones, it is not a crash force.
+
+**Cars:** the generated sedan (main, 2026-12-02), five converted cars (the acceptance
+run's, `docs/handoff/fe-import.md`), and BeamNG's ETK K-series, CCF, Vertex and full-size
+SUV (`beamng-structure-study.md`'s).
+
+### 30.1 What was measured
+
+Body structure and closures only, kN:
+
+| | generated sedan | converted (Camry, Rogue, Taurus, Yaris) | BeamNG (ETK, CCF, Vertex) |
+|---|---|---|---|
+| front (median plane, nose to 25 % of the length) | 777 | 393, 620, 608, 599 | 511, 1028, 873 |
+| cabin (35 to 65 %) | 2,058 | 1,955, 2,843, 1,320, 1,520 | 1,967, 4,728, 1,372 |
+| **cabin over front** | **2.65** | **4.97, 4.59, 2.17, 2.54** | **3.85, 4.60, 1.57** |
+| hood and fenders, along the car, in the front | 262 | 40, 58, 82, 72 | 196, 0, 422 |
+| median yield of a front beam | 7.2 | 2.8, 2.7, 3.1, 3.8 | 7.4, 4.8, 8.5 |
+| median yield of a cabin beam | 10.9 | 9.5, 7.0, 4.5, 7.9 | 12.0, 15.0, 7.0 |
+| share of a cabin plane in its 8 strongest beams | 20 % | 34, 39, 38, 31 % | 17, 29, 17 % |
+| strongest door beam crossing the cabin | 26 | 128, 39, 54, 78 | 30, 53, 29 |
+| across the cabin's width (side impact) | 311 | 643, 798, 487, 432 | 846, 1,046, 413 |
+| down through the roof, over the car's weight | 41 | 61, 39, 26, 57 | 57, 97, 67 |
+| mass in the front quarter | 30 % | 41, 43, 35, 34 % | 28, 28, 35 % |
+
+The pickup (body on frame) is flat by design: 1,284 front, 2,030 cabin, 1,651 rear.
+
+The same 56 km/h wall (S11, one run each, default contact; `crash_ref S11 --run 0 --json`):
+
+| | generated sedan | converted Camry | converted Rogue |
+|---|---|---|---|
+| front beams bent | 35 % | 61 % | 64 % |
+| plastic work in the hood band (front, upper) | 33 % | 17 % | 19 % |
+| plastic work in the cabin | 3.8 % | 13.9 % | 21.5 % |
+| cabin beams bent | 6 % | 24 % | 30 % |
+| door opening, peak / left over (mm) | 137 / 47 | 39 / 14 | 146 / 43 |
+| wheelbase shortens, peak (mm) | 44 | 212 | 337 |
+| dynamic crush (m), peak deceleration (g, CFC 60) | 0.46, 39 | 0.50, 64 | 0.58, 68 |
+
+What the 2 kHz step leaves is the same for every source: with every beam at yield the body
+holds 120 to 170 kJ of elastic energy, 75 to 90 % of a 56 km/h crash's (sedan 154, Camry
+144, ETK 124), and the yield strain is 1.2 to 3 % against steel's 0.2 %. The springs cannot
+rise (the node budget; the converted cars sit at 0.77 of it at the median and exactly at
+it at the 95th percentile, by construction). So nothing below asks for stiffer beams: every
+rule is about where the yield force and the mass are.
+
+### 30.2 The patterns, as rules a generator can hold
+
+1. **A flat, soft front, then a step.** The converted Camry's body carries 370 to 460 kN
+   at every plane of its first 20 %, then 650, 1,400 and 2,000 kN across the firewall; the
+   ETK is 500 to 650 kN for 30 % and then 2,000. The sedan climbs through its front (350,
+   750, 780, 810, 1,280) and its step is 2.65 times, where the passenger cars built from
+   real steel are 4.6 to 5. *Rule: the cabin's median plane is at least 4 times the
+   front's; the front's planes between the bumper beam and the firewall stay within
+   ±30 % of each other.* (The Taurus and the Yaris are at 2.2 and 2.5: a 2001 design and a
+   small car with a short nose; the rule is the modern sedan's.)
+2. **Panels are skin.** The converted hoods and fenders carry 40 to 82 kN along the car;
+   the sedan's carry 262, and its hood band takes a third of the crash's plastic work
+   (the converted cars' a sixth). The typical front beam yields at 2.7 to 3.8 kN on the
+   converted cars and 7.2 kN on the sedan, which is why 61 to 64 % of their front beams
+   bend in the wall and 35 % of the sedan's: their front crumples everywhere, the
+   sedan's in fewer, stronger members. *Rule: outer panels' yield comes from their own
+   sheet (thickness times yield stress times the width a beam stands for), not from a
+   zone's table; hood and fenders together carry at most a fifth of the front's lengthwise
+   yield.* (§25.5's `hood_fold_row` is this rule for the hood; it is off.)
+3. **The safety cage is a ring of a few strong members.** On the converted cars 31 to
+   39 % of a cabin plane is in its eight strongest beams (sills, the floor's tunnel and
+   cross-members' ends, roof rails), at 80 to 130 kN each; on the sedan 20 %, its strongest
+   57 kN. The strength is the same in total (2,058 against 1,955 kN) and spread thin.
+   *Rule: sills, A and B pillars, roof rails and the door ring take their yield from their
+   closed section at the grade their steel has (the press-hardened ring is 1,000 to
+   1,500 MPa; the front rails 350 to 600), and the panels between them from their sheet.*
+4. **Doors carry a beam.** The converted doors have a member of 39 to 128 kN along the
+   car at the belt or below (the side-impact beam); the sedan's strongest door beam is
+   26 kN. With it the cabin's width carries 430 to 800 kN across; the sedan's 311.
+   *Rule: every side door has an intrusion beam from hinge pillar to latch pillar, its
+   yield from its tube; the cabin across its width carries at least 430 kN on a 1.4 t
+   sedan (the lowest of the converted passenger cars).*
+5. **The wheels and the engine move.** In the wall the converted cars' front wheels are
+   driven back 0.21 to 0.34 m (the wheelbase shortens); the sedan's 0.04 m. Their front
+   quarter holds 34 to 43 % of the mass (engine with transaxle 290 to 590 kg, from 3 to
+   30 % of the length, plus a subframe of 140 to 180 kg); the sedan's 30 % (engine 299 kg
+   from 7 %). A sedan's subframe beams carry 800 to 1,500 kN across the front planes,
+   more than its rails and panels together. *Rule: lumps have their real mass at their
+   real place; a subframe and its mounts yield at their own section's and bolts' force, so
+   the wheel and the engine travel into the firewall's foot in a crash and the footwell,
+   not the hood, is where the cabin is tested.* (§25.7 and §27 record the engine's
+   position; this adds the wheel's travel as the measure.)
+6. **Break ratios are narrow.** Where a beam can break at all, its break force is 2 to
+   3.8 times its yield on the converted cars and on the sedan; BeamNG's range is 0.8 to
+   8. No new rule: the converter's is the sedan's.
+
+### 30.3 What follows for the generator
+
+The converted cars hold these patterns because nothing in them comes from a table: each
+beam's yield is a cut through the real sheet between its two nodes (`fe_import::strength`:
+area, thickness, flow stress, the section's mean crush or collapse force), each node's mass
+is the steel nearest it, each spring is fitted to the 2 kHz budget, and 108 band rules fail
+the conversion when one is broken. The generator's shell takes its yields from nine zones
+(`gen2/shell.rs` `Zone::values`), which is where the even green of its drawing comes from.
+
+So the route to "a shape in, a car out, every best practice held" is one back end, not more
+zone numbers: a generated design is already solid parts with a sheet thickness and a
+material (`generated-vehicle-principles`: one definition a part gives its drawing and its
+physics). Written out as the converter's neutral summary (parts as triangles with thickness
+and material, joins, lumps with their mass), it goes through the same reduction, strength
+cuts, fit and rule gate as a government model. The rules of 30.2 then hold for the same
+reason they hold on the Camry, and the same page and tables check any new car. What the
+generator must add is what a styling surface does not carry: the members inside the skin
+(rails, sills, pillars, the door beam, cross-members) as closed sections with their grade.
+Rules 1 to 5 are the checklist for that list.
+
+### 30.4 Built: a generated design through the converter's back end (2026-12-02)
+
+`gen2::fe_summary` writes a design as the converter's neutral summary; `fe_convert` reduces
+it unchanged:
+
+```text
+cargo run --release -p engine-softbody-lab --example gen_summary -- sedan --out out/gen-fe/sedan/summary
+cargo run --release -p engine-softbody-lab --example fe_convert -- out/gen-fe/sedan/summary --out out/gen-fe/sedan/car --park 1
+```
+
+What is written, all from what the design states: each body-in-white member with a solid as
+sheet at its gauge and grade; the body shell's faces shared among the members that are its
+skin (pillars, rails, floor, quarters) by the nearest of their nodes, a closed section taking
+both walls and a pressed panel the outer; closures as their two panels at 0.7 mm (the one
+table: the generator has a mass for a door and no gauge), their mass the design's; glass as
+glass, covers and trim as plastic; bumper beams and subframes as sheet, their gauge from
+their mass; every other mechanical part a block of its mass; hinges, latches and bolts at
+the design's markers; mounts at the nodes they reach (only the engine and its transmission
+are one block). Added by rule, not stated by the design: a side door's intrusion beam
+(§30.2 rule 4). Meshes are refined to 25 mm edges.
+
+The sedan: 128 parts, 1,449 kg. The reduction finds the body (53 parts), four doors, hood,
+lid, both bumper beams, the engine and five other lumps, four hubs and wheels with no
+hint: 403 nodes, 3,009 beams, no hard lint failure, parked 1 s with 8.8 mm of drift and
+nothing broken. Host test `fe_summary`.
+
+| | sedan (zone table) | **sedan (back end)** | converted Camry | converted Rogue |
+|---|---|---|---|---|
+| front / cabin yield (kN), ratio | 777 / 2,058, 2.65 | **234 / 1,087, 4.65** | 393 / 1,955, 4.97 | 620 / 2,843, 4.59 |
+| S11 crush (m), stop (ms), peak (g) | 0.46, 58, 39 | **0.51, 57, 54** | 0.50, 53, 64 | 0.58, 56, 68 |
+| front beams bent | 35 % | **67 %** | 61 % | 64 % |
+| plastic work in the hood band | 33 % | **18 %** | 17 % | 19 % |
+| wheelbase shortens (mm) | 44 | **172** | 212 | 337 |
+| door opening, peak / left over (mm) | 137 / 47 | **72 / 6** | 39 / 14 | 146 / 43 |
+| cabin beams bent, plastic work in the cabin | 6 %, 3.8 % | **42 %, 19 %** | 24 %, 14 % | 30 %, 22 % |
+| restitution | 0.23 | **0.34** | 0.25 | 0.24 |
+| energy created (J) | 0 | 0 | 0 | 0 |
+
+Rules 1, 2 and 5 of §30.2 now hold with no number tuned: the step is the Camry's, the front
+crumples everywhere, the panels are skin, the wheels move. What does not: **the design
+declares half a real car's steel.** Its body-in-white sums to 200 kg of sheet (a sedan's is
+300 to 350): one wall where a real member has an outer, an inner and a reinforcement (the
+B-pillar's sheet is 1.1 kg, a real one 6 to 8; a sill 9 kg against 15 to 20; the roof panel
+has no nodes and so no sheet of its own here). So the cabin's planes carry 1,087 kN where
+the Camry's carry 1,955, the side 154 against 643, the roof 228 against 839; 42 % of the
+cabin's beams bend in the wall and the car rebounds more (0.34). The reduction says the
+same in its own rules: nine not met, of which Y5 (the least cabin station holds 0.78 of
+what the front's peak asks) and Y1 are this, C1 and C9 are the collision skin (160
+triangles where the band is 236 to 414: the generator's 25 mm refinement of large flat
+faces is not a real model's mesh), M2, M3 and N5 are mass shares within 2 % of their bands.
+
+**Later the same day.** The bridge gives the pillars, the roof's rails, headers and bows
+both of the shell's walls (they are closed sections; the design's `Section` says `Panel` for
+every member on the shell, so the member's kind decides) and the roof panel the shell's
+upward faces at roof height (it has no node to be found by). Body sheet 370 kg. Across the
+cabin 257 kN (154), through the roof 357 (228), the door opening 57 mm at its peak and
+21 left (the Camry's 39 and 14), and rule Y5 is met; the cabin's planes 1,154 kN,
+restitution 0.34 and 38 % of the cabin's beams bent are as they were. The steel crossing a
+cabin plane, measured on the summaries: the design's 84 cm² against 150 to 170 cm² on four
+real models, the floor the largest part of the difference (30 cm² against 37 to 74).
+
+The design's own drawing is bound to the car (`gen_summary` writes `visual/<design>.glb`,
+`tools/fe-import/gen_visual.py` names each mesh's group from the reduction's report,
+`fe_convert --visual`): 103 meshes, rest error 0.001 mm, panes as glass.
+
+`tools/fe-import/compare_video.sh OUT BEFORE_CAR AFTER_CAR [SCENARIO ...]` films two car
+folders in the same reference crashes side by side (`fe_bind_check` takes any crash of one
+car against fixed boxes with `FE_FILM_SCENARIO`). The zone-table sedan against the back-end
+sedan in S11, S01 and S13, looked at: **the back-end car is not yet the better picture.**
+Its nose shortens with the hood staying a flat sheet where the zone-table car's hood
+buckles; a pale panel leaves the roof; a door's trim card shows through its skin; in the
+side pole its front door stands open. These are the drawing's binding and the closures'
+own beams (a 0.7 mm hood of two walls reduced to 24 nodes), not the cabin: next after (1).
+
+**The picture's faults, traced (same day).** (a) The panel leaving the roof was the
+headliner bound as one rigid piece; the trim through a door's skin was the trim card riding
+the body. `gen_visual.py` now binds what spans a group (headliner, the body-in-white's
+solids, trim cards, liners, subframes) to the group's nodes and gives a door its own glass,
+trim, handle and mirror. (b) The flat hood: a design draws a closure as a slab 5 mm thick,
+and the strength cut read two walls 5 mm apart (a hood's beams yielding at 0.37 kN, the
+converted Camry's at 0.96, the zone table's at 3.3). `fe_summary` now stands a closure's
+inner panel at its real depth inside the skin (door 0.10 m, hood 0.035, lid 0.04; a fender
+is one skin). With it: cabin over front 4.89 (the Camry 4.97), the cabin's planes 1,314 kN,
+across the cabin 298, restitution 0.28 (0.34; the Camry 0.25), crush 0.52 m, and the hood
+creases in S11 and S01.
+
+Filmed again (`out/video/compare2`), still not right: in the side pole (S13) the whole body
+bends about the struck door and the far door stands ajar, which is the cabin's missing
+sideways strength (298 kN across against 430 to 800) and its floor (30 cm² of steel across
+a cabin plane against 37 to 74); in the wall the tail lifts; the bumper cover stays a
+smooth box. So (1) below is next, with the floor and the cross-car members first.
+
+Next, in the order the measurements give: (1) the members' real build in
+`engine_vehiclegen::structure` (outer, inner and reinforcement walls for sills, pillars,
+roof rails and the door ring; the roof panel's and floor's own sheet), which is the cabin's
+missing half; (2) the collision skin's rules C1 and C9 on a generated mesh; (3) the render
+mesh bound to these nodes (`fe_convert --visual`: the design's own `.glb` and a
+`visual.json` naming each part's group), so the car is drawn; (4) the other designs. Until
+(1) to (3) the zone-table sedan stays the shipped car.
+
+### 30.5 Scored against the reference cars, and four rules the score found (2026-12-02)
+
+`tools/fe-import/realism_card.py OUT --subject NAME=CAR --ref NAME=CAR ...` runs one car and
+the reference cars through the same five crashes (wall at 40, 56 and 80 km/h, the 64 km/h
+offset block, the side pole; CPU reference, one run each) and prints every measure with the
+references' range and whether the car is inside it: energy created, pitch, yaw, roll,
+sideways drift, crush, front and cabin beams bent, the door opening (peak and lasting), roof
+height, the pole's two sides and the cabin's width. Two more tables when the files are
+there: how each closure and cover is fastened (`connect_profile.py DUMP --json`: break
+groups and what breaks them all) and how far the drawn car's seams open in the 56 km/h wall
+(`seam_gaps.py FILM --json`). The references here are the converted Camry, Rogue, Taurus and
+Yaris (local, never committed); each range is widened by a stated tolerance because they
+are four.
+
+The back-end sedan started at 42 of 46: at 80 km/h it pitched 15°, yawed 11° and drifted
+0.38 m sideways. Every miss traced to how the summary was written, and each fix is a rule
+in `gen2::fe_summary`, none a number of this car's:
+
+1. **A mount is its own part.** The finite-element decks write an engine mount as a
+   bracket, a rubber and a tube, so the block and its subframe are never joined directly.
+   Ours joined them directly, and the reduction (lumps joined together are one) made the
+   engine, the gearbox, the subframe and the rack one rigid block 1.2 m long with its mount
+   beams uneven left to right (1,340 kN against 906). Now each mount of a block on a steel
+   member is a rubber bush of its own; the subframe is a lump, as the Camry's is. Pitch at
+   80 km/h 15.1° to 9.7°, yaw 10.8° to 8.2°, drift 0.38 to 0.13 m, door opening 110 to
+   53 mm.
+2. **A gearbox behind its engine is a second block.** A transverse engine and gearbox are
+   one compact block (the converted cars'). In line, the pair as one box is as wide as the
+   engine and stands through the firewall into the tunnel: it cannot move back, and the
+   car stopped in 55 ms with 107 g between 0.3 and 0.4 m of travel (the references peak at
+   0.5 to 0.6 m and stop in 74 to 102 ms). Written as two blocks bolted through the bell
+   housing: crush at 80 km/h 0.55 to 0.73 m (references 0.66 to 0.91), cabin beams bent
+   49 % to 38 % (Camry 36 %).
+3. **A front rail has roots.** The design's rail ends at the toe board and its floor
+   member starts 0.13 m behind it, so the dash plane carried 59 kN (yield force by
+   station; the Camry 1,383, the Rogue 1,571). Added by rule, from the three members'
+   ends: the rail's extension into the floor member at the rail's gauge and a torque box
+   to the sill at the sill's. Yaw at 80 km/h 5.8° to 2.9°, drift 0.10 to 0.04 m. This
+   belongs in `engine_vehiclegen::structure` once the back-end car is the shipped one.
+4. **What is fastened is written as fastened.** Head lamps and the grille are the front
+   cover's, tail lamps and wipers the body's (the converted cars host them so; unjoined,
+   each was mass on the nearest node and its drawing did not move with its holder). A
+   bumper cover has its four bolts and four clips where it wraps (wheel arch ends, top
+   edge): seven fastenings found each end, the converted cars' seven to eight (it had
+   four, breaking at 456 kN against 840 to 1,130).
+
+A pipe or shaft (length over eight times its other extents) is a thin tube, not a block
+(an exhaust written as a block was a rigid bar the length of the cabin).
+
+With these, against the four converted cars and BeamNG's ETK K-series (five references):
+**61 of 61 measures inside the references' range**, no energy created in any crash, seams
+open past 30 mm on 13 % of seam pairs (the converted cars 6 to 21 %; it was 26.5 %), doors,
+hood and lid on three break groups each as on all four converted cars, the collision skin's
+coverage rule C1 met. Against the four converted cars alone it is 60 of 61: after the
+80 km/h wall the door opening is 10 mm longer where theirs are 37 to 171 mm shorter (the
+ETK's 6 mm shorter; the sedan's peak change, 57 mm, is inside either way). The ETK is run
+from its own files in a local folder (`RUBBLE_LOCAL_MODS`, a `files.json` naming its
+`.jbeam` files and `.pc`, and a `crash.json` whose `door_left` gauge is the two body nodes
+carrying most of the door's two break groups, at sill height; its zones are by position);
+it has no bound drawing here, so it has no seam number and its picture is
+`crash_outlines`'. Reduction rules not met: M2 (body share of the mass 41.3 % against
+39.5 ± 0.5) and B3 (two sill nodes at the torque boxes whose beams lie near one plane).
+
+Where the 80 km/h wall's plastic work goes now: the front 130 kJ (references 113 to
+128; it was 76 before rule 2), its hood band 27 kJ (30 to 43), the cabin 25 kJ (31 to 80);
+peak 67 g, stopped in 60 ms (74 to 102). Not right yet: in the film (front quarter, 80 km/h)
+the nose, the cover and the lamps crush with it and the cabin and doors hold, but the hood
+shortens in a smooth hump where the Camry's creases; and the door opening's lasting change
+against the converted cars (above).
+Measured, not adopted: the upper rails at twice their gauge and the aprons at 1.5 times
+bring that change to -15 mm (inside the range) and the door's peak to 42 mm, which says
+the upper load path into the hinge pillar is what the design lacks; its real section is
+the next rule to write. `GEN_FE_GAUGE=kind=factor`, `GEN_FE_SKIP=part` and `GEN_FE_ROOTS=0` are switches
+to measure a rule before it is written, never a car's tuning.
+
+### 30.6 The hood and the nose: measured shapes, a crown, and the rail's root (2026-12-02)
+
+The owner, on the 56 and 80 km/h films: the hood and the front crumple zone are "very
+clearly mechanically different" from the converted Camry's (shape, outline, how it breaks).
+Two tools make that a number and a picture.
+
+`tools/fe-import/part_shapes.py` follows a panel's centre line through a filmed crash in
+the cabin's frame: chord, surface length, how far it stands off its chord, folds, the rear
+edge's rise; also the nose's silhouette (`nose`) and a fender's top (`fender`). 56 km/h wall:
+
+| | hood chord | hood surface | off its chord (mm; at rest) | sharpest turn | rear edge rose (mm) | nose surface | fender surface |
+|---|---|---|---|---|---|---|---|
+| sedan, flat hood (§30.5) | -17 % | -17 % | 45 (12) | 1° | -29 | -12 % | -14 % |
+| sedan, this section | -17 % | -15 % | 128 (57) | 4° | +6 | -14 % | -14 % |
+| Camry | -19 % | -11 % | 126 (49) | 152° | +154 | +2 % | +2 % |
+| Rogue | -27 % | -9 % | 118 (62) | 166° | +94 | -7 % | -3 % |
+| Taurus | -24 % | -12 % | 187 (48) | 108° | +220 | +14 % | -4 % |
+| Yaris | -30 % | -15 % | 74 (46) | 163° | +234 | +8 % | +0 % |
+
+Sheet metal keeps its surface and folds; the sedan's panels lost a sixth of theirs in their
+own plane. `tools/fe-import/part_breakdown.py` (Blender) draws any summary's body by steel
+strength on one scale, and every part pulled apart. Beside the converted cars the design's
+body is 280 kg of members and flat sheets (36 % mild, 60 % at 340 to 380 MPa, no 210 to
+330 MPa class) where theirs are 392 to 492 kg with 41 to 55 % in that class and a nose of
+sheet (inner fenders, aprons, a radiator frame, a cowl box) where the design has four rails
+and two towers. (§30.5's "38 kg of sheet ahead of the axle against 49 to 59" was unfair:
+the references' band took in their firewalls and cowls; without those they are 33 to 45.)
+
+**Rule 5: the hood has a crown** (`SedanParams::hood_crown`, 0 by default: the shipped
+sedan is unchanged; the back end sets 60 mm, `fe_summary::HOOD_CROWN`). The design's hood
+was nearly flat (12 mm on 1.4 m, under 1 %; the converted cars' 46 to 62 mm, 4 to 6 %).
+Pushed from the nose a flat hood's beams yield along their length; a crowned one bows.
+Measured first on the FE sheet alone, then drawn by the design (keys 7 to 9 raised between
+the cowl and the nose, nothing at the shut lines). Not the cause, measured: fold
+initiators pressed into the inner panel (no change).
+
+**Rule 6: a rail and its root are one member.** With the crown the front can send the
+cabin more (its peak section 197 to 265 kN), the cabin's weakest station held 1.04 times
+that (the converted cars' 2.1 to 4.1), and the skin fit stopped at every body count. The
+cause was in §30.5's rule 3: written as two short parts beside the rail, the roots got no
+node pair in the reduction, and the reduced rail ended 0.3 m ahead of the cabin on one
+beam yielding at 0.8 kN. Body beams crossing the plane between the strut towers and the
+firewall (Σ yield along the car): 40 kN, against the Camry's 543 and the Rogue's 1,286;
+across the dash 246 kN against 1,394 and 2,194. The nose hung on its subframe. Written
+into the rail's own sheet: 146 kN and 314 kN, the cabin holds 1.39 times, the skin fits.
+`tools/fe-import/plane_beams.py CAR/coarse.json Z ...` (the beams crossing a plane, by part and role)
+is the quick check for this; it should become a reduction rule with the converted cars'
+band.
+
+Scored again (one run each; `realism_card.py`): 61 of 61 measures inside the five
+references' range, energy created 0 in the walls. 80 km/h wall: pitch 4.3°, crush 0.73 m,
+door opening 53 mm at its peak and +18 mm lasting (converted cars -37 to -171, the ETK
+-6), seams open past 30 mm 10.8 % (13.3 before; 6.0 to 21.3).
+
+Still different, by the table above: the sedan's hood bows as one smooth arc (no fold
+over 15°; theirs kink by 108 to 166°) and its rear edge stays at the cowl (theirs rise 94
+to 234 mm); its nose and fenders still shorten in their own plane; the body's beams at the
+two planes are a quarter of the converted cars'. What the pictures say to try next, as
+rules: the nose's sheet (inner fender and apron boxes joining rail, tower and upper rail),
+the 210 to 330 MPa class for panels and inner members, and the hood's inner frame as ribs
+with a soft line across (where a production hood is made to fold). Measured, not adopted:
+the roots at 1.275 times the rail's gauge (the reduction's chords did not carry it: Y1
+0.34) and the fixed panes joined to the body (M2 then passes, the 26.8 kg of glass being
+the whole of its 1.7 points, but the panes become outer surface the skin does not cover:
+C1 0.215). Reduction rules not met: M2 and B3 as in §30.5.
+
+### 30.7 The nose grows stronger toward the cabin: the rail's root, two gauges, panel steel, bonded glass (2026-12-02)
+
+The reduction's own station forces (real sections, kN, bumper to dash) say what §30.6's
+plane count could not: the sedan's nose was 62, 113, 261, 174 and 379 at the dash, a dip
+behind the towers and a dash weaker than a cabin should be; the converted Camry's is 189,
+348, 350, 574 and 1,477. A real nose grows stronger toward the cabin, so it crushes from
+the front. Four rules, each from the converted cars' own sheet (`tools/fe-import/cut_parts.py`
+lists the steel crossing a plane by part), all on the back-end route only:
+
+- **Rule 7: the rail's root has its own gauge** (`fe_summary::RAIL_ROOT`, 1.4). The
+  converted rails are tailor-welded: 1.75 to 1.9 mm to the strut tower, 2.5 to 2.65 mm (or
+  2.1 mm at 800 MPa) from there under the toe board. From the tower back the rail is a part
+  `rail_root` at 1.4 times the tip's gauge. (A second wall inside the rail, tried first, did
+  nothing: a cell's crush force goes with gauge to the 5/3, not with area.)
+- **Rule 8: two members at the references' gauge** (`fe_summary::GAUGE`). The upper rail
+  1.5 mm (1.2: its cell was 26 kN, under the 30 kN a section needs to be a member of the
+  reduced car) and the floor longitudinal 1.7 mm (1.2: 29 kN, so the reduced rail ended at
+  the toe board and 498 of the 506 kN crossing the dash had no beam standing for it; Y1
+  0.71). With both, the reduced rail runs on under the floor on four nodes.
+- **Rule 9: closures are panel steel** (`Grade::Bh`, 240 MPa; `fe_summary::PANEL`). The
+  converted hoods, fenders, doors and lids are 0.7 to 1.1 mm at 190 to 250 MPa (flow 300 to
+  390); the table had 0.7 mm of 180 MPa throughout. A fender is its outer face alone (both
+  faces of its drawn slab were 6.1 kg; theirs weigh 3.0 to 3.5).
+- **Rule 10: the bonded panes are the body's.** Windscreen, rear window and quarter lights
+  are joined to the body. §30.6 measured this and could not adopt it (C1 failed); with
+  rules 7 and 8 the skin fits.
+
+Result: stations 61, 187, 273, 367, 451, then 1,490 in the cabin; body beams crossing the
+plane behind the towers 355 kN (146; Camry 543); the structure at the firewall 0.96 of the
+bumper's (0.53; Camry 3.0). **Every reduction rule passes** (M2 and B3 had failed since
+§30.4). Switches to measure each rule: `GEN_FE_RAIL_ROOT=1`, `GEN_FE_GAUGES=design`,
+`GEN_FE_PANEL=old`, `GEN_FE_GLASS=apart`.
+
+Scored (one run each): **58 of 61**. 80 km/h wall: pitch 8.2°, crush 0.76 m, door opening
+148 mm at its peak and **-52 mm lasting** (+18 before; converted cars -37 to -171: inside
+their range for the first time), offset block -31 mm (-14 to -168); seams open past 30 mm
+17.7 % (6.0 to 21.3). Outside:
+- 56 km/h wall, energy created 0.36 % (644 J) in run 0, none in runs 1 to 3 and none in
+  either single-rule variant. `energy_probe --ledger`: one step at 175.5 ms, the contact's
+  position step moved body node b18l (1.2 kg, inside the nose, not on the skin) 102 mm out
+  of the wall. That is a repair of a crossing, which contact must not do; open.
+- 80 km/h wall, sideways drift 0.16 m (references -0.07 to 0.03); not yet explained.
+- offset block, roof height change 1 mm (references 14 to 176; 15 before rule 10).
+
+`tools/fe-import/part_compare.py NAME=CAR,SUMMARY ...` compares cars part by part (sheet,
+collision model, strength, drawing). What it shows that no rule covers yet: a nose beam
+yields at 1.8 kN in the median against 4.3 to 8.6, a tail beam 1.1 against 3.7 to 4.4, a
+hood beam 0.5 against 0.9 to 2.2, a lid beam 0.3 against 1.9 to 3.0; the tail's sheet is
+0.87 mm at 208 MPa against 1.04 to 1.14 mm at 265 to 320; the bumper beams are 2.4 mm at
+380 MPa against 1.2 to 1.3 mm at 1,170 to 1,300; and **the cabin's floor has almost no
+collision skin** (0.2 m² against 2.9 to 3.4).
+
+A correction to §30.6's table: the references' "sharpest turn" of 108 to 166° is the jagged
+centre line of their drawn hoods, there at rest as well; it is not a fold, and the sedan
+lacking one is not a difference. What is real in that table: their hoods' rear edges rise
+94 to 234 mm (the whole hood rides up and back) and the sedan's stays at the cowl (+15 mm
+now); its surface change, -13 %, is now inside theirs (-9 to -15).
+
+### 30.8 The exhaust's flex joint, the panes' lower frames, and the score over three runs (2026-12-02)
+
+§30.7's three misses, each traced to its cause.
+
+- **Sideways drift at 80 km/h (0.16 m): the exhaust was welded to the engine.** The summary
+  joined the pipe to the block, so the reduced body's nodes on the exhaust (left of the
+  tunnel only) were held to the engine by beams of engine-mount strength; the engine's
+  push went into the body's left side. **Rule 11: a pipe hung on the body meets a block
+  through a flex joint, not a join** (`fe_summary::joins`; the driveshaft, hung on blocks at
+  both ends, keeps its joins; `GEN_FE_FLEX=0` measures the weld). Drift 0.04 m (references
+  -0.07 to 0.03). A pipe's wall is also capped at 1.6 mm, the rest of its mass riding on it
+  (`PIPE_GAUGE`; the converted cars' pipes are 1.5 to 1.7 mm); on this car that changes
+  nothing in the reduced car.
+- **Energy created at 56 km/h (0.36 % in one run of four): the contact's position step.**
+  The default wall contact of `crash_ref` (`edge`) has a step that moves a node that is
+  through the wall back out; it moved an inner nose node 102 mm in one step. With
+  `--contact continuous` (prevention only) the same run creates none. The references
+  created none in 8 runs with `edge`, so it is rare, and it is the engine's to fix (a repair
+  layer; AGENTS.md "Contact prevents crossing"), not the car's. With rules 11 and 12 no run
+  of the sedan creates energy with either contact.
+- **Rule 12: a bonded pane's lower edge sits on steel** (`fe_summary::pane_frame`,
+  `PANE_FRAME`; `GEN_FE_PANE_FRAME=0`). With rule 11 the reduction failed C1 (0.216 m against
+  0.127): the lower half of the rear window had no collision triangle (0.29 m²), and no
+  count of extra skin nodes closed it. Cause, found with a probe of the reduction's node
+  candidates: the lid's leading edge stands 3 cm proud of the glass's base, so the lowest
+  10 cm of the glass is not outer surface; where the visible glass ends, the nearest steel
+  was the flat parcel shelf 7 cm below (the rule that lets a node stand on a glass's free
+  edge asks for steel within 5 cm), so the opening's lower edge could take no node and the
+  hole stayed over the 2.5 m a hole may be filled at. §30.7 passed only because one node
+  happened to sit on the roof's centre line. The converted cars' backlights and windscreens
+  are bonded along their lower edge to a flange of the deck or cowl that follows the glass
+  under its dark band; the frame is that flange: the pane's outer face over its lowest
+  100 mm, 12 mm under it, 0.8 mm mild steel, part of the body-in-white (0.8 kg a pane).
+  C1 0.095 m, every reduction rule passes, and the fit needs 16 extra body nodes, not 24.
+
+`realism_card.py --runs N` scores the median of N runs of each crash (energy: the most of
+them) and `--contact` chooses the wall contact. **Three runs each: 60 of 61** on §30.5's five crashes.
+
+| 80 km/h wall | sedan | references |
+|---|---|---|
+| pitch at its most | 8.8° | -5.1 to 11.1 |
+| sideways drift | 0.04 m | -0.07 to 0.03 |
+| crush | 0.73 m | 0.57 to 0.91 |
+| door opening, peak / lasting | 102 / -40 mm | lasting -6 to -171 (converted cars -37 to -171) |
+| energy created (any speed, any run) | 0 | 0 to 0.17 % |
+
+Offset block: door opening lasting -28 mm (-1 to -168); pole: -22 mm (-26 to +12). Seams
+open past 30 mm: 7.9 % (6.0 to 21.3); fastening counts and strengths all inside.
+
+**Every speed** (`realism_card.py` now also runs the offset block at 40 and 80 km/h and the
+pole at 20, 56 and 80): **91 of 95**, no energy created beyond the references' in any run,
+door openings, cabin beams bent, crush, the far side's motion and the cabin's width all
+inside at every speed (pole at 80 km/h: struck side crushed 1.30 m, references 0.72 to 1.58;
+cabin 0.60 m narrower, 0.34 to 1.07).
+
+The four outside are one measure, **the roof's height over the floor**: offset block 64 and
+80 km/h 3 and 7 mm (references 14 to 176 and 48 to 203), pole 56 and 80 km/h 2 and 15 mm
+(57 to 242 and 61 to 267). Its cause is in the reduction, not the design
+(`energy_probe --track A,B,..`, named nodes' positions every 10 ms, and
+`out/structure/roof_posts.py`): a skin node on a flat panel is held out of its plane by
+beams to the nearest nodes that lean out of it, and for a roof's middle those are on the
+tunnel, 1.0 to 1.2 m below, through the cabin's air. Every reduced car has such posts; the
+references have 2 to 6 of them yielding at 4 to 33 kN together, the sedan 16 at 101 kN,
+because four of its roof's skin nodes sit in one cluster on the windscreen's upper edge with
+three posts each. So the sedan's roof cannot come down on its floor where theirs can. A
+thicker roof rail (1.6 mm, the references' reinforcements are 1.2 to 1.9 mm) leaves the
+posts as they are. The remedy is a reduction rule (a hold may not cross the cabin; it goes
+to the panel's own frame), which changes every reference car's reduction as well: its own
+piece of work, with the references reconverted and rescored.
+
+Still different, measured and not covered by a rule (56 km/h wall, `part_shapes.py`, whose
+"sharpest turn" is now the turn that is new since rest): the hood shortens 16 % (references
+19 to 30) on a chord of 1.36 m (theirs 0.57 to 1.00), bows 146 mm (74 to 187) as one arc
+with no new fold (theirs 1 to 10 folds of 21 to 60°), and its rear edge stays at the cowl
+(-9 mm; theirs rise 94 to 234). §30.7's list of part strengths and the cabin floor's
+missing collision skin (underside to skin 0.29 m mean; theirs 0.07 to 0.10) also stand.
+
+### 30.9 The roof's height under the pole: two states, neither the references' (2026-12-02)
+
+The score over three runs stands at **91 of 95**; the four outside are the roof's height
+change (the tape from the tunnel to the windscreen header) at the offset block, 64 and 80
+km/h, and at the pole, 56 and 80: the sedan's 0.2 to 1.4 cm against the converted cars'
+5.7 to 24 cm at the pole at 56. The gauge sits at the same place on every car (near the
+front of the roof), so it is not the gauge.
+
+**What was found.** The measure has two states and the sedan is in one or the other:
+
+| the sedan's reduction | roof ties to the tunnel | pole 20 / 32 / 56 / 80 (m) |
+|---|---|---|
+| as committed | 14 beams, 75 kN | 0.001 / 0.004 / 0.002 / 0.014 |
+| the same ties at their weaker end's strength (`FE_BRACE_WEAK_END=1`) | 14, weaker | 0.008 / 0.006 / 0.007 / 0.023 |
+| no tie through the cabin's air (`FE_HOLD_AIR=1`) | 2 beams, 4 kN | 0.21 / 0.30 / 0.59 / 0.56 |
+| the converted cars | 0.5 to 10 kN | 0.002-0.12 / 0.01-0.19 / 0.057-0.24 / 0.061-0.27 |
+
+- The ties are the skin nodes' out-of-plane braces (`skin_nodes.rs`): a roof skin node's
+  brace goes to the nearest node off its plane, which in the sedan is on the tunnel, a
+  post through the cabin. The converted cars' roof nodes at the gauge carry 0.5 to 10 kN
+  downward in total; the sedan's 18 to 26 kN.
+- Without the posts the roof is not weak, the floor is: in the pole strike the sedan's
+  floor centre goes down 17 cm (the converted cars' rise 5 to 13 cm), the car tips onto
+  the pole (far sill +24 cm; a converted car's far side goes down 14 to 16 cm) and the
+  header rises 0.20 to 0.31 m (theirs 0.10 to 0.29). The gauge's excess is the floor.
+- The floor's across-car strength sits below the sills in the sedan (at 0.27 to 0.29 m
+  with the sill's nodes at 0.34) and at or above them in every converted car (0.32 to
+  0.45 against 0.30 to 0.43). (Not the cause: §30.10.)
+- Whether the posts exist flips with unrelated changes to the export (the same reduction
+  switches, a different hood join: 14 ties or 2), so no result near the references' range
+  by strength of the posts is a rule: every setting tried lands at about 0 or at 0.4 to 0.6.
+
+**Tried and not adopted** (each measured over pole 20 to 80, offset 64 and 80, wall 80):
+
+- Seat cross members raised to the sills' height, by rule from the sills' tops: the
+  reduction did not carry their strength (across-car floor 163 to 76 kN), the floor still
+  dropped, and a band rule failed. Removed.
+- A B-pillar reinforcement (`side_ring`, off unless `GEN_FE_PILLARS=1`): the sedan's
+  pillar is one 7 cm strip of 7 to 9 cm2, the converted cars' 12 to 21 cm along the car
+  and 14 to 36 cm2, and the cabin's side carries 250 kN upward at 0.6 of its height where
+  theirs carry 580 to 930. With it: 920 kN, the belt's width change at pole 56 goes from
+  -0.40 to -0.59 (theirs -0.58 to -0.77). It is the right steel, but with it and the
+  hood's hinge arm the reduction loses the posts and the score is 89 of 95 (roof height
+  out at wall 40 and 56 and all four pole speeds). It waits on the floor.
+- The roof's cross members' gauge times 2 and 3, the side frame's trusses
+  (`FE_SIDE_FRAME=1`), ties at the weaker end's strength: none moves the measure between
+  the two states.
+- Checked and not the difference: the roof's crown, the roof rails' steel, the roof's own
+  across-car strength, the number of frame nodes at the roof, the share of mount nodes.
+
+**The hood's hinge arm** (`HOOD_ARM`, off unless `GEN_FE_HOOD_ARM=1`). A converted car's
+hood is held at its rear corner and at a point on its side edge 0.15 to 0.42 of its
+length ahead (the hinge's arm bolts along the edge). The sedan's summary joined the hood
+at the hinge's pivot, so the reduction held two nodes of the rear edge. With the join
+written along the arm the held nodes are at 0.18 and 0.43 of the length on the side edge.
+Measured in the 56 km/h wall (`part_shapes.py`, the hood's centre line):
+
+| | chord | surface | fold height (mm) | folds | rear edge rose (mm) |
+|---|---|---|---|---|---|
+| held at the pivot (as committed) | -16 % | -13 % | 146 | 0 | -9 |
+| held along the arm | -30 % | -29 % | 60 | 0 | +148 |
+| the converted cars | -19 to -30 % | -9 to -15 % | 74 to 187 | 1 to 10 | +94 to +234 |
+
+The arm frees the rear edge and it rises as theirs do, and the chord comes inside; but the
+hood then shortens in its own surface by 29 % (it is squeezed, it does not fold across:
+it tents along the car instead, 197 mm across its middle), and the conversion fails a
+band rule on two nodes (B3). Not adopted: the hood has no node at its rear corner (the
+nearest is at 0.90 of the half width), so "the rear corner and a point ahead" cannot be
+held as the converted cars hold it, and nothing in the generated hood starts a fold across it.
+
+**Open.** The floor's across-car members at the sills' height in a form the reduction
+carries (its chords take their strength from closed cells of 30 kN and more; 256 of the
+sedan's chords have no steel under them against 93 in a converted car), then the pillar
+rule, then the posts' removal as a reduction rule for every car, with the references
+reconverted and rescored. The energy rows are inside over three runs; single runs of the
+trial cars showed 0 to 250 J gained at the offset block, to be watched.
+
+### 30.10 The seats were the posts: a seat as a seat, and the heel kick (2026-12-02)
+
+§30.9's lead (the floor drops) traced to its cause. In the pole strike the tunnel went
+down 16 to 20 cm at one station only, the front seats', and nowhere else. The export wrote
+each seat as one rigid block (a steel-dense solid 0.87 m tall, 19 kg), which the
+reduction made a rigid box with 29 mounts from the tunnel's nodes up to the pillar at
+1.23 m: the door pushed in by the pole turned the box and its inner foot pushed the
+tunnel down. A converted car's seat is a dozen parts of 2 to 8 kg that ride on the floor
+as mass, or a frame 0.15 to 0.4 m tall. §30.9's "a floor below its sills bends downward"
+is withdrawn: the best pole reference has the sedan's floor layout and its tunnel rises.
+
+Also corrected: the converted cars do have ties from the roof down (20 to 42 beams, 80 to
+150 kN in all, the sedan 19 and 82); what they lack is a tie between the two gauge nodes
+of any strength (0 to 5 kN; the sedan 9) and anything rigid between floor and pillar.
+
+**Two rules tried first, in the export only** (measuring switches; the adopted form is below):
+
+- `GEN_FE_SEATS=1`: a seat is written as foam under a cover, a sheet that is not steel,
+  so it rides on the floor as mass and its 56 kg stay where they were.
+- `GEN_FE_HEEL=1`: the heel kick, the cross member the tunnel and the sills end on, from
+  sill to sill at the tunnel's end, at the tunnel's height and a seat cross member's
+  width, gauge and grade (6.4 kg). Without it the tunnel's and sills' rear ends had a
+  node only where the rear seat's block was mounted, and with the seats as seats the
+  cabin's rear station carried 0.70 of its steel (band 0.75); with it every band passes.
+
+**Measured.** Roof height change (m), single runs, then the score over three runs:
+
+| | pole 20 / 32 / 56 / 80 | offset 64 / 80 | score |
+|---|---|---|---|
+| as committed | 0.001 / 0.004 / 0.002 / 0.014 | 0.003 / 0.007 | 91 of 95 |
+| both rules | 0.003 / 0.007 / 0.009 / 0.085 | 0.021 / 0.031 | 89 of 95 |
+| both rules, no hold through the cabin's air (`FE_HOLD_AIR=1`) | 0.005 / 0.039 / 0.075 / 0.18 | 0.002 / 0.003 | not scored |
+| the converted cars | 0.002-0.12 / 0.01-0.19 / 0.057-0.24 / 0.061-0.27 | 0.014-0.18 / 0.048-0.20 | |
+
+With both rules the roof's misses go from four to two (offset 80: 0.033 against 0.038 at
+least; pole 56: 0.009 against 0.047), but four measures the blocks were holding go out:
+the door opening's peak at pole 32 (0.100 m against 0.080 at most) and its lasting change
+at pole 80, the share of seam pairs open past 30 mm (0.30 against 0.26) and the seam gap's
+90th percentile (106 mm against 95). **Not adopted: 89 is fewer than 91.** The rigid seats
+were bracing the door openings and the seams as well as the roof.
+
+With the air rule as well the roof is inside at all four pole speeds and rises with speed
+as the converted cars' does, but that rule changes every car's reduction (the converted
+cars' too: their coarse models differ with it), so it is judged only with all five cars
+reduced and scored under it. That, and what holds the sedan's door openings and seams
+once the seats no longer do (the B-pillar reinforcement of §30.9 is the candidate), is
+the next piece.
+
+**All five cars under the air rule: 84 of 95, rejected.** The four converted cars were
+reduced again with `FE_HOLD_AIR=1` (one misses a band by 4 mm of node spacing) and scored
+with the sedan (both rules) over three runs. The sedan's roof is inside at all four pole
+speeds (0.005 / 0.039 / 0.075 / 0.18 m), but the rule moves the references more than the
+sedan: one converted car's roof then changes 0.23 to 0.25 m in a wall at 40 to 80 km/h
+(0.001 to 0.003 before), the range's floor rises to 0.02 to 0.10, and the sedan's 0.001
+to 0.002 is outside in all six wall and offset crashes. A roof that moves a quarter of a
+metre in a 40 km/h wall is not a car's; the holds through the cabin's air stand in for
+structure the reduction otherwise lacks. The rule stays a measuring switch. Energy
+created, over three runs on all three cards: none by the sedan in the wall and the pole,
+0.03 to 0.05 % of the crash's energy at the offset block (the converted cars up to 0.15 %).
+
+**With the B-pillar reinforcement as well: 82 of 95, rejected.** Seats as seats, the heel
+kick and §30.9's reinforcement, the committed reducer, three runs: the roof's height then
+changes 0.09 to 0.74 m in the wall and 0.25 to 0.55 m at the pole (outside in nine of ten
+crashes, above the range), and the cabin's width at the pole 0.28 and 0.43 m (0.03 to
+0.37). The reduction of that export has lost the roof's ties (§30.9's flip), so the roof
+is in its other state. The pillar does not hold what the seats held.
+
+**Where this leaves the roof.** Four exports, two reducer settings, three scored cards
+beside the committed one (91; 89; 84; 82): the roof's tape is either held (0 to 1 cm) or
+free (0.2 to 0.7 m) and no rule tried puts it between at every crash. What decides it
+is whether the reduction's braces out of the roof's plane land on the floor, which the
+export's unrelated details flip. The piece of work that would settle it is in the
+reduction, for every car: the roof panel braced by its own bows and rails (in its part,
+at its steel's strength) so that its state does not depend on where a brace lands; then
+the seats and the heel kick, which are right on their own evidence, can be scored again.
+
+**Tried after that, and removed:** with no hold through the air, a flat panel's node braced
+to what stands beside it at any lean (the roof's rails and bows). The sedan's reduction
+did not change at all (its roof nodes already have a steep brace that is not through the
+air), and a converted car's roof still changed 0.25 m in the 40 km/h wall with it, so that
+car's loose roof under the air rule is not a missing local brace. Its cause is not found.
+
+**Adopted: a seat as a frame and its foam, and the heel kick: 92 of 95.** Three of the four
+converted cars carry a seat as a low block (its frame, 0.15 to 0.42 m tall) between the
+sill and the tunnel, with the foam riding. Written so (`seat_frame`: the lower 0.30 m of
+the seat's solid is the block, 13 kg; the rest foam under a cover that rides on the body)
+the block no longer reaches the pillar, and it still stands between sill and tunnel, which
+is what was holding the door openings and the seams. With the heel kick, every reduction
+band passes and the score over three runs is **92 of 95** (the committed car's 91):
+
+| | as it was | frame seats + heel kick | the converted cars |
+|---|---|---|---|
+| roof height, offset 64 (m) | 0.003, outside | 0.008, inside | 0.014 to 0.18 (± 0.01) |
+| roof height, offset 80 | 0.007, outside | 0.014, outside | 0.048 to 0.20 |
+| roof height, pole 56 | 0.002, outside | 0.002, outside | 0.057 to 0.24 |
+| roof height, pole 80 | 0.014, outside | 0.006, outside | 0.061 to 0.27 |
+| every other row (pitch, drift, door openings, cabin width, seams, fastenings) | inside | inside | |
+| energy created, most of any run | 0.05 % at the offset block | 0.001 % | up to 0.15 % |
+
+Both rules are on in the export (`GEN_FE_SEATS=0` and `GEN_FE_HEEL=0` write the car as it
+was, to measure them; `GEN_FE_SEATS=1` the whole seat as foam). The three rows still
+outside are the roof held where the converted cars' gives: the reduction's tie between
+the gauge's two nodes (9 kN; theirs 0 to 5) is what is left, and it is the reduction's,
+not the generator's.
+
+On the adopted car the two reducer switches again fall either side (single runs, pole 20 /
+32 / 56 / 80 m): braces at their weaker end's strength 0.014 / 0.008 / 0.020 / 0.021
+(below the range from 56 up); no hold through the air 0.15 / 0.25 / 0.49 / 0.48 (above it
+everywhere). Neither is scored further.
+
+**The B-pillar reinforcement on the adopted car: the roof goes loose again.** With
+`GEN_FE_PILLARS=1` the roof's nodes find a lean among their nearest holds (the pillars' new
+nodes just below the roof's plane), take no brace, and the roof has 2 ties of 2 kN in all
+(20 of 111 kN without): 0.21 / 0.28 / 0.47 / 0.53 m at the pole, 0.10 and 0.15 at the
+offset block, 0.17 in the 80 km/h wall. So the picture is complete: a roof in this
+reduction is a sheet of beams in one surface with no bending stiffness of its own, and it
+is what its braces make it. The converted cars' braces go to the belt at the sides (12 to
+33 of their 20 to 42 ties), the sedan's to the tunnel (16 of 20) or nowhere. What a real
+roof has and the reduction's body panels do not is depth: bows and rails under the skin.
+A closure gets that depth from its rigidifier nodes; a body's roof gets none. **The open
+piece is in the reduction: a body's roof panel given its bows' depth as a closure's panel
+is, for every car, then all five reduced and scored.** No generator rule reaches it.
+
+### 30.11 The roof measure is the floor's: the tunnel snaps down under the side pole
+
+Every floor node across the gauge's section was tracked through the 56 km/h pole
+(`energy_probe --track`, local `floor_track.sh`). Between 110 and 160 ms the sedan's tunnel
+(foot and top together) drops 0.19 to 0.25 m while its sills stay; the converted Camry's
+tunnel rises 0.08 m and the Taurus's 0.13. With the roof tied to the tunnel the roof is
+dragged down with it (the gauge reads 0); without the ties the roof rises 0.2 m as the floor
+falls 0.2 m (the gauge reads 0.45). Tie strength is not the lever: at 30 kN of ties in all
+(the weak-end rule) the roof still follows the floor, where the Camry's 82 kN stretch 6 cm
+(its two gauge nodes are also joined by one beam, of 5 kN).
+
+Why it drops: a design's floor longitudinal ends under the front seat. Behind it the reduced
+floor at the gauge's section was a sill node (0.31 m up), the tunnel's foot (0.23), the
+other foot and the other sill: hinges in a shallow V that the pole's push closes downward.
+The converted cars have a floor member's nodes between sill and tunnel the cabin's whole
+length and a tunnel node at its top only.
+
+Two rules on the back-end route, measured, off by default (`GEN_FE_FLOOR`):
+- `1`: each floor member is carried on to the heel kick at its own section, gauge and grade.
+  The tunnel's drop goes from 0.22 to 0.12 m.
+- `2`: also a saddle at each seat cross member's row, from one floor member up the
+  tunnel's wall, over its top and down to the other.
+
+Roof height change (m), one run each, pole 20 / 32 / 56 / 80, offset 64 / 80 (range's top
+0.12 / 0.19 / 0.24 / 0.27, 0.18 / 0.20):
+
+| car | pole | offset |
+|---|---|---|
+| pillars alone (30.10) | 0.21 / 0.28 / 0.47 / 0.53 | 0.10 / 0.15 |
+| floor members + pillars | 0.14 / 0.19 / 0.27 / 0.36 | 0.11 / 0.16 |
+| floor members + saddle + pillars | 0.09 / 0.16 / 0.25 / 0.33 | 0.10 / 0.17 |
+| floor members, no pillars (roof tied) | 0.001 / 0.001 / 0.01 / 0.03 | 0.006 / 0.013 |
+| floor members + no ties through the air (reducer switch) | 0.06 / 0.19 / 0.30 / 0.34 | 0.07 / 0.17 |
+
+**Scored (three runs): floor members + saddle + pillars is 92 of 95, as the adopted car is,
+on different rows.** The roof is inside at offset 80 and pole 56 (it was outside); outside
+are the roof at pole 80 (0.33 against 0.28) and the door opening at pole 32 (0.102 m peak
+against 0.080, -0.063 lasting against -0.051). Not adopted yet: equal score. What is left
+is one thing, the side at the pole: the tunnel still drops 0.12 m.
+
+**The shipped sedan on the same card** (three runs, the same reference runs): 85 of 92
+(its seams were not measured, three rows fewer). It misses the same three roof rows as the
+adopted back-end car (offset 80: 0.007 m; pole 56: 0.032; pole 80: 0.038) and four fastening
+rows the back-end car meets: what breaks a front door's fastenings (4,280 kN against 1,020
+to 1,180) and a rear door's (5,360 against 1,020), the front cover's count (10 against 2 to
+8) and the rear cover's strength (3,850 kN against 864 to 2,600). Every pitch, drift, door
+opening, cabin width and energy row is inside on both. So on the scored rows the back-end
+car is the better one by the fastenings, and no worse anywhere.
+
+Seat cross members' ends as tall as the walls they meet (`GEN_FE_FLOOR=4`, with the floor
+members, the saddle and the pillars; one run): roof 0.11 / 0.21 / 0.27 / 0.37 at the pole,
+the door opening at pole 32 back inside (0.073 m). The roof at the pole is the same in
+every variant without ties to the tunnel (0.33 to 0.37 at 80 km/h): what is left there is
+the roof's own rise as the cabin narrows (0.18 m at 160 ms), not the floor.
+
+**Scored: floor members, saddle, cross members' ends and pillars: 91 of 95** (roof outside
+at pole 32, 56 and 80; door opening at pole 20). A card's three-run medians equalled the
+single runs to three digits, so one run a variant is enough to rank.
+
+**The roof's strength across the car** (beams of the body above 0.85 of its height crossing
+x = 0.3 m, their yield across): the sedan 32 to 42 kN, the converted cars 49 to 137, and the
+roof's rise at the 80 km/h pole follows it car by car (49 kN: 0.27 m; 97 to 137 kN: 0.06 to
+0.09 m). A design's headers and bow are patches of the roof's sheet 0.67 to 0.86 m wide
+under a roof of 1.3. `GEN_FE_ROOF=1` writes each as a closed cell (8 by 4 cm, its own gauge
+and grade) from rail to rail under the crown. Measured (roof at pole 20 / 32 / 56 / 80,
+offset 64 / 80; door opening's peak at pole 32, the range's top 0.080):
+
+| car | ties roof to floor | pole | offset | door |
+|---|---|---|---|---|
+| roof cells + floor + saddle + pillars | 2, 2 kN | 0.06 / 0.10 / 0.25 / 0.32 | 0.10 / 0.14 | 0.108 |
+| roof cells + floor + saddle | 15, 48 kN | 0.001 / 0.005 / 0.033 / 0.043 | 0.017 / 0.019 | 0.096 |
+| the same, braces at their weaker end | 15, 30 kN | 0.005 / 0.015 / 0.031 / 0.038 | 0.028 / 0.032 | 0.082 |
+| roof cells alone | 20, 79 kN | 0.004 / 0.014 / 0.017 / 0.016 | 0.007 / 0.008 | 0.088 |
+| roof cells, braces at their weaker end | 20, 45 kN | 0.002 / 0.008 / 0.032 / 0.024 | 0.009 / 0.015 | 0.087 |
+
+**Where the roof measure stands.** It has two states and a cliff between them: with 30 to
+110 kN of ties from the roof to the floor it reads 0.02 to 0.04 m at the 56 and 80 km/h
+pole (the range begins at 0.047 and 0.051 with its tolerance), with 2 kN it reads 0.25 to
+0.36 (the range ends at 0.25 and 0.28). Tie strength between 30 and 110 kN moves it by 0.01.
+Nine generator rules and three reducer switches were measured (§30.9 to here); none lands
+inside at all of pole 56, pole 80 and offset 80, and each floor rule opens the door at pole
+32 past the range (the stiffer side moves in less, 0.17 m against 0.26, so the opening's
+shortening, the B-pillar drawn 0.08 to 0.10 m toward the pole in every car and in the
+converted ones, is no longer offset). (The gauge's place is not the difference: the sedan's roof node is on its windscreen
+header, and the converted cars' are within 0 to 0.11 of a wheelbase of their roofs' front
+edges too. What differs there is the ties on that one node: 9.1, 7.3 and 2.1 kN on the
+sedan's, 0.5 to 1.3 kN on three of the converted cars' and two of 5 kN on the Camry's.) The adopted car stays the
+frame-seat and heel-kick car, 92 of 95; `GEN_FE_FLOOR`, `GEN_FE_ROOF` and `GEN_FE_PILLARS`
+stay off.
+
+**Pillars and ties together put the roof inside; the ties are the reduction's.** The one
+combination no generator rule gives: the B-pillar reinforcement (the pole's push reaches
+the roof as it does in the converted cars) with ties from the roof down (its rise is
+limited). With the pillars the reduction leaves the roof's nodes no brace (their holds
+lean on the pillars' new nodes), so a measuring switch forces one (`FE_ROOF_TIE=1`: a body
+node in the top tenth of its height always takes its brace). One run each, roof at pole
+20 / 32 / 56 / 80, offset 64 / 80:
+
+| car | pole | offset | door, pole 20 / 32 |
+|---|---|---|---|
+| floor + saddle + pillars + tie | 0.045 / 0.066 / 0.12 / 0.20 | 0.012 / 0.018 | 0.060 / 0.094 |
+| floor + saddle + ends + pillars + tie | 0.043 / 0.078 / 0.14 / 0.23 | 0.008 / 0.026 | 0.057 / 0.080 |
+| the same, braces at their weaker end | 0.035 / 0.084 / 0.17 / 0.22 | 0.036 / 0.064 | 0.064 / 0.082 |
+| the same, roof cells | 0.043 / 0.097 / 0.20 / 0.24 | 0.039 / 0.071 | 0.066 / 0.081 |
+
+All seven roof rows are inside the committed references' range on the last two (the door
+opening at pole 20 and 32 is then 1 to 13 mm past it).
+
+**But the switches change the yardstick: five cars under them score 89 of 95.** Reduced
+with `FE_ROOF_TIE=1 FE_BRACE_WEAK_END=1` the Taurus's roof gains ties (59) and its rise at
+the pole falls from 0.12 / 0.19 / 0.24 / 0.27 to 0.02 / 0.05 / 0.11 / 0.14; the range's
+top at pole 56 and 80 falls to 0.11 and 0.17, and the sedan's 0.20 and 0.24 are outside it
+again (with pole 20 and 32, and two door rows). The Rogue misses band N9 (0.224 against
+0.22). Not adopted. What it shows: the roof row's range is itself set by where the
+reduction happened to place each car's roof braces (the Taurus's 0.27 m was a roof without
+them), so the row measures the reduction more than the car. The sedan's three roof rows
+stay open on the adopted car; every rule and switch here stays off.
+
+**The drawn mesh by strength** (`node_beam_breakdown.py --mode drawn --glb F --rskin F`):
+each drawn vertex takes the mean strength (kN/m, `surface`'s measure) of the skin nodes
+it rides on, weighted by its own binding's weights; nothing fitted. It prints a check of
+the binding it read (a vertex is 0 to 4 mm, median, from the weighted centre of its
+nodes) and a table per drawn part. The sedan's drawn mesh: median 72 kN/m; a converted
+car's 337.
+
+Not done in §30.1 to §30.3: no generator change (30.4 is the first). Open before one: the acceptance cars' runs above are
+one run each with the default contact (the wall-contact switches are off by default); the
+Rogue's door opening (146 mm peak) is as large as the sedan's, so rule 4's number is the
+Camry's and the Yaris's; BeamNG's cars are not consistent with each other on rules 1 to 4
+(the Vertex has the sedan's step and a stronger hood), so the converted cars, which come
+from real steel, are the reference and BeamNG's the cross-check.
+
+### 30.12 The door ring: 95 of 95 with five rules adopted together (2026-12-03)
+
+**Result.** The back-end sedan scores 95 of 95 on the realism card (three runs a crash;
+§30.11's adopted car scored 92, the shipped sedan 85 of 92). Its roof height change is inside
+the converted cars' range at every crash (offset 80: 0.042 m, range 0.048 to 0.20 ± 0.01;
+pole 56: 0.099, range 0.057 to 0.24; pole 80: 0.165, range 0.061 to 0.27), its door opening
+change at the pole is inside (pole 20: 0.038 m against a limit of 0.053; pole 32: 0.071
+against 0.080), every reduction band rule is met (Y1 included), and no crash creates energy
+past the tolerance (largest share 0.0009).
+
+**The rules, all on by default on the back-end route** (`fe_summary.rs`,
+`fe_summary_measured.rs`; each `=0` takes one out to measure it):
+
+| Rule | Switch | What the design had | What a car has |
+|---|---|---|---|
+| Rocker outer | `GEN_FE_ROCKER` | the sill's inner box alone, 7 cm wide, 0.13 m inboard of the pillars' outer faces | one closed section out under those faces (the converted cars' sill nodes lie within 0.05 m of them across the car) |
+| Pillar feet | `GEN_FE_FEET` | pillars standing on the sill's top face (the reduced joints: 0.1 and 3 kN) | pillars lapped down over the rocker to its bottom |
+| A-pillar reinforcement | `GEN_FE_APILLAR` | a strip of the shell 5 cm above the hinge pillar and inboard of it (upper hinge node held along the car by 16 to 41 kN; theirs 51 to 234) | a closed member from inside the hinge pillar up the A-pillar to the roof rail |
+| B-pillar reinforcement | `GEN_FE_PILLARS` | a strip 7 cm along the car (§30.9) | three sheets, 12 to 21 cm along the car |
+| Floor members to the heel kick | `GEN_FE_FLOOR` | members ending under the front seat (§30.11) | members the cabin's length |
+
+The steel these add (58 kg) comes out of what rides on the car, every part's share alike
+(`keep_kerb_mass`): the car weighs what it did, 1,489.5 kg.
+
+**How it was found, and what not to repeat.**
+
+- *A trial takes one minute, not thirty-five.* Reduction is 45 s and a crash 0.2 s. For
+  hours the rules were tried three combinations at a time on an assumed duration that was
+  never timed. All 192 combinations of the eight switches then ran in a quarter of an hour
+  (`out/structure/sweep_one.sh`, twelve at a time; `sweep_score.py` scores roof height, door
+  peak and door lasting over seven crashes against the card's ranges, 21 rows, with the band
+  rules and the energy created). Time a trial before planning around it, and sweep the
+  combinations once there are more than three switches.
+- *The rules do not add.* Of 192 combinations 2 had no row outside, 9 one, 29 two; the
+  median had four. The roof measure has two states (§30.11) and each rule moves the cliff:
+  cabin stiffeners across the car (floor members, B-pillar reinforcement, roof cells) bring
+  the roof inside and take the door at the pole out (0.09 to 0.11 m at pole 32); the rocker
+  brings the door in (0.070) and alone holds the offset roof out (0.005 m). One rule at a
+  time, each looked like a failure.
+- *The adopted set's neighbours are close.* Without the feet, with the cowl side, or with the
+  roof cells: one row outside each. It is not a lone point.
+- *The door's mechanism.* Under the pole the door between its hinge and latch pulls both
+  pillars' outer faces toward itself: the hinge node went 0.07 to 0.08 m rearward and the
+  latch node 0.05 forward while the sill under them moved 0.01 to 0.02. Holding the hinge
+  node harder along the car (48 to 69 kN with a cowl side and an A-pillar reinforcement) did
+  not move the row; putting the rocker under the pillars' outer faces did.
+
+**Measured, not adopted** (switches, off): the roof's headers and bow as closed cells
+(`GEN_FE_ROOF=1`: with the adopted set the roof at pole 80 goes past the range's top, 0.30 m
+against 0.277); the cowl side (`GEN_FE_COWL=1`: the hinge pillar 17 cm along the car; one
+roof row outside with the set). Removed: the A-pillar's stub join (superseded by the
+reinforcement), the upper rail's lap onto the hinge pillar (the hinge node lost its forward
+tie with it), the hinge pillar's foot brace (door worse).
+
+**Filmed frames, every crash of the card** (`out/structure/frames_all.sh`: `fe_bind_check
+--film` with `FE_FILM_SCENARIO`/`FE_FILM_SET`, stills by Cycles on the CPU, 10 s a crash, no
+GPU lock; the new car beside the shipped one, wall 40/56/80, offset 40/64/80, pole
+20/32/56/80). Looked at, end frames:
+
+- Wall: the nose crumples back to the wheels at 40, to the screen's base at 80; the hood
+  bows up; the cabin, the screen's frame and the door openings keep their shape at all three.
+- Offset: the struck corner folds, the wheel is pushed back and out, the cover hangs at 80;
+  the cabin keeps its shape. The shipped car's nose stays flatter and wider at 80.
+- Pole: 20 and 32 dent the door; at 56 and 80 the car wraps the pole to its middle (cabin
+  width shrinks 0.33 and 0.51 m; the car before these rules: 0.48 and 0.62) and the far
+  side's door frames stand clear of the roof rail, which has leaned toward the pole. No door
+  fastening breaks. The converted cars at the same speeds wrap the same way and gap at
+  the far pillar.
+
+**Open.** The hood's hold and ribs were adopted after this (§30.13; 94 of 95). The far doors' frames standing clear of the
+roof at pole 56 and 80 is drawn large; measured since (`seam_gaps.py` on the pole films of
+the sedan and the four converted cars; each door's seam to the body, near and far side):
+the sedan's are inside what the references' doors do at both speeds, so this is how these
+cars' doors behave, not a fault of the sedan's.
+
+| door to body seams (mm) | medians, seam by seam | all seams' median | all seams' 90th percentile | share open past 30 mm |
+|---|---|---|---|---|
+| sedan, pole 56 | 20 to 64 | 41 | 109 | 60 % |
+| references, pole 56 | 0 to 243 | 39 to 115 | 98 to 272 | 50 to 80 % |
+| sedan, pole 80 | 38 to 158 | 72 | 219 | 78 % |
+| references, pole 80 | 3 to 204 | 57 to 91 | 148 to 249 | 59 to 80 % |
+
+The whole car's seams likewise (median 9 and 12 mm against 2 to 11 and 5 to 21; open share
+26 and 34 % against 10 to 32 and 19 to 42). The ETK has no drawn seams to measure here:
+the local mod is its node-beam files alone (no body mesh of it is on this machine, checked),
+so there is no drawing to bind and film; it is in the card's crash rows only. The shipped sedan is unchanged until the owner's review.
+
+### 30.13 The hood: held at its corners (2026-12-03)
+
+The outcome is at this section's end (the corner hold, 4 ribs and the hinge's
+reinforcement adopted, 94 of 95); what follows is how it was found, in order, with the
+earlier findings left as written.
+
+`part_shapes.py` on the adopted car's 56 km/h wall, the hood's centre line: chord -20 %,
+surface -16 %, stands 135 mm off its chord, no fold (sharpest turn 3°), rear edge -27 mm.
+The converted cars: chord -19 to -30 %, surface -9 to -15 %, 74 to 187 mm, 1 to 10 folds
+(21° to 60°), rear edge +94 to +234 mm. Chord and height are inside; the hood still loses
+a little too much surface in its own plane, does not fold and its rear edge stays down.
+
+Swept (`out/structure/hood_one.sh`, 41 combinations, each with the card's 21 roof and door
+rows): the hinge's arm (`GEN_FE_HOOD_ARM`, five positions) by the crown (40 to 120 mm), and
+inner ribs (`GEN_FE_HOOD_RIBS=N,S`, new: N hat sections along the car under the skin, left
+out about S of the length for a soft line) by the arm.
+
+| | chord | surface | off its chord (mm) | rear edge (mm) | folds | card rows outside (of 21) |
+|---|---|---|---|---|---|---|
+| adopted (no arm, 60 mm crown) | -20 % | -16 % | 135 | -27 | 0 | 0 |
+| 4 ribs | -27 % | -11 % | 322 | -45 | 0 | 0 (95 of 95 on the full card) |
+| 4 ribs, soft line at 0.33 | -19 % | -14 % | 178 | -54 | 0 | 0 |
+| arm 0.20, 0.40 | -25 % | -21 % | - | +313 | 0 | 1 (roof, offset 80) |
+| arm 0.10, 0.20, 40 mm crown | -33 % | -31 % | 61 | +18 | 3 | 1 (roof, offset 80) |
+
+- Ribs bring the surface inside (the reduced hood's beams along the car were 0.3 kN; the
+  converted cars' 0.6 to 1.9) and the hood then stands up as one arch 0.32 m tall, past the
+  references' 187: one measure in, one out. Not adopted; the switch stays.
+- Every arm position puts the roof at offset 80 under its range (0.012 to 0.036 m against
+  0.038), and none gives a fold with the surface kept.
+- No combination has more than three of the six hood measures inside.
+
+What this says: the fold is not a matter of these three knobs. The reduced hood is 24 nodes
+on 1.4 m (the converted cars' hoods are 1.0 to 1.1 m on the same 24), its rear edge is held
+at four points across, and the drawn skin between nodes is smooth, so a sharp turn cannot
+show. Next to measure, not guess: the hood's node spacing along the car against theirs, and
+where the reduction holds each reference hood's rear edge.
+
+**Measured since (same day; 23 more combinations, 64 in all).**
+
+- Not the hinges: every car's hood hangs on 12 hinge beams of the same hardware (16 kN yield,
+  40 kN break; 83 to 151 kN along the car).
+- Not the hood's strength as a column (`out/structure/hood_column.py`: the yield force its
+  beams carry along the car across five cuts): the sedan's 10 to 21 kN is under the three
+  mid-size references' 19 to 44, but the smallest reference's is 3 to 9 and its hood folds
+  and lifts like the others. With 4 ribs the sedan's is 31 to 43.
+- Where it is held: the design's hood is a rectangle with a straight rear edge and its hinge
+  markers 0.11 m in from the side edge, so the reduction holds it on its rear edge at 0.45
+  and 0.90 of the half width, and one hinge beam reaches a firewall node 0.36 m below. The
+  references' rear edges are bowed (the centre 0.03 to 0.19 of the length ahead of the
+  corners), held at the corner itself and at a point 0.16 to 0.28 m ahead on the side edge,
+  to body nodes at the cowl side at the hood's own height.
+- The table's "rear edge" is therefore not like for like (the references' centre line ends
+  ahead of their corners). By station, in the cabin's frame, at rest after the 56 km/h wall
+  (`out/structure/hood_track.py`; rise in mm):
+
+| | rear corner | 0.3 of the length, centre | 0.3, side edge | middle, centre | nose |
+|---|---|---|---|---|---|
+| references | +23 to +143 | +129 to +227 | +87 to +201 | +136 to +223 | -5 to +153 |
+| adopted | +45 | +67 | +194 | +101 | +65 |
+| corner hold, 4 ribs | +142 | +166 | +157 | +237 | +125 |
+| corner hold, 4 ribs, cowl side | +116 | +175 | +145 | +265 | +151 |
+| corner hold 0.32 m long, cowl side | -69 | +108 | +145 | +160 | +63 |
+
+  The adopted hood rises at its side edges and stays low along its centre (three of the four
+  references are highest along the centre).
+- The references' hold, written exactly (`GEN_FE_HOOD_ARM=-0.04,0.20` with
+  `GEN_FE_HOOD_EDGE=1`, new: the arm's bolts on the hood's own side edge, from the rear
+  corner), with 4 ribs puts every station inside but the middle (14 to 42 mm past), and one
+  card row outside (roof at offset 80 without the cowl side member, door at pole 32 with
+  it). One combination of the eight keeps all 21 rows (cowl side, hold 0.32 m long, no
+  ribs); its corner drops 69 mm. No drawn fold in any (sharpest turn 3 to 10 degrees
+  against 21 to 60).
+
+**What the profiles show (`out/shapes/hood_now.png`, local).** The references' drawn centre
+lines are jagged at rest (their surface is 7 to 44 % longer than its chord before the
+crash; the sedan's 1 %): their "folds" (1 to 10) and "sharpest turn" (21 to 60 degrees) are
+mostly that line's noise, not creases, and are not a target. What the references do is
+dome: held at its corners and pushed back at its nose, the hood rises along its centre
+(three of four are highest there; across the car at mid-length the rise off the chord grows
+from 65 to 85 mm to 124 to 146). The adopted sedan's goes flat across (73 to 23 mm): its
+rear edge is held a third of the way in and tied down to the firewall. With the corner hold
+and 4 ribs it domes (73 to 80 across). The sedan's hood is 1.36 m against 0.57 to 1.00, so
+for the same crush its dome is taller: as a share of the chord at rest the references' are
+0.13 to 0.19, which on the sedan is 175 to 255 mm; the corner hold with 4 ribs stands 240
+to 252.
+
+**The corner hold on the full card, and with the body's rules (54 more combinations; the
+hood's rules by A-pillar reinforcement, pillar feet, cowl side, roof members, tunnel
+saddles; `out/structure/hood_body.sh`, `hb_score.py`).**
+
+| | hood: chord, surface, off chord (mm) | stations inside (of 5) | card |
+|---|---|---|---|
+| adopted | -20 %, -16 %, 135 | 3 | 95 of 95 |
+| corner hold, 4 ribs | -26 %, -18 %, 240 | 4 | 93 of 95: roof at offset 80 (0.028 m, under 0.038), seam gap's 90th percentile (105 mm, past 95) |
+| corner hold, 4 ribs, cowl side | -24 %, -14 %, 252 | 4 | 93 of 95: door opening at pole 32 (0.083 m, past 0.080), cabin width at pole 20 (0.164, at its limit) |
+
+- Without the cowl side member every corner-hold car's roof at offset 80 moves less than
+  the references' least (0.006 to 0.031 m against 0.038); with it, the door opening at
+  pole 32 is 2 to 3 mm past. The tunnel saddles change neither.
+- One combination of the 48 keeps all 21 roof and door rows, and only without the A-pillar
+  reinforcement; its hood stands 291 mm.
+- The adopted car's roof row at offset 80 is inside with the hood tied to the firewall:
+  part of that row's pass rides on a hold no real hood has.
+
+With the cowl side member as a post a door-opening row goes outside, and door opening is
+what the car is judged on first: not adopted in that form (below).
+
+**Why the cowl side member costs the pole rows (found by comparing the two reduced cars).**
+With the member (a post from the sill's bottom to the hood line) the reduction places one
+of the body's 133 structure nodes on the post and no longer places the sill's node under
+the front door, where the pole strikes: the cabin's left side has 70 beams for 78 and 7 %
+less yield force, and the cabin width change at pole 32 goes from 0.18 to 0.27 m. It is
+node placement, not the member's steel. Written as its top 0.20 m alone (`GEN_FE_COWL=2`,
+the hinge's reinforcement) the sill keeps its node and the pole rows are inside, and the
+roof at offset 80 is again under its range (0.016 to 0.033 m in six hood variants).
+
+**Adopted: the hood's corner hold, its ribs and the hinge's reinforcement.** On the full
+card (three runs) the car with all three scores 94 of 95: every row but the roof height at
+offset 80 (0.029 m; the references' 0.048 to 0.203, least allowed 0.038).
+
+| 56 km/h wall, the hood | before | adopted | references |
+|---|---|---|---|
+| chord | -20 % | -26 % | -19 to -30 % |
+| surface | -16 % | -17 % | -9 to -15 % |
+| off its chord, as a share of the chord at rest | 0.10 | 0.18 | 0.13 to 0.19 |
+| rise: rear corner (mm) | +45 | +144 | +23 to +143 |
+| rise: 0.3 of the length, centre | +67 | +167 | +129 to +227 |
+| rise: 0.3, side edge | +194 | +158 | +87 to +201 |
+| rise: middle, centre | +101 | +238 | +136 to +223 |
+| rise: nose | +65 | +123 | -5 to +153 |
+| across the car at mid-length, off its chord (mm; at rest 73) | 23 | 79 | 124 to 146 (three of four) |
+
+Why adopted with one row outside, where two days of rules were held to 95 of 95:
+- the hold is not a tuned number but where a hinge is: the old one tied the hood's rear
+  edge to the firewall, which no car does, and the card's hood-blind rows could not see it;
+- the row that goes outside is the cabin giving less than the references' (the gauge from
+  the tunnel's top to the roof changes 2.9 cm where theirs change 4.8 to 20.3); the old
+  car's 4.2 cm was inside with the hood pushing on the firewall, and with the other sign
+  to three of the four converted cars (theirs shorten and stay shortened by 4 to 16 cm,
+  the sedan's lengthens by 2);
+- every measure the car is judged on first stays inside: pitch, door opening at every
+  crash, seam gaps (90th percentile 85 mm, the limit 95), fastenings, energy (largest share
+  0.001).
+`GEN_FE_HOOD_ARM=0 GEN_FE_HOOD_RIBS=0 GEN_FE_COWL=0` writes the car as it was (95 of 95).
+The ETK had no roof gauge (the row read "nan"); it has one now by the converter's own rule
+(the body's centre node at 0.2 of its height to the one at its top; local, in its
+`crash.json`): 0.049 m at offset 80, inside the converted cars' range, so the row stands.
+
+Filmed again, all ten card crashes (`out/video/ring/new_hood`, local): the front crumples
+and the cabin and door openings keep their shape at every wall and offset speed; the hood
+buckles up with its rear corners lifted. One change to know: at offset 64 the bumper
+cover's struck end now tears off with its lamp (the same fastenings broke at offset 80
+before the change, and none at 64): 7 % of the front's beams broken, where the references
+break 0 to 3.5 %. The three switches set to 0 write the previous car byte for byte
+(checked).
+
+The cover's fastening itself is the references' (read from the reduced cars, after the
+films): seven fastenings on the front cover against their seven to eight, every beam of
+them yielding at 6.0 kN on every car, 54 to 72 kN a fastening against 54 to 102, at the
+same places (the wheel arch ends and the top edge, 0.85 to 0.95 of the car's length). So
+the tear is the load the cover's end now takes, not a missing or weak fastening; no rule
+about the cover follows from the references, and none was added.
+
+**What the roof row at offset 80 reads (measured after the adoption).** The gauge runs from
+the body's centre node at 0.2 of its height to the one at its top, both at the middle of
+the wheelbase. Its foot is alike on every car (on the tunnel, 0.23 to 0.27 of the height,
+188 to 1,250 kN of beams). Its top is not: the sedan's cabin sits far back, so the middle
+of its wheelbase is under its windscreen header (a node held by 42 kN, and the reduced
+roof has no centre node between the header and the rear header), where three of the four
+converted cars' is a roof panel node 0.19 to 0.36 of the roof's length back (3 to 133 kN).
+Theirs sink and stay sunk 4 to 16 cm (the panel dents); the two cars read at the header
+lengthen instead (the sedan +2.0 cm lasting, the Rogue +4.3). Ruled out as causes, each
+measured: the ETK (0.049 m with its new gauge, inside), firewall contact behind the engine
+(no car has collision surface there), the engine to gearbox joint (201 kN along the car;
+the gearbox to the body 603), and the roof skin's steel (`GEN_FE_ROOFSKIN=1`, new and off:
+the roof and quarters at 0.8 mm bake-hardening steel as the converted cars' are; the row
+stays 0.029 m). The row is therefore a header against roof panels: what would close it is
+a node in the middle of the sedan's roof, which is the reduction's placement, not a rule
+of the car.
+
+The roof's cross members rail to rail (`GEN_FE_ROOF=1`) with the adopted hood, on the full
+card: the roof at offset 80 comes inside (0.046 m) and the roof at the 56 km/h wall goes
+out the other way (0.14 m; the references' most 0.082, allowed 0.092): 94 of 95 again, a
+different roof row. (In seven hood variants it kept all 21 roof and door rows of the
+offset, pole and 80 km/h wall crashes; the 56 km/h wall is not among those.) Not adopted.
+The sedan's roof gauge is either a header that barely moves or a centre node that moves
+too far: the reduced roof has too few nodes for that gauge to sit between.
+
+**Why the two readings differ (read from the reduced cars).** On the default sedan the
+reduction joins the gauge's two nodes to each other: a beam from the tunnel's node up
+through the cabin to the roof node on each side of the centre (2.6 kN each). With the
+roof's cross members written that beam is not made, and the gauge is free. One converted
+car has the same pair of beams between its gauge's nodes (5 kN each) and reads as the
+default sedan does in the walls (1 to 3 mm at 40, 56 and 80 km/h, where the three without
+it read 21 to 149 mm); every reduced car has some floor-to-roof beams near the centre
+(four to seven). So the row measures the reduction's tie as much as the roof: the default
+sedan sits with the tied reference in nine roof rows and 9 mm short of it at offset 80.
+No generator rule follows; the tie is the reduction's, for every car.
+The tie is not a fault of the reduction either: it is the rulebook's long cabin brace (B6,
+the structure study's §3.5: each flat node gets a fourth corner along its weak axis, up to
+six long braces across the cabin, as BeamNG's cars have), made by `connect::shell_rule`
+on every reduced car. Taking it out would change every reference and a rule adopted from
+the study, to move one row by 9 mm; not done.
+
+**What the freed roof does: the greenhouse racks (measured on films of the 56 km/h wall, 5 ms
+a frame, in the cabin's frame; `out/structure/rack_track.py`, local).** The roof travels
+forward over the floor and, the pillars being raked, its front dips and its rear lifts:
+
+| car | roof's travel forward at its most (mm) | front dips, rear lifts (mm) |
+|---|---|---|
+| default sedan (cabin brace holding) | 31 | 12, 24 |
+| with the roof's cross members (no brace) | 65 | 45, 67 |
+| with the whole cowl side post (`GEN_FE_COWL=1`) | 12 to 18 | |
+| the four converted cars | -14 to 7 | 0 to 92, 16 to 52 |
+
+So the sedan's roof is held along the car by its cabin braces more than by its pillars; the
+converted cars' are not (theirs do not travel with or without that brace). The pillars'
+yield along the car is not short (661 to 721 kN across the glass against 273 to 959), so
+this is their elastic give. Below the belt the sedan carries less along the car than every
+reference (379 to 406 kN at 0.35 to 0.45 of the height against 437 to 1,287).
+
+**The whole cowl side post with the adopted hood (tried for the owner's "can 94 be 95").**
+On the 21 roof and door rows it brings the roof at offset 80 inside (0.061 m) and the
+hood's surface too (-14 %), and leaves the door opening at the 32 km/h pole 3 mm past
+(0.083). Standing the post on the sill's top (`GEN_FE_COWL=3`) loses the roof row again
+(0.030). Its length along the car at the foot (`GEN_FE_COWL_FOOT`, pillar and cowl side
+together; 0.17 m as written, a real one 0.2 to 0.3): 0.14 m kept all 21 rows, 0.20 m lost
+two pole roof rows, 0.25 and 0.30 m the pole 32 door row. On the full card 0.14 m is 94 of
+95 again: the cabin's width at the 20 km/h pole 0.168 m (limit 0.164). Four lengths, four
+different rows out by 1 to 4 mm: at this margin the rows follow where the reduction puts
+its nodes, not the rule. Not adopted; the default car is unchanged (card byte for byte).
+
+**The lock pillar (`GEN_FE_LOCK=1`, measured, off).** Where the lower body carries less
+along the car: at 0.4 of the height the sedan's side behind the rear door carries 3 to 7 kN
+where the converted cars' carry 82 to 233 (their C-pillars run on below the belt to the
+sill; the design's ends at the belt and the side there is skin alone). Written as a box at
+the C-pillar's gauge and grade, 10 by 6 cm, from the C-pillar's lower front end to the
+sill's rear end (3.9 kg a side). With the adopted hood: the roof rows at offset 64 and 80
+read 0.001 to 0.015 m (further below the references than without it), the hood's rear
+corners and nose no longer rise (+2 and +12 mm), band rule B3 is not met, and the roof
+still travels 42 mm forward at the 56 km/h wall. A member a real car has, and the reduced
+car is worse with it on every measure it was meant for; not adopted. What it shows: the
+back-end sedan's scores at this margin turn on the reduction's node placement, which any
+added steel moves.
+
+**The owner's reading of the two hoods side by side (2026-12-03; `out/video/ring/sheet_compare_*.jpg`,
+local).** The corner-held hood's rear edge flicks up in front of the windscreen as a flat
+lip (at 40, 56 and 80 km/h into the wall) and looks worse; the previous hood folds across
+its middle, folds onto itself and stays held at the rear, which reads as the more real
+crumple. The station numbers had called the corner hold the closer one (its rear corners
+rise as the references' do); the picture says the rise is a rigid lip, not a dome. Both
+cars are kept; neither is the shipped car. The rise numbers alone do not judge a hood:
+look at the filmed frames beside the previous car's before adopting.
+
+**Decision (2026-12-03): the previous hood is the back-end sedan's default again.** 95 of 95
+on the card (checked on the full card after the change; the default summary is the
+previous car byte for byte), and the better picture in all three sheets: in the offset
+crashes its hood folds where the corner-held one lifts as a sheet, and in the 56 and
+80 km/h pole the corner-held car's rear door frame and roof kink at the C-pillar where the
+previous car's hold their line. The corner hold, its hinge reinforcement and its ribs are
+switches (`GEN_FE_HOOD_ARM=1 GEN_FE_COWL=2 GEN_FE_HOOD_RIBS=4,0` writes that car byte for
+byte). Known and open on the default: the hood's hold is a point a third of the way in on
+its rear edge tied to a firewall node below it, which no real hood has; at offset 80 its
+bumper cover's struck end tears off; in the side pole the door frames open at the top.
+The rule from the owner the same day: a panel rule is never adopted from numbers; the
+frames of the old and new car are looked at side by side first.
+
+**The construction check (`tools/fe-import/construction_check.py`; the default back-end
+sedan against the four converted cars, 2026-12-03).** What the reduced body can carry, cut
+by cut (each body beam crossing a plane adds its yield times its direction's share along
+the load), before any crash: 23 of 39 cuts inside 0.8 of the references' least to 1.25 of
+their most. Outside:
+
+| cut | sedan (kN) | references (kN) | |
+|---|---|---|---|
+| level, 0.2 / 0.3 / 0.4 of the height, along the car | 505 / 450 / 377 | 1,180-2,136 / 617-1,319 / 503-1,101 | under |
+| cross, 0.2 of the length (ahead of the firewall) | 250 | 489-726 | under |
+| cross, 0.7 / 0.8 / 0.9 of the length (the rear) | 219 / 186 / 91 | 566-1,241 / 242-335 / 225-397 | under |
+| side below the belt, rear third of the cabin | 4 | 101-256 | under |
+| level, 0.5 of the height, across / upward | 825 / 1,780 | 346-529 / 861-1,176 | over |
+| level, 0.6 / 0.7 of the height, along the car | 714 / 799 | 362-505 / 314-633 | over |
+| level, 0.7 of the height, across / upward | 651 / 1,170 | 192-402 / 340-923 | over |
+| side, middle of the cabin, below / above the belt | 200 / 124 | 40-130 / 29-80 | over |
+
+Read together: the sedan is a strong ring at its B-pillar and belt (the pillar rules of
+§30.9 to §30.12 overshoot the references there) on a lower body and a rear end that carry
+a quarter to a half of what the references' do along the car. The card did not show this:
+its rows are crash outcomes of the front and the cabin's middle. This table is what the
+body is rebuilt against (a part per missing load path, from the references' own part
+lists), before the card and before any film.
+
+**Where the steel is (the FE summaries' steel shells by their centres; the sedan against
+three converted cars' summaries).** The sedan writes 480 kg of steel sheet in 84 parts;
+the references 716 to 854 kg in 592 to 1,036 (theirs count running-gear steel too: rims,
+arms, exhaust; the sedan's are mostly lumps, so the totals are not like for like, the
+zones below are the body's):
+
+| kg by fifth of the length, nose first | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| low third of the height: sedan / references | 37 / 87-122 | 36 / 54-76 | 117 / 67-101 | 31 / 111-156 | 37 / 28-54 |
+| middle third | 47 / 49-69 | 8 / 58-81 | 39 / 46-55 | 46 / 86-95 | 16 / 12-30 |
+| top third | 0 / 0 | 15 / 6-7 | 22 / 23-34 | 10 / 9-31 | 19 / 2-41 |
+
+The same picture as the cuts: the sedan has the cabin's middle (and more floor there than
+the references) and lacks most of the steel around both axles: the second fifth's middle
+(wheel houses, towers, cowl and firewall, upper rails: 8 kg against 58 to 81) and the
+fourth fifth (rear floor, rear rails, rear wheel houses, the quarter's inner and the
+C-pillar's foot: 77 kg against 197 to 251). Those are the parts to write first.
+
+**Correction (2026-12-03, `tools/vehicle-kit/part_table.py`, `steel_table.py`): the table
+above is not the body's.** It counted every steel shell by its centre, and around both
+axles most of the references' steel sheet is running gear a generated car carries as
+blocks: wheels and brakes 65 to 93 kg, suspension 33 to 49, seat frames 23 to 62,
+powertrain covers 20 to 39, steering, exhaust, tank (226 to 316 kg in all against the
+sedan's 28). With every sheet classified to a catalog part (98.8 to 99.5 % of each
+reference's sheet) and the body counted alone:
+
+| body steel, kg | sedan | four references |
+|---|---|---|
+| front structure / cabin / rear structure | 85 / 183 / 64 | 74-111 / 124-189 / 65-94 |
+| body in all | 332 | 274-391 |
+| closures | 120 | 87-142 |
+
+The body's steel is inside the references' range in total; it is in the wrong places.
+Under: the tenth of the wheelbase behind the front axle (17 kg against 28 to 36: towers,
+wheel houses, the rails' roots), the rear axle's tenth and the two behind it (14, 8 and 7
+against 19-30, 12-21 and 9-21: rear wheel houses 3 kg against 12 to 24, rear rails 10
+against 15 to 24, no rear cross member), the roof's fifth of the height (30 against 32 to
+53: roof panel 7 against 11 to 17, roof rails 4 against 7 to 9), the one-piece body side
+(11 against 28 to 34). Over: the lowest fifth (112 against 68 to 95: floor pan 22 against
+7 to 14, sills 39 against 12 to 29, floor members 23 against 9 to 17), A-pillars (17
+against 5 to 9), B-pillars (23 against 12 to 18, at 1,000 MPa against 319 to 633). The
+construction cuts of the reduced cars (above) include the references' running gear the
+same way and are to be redone on body steel. `docs/vehicle-part-table.md` has every part.
+
+Still outside or open: the hood's surface (-17 %, 2 points past), its middle's rise (15 mm
+past, inside as a share of its length), its dome across the car (79 mm against 124 to 146);
+the roof gauge at offset 80, which says the cabin floor between the seats gives less than
+every reference's; the hood's hinge markers in the design itself (the shipped route still
+reads them 0.11 m in from the edge).
+
+**The kit's rear structure, and what it showed (2026-12-03).** The first kit parts
+(`engine-vehiclegen/src/kit/rear.rs`: rear rails as closed sections to the sill, rear wheel
+houses with their upper panel, the cross member ahead of the axle; every value from
+`vehicle-part-table.md`) put the rear's body steel inside the references' range (28 of 31
+judged rows of `steel_table.py`). Three lessons:
+
+- **Added steel can starve other steel of nodes.** With the rear parts alone the cabin got
+  weaker (roof height change at the 56 km/h wall 0.9 to 43 mm). Cause, from the reduction's
+  node-use table: the body's structure has a fixed count (133), mounts and hardware are
+  placed first, members after them in order of strength; the longer rear rail took 12
+  nodes and the sill fell from 8 to 2, losing its lower chord. Read `node_use` in
+  `reduce_report.json` before blaming a part.
+- **A mechanical part is fastened by its real bolts** (`kit/mech.rs`). The design lists
+  every body node a mount's beam web reaches (16 for one subframe); written as fastenings
+  they took 49 of the 133 nodes, over twice a reference car's share. A kit vehicle writes
+  each part's hardware count (a subframe four bolts and two strut tops, a seat four feet)
+  at the outermost points of the design's pattern: 29 nodes, the sill 14, and the hinge
+  pillar a member's nodes for the first time. The cabin holds again (0.9 mm).
+- **A stiffer rear exposed the front's low load path.** At the 80 km/h wall the kit car
+  with the rear parts alone pitched 9.9 degrees and stayed there (the design's own body
+  6.5, the references under 5): the old rear bent (7 kJ of work there, then 2 kJ, the
+  references between), which hid it. Seen in the pictures first
+  (`tools/vehicle-kit/sheets.sh`: previous, new and reference side by side), then in
+  `car.pitch_peak_deg`.
+- **Where a body can carry force, by height** (`tools/vehicle-kit/load_path.py`: the body
+  beams' yield crossing planes behind the nose, in three bands of height). Across the
+  planes at the strut towers the reduced sedan's body carried 40 to 70 kN above rail
+  height; a reference several times that. The upper rails were in the steel and inside the
+  references' range, but the lightest member is the last the reduction gives nodes to, and
+  steel with no node pair along the car carries nothing along it. A deeper front rail
+  alone (the references' section, 0.07 by 0.16 m in dual-phase steel: `kit/front.rs`) made
+  the pitch worse (12.7 degrees): more force, all of it low.
+- **Member joints are hard points.** The upper rail as a kit part with its ends and its
+  seat on the tower as hard points: pitch at the 80 km/h wall 12.7 to 5.8 degrees, at the
+  64 km/h offset 6.9 to 3.5 (inside the references' range), and peak deceleration rose
+  toward the references' in all three frontal crashes.
+- **Then the next weakest ring shows.** With the front carrying more, the roof kinked
+  above the rear door and the door opened at the C-pillar (pictures; the stretch report
+  named `body_shell`, `headliner`, `glass_rear`). The joint of C-pillar and belt had lost
+  its node, and the design's C-pillar ends at the belt where the references' run down to
+  the wheel house. The lock pillar (`kit/rear.rs`: the C-pillar carried down round the arch
+  to the sill, its belt joint and top hard points) closed the rear door's ring: cabin width
+  change at the 56 km/h wall 66 to 29 mm, at 80 km/h 110 to 66 mm, pitch 3.9 degrees, and
+  the roof and rear door stay shut in the pictures.
+- **Open after these parts** (five crashes against one reference: 54 of 87 rows; the
+  design's own body 49): front crush is 12 to 20 % longer than the reference's and peak
+  deceleration lower at 56 km/h; the firewall station fails the rulebook's Y1 (the reduced
+  car carries 0.54 to 0.83 of the real sections there, the weakest station of every
+  version); the side pole pushes in half as far as the reference's (the cabin's over-heavy
+  sill, floor and pillars, table above); the fender's rear flap swings out. Not adopted as
+  the sedan: `sedan_kit` is a design name of its own.
+
+**Placement order is not a lever (measured, removed).** Two attempts to pass the firewall
+station's force rule by moving nodes instead of steel, then a grid of six:
+
+- The upper rail run on into the hinge pillar makes the station pass (0.54 to 0.84), but
+  the rail and the A-pillar then read as one member of twice the length, it outranks the
+  sill, and the sill's stations fall from 12 to 4: the door opening at the offset block
+  nearly triples.
+- Naming the sills "primary" (their stations placed before any other member's) gives them
+  18 and takes the B-pillar's: the roof drops 54 to 128 mm in every frontal crash.
+- The grid (rail into the pillar or not; first the sills, the B-pillar, both or neither;
+  five crashes each): 42 to 54 rows of 87, the best the order the reduction already has.
+
+The reference cars spend the same share of their structure nodes on members (30 to 75 of
+about 130; the kit sedan 56), so the budget is not short: any member put first takes
+another's. Both changes are removed. A station whose force is low is short of steel
+crossing it, and is fixed by writing that steel (here the cowl, the firewall and the front
+wheel houses), not by reordering nodes.
+
+**The towers' line, and why patching the sedan's design has stopped paying.** Cut at the
+strut towers, a reference has about the same steel area above rail height as the kit
+sedan, but as a closed housing 0.3 to 0.7 m long along the car under a thick top plate;
+the design has a 0.2 m cap and a flat inner panel, which the strength rule counts as a
+buckling plate (a tenth of the housing). The catalog now has the cowl with its tray to the
+towers, the wheel house's inner panel carried back to the cowl, and the tower as that
+housing with hard points at its ends (`kit::front::Cowl`, `kit::tower`). On the sedan's
+design they do what they are for (the body above rail height at the towers 71 to 88 kN
+before, 126 to 153 kN with them; the firewall station's force 0.54 to 0.83, inside the
+band) and the card falls (54 rows of 87 to 44): the four new nodes come out of the sill
+again (12 to 8), and the design's layout is not a reference's (its firewall stands 0.2 m
+further behind the axle, its rail lower and a third of the section). They are not in the
+sedan's part list.
+
+What this says about method: each part put into the old design is judged through that
+design's other faults, so a right part can score worse. The parts are to be proven on a
+twin of a reference (same layout, part by part against its summary: mass, gauge, extent,
+steel across each plane), where every number has one right answer, and the sedan then
+built from the proven parts.
+
+**The twin's first crashes, and what they separate.** `twin_midsize` with the reference's
+gauges on the design's shapes and the kit's roof rail: the reduction now puts its nodes
+where it puts the reference's (six along each sill between the pillars, seven to nine along
+each roof side; the kit sedan had twelve and five), and the car is worse than the kit
+sedan: at 80 km/h into the wall it folds at the cowl and the rear lifts (pictures:
+`out/kit/twin_midsize/<hash>/sheets`). Node placement is therefore not the difference to
+the reference; steel is. Across planes through the cabin the twin's body and doors carry
+what the reference's do, within a fifth, except in front of the door: 0.15 of the wheelbase
+behind the front axle the twin's body carries under a quarter of the reference's above a
+quarter of the roof height and 60 % below it. A reference's hinge pillar is 0.2 to 0.3 of
+the wheelbase long at its foot (the cowl side, with the upper rail landing in it); the
+design's is a 9 cm box at the door line. The kit sedan's twelve sill nodes were covering
+for that. Tool for the comparison: body and door force by height at stations through the
+cabin (to be added to `load_path.py`).

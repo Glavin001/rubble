@@ -35,26 +35,10 @@ fn pct(v: &mut [f32], q: f32) -> f32 {
 
 fn main() -> Result<(), String> {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    // `--list`: the registry's designs, one name per line. `--list-json`: the index the
-    // web pages read (`__mods/designs.json`: name, title, folder, pc path), in registry order.
-    if a.iter().any(|x| x == "--list") {
-        for n in engine_vehiclegen::design_names() {
-            println!("{n}");
-        }
+    if list(&a) {
         return Ok(());
     }
-    if a.iter().any(|x| x == "--list-json") {
-        let rows: Vec<String> = engine_vehiclegen::design_titles()
-            .iter()
-            .map(|(n, t)| {
-                format!(
-                    "{{\"name\":\"{n}\",\"title\":\"{t}\",\"folder\":\"{n}_new\",\"pc\":\"{n}/{n}.pc\"}}"
-                )
-            })
-            .collect();
-        println!("[{}]", rows.join(","));
-        return Ok(());
-    }
+    let kit = engine_vehiclegen::kit::wholes::SHIPPED;
     let design = a.first().cloned().unwrap_or_else(|| "sedan".into());
     if a.iter().any(|x| x == "--defaults") { println!("{}", engine_vehiclegen::default_params_json(&design)?); return Ok(()); } // (its parameters, for `--params`)
     let opt = |k: &str| {
@@ -68,6 +52,9 @@ fn main() -> Result<(), String> {
         .map(PathBuf::from)
         .unwrap_or_else(|| root.join("crates/engine-webgpu/__mods").join(&design));
     let params = opt("--params").map(|p| std::fs::read_to_string(p).expect("--params file"));
+    if kit.contains(&design.as_str()) {
+        return kit_design(&design, params.as_deref().unwrap_or("{}"), &out);
+    }
     let input_dir = opt("--in").map(PathBuf::from);
     let t0 = std::time::Instant::now();
     let inp = rig::DesignInput::find(&design, params.as_deref(), input_dir.as_deref())?;
@@ -231,6 +218,56 @@ fn main() -> Result<(), String> {
         );
     }
     lint_written(&design, &files);
+    Ok(())
+}
+
+/// `--list`: the registry's designs, one name per line. `--list-json`: the index the web
+/// pages read (`__mods/designs.json`: name, title, folder, pc path), in registry order. The
+/// vehicle kit's shipped designs (`kit::wholes::SHIPPED`) are listed after the generated ones
+/// and built by `fe_import::kit_car`. True when it listed.
+fn list(a: &[String]) -> bool {
+    let kit = engine_vehiclegen::kit::wholes::SHIPPED;
+    if a.iter().any(|x| x == "--list") {
+        for n in engine_vehiclegen::design_names().into_iter().chain(kit.iter().copied()) {
+            println!("{n}");
+        }
+        return true;
+    }
+    if a.iter().any(|x| x == "--list-json") {
+        let kit_titles = kit.iter().filter_map(|n| engine_vehiclegen::kit::wholes::whole(n)).map(|w| (w.name, w.title));
+        let rows: Vec<String> = engine_vehiclegen::design_titles()
+            .into_iter()
+            .chain(kit_titles)
+            .map(|(n, t)| {
+                format!(
+                    "{{\"name\":\"{n}\",\"title\":\"{t}\",\"folder\":\"{n}_new\",\"pc\":\"{n}/{n}.pc\"}}"
+                )
+            })
+            .collect();
+        println!("[{}]", rows.join(","));
+        return true;
+    }
+    false
+}
+
+/// A vehicle-kit design: built from its committed source into a car (`fe_import::kit_car`),
+/// written as a mod folder and linted as the generated designs are.
+fn kit_design(design: &str, params: &str, out: &Path) -> Result<(), String> {
+    let t0 = std::time::Instant::now();
+    let work = std::env::temp_dir().join(format!("rubble-kit-{design}-{}", std::process::id()));
+    let car = engine_softbody_authoring::authoring::fe_import::kit_car::build(design, params, &work);
+    let _ = std::fs::remove_dir_all(&work);
+    let car = car?;
+    let mut bytes = 0usize;
+    for (p, data) in &car.files {
+        let path = out.join(p);
+        std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::write(&path, data).map_err(|e| e.to_string())?;
+        bytes += data.len();
+    }
+    println!("{}", car.log);
+    println!("wrote {} ({} files, {:.1} MB; pc {}) in {:.1} s", out.display(), car.files.len(), bytes as f32 / 1e6, car.pc, t0.elapsed().as_secs_f32());
+    lint_written(design, &car.files);
     Ok(())
 }
 

@@ -225,9 +225,37 @@ pub fn car_of(cc: &CoarseCar) -> (Rig, HashMap<usize, f32>) {
     r.car.centred_damping = true;
     r.car.stops_in_bound = false;
     r.car.row_cap_contact_only = false;
-    r.car.node_budget = build::NODE_BUDGET;
+    r.car.node_budget = node_budget();
+    r.car.node_budget_at = front_budget(cc);
     r.car.omega_limit = Some(build::OMEGA_H);
     (r, hub_extra)
+}
+
+/// The nodes' Σk/m budget (s⁻²): `build::NODE_BUDGET`, or `FE_NODE_BUDGET` (off by default), a
+/// reference's own level for a twin (its body nodes' median Σk/m, `kit_stiffness`). The step's
+/// bound (ω·h ≤ `build::OMEGA_H`) still softens whatever the budget lets past it.
+pub fn node_budget() -> f32 {
+    build::env_f("FE_NODE_BUDGET", build::NODE_BUDGET).max(1.0)
+}
+
+/// `FE_NODE_BUDGET_FRONT=B` (off by default): the body's nodes ahead of the front axle take the
+/// budget B (s⁻²), the rest `node_budget()`. A twin's reference can run its front frame at a
+/// higher Σk/m than the rest of its body (`kit_stiffness` prints a plate's median); this fits
+/// the twin's front to it without stiffening its cabin. The step's bound still applies.
+fn front_budget(cc: &CoarseCar) -> Vec<f32> {
+    let Some(b) = std::env::var("FE_NODE_BUDGET_FRONT").ok().and_then(|v| v.parse::<f32>().ok()).filter(|v| *v > 0.0) else {
+        return Vec::new();
+    };
+    let Some(axle) = cc.wheels.iter().map(|w| w.center[2]).reduce(f64::max) else {
+        return Vec::new();
+    };
+    let mut out = vec![0.0; cc.nodes.len()];
+    for (i, n) in cc.nodes.iter().enumerate() {
+        if n.pos[2] > axle && n.part == "body" {
+            out[i] = b;
+        }
+    }
+    out
 }
 
 /// Fit a (validated) coarse car: see the module docs.
@@ -238,13 +266,25 @@ pub fn fit(cc: &CoarseCar) -> Fitted {
         .map(|i| r.car.nodes[i].mass + hub_extra.get(&i).copied().unwrap_or(0.0))
         .collect();
     let mut requested = 0;
+    // FE_RUBBER_MOUNTS=K,ZETA (off; a measurement): the beams that ask their own spring (the
+    // engine's rubber mounts, `hardware`) take K N/m each and dampers at ZETA of their pair
+    // instead of the 5e5 N/m and the generator's 0.04: a rubber mount's stiffness and its loss
+    // (ζ about half the rubber's loss factor, 0.1-0.3), so it gives up part of what it takes
+    let rubber: Option<(f32, f32)> = std::env::var("FE_RUBBER_MOUNTS").ok().and_then(|v| {
+        let (k, z) = v.split_once(',')?;
+        Some((k.parse().ok()?, z.parse().ok()?))
+    });
     for (j, b) in cc.beams.iter().enumerate() {
         let bm = &mut r.car.beams[j];
         let normal = matches!(b.kind, BeamKind::Normal);
-        if let Some(k) = b.k.map(|k| k as f32).filter(|&k| k < bm.k) {
+        let asked = b.k.map(|k| rubber.map_or(k as f32, |r| r.0));
+        if let Some(k) = asked.filter(|&k| k < bm.k) {
             requested += 1;
             bm.k = k;
-            bm.c = build::defined_damping(0.0, normal, k, mu(&m, bm));
+            bm.c = match rubber {
+                Some((_, z)) if normal => 2.0 * z * (k * mu(&m, bm)).sqrt(),
+                _ => build::defined_damping(0.0, normal, k, mu(&m, bm)),
+            };
         }
         if !normal {
             // (the generator's ratio on the push-only and bounded beams too)
@@ -372,7 +412,7 @@ impl FitReport {
             "  sum k/m: largest {:.3e} s^-2 at {} over the NORMAL beams (budget {:.2e}), {:.3e} at {} over all beams\n",
             self.max_k_over_m.1,
             self.max_k_over_m.0,
-            build::NODE_BUDGET,
+            node_budget(),
             self.max_k_over_m_all.1,
             self.max_k_over_m_all.0
         );

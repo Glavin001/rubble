@@ -34,6 +34,19 @@ pub struct Model {
     pub joins: Vec<Join>,
     #[serde(default)]
     pub notes: Vec<String>,
+    /// Points that must keep a node of their own (a kit vehicle's hinges, latches, mounts and
+    /// member joints, `engine_vehiclegen::kit::HardPoint`): seeds of the placement, so steel
+    /// added elsewhere does not move them. A converted model has none.
+    #[serde(default)]
+    pub hard_points: Vec<HardPoint>,
+}
+
+/// One hard point: its name, the id of the part it is on, its place (m).
+#[derive(Clone, Debug, Deserialize)]
+pub struct HardPoint {
+    pub name: String,
+    pub part: i64,
+    pub pos_m: [f64; 3],
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -112,6 +125,10 @@ pub struct FePart {
     pub tri_count: usize,
     #[serde(default)]
     pub excluded: Option<String>,
+    /// The part whose steel this part's is judged with as a member or a panel (a kit member's
+    /// wall run names its member); none: its own.
+    #[serde(default)]
+    pub shape_of: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -380,6 +397,7 @@ impl Summary {
             part_e_pa: ps.iter().map(|p| mat(p, |m| m.e_pa)).collect(),
             part_cs: ps.iter().map(|p| [mat(p, |m| m.cs_c), mat(p, |m| m.cs_p)]).collect(),
             part_steel: ps.iter().map(steel).collect(),
+            part_shape_of: ps.iter().enumerate().map(|(i, p)| p.shape_of.as_ref().and_then(|s| ps.iter().position(|q| &q.name == s)).unwrap_or(i) as u32).collect(),
             welds: self.welds.iter().map(|w| (w.pos, w.gap_m, w.parts)).collect(),
         }
     }

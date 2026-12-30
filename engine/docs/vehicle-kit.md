@@ -1,0 +1,207 @@
+# The vehicle kit
+
+Anything that crashes, written as source code and turned into a node-beam body by one back
+end (`engine-vehiclegen/src/kit/`). The pieces are written as a neutral finite-element
+summary and reduced like a converted model, so every beam's strength is the steel between
+its nodes. This page is the rulebook for writers of vehicles;
+`generated-vehicles-lessons.md` is the log behind it.
+
+## The compositional core (`kit::asm`, `kit::prim`)
+
+A thing is an **assembly**: pieces and how they are fastened, with nothing underneath it. It
+is ordinary code, so a vehicle is a function that adds pieces, a part type is a function or
+a struct that returns pieces, and any of it can be changed, parameterised or replaced.
+
+- **Pieces** are made from general shapes (`kit::prim`), none of which knows what a vehicle
+  is:
+  - `sweep`: a section swept along a path; the outline (`rect`, `hat`, any polygon) may
+    change from station to station, closed (a cell) or open (a channel). Rails, pillars, sills,
+    frame members, tubes, booms;
+  - `grid`: a panel over a grid of points with holes. Floors, skins, bulkheads, hulls;
+  - `cuboid`, `wheel_solid`: blocks with a stated mass (engines, loads, wheels).
+- Each piece has a **role** (welded body, hinged closure, bolted part, block), a material (a
+  named steel grade, or any metal by its own density, stiffness, yield and flow), a gauge,
+  what rides on it, and whether it is painted outer surface.
+- **Fastenings** name two pieces and a kind (weld, hinge, latch, bolt, bond) and a place:
+  given points, or `Touch`, wherever the two pieces' sheets really come within a weld's reach.
+  The assembly places them itself.
+- **Axles** are data; each gives its wheels and hubs.
+- `mirror_left` makes the right side from every `_l` piece, fastening and point.
+
+What the writer gets for free (`Assembly::resolve`), each failure named with the piece and
+what to do:
+- every sheet finite, named once, at a real gauge; every block with a mass;
+- **no fastening across a gap**: two pieces told to weld that do not touch is an error that
+  says how far apart they are;
+- the body is one welded whole (a piece welded to nothing in the chain is named);
+- nothing rides on nothing (a piece fastened to nothing is named);
+- then the back end's own gates: the reduction's lint and stability checks and the
+  rulebook's bands.
+
+Whole assemblies are registered in `kit::wholes` (`gen_summary NAME --params FILE` writes one):
+
+- `kit_frame` is a ladder-frame cart: the core's proof that an assembly needs no car design.
+  It reduces to 69 nodes and 422 beams with its mass exact and lint clean. It misses only
+  bands calibrated for passenger cars (node count, skin coverage).
+- `kit_fit` is any measured object from its fit file (`tools/vehicle-kit/fit.py`, local
+  data). Members are swept and panels gridded, each at its own gauge and material. Body
+  pieces are welded where they touch, and closures and bolted pieces are held where they
+  touch.
+
+The older `kit::Vehicle` / `PartDef` layer, where kit parts stand in for a registry design's
+members (`sedan_kit`, `twin_midsize`), is kept until the assemblies replace it. New work
+goes on assemblies.
+
+## What a kit car models, and what it leaves out
+
+A government crash model draws 600 to 1,000 steel sheets. A node-beam car of a few hundred
+nodes cannot carry them, and does not need to: a sheet matters to a crash by the force it
+can carry across a section of the car, and by its mass. Measured on four reference cars
+(`tools/vehicle-kit/part_need.py`: the car cut by planes along it, across it and
+horizontally; each catalog part's share of the body's steel force on each plane):
+
+1. **About 40 parts carry the load.** Each is in the catalog and is written as a kit part.
+   Between 320 and 500 of a reference's sheets fold into them: a part is one closed
+   section or one panel, at the gauge its sheets have by area and the grade they have by
+   mass. Reinforcements, patches and doublers are not drawn; they are in that gauge.
+2. **What must match for a part** is what the reduction reads: its mass, its gauge and
+   grade, where it starts and ends (its extent in the layout), the force its section
+   carries along its axis, and what it is fastened to and how. Its exact stamped shape is
+   not matched (beads, holes, flanges): a closed section is a box of the right size, a
+   panel a surface in the right place.
+3. **No part is left out of the drawing.** Load decides how a part is carried, sight
+   decides whether it is drawn, and they are measured apart (`part_seen.py`: every surface
+   looked at from ten directions as the car stands, through the glass, from below, and
+   again with the closures off). Nearly every catalog part is seen at rest or from below,
+   and the rest are revealed once a door, hood or fender is torn away (second table
+   below). Six small parts never carry 5 % of any section in most cars (first table):
+   they are still drawn, and structurally they are their host's steel (a roof bow in the
+   roof, a header in the screen's frame), not members with nodes of their own.
+4. **Everything else is blocks, and drawn.** The steel that is not body (35 to 40 % of a
+   reference's sheet steel: wheels, brakes, suspension arms, powertrain covers, seat
+   frames, exhaust, steering) is carried as rigid blocks on their real bolts (`kit::mech`),
+   never as sheet. Wheels, exhaust, suspension, the powertrain and the seats are seen (from
+   below, through the glass, with the hood off), so each block has its drawn solid.
+5. **Closures count.** Door inners and beams, the hood and the trunk lid each carry 9 to
+   45 % of some section: they are parts with their own steel, hinges and latches, not skin.
+
+The bars a part is held to (`tools/vehicle-kit/twin_parts.py`, a twin against the car it
+recreates): mass 15 %, gauge 0.2 mm, yield 20 %, each bound of its extent 0.05 of the
+layout (wheelbase, roof height, half width), section force 20 %; a group's mass 10 %.
+
+### The parts, by the load they carry (ranges over four reference cars)
+
+| part | group | in cars | mass kg | % of body steel | largest share along % | across % | up % | |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| bumper_beam_front | Front structure | 4 | 4.5 to 6.7 | 0.8 to 1.5 | 2 to 100 | 8 to 16 | 11 to 21 | NEEDED |
+| b_pillar | Cabin | 4 | 11.7 to 17.9 | 2.6 to 5.0 | 34 to 58 | 0 to 1 | 12 to 36 | NEEDED |
+| front_rail | Front structure | 4 | 9.8 to 22.5 | 2.6 to 4.9 | 37 to 45 | 0 to 9 | 5 to 14 | NEEDED |
+| door_rear_beam | Closures | 4 | 1.8 to 5.5 | 0.4 to 1.3 | 9 to 25 | 0 to 0 | 2 to 44 | NEEDED |
+| trunk_outer | Closures | 4 | 4.8 to 31.8 | 1.3 to 6.0 | 17 to 44 | 4 to 10 | 4 to 15 | NEEDED |
+| rear_panel | Rear structure | 4 | 4.8 to 8.6 | 1.0 to 1.6 | 9 to 43 | 2 to 3 | 1 to 3 | NEEDED |
+| radiator_support | Front structure | 4 | 2.4 to 7.7 | 0.5 to 1.7 | 0 to 42 | 1 to 6 | 1 to 10 | NEEDED |
+| heel_kick | Cabin | 4 | 2.4 to 13.0 | 0.5 to 2.4 | 0 to 36 | 2 to 4 | 0 to 10 | NEEDED |
+| rear_wheel_house | Rear structure | 4 | 11.5 to 23.6 | 2.2 to 5.2 | 11 to 34 | 0 to 0 | 5 to 8 | NEEDED |
+| subframe_front | Front structure | 4 | 10.4 to 26.6 | 2.9 to 5.8 | 24 to 34 | 7 to 18 | 0 to 0 | NEEDED |
+| rear_rail | Rear structure | 4 | 14.6 to 24.0 | 3.2 to 4.5 | 29 to 33 | 0 to 10 | 9 to 21 | NEEDED |
+| bumper_beam_rear | Rear structure | 4 | 0.6 to 9.3 | 0.1 to 2.0 | 0 to 32 | 0 to 13 | 0 to 12 | NEEDED |
+| trunk_inner | Closures | 4 | 0.1 to 9.0 | 0.0 to 2.0 | 0 to 32 | 0 to 2 | 0 to 20 | NEEDED |
+| crash_box | Front structure | 3 | 0.1 to 4.0 | 0.0 to 1.1 | 7 to 31 | 0 to 0 | 1 to 5 | NEEDED |
+| hinge_pillar | Cabin | 4 | 5.4 to 14.5 | 1.5 to 3.2 | 7 to 30 | 0 to 0 | 4 to 11 | NEEDED |
+| sill | Cabin | 4 | 12.1 to 29.0 | 2.7 to 6.3 | 12 to 28 | 0 to 0 | 1 to 4 | NEEDED |
+| door_rear_inner | Closures | 4 | 14.5 to 26.6 | 4.0 to 5.8 | 16 to 27 | 0 to 0 | 7 to 16 | NEEDED |
+| rear_floor | Rear structure | 4 | 12.8 to 19.9 | 3.2 to 4.3 | 14 to 27 | 7 to 8 | 3 to 5 | NEEDED |
+| door_front_inner | Closures | 4 | 23.1 to 35.1 | 4.4 to 7.7 | 11 to 27 | 0 to 0 | 9 to 20 | NEEDED |
+| c_pillar | Rear structure | 4 | 2.3 to 18.7 | 0.5 to 3.5 | 10 to 26 | 0 to 3 | 3 to 24 | NEEDED |
+| rail_root_torque_box | Front structure | 4 | 13.0 to 19.9 | 2.8 to 4.3 | 19 to 24 | 6 to 26 | 0 to 9 | NEEDED |
+| a_pillar | Cabin | 4 | 4.7 to 8.6 | 1.3 to 1.6 | 8 to 12 | 0 to 1 | 14 to 25 | NEEDED |
+| floor_cross_member | Cabin | 4 | 8.7 to 16.8 | 1.9 to 3.9 | 11 to 21 | 2 to 24 | 0 to 0 | NEEDED |
+| strut_tower | Front structure | 4 | 4.9 to 7.7 | 0.9 to 1.8 | 17 to 23 | 0 to 0 | 3 to 3 | NEEDED |
+| hood_outer | Closures | 4 | 4.7 to 11.6 | 1.3 to 2.5 | 14 to 22 | 3 to 4 | 0 to 1 | NEEDED |
+| firewall | Front structure | 4 | 6.6 to 17.4 | 1.8 to 3.8 | 10 to 20 | 3 to 10 | 2 to 5 | NEEDED |
+| fender | Closures | 4 | 4.7 to 7.1 | 1.3 to 1.6 | 6 to 19 | 0 to 0 | 2 to 4 | NEEDED |
+| tunnel | Cabin | 3 | 7.3 to 16.1 | 1.6 to 3.0 | 8 to 16 | 14 to 19 | 0 to 1 | NEEDED |
+| parcel_shelf | Rear structure | 3 | 7.2 to 12.9 | 2.0 to 2.8 | 18 to 19 | 3 to 6 | 8 to 18 | NEEDED |
+| cowl | Front structure | 4 | 5.2 to 11.1 | 1.4 to 2.1 | 9 to 19 | 4 to 4 | 0 to 0 | NEEDED |
+| body_side_outer | Cabin | 4 | 28.3 to 34.1 | 5.7 to 7.9 | 14 to 18 | 0 to 1 | 10 to 17 | NEEDED |
+| roof_rail | Cabin | 4 | 7.0 to 8.6 | 1.5 to 2.0 | 6 to 10 | 0 to 1 | 1 to 18 | NEEDED |
+| door_front_outer | Closures | 4 | 11.2 to 14.6 | 2.7 to 3.1 | 9 to 17 | 0 to 0 | 4 to 8 | NEEDED |
+| hood_inner | Closures | 4 | 3.4 to 12.0 | 0.9 to 2.6 | 9 to 17 | 2 to 7 | 0 to 3 | NEEDED |
+| floor_pan | Cabin | 4 | 7.2 to 14.0 | 2.0 to 3.1 | 6 to 16 | 3 to 7 | 0 to 0 | NEEDED |
+| header_rear | Cabin | 4 | 0.6 to 1.8 | 0.1 to 0.4 | 0 to 15 | 0 to 2 | 0 to 0 | NEEDED |
+| door_front_beam | Closures | 4 | 3.2 to 6.8 | 0.7 to 1.3 | 12 to 15 | 0 to 0 | 0 to 11 | NEEDED |
+| door_rear_outer | Closures | 4 | 9.0 to 11.2 | 2.1 to 2.5 | 9 to 14 | 0 to 0 | 3 to 11 | NEEDED |
+| upper_rail | Front structure | 4 | 3.3 to 6.0 | 0.8 to 1.1 | 5 to 12 | 0 to 0 | 1 to 9 | NEEDED |
+| roof_panel | Cabin | 4 | 11.0 to 16.8 | 2.5 to 3.2 | 7 to 11 | 5 to 8 | 0 to 0 | NEEDED |
+| front_wheel_house | Front structure | 3 | 1.3 to 4.7 | 0.2 to 1.0 | 4 to 12 | 0 to 0 | 0 to 7 | DROP |
+| roof_bow | Cabin | 3 | 0.5 to 3.8 | 0.1 to 0.8 | 0 to 12 | 0 to 4 | 0 to 0 | DROP |
+| rear_cross_member | Rear structure | 3 | 1.6 to 7.6 | 0.3 to 1.4 | 0 to 10 | 1 to 5 | 0 to 1 | DROP |
+| header_front | Cabin | 4 | 0.9 to 1.8 | 0.2 to 0.4 | 0 to 10 | 1 to 2 | 0 to 0 | DROP |
+| quarter_inner | Rear structure | 1 | 1.7 | 0.4 | 7 | 0 | 2 | DROP |
+| rear_bulkhead | Rear structure | 1 | 2.9 | 0.6 | 6 | 3 | 1 | DROP |
+
+40 parts needed, 0 folded into a host or carried as mass, 6 dropped (needed: at least 5 % of some plane's force in most cars; folded: under that and at least 1 % of the body's steel)
+
+### The parts, by what can be seen (ranges over four reference cars)
+
+| part | in cars | surface m2 | seen at rest | more with closures off | seen from below | |
+|---|---:|---:|---:|---:|---:|---|
+| not steel (trim, plastics, rubber) | 4 | 37.46 to 254.15 | 11.40 to 34.60 | 5.43 to 9.11 | 2.13 to 3.66 | DRAWN |
+| body_side_outer | 4 | 4.38 to 4.91 | 2.45 to 3.03 | 1.58 to 2.09 | 0.22 to 0.75 | DRAWN |
+| roof_panel | 4 | 1.66 to 2.45 | 1.66 to 2.36 | 0.00 to 0.02 | 0.00 to 0.01 | DRAWN |
+| door_front_outer | 4 | 1.62 to 2.27 | 1.59 to 2.13 | 0.00 to 0.00 | 0.10 to 0.34 | DRAWN |
+| door_rear_outer | 4 | 1.33 to 1.89 | 1.33 to 1.68 | 0.00 to 0.00 | 0.08 to 0.25 | DRAWN |
+| floor_pan | 4 | 1.40 to 2.06 | 0.98 to 1.57 | 0.00 to 0.01 | 0.98 to 1.57 | DRAWN |
+| hood_outer | 4 | 0.76 to 1.56 | 0.76 to 1.56 | 0.00 to 0.00 | 0.01 to 0.04 | DRAWN |
+| trunk_outer | 4 | 0.80 to 1.64 | 0.80 to 1.40 | 0.00 to 0.00 | 0.00 to 0.00 | DRAWN |
+| rear_floor | 4 | 2.16 to 3.14 | 0.53 to 1.21 | 0.07 to 0.45 | 0.45 to 1.18 | DRAWN |
+| other_wheels_brakes | 4 | 2.31 to 2.96 | 1.00 to 1.11 | 0.00 to 0.04 | 0.00 to 0.11 | DRAWN |
+| other_exhaust | 4 | 1.02 to 1.92 | 0.44 to 1.01 | 0.02 to 0.19 | 0.42 to 0.82 | DRAWN |
+| door_rear_inner | 4 | 1.99 to 2.80 | 0.60 to 1.00 | 0.00 to 0.00 | 0.00 to 0.12 | DRAWN |
+| hood_inner | 4 | 0.67 to 1.72 | 0.42 to 0.98 | 0.00 to 0.00 | 0.03 to 0.07 | DRAWN |
+| fender | 4 | 0.73 to 1.07 | 0.66 to 0.95 | 0.00 to 0.00 | 0.05 to 0.09 | DRAWN |
+| sill | 4 | 1.17 to 2.53 | 0.35 to 0.94 | 0.15 to 0.35 | 0.20 to 0.88 | DRAWN |
+| door_front_inner | 4 | 2.73 to 3.12 | 0.59 to 0.92 | 0.00 to 0.00 | 0.00 to 0.19 | DRAWN |
+| parcel_shelf | 3 | 1.17 to 1.93 | 0.08 to 0.87 | 0.27 to 0.36 | 0.00 to 0.01 | DRAWN |
+| rear_wheel_house | 4 | 1.66 to 3.11 | 0.32 to 0.83 | 0.10 to 0.62 | 0.13 to 0.32 | DRAWN |
+| tunnel | 3 | 0.69 to 1.65 | 0.31 to 0.82 | 0.00 to 0.00 | 0.31 to 0.82 | DRAWN |
+| other_suspension | 4 | 1.66 to 2.16 | 0.48 to 0.69 | 0.07 to 0.12 | 0.47 to 0.56 | DRAWN |
+| other_fuel | 3 | 0.07 to 1.72 | 0.05 to 0.67 | 0.00 to 0.00 | 0.05 to 0.64 | DRAWN |
+| subframe_front | 4 | 0.72 to 1.50 | 0.41 to 0.67 | 0.03 to 0.12 | 0.40 to 0.66 | DRAWN |
+| rail_root_torque_box | 4 | 0.78 to 1.46 | 0.34 to 0.60 | 0.01 to 0.02 | 0.29 to 0.54 | DRAWN |
+| rear_rail | 4 | 1.07 to 1.71 | 0.27 to 0.59 | 0.01 to 0.15 | 0.25 to 0.46 | DRAWN |
+| firewall | 4 | 1.01 to 1.97 | 0.16 to 0.58 | 0.06 to 0.22 | 0.09 to 0.55 | DRAWN |
+| other_powertrain | 4 | 1.13 to 2.51 | 0.28 to 0.54 | 0.24 to 0.63 | 0.06 to 0.48 | DRAWN |
+| trunk_inner | 4 | 0.01 to 1.22 | 0.00 to 0.53 | 0.00 to 0.00 | 0.00 to 0.00 | DRAWN |
+| floor_cross_member | 4 | 0.74 to 1.47 | 0.26 to 0.51 | 0.00 to 0.01 | 0.25 to 0.51 | DRAWN |
+| roof_rail | 4 | 0.64 to 0.93 | 0.17 to 0.51 | 0.10 to 0.16 | 0.00 to 0.00 | DRAWN |
+| bumper_beam_rear | 4 | 0.06 to 0.77 | 0.01 to 0.49 | 0.01 to 0.32 | 0.01 to 0.18 | DRAWN |
+| cowl | 4 | 0.80 to 1.12 | 0.21 to 0.48 | 0.12 to 0.41 | 0.01 to 0.03 | DRAWN |
+| roof_bow | 3 | 0.11 to 0.50 | 0.11 to 0.47 | 0.00 to 0.00 | 0.00 to 0.00 | DRAWN |
+| c_pillar | 4 | 0.31 to 2.54 | 0.07 to 0.43 | 0.00 to 0.28 | 0.00 to 0.01 | DRAWN |
+| other_subframe_rear | 3 | 0.61 to 0.91 | 0.23 to 0.40 | 0.00 to 0.00 | 0.20 to 0.39 | DRAWN |
+| rear_panel | 4 | 0.89 to 1.06 | 0.11 to 0.37 | 0.16 to 0.73 | 0.10 to 0.19 | DRAWN |
+| radiator_support | 4 | 0.19 to 0.71 | 0.07 to 0.33 | 0.05 to 0.39 | 0.06 to 0.22 | DRAWN |
+| front_rail | 4 | 0.70 to 1.46 | 0.12 to 0.32 | 0.07 to 0.41 | 0.10 to 0.20 | DRAWN |
+| a_pillar | 4 | 0.42 to 0.73 | 0.10 to 0.29 | 0.04 to 0.23 | 0.00 to 0.00 | DRAWN |
+| hinge_pillar | 4 | 0.60 to 1.57 | 0.03 to 0.26 | 0.24 to 0.71 | 0.01 to 0.15 | DRAWN |
+| heel_kick | 4 | 0.25 to 1.04 | 0.01 to 0.25 | 0.00 to 0.00 | 0.01 to 0.24 | DRAWN |
+| door_rear_beam | 4 | 0.16 to 0.39 | 0.07 to 0.23 | 0.00 to 0.00 | 0.00 to 0.00 | DRAWN |
+| b_pillar | 4 | 1.25 to 1.71 | 0.06 to 0.19 | 0.64 to 1.00 | 0.02 to 0.06 | DRAWN |
+| front_wheel_house | 3 | 0.14 to 0.54 | 0.01 to 0.17 | 0.07 to 0.22 | 0.01 to 0.12 | DRAWN |
+| door_front_beam | 4 | 0.25 to 0.44 | 0.11 to 0.14 | 0.00 to 0.00 | 0.00 to 0.00 | DRAWN |
+| other_seats | 4 | 1.49 to 3.95 | 0.01 to 0.13 | 0.01 to 0.28 | 0.00 to 0.02 | DRAWN |
+| header_rear | 4 | 0.12 to 0.29 | 0.08 to 0.12 | 0.00 to 0.00 | 0.00 to 0.00 | DRAWN |
+| bumper_beam_front | 4 | 0.35 to 0.68 | 0.03 to 0.11 | 0.23 to 0.45 | 0.00 to 0.10 | DRAWN |
+| strut_tower | 4 | 0.40 to 0.63 | 0.05 to 0.11 | 0.16 to 0.34 | 0.03 to 0.08 | DRAWN |
+| rear_bulkhead | 1 | 0.24 | 0.09 | 0.04 | 0.09 | DRAWN |
+| header_front | 4 | 0.11 to 0.17 | 0.06 to 0.09 | 0.00 to 0.00 | 0.00 to 0.00 | DRAWN |
+| other_unnamed | 4 | 0.16 to 0.59 | 0.02 to 0.17 | 0.03 to 0.21 | 0.01 to 0.05 | REVEALED |
+| crash_box | 3 | 0.01 to 0.25 | 0.00 to 0.08 | 0.01 to 0.11 | 0.00 to 0.01 | REVEALED |
+| upper_rail | 4 | 0.29 to 0.62 | 0.01 to 0.08 | 0.21 to 0.49 | 0.00 to 0.06 | REVEALED |
+| other_test_equipment | 1 | 0.39 | 0.03 | 0.31 | 0.03 | REVEALED |
+| quarter_inner | 1 | 0.29 | 0.01 | 0.12 | 0.00 | REVEALED |
+| rear_cross_member | 3 | 0.15 to 0.53 | 0.01 to 0.10 | 0.00 to 0.03 | 0.01 to 0.10 | HIDDEN |
+| other_steering | 4 | 0.20 to 0.97 | 0.01 to 0.08 | 0.00 to 0.03 | 0.01 to 0.04 | HIDDEN |
+| other_interior | 4 | 0.55 to 1.59 | 0.00 to 0.06 | 0.00 to 0.04 | 0.00 to 0.06 | HIDDEN |
+| other_brackets | 4 | 0.10 to 0.20 | 0.01 to 0.04 | 0.00 to 0.09 | 0.00 to 0.03 | HIDDEN |
