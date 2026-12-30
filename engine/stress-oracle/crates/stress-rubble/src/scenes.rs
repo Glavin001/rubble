@@ -464,6 +464,7 @@ pub fn impacts(seconds: f64) -> Vec<(&'static str, Scene)> {
 pub fn holdouts(seconds: f64) -> Vec<(&'static str, Scene)> {
     let hit = |mut s: Scene, radius: f64, mass: f64, target: [f64; 3], v: [f64; 3]| {
         s.impactors.clear();
+        s.probes.clear(); // they may watch the striker taken away
         s.materials.entry("projectile".into()).or_insert_with(stress_ref::builders::elastic_steel);
         let shot = aimed_ball(&s, radius, mass, target, v);
         s.impactors.push(shot);
