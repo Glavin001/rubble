@@ -59,7 +59,8 @@ impl Warm {
 }
 
 impl VRow {
-    // Near-parallel edges can alternate between two closest points. After
+    // Near-parallel edges can alternate between two closest points, and a node leaving over a
+    // panel's side between the face's normal and the side's. After
     // ordinary refits stall, bisect the change in material coordinates and
     // unit normal. This changes only the next linearization. Solve from the
     // free velocities and certify the actual closest points on the new drift.
@@ -72,6 +73,9 @@ impl VRow {
         }
         if !bisect || n == Vec3::ZERO || self.opposite_end(w) {
             return (w, n);
+        }
+        if pair.nn == 3 {
+            return ([0, 1, 2, 3].map(|j| 0.5 * (self.w[j] + w[j])), (self.n + n).normalize_or_zero());
         }
         let s = -0.5 * (self.w[1] + w[1]);
         let t = 0.5 * (self.w[3] + w[3]);

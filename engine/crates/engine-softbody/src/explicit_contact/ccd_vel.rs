@@ -816,7 +816,7 @@ impl Ctx<'_> {
                 let at = [0, 1, 2, 3].map(|j| a[j] + (b[j] - a[j]) * t);
                 let (mut w, mut n) = if warm.laws() { pr.line(at) } else { let (w, gv) = closest(pr.nn, at); (w, gv.normalize_or_zero()) };
                 if let Some(r) = old.filter(|_| warm.laws()) {
-                    (w, n) = rows[r].refit(w, n, pr.nn == 2 && round_no >= rounds, pr, a, b);
+                    (w, n) = rows[r].refit(w, n, matches!(pr.nn, 2 | 3) && round_no >= rounds, pr, a, b);
                 }
                 if warm.surface_impacts && round_no == 0 && hit.len() == 1 && old.is_none()
                     && self.first_sphere.is_some_and(|first| pr.k[3].0 >= first) {

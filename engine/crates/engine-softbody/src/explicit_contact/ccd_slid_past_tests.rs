@@ -18,13 +18,19 @@ const PANEL: [(usize, u32); 4] = [(0, 0), (0, 1), (0, 2), (1, 0)];
 /// Two edges, or a panel and a node, of 1 kg nodes from `x`, `pre` a step ago and `v` now, solved
 /// with no rigid blocks allowed: the end positions and velocities, or why contact gave up.
 fn solve_pair(nn: usize, k: [(usize, u32); 4], x: [Vec3; 4], pre: [Vec3; 4], v: [Vec3; 4]) -> Result<([Vec3; 4], [Vec3; 4]), String> {
+    solve_masses(nn, k, [1.; 4], x, pre, v)
+}
+
+fn solve_masses(nn: usize, k: [(usize, u32); 4], mass: [f32; 4], x: [Vec3; 4], pre: [Vec3; 4], v: [Vec3; 4]) -> Result<([Vec3; 4], [Vec3; 4]), String> {
     let split = |x: [Vec3; 4]| [x[..nn].to_vec(), x[nn..].to_vec()];
-    let (x0, mut vel, m) = (split(x), split(v), split([Vec3::ONE; 4]).map(|x| vec![1f32; x.len()]));
+    let (x0, mut vel) = (split(x), split(v));
+    let m = [mass[..nn].to_vec(), mass[nn..].to_vec()];
+    let im = m.clone().map(|m| m.iter().map(|m| 1. / m).collect::<Vec<f32>>());
     let mut end = split([0, 1, 2, 3].map(|j| x[j] + H * v[j]));
     std::panic::catch_unwind(move || {
         let mut warm = Warm { vf: vel.to_vec(), ..Default::default() };
         let pairs = [CcdPair { covered: 0, k, nn, xi: XI }];
-        resolve(&pairs, &x0, &mut end, &mut vel, &m, &m, H, if nn == 2 { 8 } else { 64 }, 0, None, &mut CcdStats::default(), &split(pre), 0., Some(&mut warm), None, None, None);
+        resolve(&pairs, &x0, &mut end, &mut vel, &m, &im, H, if nn == 2 { 8 } else { 64 }, 0, None, &mut CcdStats::default(), &split(pre), 0., Some(&mut warm), None, None, None);
         let all = |x: &[Vec<Vec3>; 2]| { let x = x.concat(); [x[0], x[1], x[2], x[3]] };
         (all(&end), all(&vel))
     })
@@ -207,4 +213,31 @@ fn a_push_on_a_sliding_pair_turns_nothing() {
         }
         assert!(pushed > 5_000 && turned == 0 && stuck == 0, "nn {nn}: {turned} of {pushed} turned, by up to {worst} N m s; {stuck} stuck");
     }
+}
+
+/// A light node leaves over the side of a narrow panel: over the face contact points straight up,
+/// past the side it points out. Each fit ended where the other one holds, 19 degrees apart, and the
+/// rounds ran out: 4,732 of these 20,000, the legacy offset crash's own pair with each velocity up
+/// to 1 m/s off. Halving the way between two fits, as edges do, settles them all.
+#[test]
+fn a_node_leaving_over_a_panels_side_settles() {
+    let x = [Vec3::new(0.3406, 0.4914, 0.1787), Vec3::new(0.3566, 0.5544, 0.1568), Vec3::new(0.427, 1.0123, 0.0121), Vec3::new(0.3909, 0.7924, 0.08005)];
+    let pre = [Vec3::new(-4.5, 2.8, 12.4), Vec3::new(-2.2, -0.4, 12.6), Vec3::new(-11.9, 2.1, 6.9), Vec3::new(-7.7, -0.9, 9.7)];
+    let v = [Vec3::new(-5.5, -0.6, 5.), Vec3::new(-5., -3., 12.2), Vec3::new(-12.7, 2., -0.1), Vec3::new(-7.8, -0.3, 12.3)];
+    let mass = [0.38, 0.27, 0.61, 3.24];
+    let mut seed = 5u64;
+    let mut any = || {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((seed >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * 2.
+    };
+    let pair = CcdPair { covered: 0, k: PANEL, nn: 3, xi: XI };
+    let mut failed = 0;
+    for _ in 0..20_000 {
+        let v = v.map(|v| v + Vec3::new(any(), any(), any()));
+        match solve_masses(3, PANEL, mass, x, pre, v) {
+            Err(_) => failed += 1,
+            Ok((end, _)) => assert!(pair.crossing(x, end).is_none(), "crossed"),
+        }
+    }
+    assert!(failed == 0, "{failed} of 20000 unresolved");
 }
