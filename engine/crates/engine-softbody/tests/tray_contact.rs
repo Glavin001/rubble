@@ -214,6 +214,8 @@ fn final_round_rechecks_redirected_tray() {
         let mut world = ExplicitBeamsWorld::new(vec![tray, striker, catcher]);
         let mut d = Dat::new(0.08, 0.85);
         d.velocity = true;
+        // The contact that velocity contact replaced (`Dat::velocity_laws`).
+        d.velocity_laws = false;
         d.measure_energy = true;
         d.min_gap = GAP;
         d.verify_final_sweep(true);

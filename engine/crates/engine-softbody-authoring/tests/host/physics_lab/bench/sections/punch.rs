@@ -84,6 +84,8 @@ fn setup(x: f32, sign: f32, speed: f32) -> ExplicitBeamsWorld {
     let mut world = ExplicitBeamsWorld::new(vec![strip, tool]);
     let mut dat = Dat::new(0.08, 0.85);
     dat.velocity = true;
+    // The contact that velocity contact replaced: bare sheets touch, not 0.5 mm apart.
+    dat.velocity_laws = false;
     dat.measure_energy = true;
     world.continuous = Some(dat);
     world.enable_ledger();

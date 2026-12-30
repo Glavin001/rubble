@@ -86,6 +86,8 @@ fn first_rear_strike_matches_reduced_mass() {
                 vec![sheet(), puncture::punch(x, 0.026, speed)],
                 Quat::IDENTITY,
             );
+            // The contact that velocity contact replaced (`Dat::velocity_laws`).
+            w.continuous.as_mut().unwrap().velocity_laws = false;
             let mut flight = engine_softbody::torn_patch::TornProbe::new(&w).unwrap();
             // A different tip mass changes the number of simultaneous rows.
             assert_eq!(

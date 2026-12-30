@@ -99,6 +99,8 @@ fn isolate_payload_from_sheet() {
                     .all(|n| n.has(NODE_CONTACTER) && n.vel == -Vec3::Z * speed));
                 let s = sheet();
                 let mut w = world(vec![s.clone(), tool], Quat::IDENTITY);
+                // The contact that velocity contact replaced (`Dat::velocity_laws`).
+                w.continuous.as_mut().unwrap().velocity_laws = false;
                 let mut flight = engine_softbody::torn_patch::TornProbe::new(&w).unwrap();
                 let mut monitor = Monitor::default();
                 let mut first = None;
