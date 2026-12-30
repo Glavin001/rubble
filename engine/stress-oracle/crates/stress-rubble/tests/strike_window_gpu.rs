@@ -21,11 +21,12 @@ use stress_ref::structure::Structure;
 use stress_rubble::threshold::{FractureOptions, ThresholdWorld};
 
 // strike_window.slangh's records (float4s).
-const SHAPE: usize = 2;
-const MOVER: usize = SHAPE + 4 * 128;
-const PIECE: usize = MOVER + 14 * 128;
-const PIECE_WORDS: usize = 16;
-const SIDE_WORDS: usize = 11;
+use stress_layout::fracture as fr;
+const SHAPE: usize = fr::SW_SHAPES_AT as usize;
+const MOVER: usize = fr::SW_MOVERS_AT as usize;
+const PIECE: usize = fr::SW_HEAD as usize;
+const PIECE_WORDS: usize = fr::SW_PIECE as usize;
+const SIDE_WORDS: usize = fr::SW_SIDE as usize;
 const IS_A: u32 = 0x8000_0000;
 const DUCTILE: u32 = 0x4000_0000;
 const TOUCH: u32 = 0x2000_0000;
@@ -223,7 +224,7 @@ fn compare(gpu: &Gpu, name: &str, scene: Scene, hit: usize, nudges: &[V]) -> Row
     if movers == 0 {
         println!("{name}: hit {hit}: pieces only");
     }
-    let row = gpu.read_range::<u32>(&w.fracture.atom, (w.fracture.window_atom() + 16 + 4 * (stress_layout::fracture::SW_BODIES + 1) + 2 * 128) as usize, 1)[0];
+    let row = gpu.read_range::<u32>(&w.fracture.atom, (w.fracture.window_atom() + 16 + 4 * (fr::SW_BODIES + 1) + 2 * 128) as usize, 1)[0];
     let friction = f32::from_bits(row);
     let (x0, v0) = (v3(m[0]), v3(m[3]));
     // The engine's table has a striker's Young's modulus, not its plane-strain one (as every

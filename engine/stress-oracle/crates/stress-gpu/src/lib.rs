@@ -372,6 +372,8 @@ pub mod shaders {
             ("fr_sw_meets", (64, 1, 1)),
             ("fr_sw_sort", (64, 1, 1)),
             ("fr_sw_gate", (1, 1, 1)),
+            ("fr_sw_twin", (64, 1, 1)),
+            ("fr_sw_pull", (64, 1, 1)),
             ("fr_sw_step", (64, 1, 1)),
             ("fr_sw_breaks", (64, 1, 1)),
             ("fr_sw_rows_a", (64, 1, 1)),

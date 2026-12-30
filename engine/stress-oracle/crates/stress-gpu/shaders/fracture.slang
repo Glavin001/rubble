@@ -287,6 +287,7 @@ static const uint ARG_SW_STEP = 36;
 static const uint ARG_SW_PIECES = 37;
 static const uint ARG_SW_ROWS = 38;
 static const uint ARG_SW_PAIRS = 39;
+static const uint ARG_SW_SIDES = 40;
 
 uint body_of(uint c) { return work[w_body() + c]; }
 bool dirty(uint body) { return atom[a_dirty() + body].load() != 0; }

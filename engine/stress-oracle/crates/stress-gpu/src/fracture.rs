@@ -17,7 +17,7 @@ use crate::ingest::{EngineBuffers, EngineIngest, NONE};
 use crate::shaders;
 use stress_layout::plan::{self, arg, Buf, Cmd};
 use stress_layout::fracture::{CrushParams, FractureParams, BODY_WORDS, CS_STATE, LP_CHUNK};
-pub use stress_layout::fracture::{WindowTables, ERROR_WINDOW, NEAR_LAST, WINDOW_PIECES, WINDOW_ROUND, WINDOW_SIDES, 
+pub use stress_layout::fracture::{StrikeWindow, WindowStriker, WindowTables, ERROR_WINDOW, NEAR_LAST, WINDOW_PIECES, WINDOW_ROUND, WINDOW_SIDES, 
     Base, Capacity, ChunkRecord, Counters, CrushTables, Events, ExtTables, FractureTables, FrameRecord, Layout, PartRecord, Shot, ShotPart, COUNTER_WORDS, CRUSH_ERROR_EVENTS, CRUSH_ERROR_FRAGMENTS, CRUSH_EVENT_WORDS, CRUSH_POOL_SPAN, C_CRUSH_EVENTS, ERROR_EVENTS, INFO_SUPPORT, LP_BODY, LP_CHUNK as LP_CHUNK_WORDS, MAX_SHOTS,
 };
 use stress_layout::fracture_setup::{self as setup, Bind, Buffer};
@@ -111,25 +111,6 @@ const ARG_STRIKE_GI_SOLVE: u64 = arg::STRIKE_GI_SOLVE;
 const ARG_CRUSH_BONDS: u64 = arg::CRUSH_BONDS;
 const ARG_CRUSH_MARK: u64 = arg::CRUSH_MARK;
 
-/// What the last strike window worked out (`GpuFracture::strike_window`), in the stress frame.
-#[derive(Clone, Debug, PartialEq)]
-pub struct StrikeWindow {
-    /// From the first touch to its end, in the step (s).
-    pub start: f32,
-    pub end: f32,
-    /// The struck structures' pieces in it.
-    pub pieces: u32,
-    pub strikers: Vec<WindowStriker>,
-}
-
-/// A striker's velocity as it came to the window and as the hit left it (m/s).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct WindowStriker {
-    /// The engine's body slot.
-    pub body: u32,
-    pub before: [f32; 3],
-    pub after: [f32; 3],
-}
 
 /// An in-step contact strike's record (`fr_cs_record`), per body slot struck in the last
 /// step that had one: the contact point and the direction the striker pushes in (the
@@ -268,7 +249,7 @@ pub const MODEL_ENTRIES: [&str; 52] = [
 ];
 
 /// The entry points only the strike window runs (`FractureTables::window`): built only with it.
-pub const WINDOW_ENTRIES: [&str; 25] = [
+pub const WINDOW_ENTRIES: [&str; 27] = [
     "fr_sw_clear",
     "fr_sw_find",
     "fr_sw_strikers",
@@ -285,6 +266,8 @@ pub const WINDOW_ENTRIES: [&str; 25] = [
     "fr_sw_meets",
     "fr_sw_sort",
     "fr_sw_gate",
+    "fr_sw_twin",
+    "fr_sw_pull",
     "fr_sw_step",
     "fr_sw_breaks",
     "fr_sw_rows_a",
@@ -305,7 +288,7 @@ pub fn entries() -> &'static [&'static str] {
     &ENTRIES
 }
 
-const ENTRIES: [&str; 134] = [
+const ENTRIES: [&str; 136] = [
     "fr_loads",
     "fr_breaks",
     "fr_gate",
@@ -432,6 +415,8 @@ const ENTRIES: [&str; 134] = [
     "fr_sw_meets",
     "fr_sw_sort",
     "fr_sw_gate",
+    "fr_sw_twin",
+    "fr_sw_pull",
     "fr_sw_step",
     "fr_sw_breaks",
     "fr_sw_rows_a",
@@ -1654,15 +1639,7 @@ impl GpuFracture {
     /// that had one.
     pub fn strike_window(&self, gpu: &Gpu) -> Option<StrikeWindow> {
         self.has_strike_window().then_some(())?;
-        let at = |m: usize| (2 + 4 * stress_layout::fracture::SW_SHAPES as usize) + 14 * m;
-        let w: Vec<[f32; 4]> = gpu.read_range(&self.window, 0, at(stress_layout::fracture::SW_SHAPES as usize));
-        let v3 = |r: [f32; 4]| [r[0], r[1], r[2]];
-        Some(StrikeWindow {
-            start: w[0][1],
-            end: w[0][2],
-            pieces: w[1][0].to_bits(),
-            strikers: (0..w[1][1].to_bits() as usize).map(|m| WindowStriker { body: w[at(m) + 1][3].to_bits(), before: v3(w[at(m) + 3]), after: v3(w[at(m) + 6]) }).collect(),
-        })
+        Some(StrikeWindow::read(&gpu.read_range(&self.window, 0, stress_layout::fracture::SW_HEAD as usize)))
     }
 
     /// Diagnostic read: each body slot's in-step contact strike record (meaningful for a

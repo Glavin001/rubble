@@ -56,7 +56,7 @@ impl Module {
 /// workgroup counts), by index.
 pub mod arg {
     /// Triples in all.
-    pub const COUNT: u64 = 40;
+    pub const COUNT: u64 = 41;
     pub const CHUNKS: u64 = 0;
     pub const BONDS: u64 = 1;
     pub const BODIES: u64 = 2;
@@ -102,6 +102,8 @@ pub mod arg {
     pub const SW_ROWS: u64 = 38;
     /// The pairs of the engine's sweep list (`fr_sw_strikers`).
     pub const SW_PAIRS: u64 = 39;
+    /// A substep's joints, contacts and near pairs, on each of their pieces.
+    pub const SW_SIDES: u64 = 40;
     /// Bytes of the triples.
     pub const BYTES: u64 = 12 * COUNT;
 }
@@ -702,7 +704,9 @@ fn window(out: &mut Vec<Cmd>, o: &ContactOpts, stage: impl Fn(&mut Vec<Cmd>, u32
     direct(out, "fr_sw_gate", 1);
     copy_args(out);
     labelled(out, "strike window");
+    indirect(out, "fr_sw_twin", arg::SW_SIDES);
     for s in 0..o.window {
+        indirect(out, "fr_sw_pull", arg::SW_SIDES);
         out.push(Cmd::Indirect { module: F, entry: "fr_sw_step", arg: arg::SW_STEP, scan: Some(WINDOW_SCAN + (s % crate::fracture::WINDOW_ROUND) as u8) });
     }
     indirect(out, "fr_sw_breaks", arg::SW_PIECES);
@@ -1310,9 +1314,9 @@ mod tests {
         // Four copies of the sizes and the rows' count.
         assert_eq!(copies(&contact_fracture(&o)), 5);
         // The strike window: every pass of it but its gates is sized on the GPU (nothing runs on
-        // a step nothing is struck in), and a substep is one dispatch.
+        // a step nothing is struck in), and a substep is two dispatches.
         let list = |window| contact_fracture(&ContactOpts { load_path: true, window, ..o });
-        assert_eq!(dispatches(&list(312)) - dispatches(&list(6)), 306);
+        assert_eq!(dispatches(&list(312)) - dispatches(&list(6)), 2 * 306);
         for c in list(6) {
             if let Cmd::Dispatch { entry, .. } | Cmd::DispatchRows { entry, .. } = c {
                 assert!(matches!(entry, "fr_events_reset" | "fr_cs_begin" | "fr_cs_gate" | "fr_cs_gate2" | "fr_sw_gate" | "fr_gate" | "fr_cs_rows") || !entry.starts_with("fr_sw"), "{entry} runs whether or not anything is struck");

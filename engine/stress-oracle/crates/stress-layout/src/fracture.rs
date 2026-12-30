@@ -115,9 +115,12 @@ pub const ERROR_WINDOW: u32 = 512;
 pub const ERROR_SHAPE: u32 = 1024;
 /// float4s of the window's fixed records, a piece's and a joint side's (strike_window.slangh
 /// `sw_piece(0)`, `SW_PIECE`, `SW_SIDE`).
-pub const SW_HEAD: u32 = 2 + (4 + 14) * SW_SHAPES;
+pub const SW_HEAD: u32 = SW_MOVERS_AT + 14 * SW_SHAPES;
+/// Where the strikers' colliders and the strikers begin (`sw_shape(0)`, `sw_mover(0)`).
+pub const SW_SHAPES_AT: u32 = 4;
+pub const SW_MOVERS_AT: u32 = SW_SHAPES_AT + 4 * SW_SHAPES;
 pub const SW_PIECE: u32 = 16;
-pub const SW_SIDE: u32 = 11;
+pub const SW_SIDE: u32 = 13;
 /// Strikers' colliders in one window, at most.
 pub const SW_SHAPES: u32 = 128;
 /// Struck structures and pieces of them in one window, at most.
@@ -146,12 +149,58 @@ impl WindowTables {
     /// Words of `atom` it takes, with `bodies` body slots of the fracture's and the engine's
     /// `max_bodies`.
     pub fn atom_words(&self, bodies: u32, max_bodies: u32) -> u32 {
-        SW_FIXED + self.colliders + max_bodies + 2 * bodies + SW_SUM * self.pieces
+        SW_FIXED + self.colliders + max_bodies + 2 * bodies + SW_SUM * self.pieces + self.sides + self.sides / 32 + 1
     }
 
     /// float4s of its buffer (`sw`).
     pub fn words(&self) -> u64 {
         SW_HEAD as u64 + SW_PIECE as u64 * self.pieces as u64 + SW_SIDE as u64 * self.sides as u64
+    }
+}
+
+/// What the last strike window worked out, in the stress frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StrikeWindow {
+    /// From the first touch to its end, in the step (s).
+    pub start: f32,
+    pub end: f32,
+    /// The struck structures' pieces in it.
+    pub pieces: u32,
+    pub strikers: Vec<WindowStriker>,
+}
+
+/// A striker's velocity as it came to the window and as the hit left it (m/s).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowStriker {
+    /// The engine's body slot.
+    pub body: u32,
+    pub before: [f32; 3],
+    pub after: [f32; 3],
+}
+
+impl StrikeWindow {
+    /// From the first `SW_HEAD` records of the window's buffer (strike_window.slangh `sw`).
+    pub fn read(w: &[[f32; 4]]) -> StrikeWindow {
+        let at = |m: usize| SW_MOVERS_AT as usize + 14 * m;
+        let v3 = |r: [f32; 4]| [r[0], r[1], r[2]];
+        StrikeWindow {
+            start: w[0][1],
+            end: w[0][2],
+            pieces: w[1][0].to_bits(),
+            strikers: (0..w[1][1].to_bits().min(SW_SHAPES) as usize).map(|m| WindowStriker { body: w[at(m) + 1][3].to_bits(), before: v3(w[at(m) + 3]), after: v3(w[at(m) + 6]) }).collect(),
+        }
+    }
+}
+
+impl std::fmt::Display for StrikeWindow {
+    /// The window in a line, its fastest striker at most.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "window {:.3} to {:.3} ms, {} pieces, {} strikers", self.start * 1e3, self.end * 1e3, self.pieces, self.strikers.len())?;
+        let speed = |v: [f32; 3]| v.iter().map(|x| x * x).sum::<f32>().sqrt();
+        if let Some(s) = self.strikers.iter().max_by(|a, b| speed(a.before).total_cmp(&speed(b.before))) {
+            write!(f, "; body {}: {:.4?} to {:.4?} m/s", s.body, s.before, s.after)?;
+        }
+        Ok(())
     }
 }
 

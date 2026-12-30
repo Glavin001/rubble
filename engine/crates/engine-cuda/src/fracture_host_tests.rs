@@ -210,9 +210,9 @@ fn every_bank_resolves() {
     };
     let banks = b.banks(None).expect("every bank");
     // 109 fracture entries (6 of them the host's events', 5 the strike's plug), the strike
-    // window's 25 (its substep in 6 banks) and 3 more for the free slots' scan, 3 log, and
+    // window's 27 (its substep in 6 banks) and 3 more for the free slots' scan, 3 log, and
     // every ingest entry twice, gated and not (17, with the wheels' loads, `ingest_wheels`).
-    assert_eq!(banks, 109 + 24 + 6 + 3 + 3 + 34);
+    assert_eq!(banks, 109 + 26 + 6 + 3 + 3 + 34);
     // The free slots' scan and the gated ingest take their own buffer in that slot.
     let scan = setup::BINDINGS
         .iter()
