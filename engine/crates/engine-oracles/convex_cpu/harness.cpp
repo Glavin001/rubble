@@ -53,7 +53,7 @@ int main(int argc, char** argv)
     // mode 0: run the convex stages on the given candidates. mode 1: run the
     // whole collision front end (bounds, broadphase, narrowphase, convex) with
     // `nCandidates` as the candidate capacity and `head[7]` grid hash words.
-    // mode 3: run the narrowphase (then the convex stages) on the given candidates.
+    // mode 3: run the bounds and the narrowphase (then the convex stages) on the given candidates.
     uint32_t mode = head[6], gridWords = head[7];
 
     GlobalParams_0 g = {};
@@ -61,7 +61,7 @@ int main(int argc, char** argv)
         sHulls, sScratch, sManifolds, sWork, sConstraintIds, sEvents, sIndirect, sObbs, sAabbs;
     bind(g.gParams_0, sParams, 1);
     take(&g.gParams_0[0], 80);
-    bind(g.gScratchAtomics_0, sScratch, 96); // 64..79: uniform-grid large list
+    bind(g.gScratchAtomics_0, sScratch, 1u << 20); // host words, then the lists and tables of world_step.slang
     take(&g.gScratchAtomics_0[0], 64 * 4);
     bind(g.gBodies_0, sBodies, nBodies);
     take(&g.gBodies_0[0], size_t(nBodies) * 112);
@@ -93,7 +93,11 @@ int main(int argc, char** argv)
     bind(g.gWorldObbs_0, sObbs, nColliders);
     bind(g.gAabbs_0, sAabbs, nBodies + nColliders);
 
-    if (mode == 3) run(narrowphase, &g, (nCandidates + 63) / 64, 1);
+    if (mode == 3)
+    {
+        run(build_aabbs, &g, (nColliders + 63) / 64, 1); // each collider's look-ahead
+        run(narrowphase, &g, (nCandidates + 63) / 64, 1);
+    }
     if (mode == 1 || mode == 2)
     {
         run(build_aabbs, &g, (nColliders + 63) / 64, 1);

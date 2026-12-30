@@ -310,6 +310,45 @@ void CS(phaseEdges)(CS(SatLane) s)
     CS(gsKey)[s.lane] = edgeKey;
 }
 
+// Whether the closest points of an edge pair's two lines lie on both edges. If not, the
+// pair's axis may still part the hulls, but they do not meet there: a wheel standing on a
+// wide box's face shares that face's normal with the box's rim and its own tread, and a
+// round-off in the wheel's height made that tie the closest feature, 200 m away.
+bool CS(edgesCross)(CS(SatLane) s, uint key)
+{
+    uint vOff = s.seg * CSAT_MAXV;
+    uint eOff = s.seg * CSAT_MAXE;
+    uint e1 = CS(gsAE)[eOff + (key >> 8)];
+    uint e2 = CS(gsBE)[eOff + (key & 255u)];
+    float3 pa = CS(gsAV)[vOff + (e1 & 255u)].xyz;
+    float3 da = CS(gsAV)[vOff + ((e1 >> 8) & 255u)].xyz - pa;
+    float3 pb = CS(gsBV)[vOff + (e2 & 255u)].xyz;
+    float3 db = CS(gsBV)[vOff + ((e2 >> 8) & 255u)].xyz - pb;
+    float3 c = cross(da, db);
+    float3 r = pb - pa;
+    float cc = dot(c, c);
+    float onA = dot(cross(r, db), c);
+    float onB = dot(cross(r, da), c);
+    return onA >= 0.0 && onA <= cc && onB >= 0.0 && onB <= cc;
+}
+
+// Whether an edge pair's axis parts the whole hulls by more than `margin`. Two long edges
+// all but parallel leave an axis of round-off: over a 400 m rim its gap was 2 cm where a
+// wheel stood on the ground, and the pair lost its contact for a step.
+bool CS(edgeParts)(CS(SatLane) s, uint key, float margin)
+{
+    uint vOff = s.seg * CSAT_MAXV;
+    uint eOff = s.seg * CSAT_MAXE;
+    uint e1 = CS(gsAE)[eOff + (key >> 8)];
+    uint e2 = CS(gsBE)[eOff + (key & 255u)];
+    float3 da = CS(gsAV)[vOff + ((e1 >> 8) & 255u)].xyz - CS(gsAV)[vOff + (e1 & 255u)].xyz;
+    float3 db = CS(gsBV)[vOff + ((e2 >> 8) & 255u)].xyz - CS(gsBV)[vOff + (e2 & 255u)].xyz;
+    float3 n = normalize(cross(da, db));
+    float2 a = CS(projectA)(s.seg, s.ha.nv, n);
+    float2 b = CS(projectB)(s.seg, s.hb.nv, n);
+    return max(b.x - a.y, a.x - b.y) > margin;
+}
+
 // Phase 4: the segment's first lane picks face vs edge and writes the result.
 void CS(phaseFinish)(CS(SatLane) s)
 {
@@ -330,12 +369,13 @@ void CS(phaseFinish)(CS(SatLane) s)
     uint idx2 = 0u;
     bool edgeHit = edgeKey != 0xFFFFFFFFu;
     float spec = pairMarginIds(s.colA, s.colB);
+    if (edgeHit && edgeSep > spec && faceSep <= spec && !CS(edgeParts)(s, edgeKey, spec)) edgeHit = false;
     if (faceSep <= spec && !(edgeHit && edgeSep > spec))
     {
         // A positive gap (speculative contact) is measured on the axis of largest
         // separation; overlapping pairs keep the face bias.
         bool gap = faceSep > 0.0 || (edgeHit && edgeSep > 0.0);
-        if (edgeHit && (gap ? edgeSep > faceSep : edgeSep > CONVEX_EDGE_REL * faceSep + CONVEX_EDGE_ABS))
+        if (edgeHit && (gap ? edgeSep > faceSep && CS(edgesCross)(s, edgeKey) : edgeSep > CONVEX_EDGE_REL * faceSep + CONVEX_EDGE_ABS))
         {
             uint ea = edgeKey >> 8;
             uint eb = edgeKey & 255u;

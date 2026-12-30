@@ -13,7 +13,7 @@ crates/engine-fracture-wasm/src/lib.rs 1088
 crates/engine-fracture/src/plan.rs 1548
 crates/engine-fracture/src/scene.rs 1472
 crates/engine-metal/src/world.rs 1759
-crates/engine-oracles/tests/convex_slang_cpu.rs 1309
+crates/engine-oracles/tests/convex_slang_cpu.rs 1298
 crates/engine-scenes/src/lib.rs 1283
 crates/engine-schema/src/convex.rs 1387
 crates/engine-schema/src/feature_query.rs 1482
@@ -74,7 +74,7 @@ crates/engine-world/src/play/showcase.rs 1963
 crates/engine-world/src/play/softbody.rs 1019
 crates/engine-world/src/play/vehicles.rs 1420
 crates/engine-world/src/terrain.rs 1356
-crates/engine-world/src/threshold.rs 3995
+crates/engine-world/src/threshold.rs 3969
 crates/engine-world/src/vehicle_lab/mod.rs 3494
 crates/engine-world/tests/crush.rs 1295
 crates/engine-world/tests/threshold.rs 1062
