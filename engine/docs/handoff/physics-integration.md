@@ -15,9 +15,10 @@ cd engine && cargo test --release --locked --no-default-features -p engine-softb
 ```
 
 - [ ] **Owner: merge velocity contact's new laws.** They are one commit, apart from the fixes. Velocity contact stays off by default.
-- [ ] **Owner: 21 control tests.** They check the velocity contact this replaces, and need `velocity_laws = false` to keep doing so. CI runs all of them and fails until then.
+- [x] **21 control tests keep the contact this replaces.** The owner agreed on 2026-12-30. They set `velocity_laws = false`, with no limit or assertion changed.
   - 5 unit tests in `dat_ground`, `dat_inner_tests` and `dat_static`; 5 in `sedan_crush`; 1 in `half_wall_entry`.
-  - 9 Physics Lab punch benches, which also fail "Web demos". Two want bare sheets to touch, where contact now holds its declared 0.5 mm (`min_gap`). One reads the push along the old line. Six follow a tear that rigid blocks shaped, and four of those also fail under the replaced contact when the punch moves 0.5 mm. `launches_create_no_energy` checks the new contact in the same launches.
+  - Three of the `sedan_crush` tests keep it for the legacy sedan only. With the new laws that car touches itself and its offset skins cut: a [known limit](../v1-evidence.md#v8).
+  - 9 Physics Lab punch benches. Two want bare sheets to touch, where contact now holds its declared 0.5 mm (`min_gap`). One reads the push along the old line. Six follow a tear that rigid blocks shaped, and four of those also fail under the replaced contact when the punch moves 0.5 mm. `launches_create_no_energy` checks the new contact in the same launches.
   - `final_round_rechecks_redirected_tray`. The answer is the same one step later: `a_tray_struck_off_its_catcher_stops_against_it`.
 - [ ] **Owner: `generated_powered_vs_coast`.** It passes only when the paint of two pressed cars sinks in. [Evidence and the test that replaces it](../v1-evidence.md#v8).
 - [ ] **CPU cost.** 1.7 times the velocity contact it replaces, most of it in the head-ons.
