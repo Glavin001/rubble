@@ -601,7 +601,7 @@ impl CudaExplicitBeams {
             return Ok(());
         }
         self.bind_ctx()?;
-        let ready = |_: &str| true;
+        let ready = |m: &str| !m.contains("_restplan"); // (built: every module but PERF2_REST_PLAN's)
         // Wheels that see bodies leave out the schedules that run rays ahead.
         if self.wheels_bodies {
             let f = self.planner.perf_flags();

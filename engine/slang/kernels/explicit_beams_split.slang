@@ -890,3 +890,6 @@ void splitGroupLevelsOnce(uint g, uint lane, uint word)
 #ifdef EB_VV_FLEET
 #include "explicit_beams_fleet.slang"
 #endif
+#ifdef EB_REST_PLAN
+#include "explicit_beams_rest_plan.slang"
+#endif

@@ -12,6 +12,21 @@ use crate::{
     EXPLICIT_BEAMS_WIDE_PASSES, EXPLICIT_BEAMS_WIDE_WGSL,
 };
 
+/// Bytes of each of the fleet-wide front's indirect arguments, and their slots (the
+/// kernel's FL_ARGS_*: in the first the triangles and points, the grids, the sorted
+/// copy, one workgroup; in the second the walk and the pairs).
+/// The levels across the GPU's in the first ([`plan::PERF_FLEET_LEVELS`]; the kernel's
+/// FL_ARGS_LV): the snapshot at this byte, level l's 16 l after it (l = 1 ..=
+/// [`plan::FLEET_LEVEL_MAX`]).
+/// Byte offsets in the plan's indirect arguments of the fleet-wide front's first
+/// dispatches (the kernel's vvArgs words 32, 36): a thread a pair, one workgroup.
+/// … and every group when one is past `VV_PART` members (words 44..46).
+pub(crate) const FLEET_FRONT_ENTRY: &str = "explicit_beams_fleet_front";
+pub(crate) const FLEET_PLAN_ENTRY: &str = "explicit_beams_fleet_plan";
+pub(crate) const FLEET_POST_ENTRY: &str = "explicit_beams_fleet_post";
+pub(crate) const FLEET_LEVELS_ENTRY: &str = "explicit_beams_fleet_levels";
+pub(crate) const REST_PLAN_ENTRY: &str = "explicit_beams_split_rest_plan";
+
 /// The split group path (`EB_VV_SPLIT`, engine/docs/measurements/contact-groups-design.md):
 /// per frame-module variant (plain, wide, aero, aero wide) the members' step
 /// (`explicit_beams_split_member`), the groups' pass (`explicit_beams_split_group`) and
@@ -20,7 +35,9 @@ use crate::{
 /// explicit_beams_fleet.slang, contact-groups-design.md §8); and the members' raycast
 /// wheels on each other (`explicit_beams_split_wheels`).
 /// WebGPU only (native wgpu and browsers).
-pub const EXPLICIT_BEAMS_SPLIT_GROUPS: [(&str, Kernel); 48] = [
+pub const EXPLICIT_BEAMS_SPLIT_GROUPS: [(&str, Kernel); 50] = [
+    ("explicit_beams_split_restplan", kernel!("explicit_beams_split_restplan")),
+    ("explicit_beams_split_restplan_wide", kernel!("explicit_beams_split_restplan_wide")),
     ("explicit_beams_split_edges", kernel!("explicit_beams_split_edges")),
     ("explicit_beams_split_edges_wide", kernel!("explicit_beams_split_edges_wide")),
     ("explicit_beams_split_edges_aero", kernel!("explicit_beams_split_edges_aero")),

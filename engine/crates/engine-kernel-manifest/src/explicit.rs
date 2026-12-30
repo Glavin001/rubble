@@ -219,6 +219,9 @@ pub fn wide_list_module_name(lanes: u32) -> &'static str {
 }
 
 pub const SPLIT_MEMBER_ENTRY: &str = "explicit_beams_split_member";
+/// The members' rest with the fleet plan's first part beside it (`PERF2_REST_PLAN`; module
+/// `explicit_beams_split_restplan`, not at the aero variants).
+pub const SPLIT_REST_PLAN_ENTRY: &str = "explicit_beams_split_rest_plan";
 pub const SPLIT_GROUP_ENTRY: &str = "explicit_beams_split_group";
 /// `SPLIT_GROUP_ENTRY`'s dispatches one kind at a time, each in a module of its own
 /// (`schedule::GroupEntry`): the frame's start, a step's levels under the default
@@ -356,6 +359,14 @@ pub fn split_modules() -> Vec<SplitModule> {
         }
         let mut member = base.clone();
         member.push(("EB_VV_SPLIT", "1"));
+        // The members' rest with the fleet plan's first part as one more workgroup
+        // (explicit_beams_rest_plan.slang, `PERF2_REST_PLAN`): the members' defines with the
+        // plan's. Not with aero (its rest moves the slide nodes, which the plan reads).
+        if !aero {
+            let mut d = member.clone();
+            d.extend([("EB_VV_FLEET", "1"), ("EB_FLEET_PLAN", "1"), ("EB_REST_PLAN", "1")]);
+            push(format!("explicit_beams_split_restplan{tag}"), SPLIT_REST_PLAN_ENTRY, d);
+        }
         push(format!("explicit_beams_selfsplit_member_vv{tag}"), SPLIT_MEMBER_ENTRY, member);
         push(format!("explicit_beams_selfsplit_walk_vv{tag}"), SELF_WALK_ENTRY, base.clone());
         // Surface contact on this path (the pass as pipelines): the solo vehicles' rest.

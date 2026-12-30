@@ -430,7 +430,8 @@ fn explicit_kernels(
     let modules: Vec<(String, &str, Vec<(&str, &str)>)> = MODULES
         .iter()
         .map(|m| (m.name.to_string(), m.entry, m.defines.to_vec()))
-        .chain(split_modules().into_iter().map(|m| (m.name, m.entry, m.defines)))
+        // (Not the members' rest with the plan beside it, PERF2_REST_PLAN: WebGPU's alone.)
+        .chain(split_modules().into_iter().filter(|m| !m.name.contains("_restplan")).map(|m| (m.name, m.entry, m.defines)))
         // (Surface contact on the frame modules, split: the frame in segments and the
         // surface pass's pipelines, as the WebGPU host runs a fleet with no contact groups.)
         .chain(surface_split_modules().into_iter().map(|m| (m.name, m.entry, m.defines)))
