@@ -305,6 +305,12 @@ The Vehicle Lab page draws a tear only with `sheetFracture=1`, and only in the s
 stretches the paint across the gap, which is what `kit_bumper` measures before any cut: 3.3x on the hood, 1.6x allowed.
 The replays of `tools/crash-replay` cut every tear.
 
+### Kit cars on the website
+
+The web build generates every car in `SHIPPED`, and the Vehicle Lab, One World and Brick Ring Drive offer them under Car (`?car=kit_rally`).
+The pages' list is `KITS` in `engine-webgpu/vehicle-default.mjs`; `tests/kit_cars.test.mjs` fails when it differs from `SHIPPED`. A model whose
+paint has vertex colours has a livery: the pages draw it as it is instead of in one paint colour.
+
 What it does not say: no pillar was cut in a test to compare with; a link has no notch, so a thin pole does not cut into a
 post's edge; the limits are the standards' minima, not coupons; and it ran on the CPU solver only.
 

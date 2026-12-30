@@ -49,6 +49,16 @@ pub struct DaeMesh {
     /// Per triangle its material (an index into `materials`).
     pub tri_mat: Vec<u16>,
     pub materials: Vec<String>,
+    /// Per vertex its colour where the car has a livery (its paint's own vertex
+    /// colours), else empty: the paint is one colour, the caller's.
+    pub livery: Vec<[f32; 3]>,
+}
+
+impl DaeMesh {
+    /// Vertex `k`'s colour in material class `class`, whose colour is `col`.
+    fn color_at(&self, k: u32, class: u8, col: [f32; 3]) -> [f32; 3] {
+        if class == mat::PAINT { self.livery.get(k as usize).copied().unwrap_or(col) } else { col }
+    }
 }
 
 #[derive(Default)]
@@ -856,9 +866,9 @@ pub fn jbeam_visual_skin(
                 continue;
             }
             let (mc, col, tx) = shade(m.materials.get(m.tri_mat[ti] as usize).map_or("", String::as_str));
-            for &x in &v {
+            for (&x, &k) in v.iter().zip(t) {
                 out.material[x as usize] = mc;
-                out.colors[x as usize] = col;
+                out.colors[x as usize] = m.color_at(k, mc, col);
                 out.tex[x as usize] = tx;
             }
             out.indices.extend_from_slice(&v);
@@ -1096,7 +1106,7 @@ pub fn jbeam_visual_skin(
                     let col = crate::authoring::skin::color(class, paint);
                     for &x in t {
                         out.material[first as usize + x as usize] = class;
-                        out.colors[first as usize + x as usize] = col;
+                        out.colors[first as usize + x as usize] = m.color_at(x, class, col);
                     }
                     out.indices.extend(t.iter().map(|&x| x + first));
                 }

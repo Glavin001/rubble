@@ -80,7 +80,7 @@
     // (one-world-render.mjs), the cars' textured bodies skinned on its explicit node buffer
     // (showcase-car-render.mjs).
     //
-    // ?car=kit_midsize (default) | sedan (authored) | etk (the BeamNG
+    // ?car=kit_midsize (default) | kit_rally | sedan (authored) | etk (the BeamNG
     // community ETK K-series in __mods, never committed); ?n=1|2; ?sleep=0 the demo's no-sleep ring; ?timing=step|
     // phases the GPU split; ?auto=1 a scripted run at the wall; ?record=1 frame-locked
     // (the recorder); ?runUp= m; ?speed= m/s at spawn; ?inspect=auto the post-crash
@@ -89,7 +89,7 @@
     import { createLoading } from './load-progress.mjs';
     import { createStabilityStop } from './stability-stop.mjs';
     import { createShowcaseCarRenderer } from './showcase-car-render.mjs';
-    import { KIT, selectCar } from './vehicle-default.mjs';
+    import { KITS, kitMods, selectCar } from './vehicle-default.mjs';
     import { loadMod, modVisual, modTextures, modModels, releaseModels, LOCAL_MODS } from './beamng-mod.mjs';
     import { createSceneRenderer } from './one-world-render.mjs';
     import { measureCrush } from './crash-measure.mjs';
@@ -110,13 +110,13 @@
 
     // ---------------------------------------------------------------- the car
     const MODS = {
-      [KIT.id]: KIT,
+      ...kitMods(),
       etk: { base: './__mods/etkk_tex', pc: 'etkk/kc6.pc', name: 'ETK K-series', missing: LOCAL_MODS },
     };
     let kind;
     try { kind = selectCar(qs, MODS); } catch (e) { fail(e); throw e; }
     const carSel = document.getElementById('carSel');
-    for (const [k, v] of [['sedan', 'Soft-body sedan (authored)'], [KIT.id, KIT.name], ['etk', 'ETK K-series']]) carSel.add(new Option(v, k, k === kind, k === kind));
+    for (const [k, v] of [['sedan', 'Soft-body sedan (authored)'], ...KITS.map((k) => [k.id, k.name]), ['etk', 'ETK K-series']]) carSel.add(new Option(v, k, k === kind, k === kind));
     carSel.onchange = () => go('car', carSel.value);
     const warmupEl = document.getElementById('warmup');
     warmupEl.checked = qs.get('warmup') !== '0';
@@ -141,14 +141,14 @@
       loading.stage(`Loading the ${MODS[kind].name}`);
       try { mod = await modModels(await loadMod(MODS[kind].base, { pc: qs.get('pc') || MODS[kind].pc })); } catch (e) { loading.fail({ detail: errorText(e) }); fail(e); throw e; }
     }
-    const NAME = { sedan: ['authored sedan', 'authored sedans'], [KIT.id]: [KIT.name, KIT.name + 's'], etk: ['ETK K-series', 'ETK K-series cars'] }[kind];
+    const NAME = { sedan: ['authored sedan', 'authored sedans'], ...Object.fromEntries(KITS.map((k) => [k.id, [k.name, k.name + 's']])), etk: ['ETK K-series', 'ETK K-series cars'] }[kind];
     const PAINTS = [[0.6, 0.04, 0.03], [0.02, 0.12, 0.42]];
     statusEl.textContent = 'building the car\'s body…';
     loading.stage('Building the car\'s body (Rust)');
     await loading.paint();
     // Each car's visual on its raycast-wheel spawn (the wheels ride the drive state).
     const visuals = Array.from({ length: N }, (_, i) => {
-      const paint = PAINTS[i % PAINTS.length];
+      const paint = MODS[kind]?.livery ?? PAINTS[i % PAINTS.length];
       if (kind === 'sedan') { const c = showcaseCar({ style: qs.get('style') || 'sedan', resolution: qs.get('res') || 'low', paint, wheels: 'raycast' }); c.visual.lod = [c.visualLod, c.visualFar]; return c; }
       return modVisual(mod, { native: true, raycast: true, paint });
     });

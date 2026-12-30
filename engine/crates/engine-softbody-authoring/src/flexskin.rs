@@ -946,6 +946,7 @@ pub fn glb_mesh(g: &crate::glb::Glb, m: &crate::glb::Mesh) -> crate::flexmesh::D
         geometry: m.name.clone(),
         ..Default::default()
     };
+    let livery = m.prims.iter().any(|p| !p.col.is_empty());
     for p in &m.prims {
         let base = out.pos.len() as u32;
         let mname = g
@@ -964,6 +965,9 @@ pub fn glb_mesh(g: &crate::glb::Glb, m: &crate::glb::Mesh) -> crate::flexmesh::D
             out.pos.push(to_j(p.pos[k]));
             out.nrm.push(to_j(p.nrm[k]));
             out.uv.push(p.uv.get(k).copied().unwrap_or([0.0; 2]));
+            if livery {
+                out.livery.push(p.col.get(k).copied().unwrap_or([1.0; 3]));
+            }
         }
         for t in p.idx.chunks_exact(3) {
             out.tris.push([t[0] + base, t[1] + base, t[2] + base]);
