@@ -62,7 +62,9 @@ impl Library {
         Ok(Library { entries, bytes, code_at, checked })
     }
 
-    /// The library this process runs: `RUBBLE_CUDA_KERNELS`'s file, or the build's.
+    /// The library this process runs: `RUBBLE_CUDA_KERNELS`'s file; the one inside it
+    /// (`embed`); the one shipped with it (`PROGRAM.cudalib`, or `kernels.cudalib` in its
+    /// folder); else the file its build wrote.
     pub fn get() -> Result<&'static Library> {
         static LIBRARY: OnceLock<std::result::Result<Library, String>> = OnceLock::new();
         LIBRARY.get_or_init(|| Self::open().map_err(|e| format!("{e:#}"))).as_ref().map_err(|e| anyhow!("the CUDA kernel library: {e}"))
@@ -73,8 +75,15 @@ impl Library {
         if std::env::var_os("RUBBLE_CUDA_KERNELS").is_none() {
             return Self::parse(std::borrow::Cow::Borrowed(include_bytes!(env!("RUBBLE_CUDA_LIBRARY"))));
         }
-        let path = std::env::var("RUBBLE_CUDA_KERNELS").unwrap_or_else(|_| env!("RUBBLE_CUDA_LIBRARY").into());
-        Self::parse(std::fs::read(&path).with_context(|| format!("{path} (RUBBLE_CUDA_KERNELS names another file)"))?.into()).with_context(|| path.clone())
+        let shipped = || {
+            let program = std::env::current_exe().ok()?;
+            let mut own = program.clone().into_os_string();
+            own.push(".cudalib");
+            [own.into(), program.with_file_name("kernels.cudalib")].into_iter().find(|p: &std::path::PathBuf| p.is_file())
+        };
+        let path = std::env::var_os("RUBBLE_CUDA_KERNELS").map(Into::into).or_else(shipped).unwrap_or_else(|| env!("RUBBLE_CUDA_LIBRARY").into());
+        let read = std::fs::read(&path).with_context(|| format!("{} (RUBBLE_CUDA_KERNELS names another file)", path.display()))?;
+        Self::parse(read.into()).with_context(|| path.display().to_string())
     }
 
     /// `entry` of `module`; without an entry the module's only one.

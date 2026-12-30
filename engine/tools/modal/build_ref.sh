@@ -92,12 +92,17 @@ write_info() {
     echo "built:    $1"
   } > "$cache/info.txt"
 }
+# The program, and World's CUDA kernels beside it (engine-cuda-device's library.rs).
+give() {
+  cp "$cache/$example" "$out"
+  if [ -f "$cache/$example.cudalib" ]; then cp "$cache/$example.cudalib" "$out.cudalib"; fi
+}
 if [ -x "$cache/$example" ]; then
   [ -f "$cache/info.txt" ] || write_info "(before info.txt was kept)"
   echo "build_ref: $ref (${sha:0:12}) from the library: $cache" >&2
   touch "$cache"
   mkdir -p "$(dirname "$out")"
-  cp "$cache/$example" "$out"
+  give
   exit 0
 fi
 refs="${XDG_CACHE_HOME:-$HOME/.cache}/rubble-gpu-run-refs"
@@ -161,7 +166,10 @@ if ! docker run --rm --platform "$platform" ${build_env[@]+"${build_env[@]}"} \
     fi
     echo "$mods" > /out/modules.txt
     ENGINE_CUDA_EXPLICIT_MODULES="$mods" cargo build -q --release $PACKAGE --example "$EXAMPLE"
-    "$STRIP_BIN" --strip-debug -o "/out/$EXAMPLE" "$BIN"'; then
+    "$STRIP_BIN" --strip-debug -o "/out/$EXAMPLE" "$BIN"
+    if [ "$EXAMPLE" = destruction_matrix ]; then
+      cp "$(ls -t /cache/target/release/build/engine-cuda-device*/out/kernels.cudalib /cache/target/release/build/engine-cuda-device/*/out/kernels.cudalib /cache/target/x86_64-unknown-linux-gnu/release/build/engine-cuda-device*/out/kernels.cudalib 2>/dev/null | head -1)" "/out/$EXAMPLE.cudalib"
+    fi'; then
   rm -rf "$cache"
   echo "build_ref: the build of $ref failed" >&2
   exit 1
@@ -170,4 +178,4 @@ secs=$(( $(date +%s) - t0 ))
 write_info "$(date '+%Y-%m-%d %H:%M:%S') in ${secs} s"
 echo "build_ref: $ref built in $secs s: $cache" >&2
 mkdir -p "$(dirname "$out")"
-cp "$cache/$example" "$out"
+give

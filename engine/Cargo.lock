@@ -609,7 +609,6 @@ dependencies = [
  "glam",
  "log",
  "serde_json",
- "stress-layout",
 ]
 
 [[package]]

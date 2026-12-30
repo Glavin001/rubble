@@ -41,18 +41,25 @@ build() { # the test programs' paths, from cargo's messages
     # shellcheck disable=SC2086
     cargo test --release --no-run --message-format=json ${RUBBLE_CARGO_ARGS:-} \
         -p engine-world -p engine-gpu $features --test platforms --test device |
-        python3 -c 'import json, sys
+        python3 -c 'import json, os, sys
 for line in sys.stdin:
     m = json.loads(line)
     if m.get("executable") and m.get("profile", {}).get("test"):
-        print(m["executable"])'
+        print(m["executable"])
+    # (CUDA: the kernels, a file beside the programs that leave this machine.)
+    library = os.path.join(m.get("out_dir") or "/nonexistent", "kernels.cudalib")
+    if os.path.isfile(library):
+        print(library)'
 }
-programs=()
-while IFS= read -r program; do programs+=("$program"); done < <(build)
+programs=() library=
+while IFS= read -r built; do
+    case $built in *.cudalib) library=$built ;; *) programs+=("$built") ;; esac
+done < <(build)
 [[ ${#programs[@]} -eq 2 ]] || { echo "the test programs did not build" >&2; exit 1; }
 if [[ -n ${RUBBLE_BUILD_ONLY:-} ]]; then
     mkdir -p "$RUBBLE_BUILD_ONLY"
     for program in "${programs[@]}"; do cp "$program" "$RUBBLE_BUILD_ONLY/$(basename "$program" | sed 's/-[0-9a-f]*$//')"; done
+    [[ -z $library ]] || cp "$library" "$RUBBLE_BUILD_ONLY/kernels.cudalib"
     exit 0
 fi
 cd crates/engine-world

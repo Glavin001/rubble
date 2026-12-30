@@ -64,7 +64,7 @@ def tests(platform, built_at, args):
         vulkan_driver()
         args = ["--gpu", "nvidia", *args]
     else:
-        what = sorted(os.path.join(programs, p) for p in os.listdir(programs))
+        what = sorted(os.path.join(programs, p) for p in os.listdir(programs) if not p.endswith(".cudalib"))
         args = ["--jobs", "7", "--timeout", "1500", *args]
     # (The tests' own directory, as cargo runs them.)
     code = subprocess.run([sys.executable, f"{THERE}/tools/platform-tests/runner.py", "--platform", platform, "--out", "/tmp/out", *args, *what], cwd=f"{THERE}/crates/engine-world").returncode

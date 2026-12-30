@@ -10,8 +10,9 @@ features. What differs from WebGPU and Metal, with the reason of each: `platform
 
 A build with the `cuda` feature needs slangc and nvcc (`tools/cuda/install_linux_toolchain.sh`;
 on a Mac the scripts below build in Docker). The kernels are compiled at build time into one
-library inside the program; a kernel whose CUDA source and flags were compiled before is taken
-from `ENGINE_CUDA_FATBIN_CACHE`.
+file (`kernels.cudalib`, about 215 MB with the T4's code) the program reads from where it was
+built, or from beside itself where it was sent; `engine-gpu/cuda-embed` puts it inside. A kernel
+whose CUDA source and flags were compiled before is taken from `ENGINE_CUDA_FATBIN_CACHE`.
 
 ```bash
 cd engine
