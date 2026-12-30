@@ -1,0 +1,25 @@
+[package]
+name = "engine-cpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "CPU replay of the explicit-beams plan: the production Slang kernels compiled to native C++ (no GPU)"
+
+[dependencies]
+engine-exec.workspace = true
+engine-softbody.workspace = true
+glam.workspace = true
+anyhow.workspace = true
+bytemuck.workspace = true
+
+[build-dependencies]
+engine-kernel-manifest.workspace = true
+engine-slang-build.workspace = true
+anyhow.workspace = true
+cc = "1"
+
+[dev-dependencies]
+# The generated sedan (the car every vehicle measurement uses).
+engine-softbody-authoring.workspace = true
+engine-webgpu.workspace = true
+wgpu.workspace = true

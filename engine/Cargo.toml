@@ -12,6 +12,7 @@ members = [
     "crates/engine-metal",
     "crates/engine-webgpu",
     "crates/engine-cuda",
+    "crates/engine-cpu",
     "crates/engine-viewer",
     "crates/engine-fracture",
     "crates/engine-fracture-wasm",

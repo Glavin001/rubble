@@ -8,7 +8,7 @@
 Exits 1 with one line per broken rule:
 
 - engine-kernel-manifest depends on nothing.
-- The kernel build scripts (engine-webgpu, engine-metal, engine-cuda, engine-viewer)
+- The kernel build scripts (engine-webgpu, engine-metal, engine-cuda, engine-cpu, engine-viewer)
   build-depend on no engine crate but engine-slang-build and engine-kernel-manifest.
 - The runtime (engine-exec, the executors, the World, the FFI) does not depend on
   engine-softbody-authoring (dev-dependencies may).
@@ -43,9 +43,9 @@ LIMITS = {".rs": 1000, ".slang": 1000}
 TARGET = 500
 SCAN = ["crates", "slang", "experiments"]
 
-KERNEL_BUILDS = ["engine-webgpu", "engine-metal", "engine-cuda", "engine-viewer"]
+KERNEL_BUILDS = ["engine-webgpu", "engine-metal", "engine-cuda", "engine-cpu", "engine-viewer"]
 BUILD_DEPS_ALLOWED = {"engine-slang-build", "engine-kernel-manifest"}
-RUNTIME = ["engine-exec", "engine-webgpu", "engine-metal", "engine-cuda", "engine-world", "engine-ffi"]
+RUNTIME = ["engine-exec", "engine-webgpu", "engine-metal", "engine-cuda", "engine-cpu", "engine-world", "engine-ffi"]
 
 
 def metadata():

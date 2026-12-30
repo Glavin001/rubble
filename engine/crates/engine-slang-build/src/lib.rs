@@ -566,6 +566,8 @@ mod cuda_prelude;
 /// Metal `[[buffer(n)]]` per entry; [`msl_layout::msl_buffers`] maps each back
 /// to the shared `BIND(slot)` numbering from [`msl_layout::bind_slots`].
 pub mod msl_layout;
+/// Slang → C++ for the CPU executor (engine-cpu): barriers, atomics, groupshared.
+pub mod cpp_layout;
 
 /// Slang → CUDA C++ → PTX for the shared rigid plan's kernels, in the
 /// browser's `ENGINE_WGSL` buffer layout. Slang gathers every global a CUDA
