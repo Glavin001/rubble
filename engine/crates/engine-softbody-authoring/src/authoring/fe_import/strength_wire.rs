@@ -896,10 +896,10 @@ pub fn rules(rep: &StrengthReport, _cls: &Classification) -> Vec<Rule> {
         // under ENDS_WEAK of its median: the chords run on to skin nodes ahead of the rails'
         // ends) is reported, not judged (rulebook §12, Y1)
         let judged = |s: &&StationRow| s.real_n > 0.0 && s.weakest_p50 >= ENDS_WEAK;
-        let ratios: Vec<f64> = rep.stations.iter().filter(judged).map(|s| s.ratio).collect();
-        let (mn, mx) = ratios.iter().fold((f64::MAX, f64::MIN), |(a, b), &x| (a.min(x), b.max(x)));
+        let (mn, mx) = rep.stations.iter().filter(judged).fold((f64::MAX, f64::MIN), |(a, b), s| (a.min(s.ratio), b.max(s.ratio)));
+        let off: String = rep.stations.iter().filter(judged).filter(|s| !(0.75..=1.25).contains(&s.ratio)).map(|s| format!("; z {:.2}: {:.2}", s.z_m, s.ratio)).collect();
         let ends: Vec<String> = rep.stations.iter().filter(|s| s.real_n > 0.0 && s.weakest_p50 < ENDS_WEAK).map(|s| format!("z {:.2}: {:.2}", s.z_m, s.ratio)).collect();
-        out.push(r("Y1", "station force, coarse Σ yield·cos / real sections (min-max)", format!("{mn:.2}-{mx:.2}"), "0.75-1.25", Some(mn >= 0.75 && mx <= 1.25)));
+        out.push(r("Y1", "station force, coarse Σ yield·cos / real sections (min-max)", format!("{mn:.2}-{mx:.2}{off}"), "0.75-1.25", Some(mn >= 0.75 && mx <= 1.25)));
         out.push(r("Y1", "stations at the members' ends (weakest cut over the crossing chords' spans under 0.25 of its median), reported", if ends.is_empty() { "none".into() } else { ends.join(", ") }, "reported", None));
         out.push(r("Y5", "cabin's holding members from / to (z m; firewall, rear bulkhead)", format!("{:.2} ({}) / {:.2} ({})", rep.cabin.front_z, rep.cabin.front_from, rep.cabin.rear_z, rep.cabin.rear_from), "reported", None));
         out.push(y5(rep));

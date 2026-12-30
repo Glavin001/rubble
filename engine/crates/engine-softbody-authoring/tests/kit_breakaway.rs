@@ -3,7 +3,8 @@
 //!
 //! * Every such part hangs on nothing but its fastenings.
 //! * At 100 km/h into a wall some of them come off, no colliding node is in the wall at any step's
-//!   end, and the front wheels' centres stay the best part of a rim's radius off it.
+//!   end, and the front wheels' middles stay the best part of a rim off it: half its radius for a wheel that still points
+//!   ahead, half its width for one that has turned flat to the wall.
 //! * The tail does not fold against the cabin there: nothing touches it, and the floor and the roof
 //!   have to stop it. With a floor that gave way under a roof that held, it had turned 41 to 47° down.
 //! * At 112 km/h the floor from the cabin to the rear axle goes less than 15 % shorter (11.5 over four starts; 18.6 with the fault). The converter had taken the
@@ -23,9 +24,10 @@ use glam::Vec3;
 use std::collections::BTreeSet;
 
 struct Hit {
-    /// The deepest any colliding node was in the wall, and the nearest a front axle end came (m).
+    /// The deepest any colliding node was in the wall (m), and the nearest a front wheel's middle came to it, as a share
+    /// of how far its rim reaches that way as the wheel stands (1: the rim is whole and touches).
     node: f32,
-    axle: f32,
+    rim: f32,
     /// Which parts are held by nothing at the end.
     off: BTreeSet<String>,
     /// How many links hold the front and the rear bumper's cover on the body at the end.
@@ -60,6 +62,8 @@ fn turned(d: &engine_softbody::desc::SoftVehicleDesc, now: &[Vec3], z0: f32, z1:
 }
 
 const WALL: (f32, f32) = (0.0, 4.0);
+/// A rim's radius (m).
+const RIM: f32 = 0.2;
 const POLE: (f32, f32) = (0.25, 0.15);
 
 /// What the nodes of the front and of the rear bumper's cover are called.
@@ -98,7 +102,7 @@ fn wall(t: &Template, parts: &[(String, Vec<u32>)], (x, half): (f32, f32), speed
     let mut dat = Dat::new(0.08, 0.85);
     (dat.velocity, dat.require_deformable) = (true, true);
     w.continuous = Some(dat);
-    let fronts: Vec<u32> = d.wheels.iter().filter(|x| d.nodes[x.node1 as usize].position[2] > 0.0).flat_map(|x| [x.node1, x.node2]).collect();
+    let fronts: Vec<[u32; 2]> = d.wheels.iter().filter(|x| d.nodes[x.node1 as usize].position[2] > 0.0).map(|x| [x.node1, x.node2]).collect();
     let axles = d.wheels.iter().map(|x| d.nodes[x.node1 as usize].position[2]);
     let (rear, front) = (axles.clone().fold(f32::MAX, f32::min) + 0.6, axles.fold(f32::MIN, f32::max) - 0.6);
     // from the floor's nodes about the rear axle to those 1.3 m before them: over a shorter stretch it hangs on which nodes are in it
@@ -112,13 +116,18 @@ fn wall(t: &Template, parts: &[(String, Vec<u32>)], (x, half): (f32, f32), speed
         row(rear - 0.95, rear - 0.45).distance(row(rear + 0.35, rear + 0.85))
     };
     let long = floor(&w.vehicles[0]);
-    let (mut node, mut axle, mut short) = (f32::MIN, f32::MAX, 0.0f32);
+    let (mut node, mut rim, mut short) = (f32::MIN, f32::MAX, 0.0f32);
     for step in 0..steps {
         w.frame(1);
         let s = &w.vehicles[0];
         let z = |i: u32| (s.nodes[i as usize].pos + s.origin).z - face;
         node = (0..s.nodes.len() as u32).filter(|&i| !s.nodes[i as usize].has(NODE_NO_GROUND)).fold(node, |m, i| m.max(z(i)));
-        axle = fronts.iter().fold(axle, |m, &i| m.min(-z(i)));
+        for [a, b] in &fronts {
+            let along = (s.nodes[*b as usize].pos - s.nodes[*a as usize].pos).z;
+            let long = s.nodes[*b as usize].pos.distance(s.nodes[*a as usize].pos);
+            let reach = RIM * (1.0 - (along / long).powi(2)).max(0.0).sqrt() + 0.5 * along.abs();
+            rim = rim.min(-0.5 * (z(*a) + z(*b)) / reach);
+        }
         if step % 20 == 0 {
             short = short.max(1.0 - floor(s) / long);
         }
@@ -130,7 +139,7 @@ fn wall(t: &Template, parts: &[(String, Vec<u32>)], (x, half): (f32, f32), speed
     let wheels = (0..d.wheels.len()).map(|w| wheel_links(d, w).into_iter().filter(|&i| !s.beams[i].broken).count()).collect();
     let now: Vec<Vec3> = s.nodes.iter().map(|n| n.pos + s.origin).collect();
     let fold = turned(d, &now, f32::MIN, rear) - turned(d, &now, rear, front);
-    Hit { node, axle, fold, floor: short, covers, wheels, off: parts.iter().filter(|(_, own)| !held(own)).map(|(n, _)| n.clone()).collect() }
+    Hit { node, rim, fold, floor: short, covers, wheels, off: parts.iter().filter(|(_, own)| !held(own)).map(|(n, _)| n.clone()).collect() }
 }
 
 #[test]
@@ -151,9 +160,9 @@ fn what_a_design_says_comes_off_does() {
             }
         }
         let slow = wall(&t, &parts, WALL, 1.4, 1200);
-        println!("{name}: 5 km/h, off {:?}, {:.1} mm in, axle {:.3} m off, tail {:.0}°", slow.off, slow.node * 1e3, slow.axle, slow.fold);
+        println!("{name}: 5 km/h, off {:?}, {:.1} mm in, rim {:.2} of its reach off, tail {:.0}°", slow.off, slow.node * 1e3, slow.rim, slow.fold);
         let fast = wall(&t, &parts, WALL, 100.0 / 3.6, 600);
-        println!("{name}: 100 km/h, off {:?}, {:.1} mm in, axle {:.3} m off, tail {:.0}°", fast.off, fast.node * 1e3, fast.axle, fast.fold);
+        println!("{name}: 100 km/h, off {:?}, {:.1} mm in, rim {:.2} of its reach off, tail {:.0}°", fast.off, fast.node * 1e3, fast.rim, fast.fold);
         assert!(slow.off.is_empty(), "{name}: {:?} came off at walking pace", slow.off);
         let whole = COVERS.map(|c| cover_links(d, c).len());
         println!("{name}: covers on {whole:?} links, {:?} left at 5 km/h, {:?} at 100", slow.covers, fast.covers);
@@ -177,6 +186,6 @@ fn what_a_design_says_comes_off_does() {
         assert!(fast.off.len() >= 4, "{name}: only {:?} came off", fast.off);
         assert!(fast.node <= 1e-3, "{name}: a colliding node {:.1} mm in the wall", fast.node * 1e3);
         assert!(slow.fold.abs() < 1.0 && fast.fold.abs() < 20.0, "{name}: the tail turned {:.0}° and {:.0}° against the cabin", slow.fold, fast.fold);
-        assert!(!b.tyres || fast.axle >= 0.1, "{name}: an axle {:.3} m off the wall", fast.axle);
+        assert!(!b.tyres || fast.rim >= 0.5, "{name}: a front rim crushed to {:.2} of its reach", fast.rim);
     }
 }

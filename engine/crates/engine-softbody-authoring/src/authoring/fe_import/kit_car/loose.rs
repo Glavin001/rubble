@@ -2,9 +2,9 @@
 //! body of its own on its own bolts, every hinge and mount letting go once it is drawn out, and the
 //! wheels solid to walls and to other cars.
 //!
-//! **A part.** Its mass leaves the nodes that carried it, nearest first. A flat one (thinner than
-//! [`FLAT`]) is its four corners and a point behind them that gives the frame depth; a small one ([`SMALL`]) is a tetrahedron on its box; any other is the eight corners. The
-//! frame is rigid: it is the bolts that give.
+//! **A part.** Its mass leaves the nodes that carried it, nearest first. Its frame ([`hull`]) is a ring
+//! of nodes at the end of each bay along it, and bends between two rings at what its own sheet holds.
+//! No part of the car is a block that cannot give ([`gives`], rule B16).
 //!
 //! **A fastening.** The design's own points where the part is fastened to something else, those
 //! within [`ONE_MOUNT`] taken as one. Links run from the part's two nearest nodes to three of the
@@ -26,6 +26,9 @@
 //! between them. A tyre has faces on the side that looks out of the car, ahead of a front wheel and
 //! behind a rear one: with none, two cars' wheels ran through each other head-on, and with faces all
 //! round, those against its own sill made 0.12 % of energy.
+mod gives;
+mod hull;
+
 use super::super::bumper::{clips::divisors, COVER_CLIP};
 use super::super::coarse::*;
 use super::super::draft::MIN_BEAM;
@@ -37,11 +40,6 @@ use engine_vehiclegen::kit::loose::{right, Breakaway, Loose};
 use glam::DVec3;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-const FLAT: f64 = 0.13;
-const SMALL: f64 = 0.33;
-/// How far (m) a flat part's point stands behind its corners, and its share of the mass.
-const DEPTH: f64 = 0.08;
-const DEPTH_SHARE: f64 = 0.1;
 /// How far (m) a hull's corner may stand from the drawing's.
 const MOVE_MOST: f64 = 0.20;
 /// The contact range (m): what starts nearer than this never collides.
@@ -132,50 +130,6 @@ fn mounts(points: Vec<(DVec3, String)>) -> Vec<(DVec3, String, f64)> {
     out
 }
 
-/// The part's nodes (the last is a flat one's point where `true`) and the triangles round them.
-fn frame(lo: DVec3, hi: DVec3, centre: DVec3) -> (Vec<DVec3>, Vec<[usize; 3]>, bool) {
-    let (mid, mut half) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
-    let size = half * 2.0;
-    let thin = (0..3).min_by(|&a, &b| size[a].total_cmp(&size[b])).unwrap();
-    let corner = |half: DVec3, k: usize| mid + DVec3::new([-1.0, 1.0][k & 1] * half.x, [-1.0, 1.0][k >> 1 & 1] * half.y, [-1.0, 1.0][k >> 2] * half.z);
-    if size.max_element() < SMALL {
-        for a in 0..3 {
-            half[a] = half[a].max(0.05);
-        }
-        let p = [0, 3, 5, 6].map(|k| corner(half, k)).to_vec();
-        return (p, vec![[0, 1, 2], [0, 3, 1], [0, 2, 3], [1, 3, 2]], false);
-    }
-    if size[thin] < FLAT {
-        let (u, v) = ((thin + 1) % 3, (thin + 2) % 3);
-        let mut p: Vec<DVec3> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
-            .iter()
-            .map(|&(a, b)| {
-                let mut q = mid;
-                q[u] += a * half[u];
-                q[v] += b * half[v];
-                q
-            })
-            .collect();
-        // Behind it: on the car's side.
-        let mut back = mid;
-        let side = if centre[thin] >= mid[thin] { 1.0 } else { -1.0 };
-        back[thin] += DEPTH * side;
-        p.push(back);
-        // Its base, and four faces to the point; turned where the point is on the other side.
-        let mut t = vec![[0, 2, 1], [0, 3, 2], [0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]];
-        if side < 0.0 {
-            t.iter_mut().for_each(|t| t.swap(1, 2));
-        }
-        return (p, t, true);
-    }
-    let p = (0..8).map(|k| corner(half, k)).collect();
-    let t = vec![
-        [0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4],
-        [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5],
-    ];
-    (p, t, false)
-}
-
 type Face = [glam::Vec3; 3];
 
 /// The faces of every part whose faces close round a solid.
@@ -219,7 +173,7 @@ fn within(solid: &[Face], p: glam::Vec3) -> bool {
 /// The hull where it crosses nothing of the car at rest: a coarse skin cuts through a lamp or a skirt
 /// that lies in it. Of the smaller and shifted hulls that are clear, the one whose corners move least
 /// from the drawing, and how far (m) the worst corner moves; none past [`MOVE_MOST`].
-fn beside(car: &CoarseCar, pts: &[DVec3], faces: &[[usize; 3]]) -> Option<(Vec<DVec3>, f64)> {
+fn beside(car: &CoarseCar, pts: &[DVec3], faces: &[[usize; 3]], meets: &dyn Fn(usize) -> bool) -> Option<(Vec<DVec3>, f64)> {
     let pos: HashMap<&str, glam::Vec3> = car.nodes.iter().map(|n| (n.name.as_str(), DVec3::from_array(n.pos).as_vec3())).collect();
     let mid = pts.iter().sum::<DVec3>() / pts.len() as f64;
     let reach = pts.iter().map(|p| p.distance(mid)).fold(0.0, f64::max) + MOVE_MOST + 0.05;
@@ -246,7 +200,7 @@ fn beside(car: &CoarseCar, pts: &[DVec3], faces: &[[usize; 3]]) -> Option<(Vec<D
     tries.into_iter().find(|(_, q)| {
         let p: Vec<glam::Vec3> = q.iter().map(|p| p.as_vec3()).collect();
         let free = |p: glam::Vec3| near.iter().all(|&o| !super::contact_skin::reaches(o, p, APART)) && !solids.iter().any(|s| within(s, p));
-        p.iter().all(|&p| free(p))
+        p.iter().enumerate().all(|(i, &p)| !meets(i) || free(p))
             && faces.iter().map(|f| f.map(|i| p[i])).all(|f| {
                 near.iter().all(|&o| super::contact_skin::clears(f, o)) && corners.iter().all(|&c| !super::contact_skin::reaches(f, c, APART))
             })
@@ -306,10 +260,12 @@ fn one(car: &mut CoarseCar, part: &Loose, flip: bool, travel: f64, s: &Summary, 
     let name = if flip { right(part.name) } else { part.name.into() };
     let meshes: Vec<String> = part.meshes.iter().map(|m| if flip { right(m) } else { (*m).into() }).collect();
     let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
-    for m in glb.meshes.iter().filter(|m| meshes.contains(&m.name)) {
-        for p in m.prims.iter().flat_map(|p| p.idx.iter().map(|&i| DVec3::from(p.pos[i as usize].map(f64::from)))) {
-            (lo, hi) = (lo.min(p), hi.max(p));
-        }
+    let mut drawn: Vec<[DVec3; 3]> = Vec::new();
+    for p in glb.meshes.iter().filter(|m| meshes.contains(&m.name)).flat_map(|m| &m.prims) {
+        drawn.extend(p.idx.chunks_exact(3).map(|t| [t[0], t[1], t[2]].map(|i| DVec3::from(p.pos[i as usize].map(f64::from)))));
+    }
+    for p in drawn.iter().flatten() {
+        (lo, hi) = (lo.min(*p), hi.max(*p));
     }
     if lo.x > hi.x {
         return Err(format!("{name}: nothing drawn"));
@@ -330,25 +286,38 @@ fn one(car: &mut CoarseCar, part: &Loose, flip: bool, travel: f64, s: &Summary, 
     let zone = if carrier.zone == Zone::Cabin { Zone::Door } else { carrier.zone };
     let own = carrier.self_group.clone().unwrap_or(from.clone());
     car.parts.push(CoarsePart { name: name.clone(), class: PartClass::Other, zone, self_group: Some(own) });
-    let (pts, faces, apex) = frame(lo, hi, DVec3::new(0.0, 0.6, 0.0));
-    let faces = if part.faces { faces } else { Vec::new() };
-    let (pts, moved) = beside(car, &pts, &faces).ok_or_else(|| format!("{name}: no room for its hull beside the car's skin"))?;
+    let mut h = hull::frame(&drawn, DVec3::new(0.0, 0.6, 0.0), part.deep_m);
+    let whole = part.gives_n.or_else(|| hull::strength(&sheets, (hi - lo).max_element())).ok_or_else(|| format!("{name}: nothing says at what force it gives"))?;
+    let faces = if part.faces { std::mem::take(&mut h.faces) } else { Vec::new() };
+    let (pts, moved) = beside(car, &h.pts, &faces, &|i| !h.ghost(i)).ok_or_else(|| format!("{name}: no room for its hull beside the car's skin"))?;
     let first = car.nodes.len();
     let ids: Vec<String> = (0..pts.len()).map(|i| format!("{name}_n{i}")).collect();
-    let share = if apex { (1.0 - DEPTH_SHARE) / (pts.len() - 1) as f64 } else { 1.0 / pts.len() as f64 };
     for (i, p) in pts.iter().enumerate() {
-        let back = apex && i + 1 == pts.len();
         car.nodes.push(CoarseNode {
             name: ids[i].clone(),
             part: name.clone(),
             pos: p.to_array().map(|x| (x * 1e4).round() / 1e4),
-            mass: kg * if back { DEPTH_SHARE } else { share },
+            mass: kg * h.share[i],
             contact: true,
             zone: None,
         });
         for j in 0..i {
-            if pts[j].distance(*p) > MIN_BEAM + 1e-3 {
+            if h.linked(j, i) {
+                if pts[j].distance(*p) <= MIN_BEAM + 1e-3 {
+                    return Err(format!("{name}: two points of its frame are too near for a link, and without one it folds for nothing"));
+                }
                 car.beams.push(link(&name, &ids[j], &ids[i], BeamRole::Brace));
+            }
+        }
+    }
+    let (own, links) = gives::frame_of(car, &name);
+    let each = gives::give(car, &own, &links, whole);
+    if let Some(less) = h.behind {
+        let behind: HashSet<&String> = (0..pts.len()).filter(|&i| h.ghost(i)).map(|i| &ids[i]).collect();
+        for b in links.iter().map(|&i| i) {
+            let b = &mut car.beams[b];
+            if behind.contains(&b.a) || behind.contains(&b.b) {
+                b.yield_n = Some(each * less);
             }
         }
     }
@@ -362,7 +331,7 @@ fn one(car: &mut CoarseCar, part: &Loose, flip: bool, travel: f64, s: &Summary, 
     let mut taken: HashSet<(usize, usize)> = Default::default();
     for (k, (p, on, n)) in bolts.iter().enumerate() {
         let carrier: Vec<usize> = (0..first).filter(|&i| car.nodes[i].part == *on).collect();
-        let mut near: Vec<usize> = (first..first + pts.len()).collect();
+        let mut near: Vec<usize> = (0..pts.len()).filter(|&i| !h.ghost(i)).map(|i| first + i).collect();
         near.sort_by(|&a, &b| at(car, a).distance(*p).total_cmp(&at(car, b).distance(*p)));
         let few = if bolts.len() < 3 { 3 } else { 2 };
         let mut pairs: Vec<(usize, usize)> = Vec::new();
@@ -387,7 +356,7 @@ fn one(car: &mut CoarseCar, part: &Loose, flip: bool, travel: f64, s: &Summary, 
             });
         }
     }
-    notes.push(format!("{name}: {kg:.1} kg off {from}, on {} fastenings of {:.1} kN; its hull {:.0} mm from its drawing", bolts.len(), part.hold_n * 1e-3, moved * 1e3));
+    notes.push(format!("{name}: {kg:.1} kg off {from}, on {} fastenings of {:.1} kN; its hull {:.0} mm from its drawing; {} bays that give at {:.0} kN", bolts.len(), part.hold_n * 1e-3, moved * 1e3, h.bays(), whole * 1e-3));
     Ok(Made { name, meshes, faces: part.faces })
 }
 
@@ -403,6 +372,18 @@ fn let_go(car: &mut CoarseCar, travel: f64) -> usize {
         }
     }
     n
+}
+
+/// The points that give a door, a bonnet or a boot lid its depth (`reduce`'s `rg`) have no face, and met nothing: at
+/// 200 km/h the bonnet's were 0.41 m in the wall. They meet walls and other cars now, and still not their own.
+fn depth_points_meet_walls(car: &mut CoarseCar) -> usize {
+    let depth = |n: &str| n.split_once("rg").is_some_and(|(_, k)| k.starts_with(|c: char| c.is_ascii_digit()));
+    let mut k = 0;
+    for n in car.nodes.iter_mut().filter(|n| !n.contact && depth(&n.name)) {
+        n.contact = true;
+        k += 1;
+    }
+    k
 }
 
 /// A point on a face of its own part meets nothing that the face does not, and the strictest contact
@@ -588,6 +569,27 @@ fn clip_rule(car: &CoarseCar, judged: bool) -> Vec<Rule> {
     out
 }
 
+/// The engine, the tank, the knuckles and the wheels' spokes give at what the design says they hold.
+fn solids_give(car: &mut CoarseCar, b: &Breakaway, s: &Summary, host: &HashMap<String, String>) -> Result<Vec<String>, String> {
+    let mut notes = Vec::new();
+    for &(part, core, whole) in b.solids {
+        let (each, steel) = gives::solid(car, s, host, part, core, whole)?;
+        let frame = steel.map_or(String::new(), |f| format!("; its steel frame at {:.0} kN a link", f * 1e-3));
+        notes.push(format!("{part}: {core} gives at {:.0} kN, {:.0} kN a link{frame}", whole * 1e-3, each * 1e-3));
+    }
+    let of = |car: &CoarseCar, class: PartClass| -> Vec<String> { car.parts.iter().filter(|p| p.class == class).map(|p| p.name.clone()).collect() };
+    for hub in of(car, PartClass::Wheel) {
+        let (nodes, links) = gives::frame_of(car, &hub);
+        gives::give(car, &nodes, &links, b.knuckle_gives_n);
+    }
+    for tyre in of(car, PartClass::Tyre) {
+        for l in car.beams.iter_mut().filter(|l| l.part == tyre && l.yield_n.is_none()) {
+            l.yield_n = Some(b.spoke_n);
+        }
+    }
+    Ok(notes)
+}
+
 fn apply(car: &mut CoarseCar, b: &Breakaway, s: &Summary, glb: &Glb, host: &HashMap<String, String>, notes: &mut Vec<String>) -> Result<Vec<Made>, String> {
     let mut made = Vec::new();
     for part in b.parts {
@@ -604,6 +606,9 @@ fn apply(car: &mut CoarseCar, b: &Breakaway, s: &Summary, glb: &Glb, host: &Hash
         let group = body.self_group.clone().unwrap_or(body.name.clone());
         tyres(car, &group, &made)?;
     }
+    notes.extend(solids_give(car, b, s, host)?);
+    let deep = depth_points_meet_walls(car);
+    notes.push(format!("{deep} points that give panels their depth meet walls"));
     let n = faces_own_points(car);
     notes.push(format!("{n} points in the middle of a face of their own part are met by the face"));
     car.validate()?;
@@ -625,6 +630,7 @@ pub(super) struct Loosened {
 pub(super) fn of_design(name: &str, car: &mut CoarseCar, s: &Summary, glb: &Glb, host: &mut HashMap<String, String>, groups: &mut Vec<String>, rep: &mut Report) -> Result<Loosened, String> {
     let Some(b) = engine_vehiclegen::kit::wholes::whole(name).and_then(|w| w.breakaway) else {
         rep.rules.extend(clip_rule(car, false));
+        rep.rules.push(gives::rule(car, false));
         return Ok(Loosened::default());
     };
     let mut out = Loosened { tyres: b.tyres, ..Default::default() };
@@ -637,6 +643,7 @@ pub(super) fn of_design(name: &str, car: &mut CoarseCar, s: &Summary, glb: &Glb,
         groups.push(m.name);
     }
     rep.rules.extend(clip_rule(car, true));
+    rep.rules.push(gives::rule(car, true));
     Ok(out)
 }
 
@@ -669,11 +676,25 @@ mod tests {
         let mut car = car();
         assert_eq!(clip_rule(&car, true)[0].pass, Some(false));
         assert_eq!(clip_rule(&car, false)[0].pass, None);
-        let b = Breakaway { parts: &[], covers: &[("bumper_F", 2.9e3)], knuckle_n: 57e3, travel_m: 0.02, tyres: false };
+        let b = Breakaway { parts: &[], covers: &[("bumper_F", 2.9e3)], knuckle_n: 57e3, solids: &[], cage_nodes: 0, knuckle_gives_n: 1e6, spoke_n: 1e5, travel_m: 0.02, tyres: false };
         covers(&mut car, &b).unwrap();
         assert_eq!(clip_rule(&car, true)[0].pass, Some(true));
         let all: f64 = car.beams.iter().filter_map(|b| b.break_n).sum();
         assert!((all - 3.0 * 2.9e3).abs() < 1e-6, "{all}");
+    }
+
+    #[test]
+    fn a_block_that_cannot_give_fails_the_build() {
+        let mut car = car();
+        car.beams = [(0, 1), (0, 2), (1, 2)].map(|(a, b)| link("bumper_F", &format!("c{a}"), &format!("c{b}"), BeamRole::Brace)).to_vec();
+        assert_eq!(gives::rule(&car, true).pass, Some(false));
+        assert_eq!(gives::rule(&car, false).pass, None);
+        let (nodes, links) = gives::frame_of(&car, "bumper_F");
+        gives::give(&mut car, &nodes, &links, 10e3);
+        assert_eq!(gives::rule(&car, true).pass, Some(true));
+        // The two links that leave the one node at an end hold the whole between them.
+        let along: f64 = links.iter().map(|&i| &car.beams[i]).filter(|b| b.a == "c0").map(|b| b.yield_n.unwrap() / 2f64.sqrt()).sum();
+        assert!((along - 10e3).abs() < 1.0, "{along}");
     }
 
     #[test]
@@ -684,7 +705,7 @@ mod tests {
             (b.part, b.yield_n, b.break_n) = ("hub_fl".into(), Some(155e3), Some(300e3));
         }
         assert_eq!(clip_rule(&car, true)[0].pass, Some(false));
-        knuckles(&mut car, &Breakaway { parts: &[], covers: &[], knuckle_n: 57e3, travel_m: 0.02, tyres: false }).unwrap();
+        knuckles(&mut car, &Breakaway { parts: &[], covers: &[], knuckle_n: 57e3, solids: &[], cage_nodes: 0, knuckle_gives_n: 1e6, spoke_n: 1e5, travel_m: 0.02, tyres: false }).unwrap();
         assert_eq!(clip_rule(&car, true)[0].pass, Some(true));
     }
 }

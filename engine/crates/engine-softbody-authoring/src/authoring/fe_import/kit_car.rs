@@ -355,7 +355,7 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         name: Some(name.to_string()),
         hints: hints_for(&s, stock),
         skin_fit: true,
-        body_skin_extra: 0,
+        body_skin_extra: engine_vehiclegen::kit::wholes::whole(name).and_then(|w| w.breakaway).map_or(0, |b| b.cage_nodes),
         part_skin_extra: Vec::new(),
         ..reduce::Options::default()
     };

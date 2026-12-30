@@ -169,7 +169,7 @@ From `engine/` it builds in about a minute and a half:
 cargo run --locked --release -p engine-softbody-lab --example vehicle_gen_rig -- kit_rally --out "$PWD/out/gen/kit_rally_new"
 ```
 
-It reduces to 420 nodes and 2,964 beams at 1,230 kg with two people, no rulebook band failed or
+It reduces to 484 nodes and 3,222 beams at 1,230 kg with two people, no rulebook band failed or
 waived, and draws 504,000 vertices.
 
 What writing it taught:
@@ -181,8 +181,7 @@ What writing it taught:
   inside for the beam-free solver and no skin for this one.
 - **Name the places that need a node** where the section is low and dull: sills, rail roots,
   tunnel, tail. Without them the converter spent its nodes on the cage, and the cabin had 57 % of
-  its steel's strength (Y1). Points in the middle of the cage's crossbars moved the strength across
-  the car by 0.02 and broke Y1 elsewhere, so they were left out.
+  its steel's strength (Y1).
 - **A rail needs a node at every bend, and must run into the next one.** The front rail dropped 20 cm
   to the floor between two nodes, and the rear rail rose at the back seat the same way. Each was
   there one slanting bar holding a tenth of its steel, while the cage above held all of its own. So the
@@ -192,6 +191,40 @@ What writing it taught:
   under the seat, the floor and roof carry their sheet's shear (`sheet_shear`), the strength rises
   from the nose to the cabin, and `kit_breakaway` fails if the tail turns 20 degrees against it.
 
+### No part is a block, and every member can bend
+
+Everything on a car has to give, so a slow press must be able to flatten it. `engine_softbody::press` closes a plate
+on a parked car at 2 m/s, down or against its nose or side; the `vehicle_press` example says what each 5 cm took.
+Before this, `kit_rally` stopped the plate dead: 36 MN from above, 34 MN from the side.
+
+- **The converter made blocks.** An engine, a tank, a wheel and every part that comes off was a frame of links that could
+  neither yield nor break. Each now gives at what its own section holds, from its material (`Breakaway::solids`,
+  `Loose::gives_n`, `fe_import::kit_car::loose::gives`). Rule B16 fails the build if any body is held by links that never give.
+- **Every member has a node to bend at.** Rule N9 now follows the steel of each part. It allows a run of 0.50 m on a bumper bar
+  and 0.70 m on anything else, and a longer one fails the build. The old finder mixed up members that
+  passed close by, so its twelve finds could not be judged. The cage's 20 nodes for this (`Breakaway::cage_nodes`) are paid for beside the skin's.
+- **A part that comes off is drawn round by its frame.** `loose::hull` follows the drawing in rings, up to four bays long. The
+  side skirt was a straight box through the sill and the door; torn loose by a pole it passed through the cabin. Now it does so in 0 of 175 sampled moments.
+- **A ring needs all its links.** The converter makes no link under 0.12 m, so a lamp's narrow rings lost eight of 27, could fold for
+  nothing, and the lamp sagged 12 mm by its own weight. Rings are now wide enough, and a missing link is an error. `kit_designs` had caught it.
+- **A point with no face still has to meet walls.** The points behind a part's skin, and those that give the bonnet its depth, met
+  nothing: up to 0.44 m in the wall at 190 km/h. They meet walls and other cars now, and still not their own.
+
+Gap and force from above, at the nose and from the side, at 2 m/s, nothing past a plate and no crossing:
+
+| Pressed | To | Most force | Real machines |
+|---|---|---|---|
+| From above | 0.47 m | 1.7 MN | a car crusher closes to 0.61 m with 1.41 MN |
+| On the nose | 0.84 m of 3.98 | 1.0 MN | car balers push with 1.5 to 1.6 MN |
+| From the side | 0.73 m of 2.03 | 1.6 MN | the same |
+
+`kit_press` holds these for each design that says how it comes apart. **The stock `kit_midsize` fails it all three ways**:
+above 1,000 MN from above at 0.49 m, 33 MN from the side at 0.75 m, 16.6 MN at the nose at 0.76 m, by the same solid blocks. It serves as
+the test's control. Mending it changes its physics, which is the owner's choice.
+
+The machines' figures are their sellers': [crusher](https://recyclingproductnews.com/product/5356/model-10-hs),
+[baler](https://surplusrecord.com/listing/enerpat-amb-sce-6000-mobile-car-logger-baler-34-x-26-bale-hardox-500-new-1105606/).
+
 ### What comes off, and solid wheels
 
 A design may list what is bolted on (`kit::loose::Breakaway`, given in `kit::wholes`; `kit_midsize`
@@ -199,7 +232,7 @@ gives none and is built byte for byte as before). `kit_rally` lists its splitter
 wing, mirrors, radiator, intercooler, battery and airbox. The converter
 (`fe_import::kit_car::loose`) then does three things:
 
-- **Each is a body of its own**: four to eight nodes round its drawing, with the mass that the
+- **Each is a body of its own**: four to fifteen nodes round its drawing, with the mass that the
   design gave it, on the fastenings that the design's joins list. A fastening holds what its
   hardware does (a bolt tearing out of its sheet is `loose::tears_out`, 2.5 f d t from EN 1993-1-8).
 - **A joint lets go once drawn out by 20 mm**, whatever its force: these and every hinge, latch and
@@ -228,18 +261,18 @@ those of a point in the cabin (`ref.dyn_crush`, `ref.restitution`), as real test
 
 | | Crush | Springs back | Parts off | Of 104 joints, opened | Energy created |
 |---|---|---|---|---|---|
-| Wall, 40 km/h | 0.41 m | 0.49 | 5 (29 kg) | 23 | 0.00 % |
-| Wall, 56 km/h | 0.55 m | 0.35 | 8 (39 kg) | 36 | 0.00 % |
-| Wall, 100 km/h | 0.90 m | 0.18 | 9 (40 kg) | 46 | 0.00 % |
-| Wall, 190 km/h | 1.36 m | 0.08 | 19 (151 kg) | 83 | 0.00 % |
-| Head-on, 56 km/h each | 0.52 m | 0.25 | 10 and 9 | 37 and 36 | 0.00 % |
-| Half head-on, 56 km/h each | 0.87 m | 0.10 | 6 and 5 | 35 and 30 | 0.00 % |
-| Head-on, 100 km/h each | 0.80 m | 0.15 | 10 and 10 | 50 and 49 | 0.01 % |
-| Offset block, 64 km/h | 0.78 m | 0.12 | 8 (39 kg) | 34 | 0.04 % |
-| Pole, 32 km/h | 0.15 m | 0.15 | 2 (2 kg) | 7 | 0.00 % |
+| Wall, 40 km/h | 0.45 m | 0.44 | 4 (27 kg) | 25 | 0.00 % |
+| Wall, 56 km/h | 0.59 m | 0.28 | 4 (27 kg) | 28 | 0.00 % |
+| Wall, 100 km/h | 1.13 m | 0.15 | 7 (31 kg) | 41 | 0.00 % |
+| Wall, 190 km/h | 1.69 m | 0.08 | 10 (37 kg) | 62 | 0.00 % |
+| Head-on, 56 km/h each | 0.60 m | 0.26 | 7 and 6 | 33 and 31 | 0.00 % |
+| Half head-on, 56 km/h each | 0.80 m | 0.09 | 3 and 4 | 23 and 23 | 0.00 % |
+| Head-on, 100 km/h each | 0.96 m | 0.17 | 8 and 8 | 43 and 41 | 0.00 % |
+| Offset block, 64 km/h | 0.99 m | 0.05 | 7 (32 kg) | 34 | 0.00 % |
+| Pole, 32 km/h | 0.09 m | 0.34 | 1 (1 kg) | 2 | 0.00 % |
 
-In the offset crash the struck footwell goes back 24 to 29 cm over four starts a few millimetres apart: 43 to 47 before the
-front was rebuilt, 20 to 23 before the tail was made to hold and the wheels could come off (below). Which of the two costs it the 4 cm has not been tried.
+In the offset crash the struck footwell goes back 4 to 5 cm over four starts a few millimetres apart. It was 24 to 29 before every
+body could give and every member had a node to bend at.
 
 The nose is cut out where the block of the offset crash hits it. Two faults had made it a straight slant, and the build
 fails for either now:
@@ -251,12 +284,11 @@ fails for either now:
   plastic, 2.9 kN (`Breakaway::covers`), and rule P3 allows one fastening 12 kN. The cover comes off the body at 64 km/h
   into the block, and stays on at 5 km/h into a wall.
 
-The steel behind it still slants more than a block's edge would leave it: the struck rail's tip ends 55 to 67 cm back, the
-middle of the nose, which the block does not touch, 34 to 51, and the far rail's 10 to 12.
+The steel behind it still slants more than a block's edge would leave it: the struck rail's tip ends 44 to 84 cm back and the far rail's 11 to 26.
 
 Real sedans at 56 km/h crush 0.67 m and spring back 0.13 to 0.20. This is a lighter car with a
-welded cage, for which there is no test to hold it to. No colliding node is in a wall at any
-sampled moment of these runs (before: the wheels' hubs by 0.07 m at 100 km/h and 0.44 m at 190).
+welded cage, for which there is no test to hold it to. Nothing is more than 0.05 m in a wall at any
+sampled moment of these runs, and no colliding node is in one at all.
 
 At high speed it was held against film of real cars hitting walls and poles at 84 to 200 km/h. Three faults came out:
 
@@ -273,31 +305,35 @@ Medians over four starts a few millimetres apart (single runs scatter: at 200 km
 
 | Wall at | Tail bent against the cabin | Floor from the cabin to the rear axle (1.3 m) shorter by | Nose-down dive |
 |---|---|---|---|
-| 84 km/h | 6 → 1° | 7 → 4 % | 10 → 16° |
-| 112 km/h | 17 → 6° | 20 → 13 % | 31 → 42° (film about 65) |
-| 160 km/h | 25 → 18° | 35 → 33 % | 103 → 60° |
-| 200 km/h | 33 → 30° | 56 → 49 % | 149 → 88° |
+| 84 km/h | 1 → 2° | 5 → 3 % | 16 → 4° |
+| 112 km/h | 6 → 5° | 22 → 8 % | 42 → 4° (film about 65) |
+| 160 km/h | 18 → 21° | 59 → 28 % | 60 → 68° |
+| 200 km/h | 30 → 27° | 76 → 51 % | 88 → 79° |
 
-`kit_breakaway` fails if that floor goes 15 % shorter at 112 km/h (11.5 over four starts, 18.6 with the hoop fault put back). Measured over a shorter stretch, the answer hangs on which
+(Left: before every body could give; right: now.) `kit_breakaway` fails if that floor goes 15 % shorter at 112 km/h (over four starts it goes 7 to 8 %; 18.6 with the hoop fault put back). Measured over a shorter stretch, the answer hangs on which
 nodes are in it (19 to 41 % for one car), so older figures for it are not to be compared with these.
 
 Not right yet:
 
-- At 160 and 200 km/h little is gained: the tail still bends 18 and 30°, the floor folds nearly as far, and one point is 0.01 and 0.09 m in the wall.
+- **At 160 and 200 km/h the tail still bends 21 and 27°.** The nose is used up after 25 ms. The caged cabin then stops at up to 160 g, and the
+  floor behind the seats has to stop the 290 kg behind it. It holds about 305 kN, which is 105 g, so it folds, while roof and cage
+  shorten by under 2 %. Two changes to the parts were tried, a lower cage tube run to the hoop's foot and one more tube
+  beside it: 22 to 24° at 160 km/h, no gain, neither kept.
+- At 112 km/h the car no longer dives: 4° where film of a real car shows about 65. Which of the changes did it is not known.
+- Pressed below 26 % of its height (0.42 m) the plate stops for some steps. The solver's last resort for a tangle it cannot resolve moves all of it
+  and the plate as one rigid piece (`rigid_zone`), so this is no property of the car.
+- The replay draws the wheels and the crew as fixed shapes. They do not flatten, though the solver's wheels do.
 - The wheel that a pole hits hangs on by the joints it has left. In the film it flies off.
 - **It springs back too far at 40 and 56 km/h.** Its whole mass leaves the wall at 0.28 of the speed it
   came with at 56 (0.19 before the front was rebuilt; measured before the tail was put right), and the cabin point at 0.35, because the car
   pitches. Thinner front rails, and engine stops that yield, did not change it. The cause is not known.
 - What contact removes is UNVERIFIED: between two cars its meter reads more than the crash's whole
   energy, and at 190 km/h into a wall 1,266 of 1,714 kJ.
-- Twelve other members have longer runs than that, up to 1.3 m (the cage's cross tubes, the rear rails, the toe
-  cross member). The report names them and does not fail: the finder can take two members that pass
-  close by for one, as it does for the sill, whose nodes do stand on it.
 - The exhaust, mudflaps, skid plate and wings (fenders) do not come off yet.
 - What holds each part is worked out from its hardware. No pull test has checked it.
-- It costs more: 420 nodes and 2,964 beams, from 299 and 2,144 before parts came off. A second of the
-  100 km/h wall crash takes 0.83 s of one CPU core with discrete contact, from 0.58, and its worst
-  sixtieth of a second 22 ms, from 16. With continuous contact it takes about 4 s.
+- It costs more: 484 nodes and 3,222 beams, from 299 and 2,144 before parts came off. A second of the
+  100 km/h wall crash takes 0.94 s of one CPU core with discrete contact, from 0.58, and its worst
+  sixtieth of a second 23 ms, from 16. With continuous contact it takes about 4 s (measured at 420 nodes).
 - The solver leaves nodes in the wheels: up to 16 of a car at the worst moment of the head-on crash at 100 km/h, 3 to 6 at
   the end, sill and door nodes above all, as deep as 0.24 m from an axle. A tyre's collision faces look outwards only. The replay
   drew whole panels and sills through the spokes for it. `drape` now lays them against the wheel

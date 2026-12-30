@@ -42,16 +42,25 @@ pub fn build(_params: &str) -> Result<Assembly, String> {
 /// rises between two nodes is there a slanting bar that holds a tenth of it. At 100 km/h into a wall the
 /// floor before the rear axle then went 29 % shorter under a roof that held, and the tail folded down.
 fn stations(a: &mut Assembly) {
-    let sill = [0.77, 0.48, 0.12, -0.32, -0.80].map(|z| ("sill_l", 0.735, 0.278, z));
+    let sill = [0.77, 0.48, 0.12, -0.32, -0.80].map(|z| ("sill_l", 0.801, 0.278, z));
     let root = [0.56, 0.12].map(|z| ("rail_root_l", 0.457, 0.282, z));
-    let foot = [0.72, 0.50, -0.05, -0.50, -0.82].map(|z| ("tunnel_rail_l", 0.180, 0.256, z));
-    let tunnel = [0.70, 0.12, -0.32, -0.76].map(|z| ("tunnel_c", 0.0, 0.432, z));
-    let tail = [("roof_rail_l", 0.655, 0.980, -1.620), ("cage_stay_l", 0.445, 0.830, -1.330), ("cage_stay_l", 0.500, 1.300, -0.672)];
+    let foot = [0.72, 0.45, 0.00, -0.45, -0.82].map(|z| ("tunnel_rail_l", 0.180, 0.256, z));
+    let tunnel = [0.67, 0.20, -0.27].map(|z| ("tunnel_c", 0.0, 0.432, z));
+    let tail = [("roof_rail_l", 0.640, 1.070, -1.600), ("cage_stay_l", 0.445, 0.830, -1.330), ("cage_stay_l", 0.500, 1.300, -0.672)];
     let front = [("rail_front_l", 0.455, 0.540, 1.610), ("rail_drop_l", 0.453, 0.415, 1.045), ("rail_drop_l", 0.455, 0.366, 0.790)];
     // Between its rails a bumper's bar would else be one straight rod, and could not fold round what it hits.
     let bars = [("bumper_beam_front", 0.0, 0.550, 1.922), ("bumper_beam_rear", 0.0, 0.480, -1.888)];
+    // Where two tubes of the cage cross, or one goes far with nothing on it: with nodes at its ends alone a tube
+    // could shorten there and never bend.
+    let cage = [
+        ("cage_dash", 0.0, 0.830, 0.550), ("cage_leg_l", 0.640, 0.820, 0.560), ("header_front", 0.0, 1.335, -0.060), ("strut_brace", 0.0, 0.818, 1.275),
+        ("cage_roof_a", 0.0, 1.314, -0.386), ("cage_brace_a", 0.0, 0.845, -0.655), ("cage_across", 0.320, 0.600, -0.652), ("cage_door_a_l", 0.698, 0.560, 0.0),
+        ("cage_stay_l", 0.472, 1.065, -1.000), ("cage_rear_x", 0.0, 1.045, -1.030), ("cage_rear", 0.0, 0.828, -1.335), ("toe_cross_member", 0.470, 0.500, 0.845),
+        ("heel_kick_c", 0.0, 0.496, -0.845), ("roof_rail_l", 0.521, 1.298, -1.150), ("roof_rail_l", 0.534, 1.319, -0.280), ("tunnel_c", 0.0, 0.432, -0.760),
+        ("floor_longeron_l", 0.457, 0.262, -0.050),
+    ];
     let rear = [("floor_longeron_l", 0.457, 0.262, -0.300), ("rail_rear_l", 0.457, 0.292, -0.680), ("rail_rear_l", 0.455, 0.410, -1.000), ("rail_rear_l", 0.455, 0.466, -1.600)];
-    for (k, (sheet, x, y, z)) in sill.into_iter().chain(root).chain(foot).chain(tunnel).chain(tail).chain(front).chain(rear).chain(bars).enumerate() {
+    for (k, (sheet, x, y, z)) in sill.into_iter().chain(root).chain(foot).chain(tunnel).chain(tail).chain(front).chain(rear).chain(bars).chain(cage).enumerate() {
         let side = if x > 0.0 { "_l" } else { "" };
         a.points.push(HardPoint { name: format!("station_{k}{side}"), sheet: sheet.into(), pos: DVec3::new(x, y, z) });
     }

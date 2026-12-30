@@ -16,6 +16,11 @@ pub struct Loose {
     /// It stands clear of the car, and has faces that other things meet. A part packed among the
     /// car's own panels is met by its points and beams alone.
     pub faces: bool,
+    /// The force (N) along its length at which it gives, for a part whose sheets do not say
+    /// ([`section`], [`crush`]). A part bends between its bays at this.
+    pub gives_n: Option<f64>,
+    /// How deep (m) the body is behind what is drawn of it, where that is more: a lamp's housing behind its lens.
+    pub deep_m: f64,
 }
 
 pub struct Drawn {
@@ -32,9 +37,18 @@ pub struct Breakaway {
     pub covers: &'static [(&'static str, f64)],
     /// The force (N) at which one joint of a wheel's knuckle lets go: a ball joint, or the strut's foot ([`shears`]).
     pub knuckle_n: f64,
+    /// The solid lumps: the converter's block, the drawing of the solid in it, and the force (N) along its
+    /// length at which that gives. What else is in the block is steel and gives at its own section.
+    pub solids: &'static [(&'static str, &'static str, f64)],
+    /// The same for a wheel's knuckle, and for one of the links that stand for a wheel's spokes.
+    pub knuckle_gives_n: f64,
+    pub spoke_n: f64,
     /// How far (m) a hinge, a latch or a mount is drawn out before it lets go. A bolt tears out of its
     /// sheet, and a bracket comes off its weld, within one or two diameters of the bolt.
     pub travel_m: f64,
+    /// The body's nodes past the count a road car's body has: a cage is a second frame inside the first, and
+    /// its tubes must bend too.
+    pub cage_nodes: usize,
     /// The wheels stop at a wall and at other cars. A wheel is otherwise a ray to the ground.
     pub tyres: bool,
 }
@@ -50,6 +64,19 @@ pub const fn tears_out(t: f64, d: f64, fu: f64) -> f64 {
 /// its strength (EN 1993-1-8, table 3.4, without its safety factor).
 pub const fn shears(area: f64) -> f64 {
     0.5 * 1000e6 * area
+}
+
+/// The force (N) at which a solid of mass `kg` and length `long` (m) gives: its mean section, from
+/// its mass and density (kg/m3), at its yield strength (Pa).
+pub const fn section(kg: f64, density: f64, long: f64, yield_pa: f64) -> f64 {
+    kg / (density * long) * yield_pa
+}
+
+/// The mean force (N) that folds a box of sides `a` and `b` and wall `t` (m) end on, `flow` its wall's
+/// flow stress (Pa): 52.22 M0 (c/t)^(1/3), M0 = flow t2/4, c = (a + b)/2 (Abramowicz and Jones, 1984).
+/// `cube_root` is that of c/t: a constant cannot take one.
+pub const fn crush(t: f64, flow: f64, cube_root: f64) -> f64 {
+    52.22 * flow * t * t / 4.0 * cube_root
 }
 
 impl Loose {

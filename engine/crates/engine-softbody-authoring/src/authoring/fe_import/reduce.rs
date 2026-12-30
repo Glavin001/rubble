@@ -746,7 +746,6 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     }
     srep.member_chords = member_chords;
     let bend = switch("FE_RAIL_BEND", false).then(|| rail_bend::apply(&mut d, s, &index)).transpose()?;
-    let along = super::member_gaps::members(&cls, &index);
     drop(index);
     if !o.hints.front_panels.is_empty() {
         surface = super::panels::build(s, &o.hints, &mut cls, &mut d, &mut sites, &mut cands, &mut topo)?;
@@ -783,7 +782,8 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     rep.rules.extend(super::wheels::reach_rules(s, &cls, &d));
     rep.rules.extend(strength_wire::rules(&srep, &cls));
     rep.rules.push(super::mount_check::rule(&cls, &d));
-    rep.rules.extend(super::member_gaps::rules(&super::member_gaps::gaps(&cls, &along, &d)));
+    let judged = engine_vehiclegen::kit::wholes::whole(&s.model.name).is_some_and(|w| w.breakaway.is_some());
+    rep.rules.extend(super::member_gaps::rules(&super::member_gaps::gaps(s, &cls, &d), judged));
     report_sag(&car, &mut rep);
     if srep.enabled {
         rep.substitutions.retain(|x| !x.starts_with("yield:"));
