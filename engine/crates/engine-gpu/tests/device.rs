@@ -6,8 +6,10 @@ fn device() -> engine_gpu::Opened {
 }
 
 fn read(o: &engine_gpu::Opened, b: &wgpu::Buffer) -> Vec<u32> {
-    b.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
+    let (tx, rx) = std::sync::mpsc::channel();
+    b.map_async(wgpu::MapMode::Read, .., move |r| tx.send(r).unwrap());
     o.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    engine_gpu_wait::recv(&rx).unwrap();
     let words = b.get_mapped_range(..).unwrap().chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
     b.unmap();
     words
@@ -66,12 +68,13 @@ fn a_mistake_is_an_error_in_its_scope() {
 fn the_device_is_the_one_asked_for() {
     let o = device();
     println!("{}", engine_gpu::describe(&o.info));
-    match std::env::var("RUBBLE_GPU").as_deref() {
-        Ok("cuda") => assert_eq!(engine_gpu::platform(&o.info), "NVIDIA CUDA"),
-        Ok("metal") => assert_eq!(engine_gpu::platform(&o.info), "Apple Metal"),
-        Ok("vulkan") => assert_eq!(engine_gpu::platform(&o.info), "Vulkan"),
-        Ok("gpu") => assert!(!engine_gpu::software(&o.info)),
-        Ok("software") => assert!(engine_gpu::software(&o.info)),
+    match engine_gpu::wanted().as_deref() {
+        Some("cuda") => assert_eq!(engine_gpu::platform(&o.info), "NVIDIA CUDA"),
+        Some("metal") => assert_eq!(engine_gpu::platform(&o.info), "Apple Metal"),
+        Some("vulkan") => assert_eq!(engine_gpu::platform(&o.info), "Vulkan"),
+        Some("gpu") => assert!(!engine_gpu::software(&o.info)),
+        Some("nvidia") => assert!(engine_gpu::nvidia(&o.info) && !engine_gpu::software(&o.info)),
+        Some("software") => assert!(engine_gpu::software(&o.info)),
         _ => {}
     }
 }

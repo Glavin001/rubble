@@ -3,6 +3,9 @@ name = "engine-gpu-wait"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Waiting for a GPU map from synchronous code: a no-op natively (the device poll already blocked), a JSPI suspension in the browser"
+description = "What synchronous code cannot do in a browser, for both sides: wait for a GPU map or a device (natively the thread blocks; in the browser a JSPI suspension) and read a file (in the browser, from the page's server)"
 
 [dependencies]
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+pollster.workspace = true

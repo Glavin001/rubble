@@ -53,3 +53,50 @@ pub fn recv<T>(rx: &std::sync::mpsc::Receiver<T>) -> T {
     #[cfg(not(target_arch = "wasm32"))]
     rx.recv().expect("map callback")
 }
+
+/// Runs `future` to its end from synchronous code (opening a device).
+#[cfg(not(target_arch = "wasm32"))]
+pub use pollster::block_on;
+
+/// Runs `future` to its end from synchronous code: polled again after each suspension,
+/// so it only works under an export called through `WebAssembly.promising`, as [`until`].
+#[cfg(target_arch = "wasm32")]
+pub fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    let mut future = std::pin::pin!(future);
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    let mut out = None;
+    until(|| match future.as_mut().poll(&mut cx) {
+        std::task::Poll::Ready(v) => {
+            out = Some(v);
+            true
+        }
+        std::task::Poll::Pending => false,
+    });
+    out.expect("the future is done")
+}
+
+/// How a page reads a file ([`set_files`]): its path to its bytes.
+#[cfg(target_arch = "wasm32")]
+pub type ReadFile = fn(&str) -> Result<Vec<u8>, String>;
+
+#[cfg(target_arch = "wasm32")]
+static FILES: std::sync::OnceLock<ReadFile> = std::sync::OnceLock::new();
+
+/// Installs the page's reader (once): a browser has no files, so a page that needs the
+/// repository's (its tests) serves them.
+#[cfg(target_arch = "wasm32")]
+pub fn set_files(read: ReadFile) {
+    let _ = FILES.set(read);
+}
+
+/// `std::fs::read`, also in a page whose server has the file.
+pub fn read_file(path: impl AsRef<std::path::Path>) -> std::io::Result<Vec<u8>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return std::fs::read(path);
+    #[cfg(target_arch = "wasm32")]
+    {
+        let path = path.as_ref().to_string_lossy().into_owned();
+        let read = FILES.get().ok_or_else(|| std::io::Error::other(format!("{path}: this page serves no files (engine_gpu_wait::set_files)")))?;
+        read(&path).map_err(|e| std::io::Error::other(format!("{path}: {e}")))
+    }
+}

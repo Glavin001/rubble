@@ -823,7 +823,7 @@ pub fn default_device_with(
         wgpu::Features::empty()
     };
     let request = engine_gpu::Request { label: "engine-webgpu-sim", features, ..Default::default() };
-    let o = pollster::block_on(engine_gpu::open(request)).map_err(anyhow::Error::msg)?;
+    let o = engine_gpu::block_on(engine_gpu::open(request)).map_err(anyhow::Error::msg)?;
     Ok((o.info, o.device, o.queue))
 }
 

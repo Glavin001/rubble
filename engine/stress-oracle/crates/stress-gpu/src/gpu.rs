@@ -101,7 +101,7 @@ impl Gpu {
     /// library on Metal, WGSL elsewhere). `STRESS_REQUIRE_GPU=1` refuses a software renderer,
     /// as every `RUBBLE_GPU` that names a GPU does.
     pub fn new() -> Result<Gpu, String> {
-        pollster::block_on(Self::open(None, None))
+        engine_gpu::block_on(Self::open(None, None))
     }
 
     /// A device on `instance` able to present to `surface` (if given).

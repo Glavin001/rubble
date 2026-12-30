@@ -692,13 +692,17 @@ name = "engine-gpu"
 version = "0.1.0"
 dependencies = [
  "engine-cuda-device",
- "pollster",
+ "engine-gpu-wait",
+ "js-sys",
  "wgpu",
 ]
 
 [[package]]
 name = "engine-gpu-wait"
 version = "0.1.0"
+dependencies = [
+ "pollster",
+]
 
 [[package]]
 name = "engine-kernel-manifest"

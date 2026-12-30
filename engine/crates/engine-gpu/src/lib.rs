@@ -10,17 +10,18 @@
 //! | `metal`    | Apple Metal                                                             |
 //! | `vulkan`   | Vulkan                                                                  |
 //! | `gpu`      | the machine's best through wgpu, whichever that is                      |
+//! | `nvidia`   | the same, and it must be NVIDIA's (a page: that Chrome really has it)   |
 //! | `software` | a software renderer: checks without a GPU (CI)                          |
 //! | unset      | as `gpu`, or a software renderer when there is nothing else             |
 //!
-//! In a browser the platform is the browser's WebGPU. Any value but `software` refuses a
-//! software renderer, and `cuda`, `metal` and `vulkan` refuse every other platform: a run
-//! that asked for a GPU never measures something else. Each process says once, on stderr,
-//! what it runs on; [`describe`] is the line a result records.
+//! In a browser the platform is the browser's WebGPU, and the page's `globalThis.RUBBLE_GPU`
+//! is the variable (`gpu`, `nvidia` or `software`). Any value but `software` refuses a
+//! software renderer, and `cuda`, `metal`, `vulkan` and `nvidia` refuse every other device:
+//! a run that asked for a GPU never measures something else. Each process says once, on
+//! stderr, what it runs on; [`describe`] is the line a result records.
 
-/// Waits for a device (native programs; a page awaits).
-#[cfg(not(target_arch = "wasm32"))]
-pub use pollster::block_on;
+/// Waits for a device (a page: under JSPI; its own code awaits).
+pub use engine_gpu_wait::block_on;
 
 /// The CUDA kernels, for the checks that every platform has the same ones.
 #[cfg(feature = "cuda")]
@@ -54,6 +55,7 @@ enum Choice {
     Cuda,
     Backend(wgpu::Backends),
     Gpu,
+    Nvidia,
     Software,
     Any,
 }
@@ -64,10 +66,41 @@ fn choice(value: Option<&str>) -> Result<Choice, String> {
         Some("metal") => Choice::Backend(wgpu::Backends::METAL),
         Some("vulkan") => Choice::Backend(wgpu::Backends::VULKAN),
         Some("gpu") => Choice::Gpu,
+        Some("nvidia") => Choice::Nvidia,
         Some("software") => Choice::Software,
         None | Some("") => Choice::Any,
-        Some(other) => return Err(format!("RUBBLE_GPU={other}: expected cuda, metal, vulkan, gpu or software")),
+        Some(other) => return Err(format!("RUBBLE_GPU={other}: expected cuda, metal, vulkan, gpu, nvidia or software")),
     })
+}
+
+/// The value of `RUBBLE_GPU`: the environment's, or the page's global of that name.
+pub fn wanted() -> Option<String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return std::env::var("RUBBLE_GPU").ok();
+    #[cfg(target_arch = "wasm32")]
+    return js_sys::Reflect::get(&js_sys::global(), &"RUBBLE_GPU".into()).ok()?.as_string();
+}
+
+/// What the browser says of a device's adapter, which wgpu passes on only in part: the name
+/// becomes `vendor architecture description` (Chrome often leaves the description empty) and
+/// the driver what a Chrome with its developer features on adds.
+#[cfg(target_arch = "wasm32")]
+fn from_browser(info: &mut wgpu::AdapterInfo, device: &wgpu::Device) {
+    let Some(js) = device.as_webgpu() else { return };
+    let get = |of: &js_sys::wasm_bindgen::JsValue, key: &str| js_sys::Reflect::get(of, &key.into()).ok();
+    let Some(said) = get(js.as_ref(), "adapterInfo") else { return };
+    let text = |key: &str| get(&said, key).and_then(|v| v.as_string()).filter(|s| !s.is_empty());
+    let join = |keys: &[&str]| keys.iter().filter_map(|k| text(k)).collect::<Vec<_>>().join(" ");
+    info.name = join(&["vendor", "architecture", "description"]);
+    info.driver_info = join(&["backend", "type", "driver"]);
+    if get(&said, "isFallbackAdapter").and_then(|v| v.as_bool()) == Some(true) {
+        info.device_type = wgpu::DeviceType::Cpu;
+    }
+}
+
+/// Whether an adapter is NVIDIA's: its PCI vendor, or in a browser (which has none) its name.
+pub fn nvidia(info: &wgpu::AdapterInfo) -> bool {
+    info.vendor == 0x10de || (info.vendor == 0 && info.name.to_lowercase().split(' ').next() == Some("nvidia"))
 }
 
 /// Whether an adapter is the CPU at work: lavapipe, llvmpipe, SwiftShader.
@@ -109,7 +142,7 @@ pub fn instance_flags() -> wgpu::InstanceFlags {
 }
 
 fn chosen() -> Result<Choice, String> {
-    choice(std::env::var("RUBBLE_GPU").ok().as_deref())
+    choice(wanted().as_deref())
 }
 
 /// The device this run is on (the module's table), with the platform's full limits.
@@ -138,9 +171,14 @@ pub async fn open_to_draw(request: Request<'_>) -> Result<Opened, String> {
 fn say(what: &str, info: &wgpu::AdapterInfo) {
     #[cfg(not(target_arch = "wasm32"))]
     eprintln!("rubble: {what} {}", describe(info));
-    // A page shows the device itself.
+    // (The browser's console.)
     #[cfg(target_arch = "wasm32")]
-    let _ = (what, info);
+    {
+        let get = |of: &js_sys::wasm_bindgen::JsValue, key: &str| js_sys::Reflect::get(of, &key.into()).ok();
+        let Some(console) = get(&js_sys::global(), "console") else { return };
+        let info_fn = get(&console, "info").map(js_sys::Function::from);
+        let _ = info_fn.map(|f| f.call1(&console, &format!("rubble: {what} {}", describe(info)).into()));
+    }
 }
 
 /// An instance to make a window's or a canvas's surface on, for [`Request::instance`].
@@ -186,13 +224,18 @@ async fn through_wgpu(request: &Request<'_>, choice: Choice) -> Result<Opened, S
         .request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: request.surface,
-            force_fallback_adapter: choice == Choice::Software,
+            // (A browser's fallback is always its own SwiftShader. A page takes the software
+            // renderer its browser was started on, and is refused a GPU below.)
+            force_fallback_adapter: choice == Choice::Software && cfg!(not(target_arch = "wasm32")),
             ..Default::default()
         })
         .await
         .map_err(|e| format!("no GPU ({}): {e}", asked()))?;
     let info = adapter.get_info();
-    allowed(&info, choice)?;
+    // (In a browser the vendor is known only once the device is open: checked again below.)
+    if cfg!(not(target_arch = "wasm32")) || software(&info) {
+        allowed(&info, choice)?;
+    }
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor {
             label: Some(request.label),
@@ -202,11 +245,18 @@ async fn through_wgpu(request: &Request<'_>, choice: Choice) -> Result<Opened, S
         })
         .await
         .map_err(|e| format!("{}: {e}", describe(&info)))?;
+    #[cfg(target_arch = "wasm32")]
+    let info = {
+        let mut info = info;
+        from_browser(&mut info, &device);
+        allowed(&info, choice)?;
+        info
+    };
     Ok(Opened { adapter: Some(adapter), info, device, queue })
 }
 
 fn asked() -> String {
-    std::env::var("RUBBLE_GPU").map_or("RUBBLE_GPU unset".into(), |v| format!("RUBBLE_GPU={v}"))
+    wanted().map_or("RUBBLE_GPU unset".into(), |v| format!("RUBBLE_GPU={v}"))
 }
 
 /// Refuses a device that is not what the run asked for.
@@ -215,7 +265,8 @@ fn allowed(info: &wgpu::AdapterInfo, choice: Choice) -> Result<(), String> {
     match choice {
         Choice::Software if !software(info) => refuse("not a software renderer"),
         Choice::Backend(b) if !b.contains(info.backend.into()) => refuse("another platform"),
-        Choice::Backend(_) | Choice::Gpu if software(info) => refuse("a GPU was asked for"),
+        Choice::Backend(_) | Choice::Gpu | Choice::Nvidia if software(info) => refuse("a GPU was asked for"),
+        Choice::Nvidia if !nvidia(info) => refuse("not an NVIDIA GPU"),
         _ => Ok(()),
     }
 }
@@ -245,6 +296,28 @@ mod tests {
         assert!(allowed(&t4, Choice::Software).is_err());
         assert!(allowed(&t4, choice(Some("metal")).unwrap()).is_err(), "another platform than asked");
         assert!(describe(&lavapipe).contains("not a GPU") && !describe(&t4).contains("not a GPU"));
+    }
+
+    /// `nvidia` takes NVIDIA's device by its PCI vendor, or by the browser's words, and
+    /// nothing else: not another GPU, not Chrome's SwiftShader, not a device without a name.
+    #[test]
+    fn an_nvidia_gpu_that_was_asked_for_is_nothing_else() {
+        let nvidia = choice(Some("nvidia")).unwrap();
+        let page = |name: &str, kind| info(name, kind, wgpu::Backend::BrowserWebGpu);
+        let mut t4 = info("Tesla T4", wgpu::DeviceType::DiscreteGpu, wgpu::Backend::Vulkan);
+        assert!(allowed(&t4, nvidia).is_err(), "no vendor: not known to be NVIDIA's");
+        t4.vendor = 0x10de;
+        assert!(allowed(&t4, nvidia).is_ok());
+        assert!(allowed(&page("nvidia turing", wgpu::DeviceType::Other), nvidia).is_ok());
+        for (name, kind) in [
+            ("google swiftshader", wgpu::DeviceType::Cpu),
+            ("nvidia turing", wgpu::DeviceType::Cpu),
+            ("apple metal-3", wgpu::DeviceType::Other),
+            ("amd rdna-3 a card beside an nvidia one", wgpu::DeviceType::Other),
+            ("", wgpu::DeviceType::Other),
+        ] {
+            assert!(allowed(&page(name, kind), nvidia).is_err(), "{name}");
+        }
     }
 
     #[test]
