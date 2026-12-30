@@ -1229,7 +1229,8 @@ pass `RUBBLE_WEB_TESTS`. Not run on such a machine yet. Where to get one (prices
 
 Without a GPU, `--gpu software` checks this harness on Chrome's SwiftShader and proves nothing
 about a GPU. It runs the device's tests and those that step no World: compiling the kernels of
-one step takes minutes and Chrome's GPU process aborts at about 16 GB, whatever the machine has.
+one step takes minutes, and Chrome's GPU process aborts (exit code 5) near 15 GB, also in a
+container of 56 GB.
 
 ## Under the hood
 
