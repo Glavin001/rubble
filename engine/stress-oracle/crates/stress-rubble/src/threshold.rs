@@ -260,6 +260,15 @@ fn beside(t: &mut FractureTables, structures: &[stress_ref::structure::Structure
 /// every structure's step. The bonds are the scene's with the features a profile's
 /// quasi-static solve leaves out and a hit does not (`WINDOW_FEATURES`).
 /// `STRESS_WINDOW_MS` (a measurement): the window's length at least.
+/// Room for the window's joints (each on both its pieces), the engine's contacts and the pairs of
+/// pieces a hit may drive into each other: all of them, as a 250 m/s shot reaches every piece of
+/// two walls within its step.
+fn sides(t: &FractureTables) -> u32 {
+    let n = t.chunks.len() as u64;
+    let all = 2 * t.bonds.len() as u64 + 8 * n + 1024 + n * n.saturating_sub(1);
+    all.min(fracture::WINDOW_SIDES as u64) as u32
+}
+
 fn set_window(t: &mut FractureTables, scene: &Scene, m: &stress_ref::solver::ReferenceSolver, chunk_of: &[(usize, usize)], bonds: &[(usize, usize)]) {
     use stress_ref::strike_window as window;
     let mut whole = scene.clone();
@@ -298,8 +307,7 @@ fn set_window(t: &mut FractureTables, scene: &Scene, m: &stress_ref::solver::Ref
         loose: window::contact_damping(scene.sim.contact_restitution) as f32,
         colliders: t.max_colliders,
         pieces: (t.chunks.len() as u32).min(fracture::WINDOW_PIECES),
-        // Each joint twice, and the contacts between pieces (four points a pair, each twice).
-        sides: (2 * t.bonds.len() as u32 + 64 * t.chunks.len() as u32 + 1024).min(fracture::WINDOW_SIDES),
+        sides: sides(t),
     });
 }
 
@@ -1035,6 +1043,9 @@ impl ThresholdWorld {
         let mut params = self.engine.sim.params();
         params.dt = self.frame_dt as f32;
         params.contact_offset = 0.01;
+        if self.tables.window.is_some() {
+            params.flags |= engine_schema::FLAG_TOUCH_IN_STEP;
+        }
         params
     }
 

@@ -10,7 +10,8 @@ Inputs (all `stress_bench` JSON lines, crates/stress-rubble/examples/stress_benc
   `stress_bench_oracle`): a `.jsonl` file, a `.json` record of `engine/tools/modal/cpu_run.py`
   bench runs (the line under `"line"`), or a directory of either.
 - `--run NAME=FILE`: one real-time configuration's lines (`--solver fracture-gpu ...`), named
-  NAME in the table. Repeatable. A line with `"failed"` scores 0 and is marked failed.
+  NAME in the table. Repeatable. A line with `"failed"`, or a fracture that raised an
+  error bit (`profile.error`), scores 0 and is marked failed.
 
 Per scene and configuration:
 - outcome class, and whether it matches the reference's:
@@ -223,6 +224,13 @@ def score_scene(kind: str, match: bool, speed_err: float, s0: float, bonds_log2:
     return 100.0 * (0.5 * match + 0.5 * bonds)
 
 
+def raised(line: dict) -> str | None:
+    """Why a run that finished still says nothing: the fracture's error bits (`Counters::error`:
+    something did not fit and was left undone)."""
+    bits = (line.get("profile") or {}).get("error") if isinstance(line.get("profile"), dict) else None
+    return f"error bits {bits}" if bits else None
+
+
 def score(reference: list[dict], runs: dict[str, list[dict]], kinds: dict[str, str]) -> dict:
     refs = by_regime([l for l in reference if "failed" not in l])
     scenes = []
@@ -245,8 +253,9 @@ def score(reference: list[dict], runs: dict[str, list[dict]], kinds: dict[str, s
                 scene["configs"][name] = {"missing": True, "score": 0.0}
                 continue
             first = mine[0]
-            if "failed" in first:
-                scene["configs"][name] = {"failed": first["failed"], "score": 0.0}
+            failed = first.get("failed") or raised(first)
+            if failed:
+                scene["configs"][name] = {"failed": failed, "score": 0.0}
                 continue
             got = classed(first, kind, v0, ref)
             want = classed(ref, kind, v0, first)

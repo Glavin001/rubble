@@ -27,7 +27,7 @@ float pairReach(BodyState ba, Collider ca, BodyState bb, Collider cb)
     float spin = (moveA ? spinSweep(ba, ca) : 0.0) + (moveB ? spinSweep(bb, cb) : 0.0);
     float h = PARAMS.dt;
     float motion = length(vB - vA) * h + spin;
-    if (motion <= PARAMS.contactOffset) return 0.0;
+    if (withinDepth(motion, bodyIsCcd(ba) || bodyIsCcd(bb))) return 0.0;
     float reach = motion + abs(PARAMS.gravityY) * h * h;
     return uncapped ? reach : min(reach, 2.0 * specReachMax());
 }
@@ -432,6 +432,8 @@ void narrowphaseShapes(CandidatePair pair, Collider ca, Collider cb, BodyState b
     // `detect`, which adds how far the pair can close this step (look-ahead).
     float margin = PARAMS.contactOffset;
     float detect = margin + pairReach(ba, ca, bb, cb);
+    // A sphere meets a box at touch; a CCD one in the step it touches (FLAG_TOUCH_IN_STEP).
+    float ahead = (PARAMS.flags & FLAG_TOUCH_IN_STEP) != 0u && (bodyIsCcd(ba) || bodyIsCcd(bb)) ? detect - margin : 0.0;
     float3 nrm; float pen; float3 pA; float3 pB;
     bool hit = false;
 
@@ -532,7 +534,7 @@ void narrowphaseShapes(CandidatePair pair, Collider ca, Collider cb, BodyState b
         float3 nLocal;
         if (dist > 1e-8)
         {
-            if (dist <= rGeo)
+            if (dist <= rGeo + ahead)
             {
                 hit = true;
                 nLocal = d / dist;
@@ -575,7 +577,7 @@ void narrowphaseShapes(CandidatePair pair, Collider ca, Collider cb, BodyState b
         float3 nLocal;
         if (dist > 1e-8)
         {
-            if (dist <= rGeo)
+            if (dist <= rGeo + ahead)
             {
                 hit = true;
                 nLocal = d / dist;

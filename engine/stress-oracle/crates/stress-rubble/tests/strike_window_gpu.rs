@@ -219,7 +219,7 @@ fn compare(gpu: &Gpu, name: &str, scene: Scene, hit: usize) -> Row {
     if movers == 0 {
         println!("{name}: hit {hit}: pieces only");
     }
-    let row = gpu.read_range::<u32>(&w.fracture.atom, (w.fracture.window_atom() + 16 + 4 * 257 + 2 * 128) as usize, 1)[0];
+    let row = gpu.read_range::<u32>(&w.fracture.atom, (w.fracture.window_atom() + 16 + 4 * (stress_layout::fracture::SW_BODIES + 1) + 2 * 128) as usize, 1)[0];
     let friction = f32::from_bits(row);
     let (x0, v0) = (v3(m[0]), v3(m[3]));
     // The engine's table has a striker's Young's modulus, not its plane-strain one (as every

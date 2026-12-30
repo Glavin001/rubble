@@ -23,6 +23,12 @@ pub const FLAG_POST_STAB: u32 = 4096;
 /// flagged `BODY_CCD` get uncapped reach and time-of-impact contacts.
 pub const FLAG_SPEC_VELOCITY: u32 = 16384;
 
+/// `AvbdParams::flags` bit: a `BODY_CCD` body gets its contacts in the step it touches at any
+/// speed. Without it one that moves less than `contact_offset` a step meets what it touches a
+/// step late, by a contact that already overlaps. A world with the in-step contact fracture
+/// sets it: a hit is worked out from the step's contacts.
+pub const FLAG_TOUCH_IN_STEP: u32 = 33_554_432;
+
 /// `AvbdParams::flags` bit: the primal inertial block uses the world inertia
 /// `R·diag(I)·Rᵀ`. Without it (three-avbd) principal moments act on world axes.
 pub const FLAG_WORLD_INERTIA: u32 = 64;

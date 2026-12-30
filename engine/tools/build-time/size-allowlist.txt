@@ -75,7 +75,7 @@ crates/engine-world/src/play/showcase.rs 1963
 crates/engine-world/src/play/softbody.rs 1019
 crates/engine-world/src/play/vehicles.rs 1420
 crates/engine-world/src/terrain.rs 1356
-crates/engine-world/src/threshold.rs 3991
+crates/engine-world/src/threshold.rs 3995
 crates/engine-world/src/vehicle_lab/mod.rs 3494
 crates/engine-world/tests/crush.rs 1295
 crates/engine-world/tests/threshold.rs 1062

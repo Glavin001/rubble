@@ -24,6 +24,9 @@ type V3 = [f64; 3];
 
 /// The speed after the engine's step against the speed the hit gave, of the impact speed.
 const STEP_KEEPS: f64 = 0.01;
+/// How far the ball gets in a step against its speeds before and after it (a sweep that holds it
+/// back at its first touch leaves its speed alone), of the impact speed's.
+const TRAVEL: f64 = 0.01;
 /// The speed after each step against the reference's, of the impact speed; or twice the
 /// reference's own spread at that step where that is more.
 const SPEED: f64 = 0.10;
@@ -240,6 +243,21 @@ fn judge(name: &str, scene: &Scene, steps: &[Step], ends: Ends) -> Vec<Row> {
     }
     rows.push(row("speed after the step - speed the hit gave (m/s)", format!("<= {:.2}", STEP_KEEPS * v0), format!("{:.3} (step {})", kept.0, kept.1), kept.0 <= STEP_KEEPS * v0));
 
+    // It goes as far as its speed takes it.
+    let gone = (0..steps.len())
+        .map(|k| {
+            let (from, came) = if k == 0 { (shot.position, v0) } else { (steps[k - 1].at, speed(k - 1)) };
+            let went = dot([0, 1, 2].map(|a| steps[k].at[a] - from[a]), d) / DT;
+            ((came.min(speed(k)) - went).max(went - came.max(speed(k))), k, went, came)
+        })
+        .fold((f64::MIN, 0, 0.0, 0.0), |a, b| if b.0 > a.0 { b } else { a });
+    rows.push(row(
+        "distance gone in a step / its time, the furthest off (m/s)",
+        format!("{:.2} to {:.2}, +- {:.2} (step {})", gone.3.min(speed(gone.1)), gone.3.max(speed(gone.1)), TRAVEL * v0, gone.1),
+        format!("{:.2}", gone.2),
+        gone.0 <= TRAVEL * v0,
+    ));
+
     // Step by step against the reference.
     let slack = |k: usize| (if ends == Ends::Held { REBOUND } else { SPEED } * v0).max(2.0 * reference.speed(k, d).1);
     let (off, k) = (0..steps.len()).map(|k| ((speed(k) - reference.speed(k, d).0).abs() / slack(k), k)).fold((0.0, 0), |a, b| if b.0 > a.0 { b } else { a });
@@ -293,9 +311,9 @@ fn judge(name: &str, scene: &Scene, steps: &[Step], ends: Ends) -> Vec<Row> {
 
 fn print(name: &str, rows: &[Row]) {
     println!("\n{name}");
-    println!("  {:52} | {:32} | {:28} |", "what", "expected", "actual");
+    println!("  {:58} | {:36} | {:28} |", "what", "expected", "actual");
     for r in rows {
-        println!("  {:52} | {:32} | {:28} | {}", r.what, r.expected, r.actual, if r.ok { "pass" } else { "FAIL" });
+        println!("  {:58} | {:36} | {:28} | {}", r.what, r.expected, r.actual, if r.ok { "pass" } else { "FAIL" });
     }
 }
 
@@ -348,6 +366,20 @@ fn a_second_wall_further_on_breaks_in_its_own_step() {
     assert!(steps[k].ball[1] < steps[k - 1].ball[1], "it breaks in the step the ball reaches it");
 }
 
+/// 4.1 kg at 250 m/s: what is left in the engine's step from before the break weighs most on it.
+#[test]
+fn a_light_shot_goes_through_a_wall() {
+    hold("light_through", 0.0, Ends::Through);
+}
+
+/// The same shot at two walls it reaches within one step: it can hit any of their 440 pieces.
+#[test]
+fn a_light_shot_breaks_two_walls_in_one_step() {
+    let steps = hold("light_two", 0.0, Ends::Through);
+    let first = steps.iter().position(|s| s.broken[0] > 0).unwrap();
+    assert!(steps[first].broken[1] > 0, "both walls in the step it reaches them");
+}
+
 #[test]
 fn a_tap_the_wall_can_stop_breaks_nothing() {
     hold("held_tap", 0.0, Ends::Held);
@@ -383,11 +415,11 @@ fn disable(wgsl: &str, entry: &str) -> String {
 /// were made before the break.
 #[test]
 fn caught_stale_contacts() {
-    caught("the stale contacts", "through_free", |w| disable(w, "fr_sw_rows_b"));
+    caught("the stale contacts", "light_through", |w| disable(w, "fr_sw_rows_b"));
 }
 
 /// The engine's continuous-collision sweep stopping the ball at where it first touched.
 #[test]
 fn caught_sweep_clamp() {
-    caught("the sweep's clamp", "through_free", |w| replace_once(w, "(u32(65536))", "(u32(0))"));
+    caught("the sweep's clamp", "light_through", |w| replace_once(w, "(u32(65536))", "(u32(0))"));
 }

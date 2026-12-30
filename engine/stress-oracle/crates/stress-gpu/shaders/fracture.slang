@@ -3133,7 +3133,15 @@ bool cs_side(uint r, uint side, out uint k, out uint s, out uint ob, out uint co
     float3 vs = bodies[bs + 3].xyz + cross(bodies[bs + 4].xyz, rs);
     float3 vo = bodies[bo + 3].xyz + cross(bodies[bo + 4].xyz, ro);
     v = dot(vo - vs, u);
-    if (!(v > params.strike_speed))
+    // What a step's fall gives is the slowest a touch can be told from resting by. Between that
+    // and `strike_speed` it breaks nothing by itself, but what is struck gives and throws the
+    // striker back, which only the strike window works out (rubble's contacts keep no rebound).
+    bool window = params.sw_pieces != 0;
+    float slowest = window && collider_info[2 * co].x >= params.chunk_count ? min(params.strike_speed, 9.81 * params.dt) : params.strike_speed;
+    if (!(v > slowest))
+        return false;
+    // A gap this step does not close is the next step's (the window follows a hit in time).
+    if (window && gap > v * params.dt)
         return false;
     float w = bodies[bs].w + cs_angular(s, rs, u) + inv_o + cs_angular(ob, ro, u);
     if (!(w > 0.0))

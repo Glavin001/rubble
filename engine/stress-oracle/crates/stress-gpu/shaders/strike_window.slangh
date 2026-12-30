@@ -61,7 +61,7 @@
 
 static const uint SW_SHAPES = 128;  // strikers' colliders in one window, at most
 static const uint SW_MASK = 4;      // words of 32 of them
-static const uint SW_BODIES = 256;  // struck structures in one window, at most
+static const uint SW_BODIES = 4096; // struck structures in one window, at most
 static const uint SW_HEAD = 16;
 static const uint SW_ACC = 6;       // a striker's change of velocity and spin
 static const uint SW_SUM = 36;      // a body's sums; a piece's contacts, their place; the near list

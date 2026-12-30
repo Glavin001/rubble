@@ -800,6 +800,11 @@ impl GpuFracture {
         self.room
     }
 
+    /// Whether hits are worked out in the strike window.
+    pub fn has_strike_window(&self) -> bool {
+        self.params.sw_pieces > 0
+    }
+
     /// Diagnostic: where `atom` holds the strike window's words.
     pub fn window_atom(&self) -> u32 {
         self.params.sw_atom
@@ -1639,7 +1644,7 @@ impl GpuFracture {
     /// window. It stays until the next strike: `Counters::contact_strikes` grew in the steps
     /// that had one.
     pub fn strike_window(&self, gpu: &Gpu) -> Option<StrikeWindow> {
-        self.params.sw_pieces.gt(&0).then_some(())?;
+        self.has_strike_window().then_some(())?;
         let at = |m: usize| (2 + 4 * stress_layout::fracture::SW_SHAPES as usize) + 14 * m;
         let w: Vec<[f32; 4]> = gpu.read_range(&self.window, 0, at(stress_layout::fracture::SW_SHAPES as usize));
         let v3 = |r: [f32; 4]| [r[0], r[1], r[2]];

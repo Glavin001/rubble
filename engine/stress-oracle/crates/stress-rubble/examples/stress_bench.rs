@@ -731,6 +731,9 @@ fn run_fracture_gpu(gpu: &stress_gpu::gpu::Gpu, scene: &Scene, sampled: bool) ->
     let fracture = serde_json::json!({
         "profile": profile.name(), "options": format!("{options:?}"), "error": c.error, "pieces": c.pieces,
         "strikes": {"bounce": c.bounces, "crater": c.craters, "spall": c.spalls, "perforate": c.perforations},
+        // What ran, read from the fracture and its counters: contacts taken as strikes inside a
+        // step, and the joints they broke in it.
+        "in_step": {"on": w.tables.contact_sweeps > 0, "window_substeps": w.tables.window.map_or(0, |t| t.steps), "strikes": c.contact_strikes, "joints": c.contact_breaks},
         "peak_utilization": c.peak_utilization,
         "last_strike": {"thickness": record.thickness, "ballistic_speed": record.ballistic_speed, "residual_speed": record.residual_speed, "outcome": record.outcome},
         "section_bending": std::env::var("STRESS_BLAST_SECTION_BENDING").is_ok_and(|v| v == "1"),

@@ -456,11 +456,15 @@ pub fn impacts(seconds: f64) -> Vec<(&'static str, Scene)> {
 /// - `two_in_a_step`: `wall_row2_ball` (two free walls 0.1 m apart: the ball reaches both within
 ///   a step, 0.67 m of travel);
 /// - `two_apart`: the same two walls 1.5 m apart, reached some steps apart;
+/// - `light_through`, `light_two`: `wall_shot_perforate` and `wall_row_shot` (4.1 kg at 250 m/s
+///   into one standing wall and into two, reached within a step);
 /// - `held_tap`: 30 kg at 1 m/s into the standing wall, which stops it;
 /// - `held_lean`: 1000 kg at 0.2 m/s against the standing wall, slower than any hit that can
 ///   break it by itself (a load).
 pub fn world_hits(seconds: f64) -> Vec<(&'static str, Scene)> {
     let impact = |name: &str| impacts(seconds).into_iter().find(|(n, _)| *n == name).expect("an impact scene").1;
+    // A 4.1 kg ball at 250 m/s: contacts left over from before the break weigh most on it.
+    let shot = |name: &str| shots(seconds).into_iter().find(|(n, _)| *n == name).expect("a shot").1;
     let standing = |radius: f64, mass: f64, speed: f64| {
         let mut s = anchored_wall(20, "standing");
         s.materials.insert("projectile".into(), stress_ref::builders::elastic_steel());
@@ -481,6 +485,8 @@ pub fn world_hits(seconds: f64) -> Vec<(&'static str, Scene)> {
         ("through_standing", impact("b5_ball_v20")),
         ("two_in_a_step", both),
         ("two_apart", apart),
+        ("light_through", shot("wall_shot_perforate")),
+        ("light_two", shot("wall_row_shot")),
         ("held_tap", standing(0.0977, steel_ball_mass(0.0977), 1.0)),
         ("held_lean", standing(0.2, 1000.0, 0.2)),
     ];

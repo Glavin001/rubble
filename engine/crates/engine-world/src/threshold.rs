@@ -2618,6 +2618,10 @@ mod imp {
             for f in fractures.iter_mut() {
                 f.set_contact_rows(&gpu, rows);
             }
+            let params = self.sim.params();
+            if params.flags & engine_schema::FLAG_TOUCH_IN_STEP == 0 && fractures.iter().any(|f| f.has_strike_window()) {
+                self.sim.set_params(engine_schema::AvbdParams { flags: params.flags | engine_schema::FLAG_TOUCH_IN_STEP, ..params });
+            }
             self.sim
                 .step_encode_with(enc, stress_rubble::threshold::CONTACT_PHASE, &mut |e| {
                     for f in fractures.iter_mut() {

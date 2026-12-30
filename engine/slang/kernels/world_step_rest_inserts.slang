@@ -629,6 +629,14 @@ float speculativeMargin()
 // is never scaled down by α (contactC0NReg).
 static const uint FLAG_SPEC_VELOCITY = 16384u;
 static const float SPEC_REACH_MAX = 0.5;
+// params.flags bit 25: a CCD body looks ahead however slow it is, so its touch is a contact of
+// the step it happens in (engine-schema `FLAG_TOUCH_IN_STEP`: the in-step contact fracture).
+static const uint FLAG_TOUCH_IN_STEP = 33554432u;
+// Motion within the contact depth: caught by ordinary contacts, a step late at most.
+bool withinDepth(float motion, bool ccd)
+{
+    return motion <= PARAMS.contactOffset && !(ccd && (PARAMS.flags & FLAG_TOUCH_IN_STEP) != 0u);
+}
 // The cap a host sets (HOST_S(31), float bits; 0: SPEC_REACH_MAX).
 float specReachMax()
 {
@@ -697,7 +705,7 @@ float colliderReach(BodyState b, Collider c)
     float h = PARAMS.dt;
     float linear = length(b.linearVel) * h;
     float motion = linear + spinSweep(b, c);
-    if (motion <= PARAMS.contactOffset) return 0.0;
+    if (withinDepth(motion, ccd)) return 0.0;
     float reach = motion + abs(PARAMS.gravityY) * h * h;
     return ccd || kin ? reach : min(reach, specReachMax());
 }

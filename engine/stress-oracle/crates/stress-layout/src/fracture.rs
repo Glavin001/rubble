@@ -118,8 +118,10 @@ pub const SW_PIECE: u32 = 16;
 pub const SW_SIDE: u32 = 11;
 /// Strikers' colliders in one window, at most.
 pub const SW_SHAPES: u32 = 128;
+/// Struck structures and pieces of them in one window, at most.
+pub const SW_BODIES: u32 = 4096;
 /// Its fixed `atom` words, and a piece's (`SW_FIXED`, `SW_SUM`).
-pub const SW_FIXED: u32 = 16 + 4 * 257 + 3 * SW_SHAPES + 3 * 6 * SW_SHAPES + 256;
+pub const SW_FIXED: u32 = 16 + 4 * (SW_BODIES + 1) + 3 * SW_SHAPES + 3 * 6 * SW_SHAPES + SW_BODIES;
 pub const SW_SUM: u32 = 36;
 
 impl WindowTables {
