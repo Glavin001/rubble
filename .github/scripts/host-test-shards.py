@@ -34,6 +34,8 @@ RUN_SECONDS = {
     ("engine-softbody-authoring", "test", "continuous_contact_hard"): 897,
     ("engine-softbody-authoring", "test", "continuous_contact"): 427,
     ("engine-softbody-authoring", "test", "continuous_backs_apart"): 480,
+    # Twenty 1.6 s crashes. An estimate from a local 4-core machine, not yet a runner's time.
+    ("engine-softbody-authoring", "test", "velocity_contact_shifts"): 600,
     ("engine-softbody-authoring", "test", "sedan_crush"): 234,
     ("engine-softbody-authoring", "test", "showcase_car"): 227,
     ("engine-softbody-authoring", "test", "kit_bumper"): 224,
