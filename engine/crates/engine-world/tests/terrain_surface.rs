@@ -138,7 +138,9 @@ fn frames_carry_the_live_surface_until_it_bakes_and_the_patch_follows_it() {
     let mut checked_patch = false;
     for k in 0..400 {
         w.step().unwrap();
-        let frames = if k == 2 {
+        // Once the area has baked nothing moves and steps cost nothing: the loop would run out
+        // before a GPU has finished the frame that says so.
+        let frames = if k == 2 || w.terrain_areas().is_empty() {
             w.poll_blocking().unwrap()
         } else {
             w.poll().unwrap()
@@ -163,15 +165,12 @@ fn frames_carry_the_live_surface_until_it_bakes_and_the_patch_follows_it() {
             assert_eq!(e, 0.0);
             checked_patch = true;
         }
-        if k % 20 == 0 || !bakes.is_empty() {
-            eprintln!("frame {k}: the fastest material {:?} m/s", w.terrain_last_report().map(|r| r.max_speed));
-        }
         if !bakes.is_empty() {
             break;
         }
     }
     assert!(checked_patch);
-    assert_eq!(bakes.len(), 1, "one area baked; {} frames still to come, the last one's {:?}", w.readbacks_in_flight(), w.terrain_last_report());
+    assert_eq!(bakes.len(), 1, "one area baked; the last report {:?}", w.terrain_last_report());
     assert_eq!(bakes[0].shape, ground);
     let v = last.expect("frames carried the surface");
     // The bake's frame: the host's copy of the field already holds the bake.

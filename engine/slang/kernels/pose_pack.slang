@@ -3,7 +3,7 @@
 // this step (bindings 35-36). The pass only reads physics state (gBodies) and
 // writes its own buffers, so a step with it computes exactly what a step without
 // it computes. Sleeping bodies cost one read and no write.
-#include "../physics/common.slang"
+#include "../physics/body.slang"
 #include "../physics/atomics.slang"
 
 // Matches engine-webgpu `PoseRecord` (32 B): position, a state or id word, rotation.

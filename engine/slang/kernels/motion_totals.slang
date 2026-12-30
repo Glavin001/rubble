@@ -4,7 +4,7 @@
 // A tree of sums, 64 into one: level 0 adds up the bodies, each level above it the totals of
 // the one below. The order is fixed, so a run gives the same bits every time, and no f32 sum
 // is longer than 64 terms.
-#include "../physics/common.slang"
+#include "../physics/body.slang"
 
 struct MotionTotals
 {
