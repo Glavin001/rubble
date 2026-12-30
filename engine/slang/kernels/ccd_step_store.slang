@@ -31,7 +31,7 @@ void ccd_respond(uint3 tid : SV_DispatchThreadID)
     Collider co = gColliders[ALOAD(gScratchAtomics[r + 9u])];
     BodyState bf = gBodies[fast];
     BodyState bo = gBodies[other];
-    if (!bodyIsDynamic(bo) || !bodyIsDynamic(bf)) return;
+    if (!bodyIsDynamic(bo) || !bodyIsDynamic(bf) || (bf.flags & bo.flags & BODY_STRUCK) != 0u) return;
     // The TOI normal again, from the step-start poses (a held partner did not
     // move) along the step's relative motion.
     BodyState bf0 = bf;

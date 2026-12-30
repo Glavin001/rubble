@@ -89,7 +89,8 @@ pub fn member_depth(net: &Network, alive: &[bool], k: usize, contact: Vec3, u: V
 /// and the strike's static increment `increment` (the peak solved as a static load), the
 /// pulse's dynamic load factor `dlf`, whether the bond is in the near field (`near`: its
 /// centroid within the member's depth of the point struck). `PulseModel::Static` and
-/// `Dynamic` as fracture.slang `gi_break` judges an in-step strike's bonds.
+/// `Dynamic` as fracture.slang `gi_break` judges an in-step strike's bonds. `Window` has no
+/// verdict on a pulse (`strike_window` solves the hit itself): an error to ask for one.
 #[allow(clippy::too_many_arguments)]
 pub fn breaks(pulse: PulseModel, near: bool, dlf: f64, s: &JointStrength, g: &BondGeometry, k: &BondStiffness, multiplier: f64, standing: &Local6, increment: &Local6) -> bool {
     let at = |f: f64| standing.add(&increment.scale(f));
@@ -105,6 +106,7 @@ pub fn breaks(pulse: PulseModel, near: bool, dlf: f64, s: &JointStrength, g: &Bo
             }
         }
         PulseModel::Energy => energy_breaks(s, g, k, &at(1.0), multiplier),
+        PulseModel::Window => panic!("the strike window has no pulse to judge"),
     }
 }
 

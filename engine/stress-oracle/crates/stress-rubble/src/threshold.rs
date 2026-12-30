@@ -15,7 +15,7 @@ use engine_schema::BodyState;
 use stress_gpu::fracture::{self, FractureTables, GpuFracture, INFO_SUPPORT};
 use stress_gpu::gpu::Gpu;
 use stress_gpu::ingest::{ColliderInfo, EngineIngest, KIND_BODY, KIND_STATIC, NONE};
-use stress_ref::capability::{LoadModel, Profile, StrikeModel};
+use stress_ref::capability::{LoadModel, Profile, PulseModel, StrikeModel};
 use stress_ref::engine::{BodyGeometry, BodyKey, EngineBody, RigidEngine};
 use stress_ref::math::{Pose, Quat, Vec3};
 use stress_ref::scene::{ImpactorDesc, Scene, Support};
@@ -169,6 +169,7 @@ pub fn apply_profile(t: &mut FractureTables, setup: &ProfileSetup, scene: &Scene
     t.gravity = scene.gravity.map(|g| g as f32);
     let bond_data: Vec<&stress_ref::solver::RtBond> = bond_source.iter().map(|&(s, i)| &m.bonds[s][i]).collect();
     t.ext = Default::default();
+    t.window = None;
     t.lp_init = Vec::new();
     if setup.needs_ext() {
         let mut materials = stress_gpu::joint::MaterialTable::default();
@@ -180,6 +181,9 @@ pub fn apply_profile(t: &mut FractureTables, setup: &ProfileSetup, scene: &Scene
             t.ext.bonds.push([v(g.centroid), v(g.normal), v(g.t1), law.geom0, law.geom1, law.stiff0, law.stiff1, law.rebar0, law.rebar1, u(law.ids)]);
         }
         build_ext(t, chunk_of, m, scene, &bond_data, materials);
+    }
+    if setup.impact_response.map(|r| r.pulse) == Some(PulseModel::Window) {
+        set_window(t, scene, m, chunk_of, bond_source);
     }
     if let LoadModel::LoadPath { .. } = setup.load_model {
         let net = load_path_network(t, &bond_data);
@@ -193,6 +197,61 @@ pub fn apply_profile(t: &mut FractureTables, setup: &ProfileSetup, scene: &Scene
         None => blast_graph_derived(m, chunk_of, t, bond_source)?,
     };
     Ok(Some(BlastInputs { nodes: graph.nodes, bonds: graph.bonds, materials }))
+}
+
+/// Coulomb friction between the scene's striker and what it strikes, as the reference has it.
+fn strike_friction(scene: &Scene) -> f64 {
+    let own = scene.impactors.first().map_or("projectile", |i| i.material.as_str());
+    let struck = scene.bodies.first().and_then(|b| b.chunks.first()).map_or(0.6, |c| scene.material(&c.material).friction);
+    scene.sim.contact_friction.unwrap_or_else(|| scene.material(own).friction.min(struck))
+}
+
+/// The strike window's safety on its stable substep, and the substep its smallest pieces'
+/// inertia is eased to hold (s; stress-ref `strike_window`, engine/docs/load-based-destruction.md).
+const WINDOW_SAFETY: f64 = 0.9;
+const WINDOW_TARGET: f64 = 18e-6;
+/// How long a hit's window lasts from its first touch, at least (s).
+const WINDOW_SPAN: f64 = 5e-3;
+const WINDOW_FEATURES: [&str; 3] = ["weibull", "buckling", "damping"];
+/// The pieces struck structures may have in one step, and their joints' sides, at most.
+const WINDOW_PIECES: u32 = 1 << 15;
+const WINDOW_SIDES: u32 = 1 << 18;
+
+/// The strike window's set-up on `t`'s tables: each chunk's eased inertia and each bond's
+/// own strength, buckling load and dashpot in the `ext` records, and the substeps that hold
+/// every structure's step. The bonds are the scene's with the features a profile's
+/// quasi-static solve leaves out and a hit does not (`WINDOW_FEATURES`).
+/// `STRESS_WINDOW_MS` (a measurement): the window's length at least.
+fn set_window(t: &mut FractureTables, scene: &Scene, m: &stress_ref::solver::ReferenceSolver, chunk_of: &[(usize, usize)], bonds: &[(usize, usize)]) {
+    use stress_ref::strike_window as window;
+    let mut whole = scene.clone();
+    for f in WINDOW_FEATURES {
+        whole.sim.features.set(f, true).expect("a SimFeatures name");
+    }
+    let structures: Vec<stress_ref::structure::Structure> = (0..m.structures.len()).map(|i| stress_ref::structure::Structure::from_scene(&whole, i)).collect();
+    let tuned: Vec<(Vec<f32>, f64)> = structures.iter().map(|st| if st.bonds.is_empty() { (vec![1.0; st.chunks.len()], f64::INFINITY) } else { window::tune(st, scene.sim.stiffness_scale, WINDOW_TARGET) }).collect();
+    for (k, &(s, c)) in chunk_of.iter().enumerate() {
+        t.ext.chunks[k][0][2] = tuned[s].0[c];
+    }
+    for (r, &(s, i)) in t.ext.bonds.iter_mut().zip(bonds) {
+        let b = &structures[s].bonds[i];
+        r[0][3] = if b.stiffness.kn > 0.0 { (b.damping.lin.z / b.stiffness.kn) as f32 } else { 0.0 };
+        r[1][3] = b.weibull as f32;
+        r[2][3] = b.strength.buckling_load.unwrap_or(0.0) as f32;
+    }
+    let span = std::env::var("STRESS_WINDOW_MS").ok().and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.0).map_or(WINDOW_SPAN, |v| v * 1e-3);
+    let h = WINDOW_SAFETY * tuned.iter().map(|s| s.1).fold(WINDOW_TARGET, f64::min);
+    let steps = ((span.max(t.dt as f64) / h).ceil() as u32).next_multiple_of(fracture::WINDOW_ROUND);
+    t.window = Some(fracture::WindowTables {
+        steps,
+        substep: h as f32,
+        span: span as f32,
+        loose: window::contact_damping(scene.sim.contact_restitution) as f32,
+        colliders: t.max_colliders,
+        pieces: (t.chunks.len() as u32).min(WINDOW_PIECES),
+        // Each joint twice, and the contacts between pieces (four points a pair, each twice).
+        sides: (2 * t.bonds.len() as u32 + 16 * t.chunks.len() as u32 + 1024).min(WINDOW_SIDES),
+    });
 }
 
 /// Chunk crushing's per-chunk law (`fracture::CrushTables::chunks`), `chunk_of`'s order: a
@@ -469,6 +528,13 @@ impl ThresholdWorld {
         let mut engine = RubbleEngine::with_device_capacity(Vec3::from_array(scene.gravity), gpu.adapter_info.clone(), gpu.device.clone(), gpu.queue.clone(), capacity.clone()).map_err(|e| format!("rubble: {e}"))?;
         let (iterations, substeps) = profile.engine_policy();
         engine.set_policy(iterations, substeps);
+        if options.impact_response.is_some_and(|r| r.pulse == PulseModel::Window) {
+            // The striker's friction as the scene gives it (world.rs `pair_friction`); the
+            // engine takes the geometric mean of the two sides' (its table's default 0.5).
+            let mu = strike_friction(scene);
+            let own = engine_schema::Material { friction: (mu * mu / 0.5) as f32, restitution: 0.0, contact_offset: 0.01, _pad: 0.0 };
+            engine.sim.set_material(crate::SPHERE_MATERIAL, own);
+        }
         if options.toi_ccd.unwrap_or(contact_sweeps > 0) {
             // The shots meet what they strike at its time of impact: a contact in the step
             // they reach it (no tunnelling past a wall within a step).
@@ -547,6 +613,7 @@ impl ThresholdWorld {
             band: (Vec3::from_array(scene.gravity).norm() * scene.sim.frame_dt) as f32,
             dt: scene.sim.frame_dt as f32,
             strike_speed: stress_ref::world::tiered_impact_speed() as f32,
+            max_colliders: engine.sim.capacity().max_colliders,
             frames: vec![[[0.0; 4], [0.0, 0.0, 0.0, 1.0]]; body_count as usize],
             free: vec![0; body_count as usize],
             ..Default::default()

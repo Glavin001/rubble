@@ -402,5 +402,5 @@ pub fn contact_opts(p: &FractureParams, l: &Layout, events: bool, timed: bool, s
         return None;
     }
     let load_path = p.load_model == 1;
-    Some(plan::ContactOpts { events, rows_word: l.w_cs_rows() as u64, load_path, analytic: !load_path && p.strike_model == 1, response: p.gi_mode != 0, plug: p.gi_mode == 7, timed, split })
+    Some(plan::ContactOpts { events, rows_word: l.w_cs_rows() as u64, load_path, analytic: !load_path && p.strike_model == 1, response: p.gi_mode != 0, plug: p.gi_mode == 7, window: p.sw_steps, timed, split })
 }

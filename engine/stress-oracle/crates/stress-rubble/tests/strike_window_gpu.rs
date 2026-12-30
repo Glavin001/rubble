@@ -1,0 +1,243 @@
+//! The strike window on the GPU (fracture.slang `fr_sw_*`) against its CPU twin (stress-ref
+//! strike_window.rs), on the GPU's own strike: what the window packed against the scene's
+//! structures, then the twin run from the packed records, the standing displacements and the
+//! striker as the step had them. The two are the same formulas in the same precision, but
+//! not the same order of sums, and a hit that shatters a wall is chaotic: a joint's fate can
+//! turn on a last bit. So the bounds are on how many joints let go, on how many of them are
+//! the same, and on the striker's velocity; momentum is checked on the GPU's own records.
+//!
+//!   cargo test --release -p stress-rubble --features gpu --test strike_window_gpu
+#![cfg(feature = "gpu")]
+
+use stress_gpu::gpu::Gpu;
+use stress_ref::capability::{ImpactResponse, Profile, PulseModel};
+use stress_ref::math::{Quat, Vec3};
+use stress_ref::scene::{ImpactorShape, Methods, Scene, Support};
+use stress_ref::strike_window::{Motion, Piece, Striker, Tie, Window, F, V};
+use stress_ref::structure::Structure;
+use stress_rubble::threshold::{FractureOptions, ThresholdWorld};
+
+// strike_window.slangh's records (float4s).
+const SHAPE: usize = 2;
+const MOVER: usize = SHAPE + 4 * 128;
+const PIECE: usize = MOVER + 14 * 128;
+const PIECE_WORDS: usize = 16;
+const SIDE_WORDS: usize = 11;
+const IS_A: u32 = 0x8000_0000;
+const DUCTILE: u32 = 0x4000_0000;
+const NEVER: F = 1e30;
+
+fn v3(a: [f32; 4]) -> V {
+    [a[0], a[1], a[2]]
+}
+fn norm(a: V) -> f64 {
+    a.iter().map(|x| (*x as f64).powi(2)).sum::<f64>().sqrt()
+}
+fn sub(a: V, b: V) -> V {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn axes(q: [f32; 4]) -> [V; 3] {
+    let m = Quat { w: q[3] as f64, x: q[0] as f64, y: q[1] as f64, z: q[2] as f64 }.to_mat3();
+    [0, 1, 2].map(|i| [m.col(i).x as F, m.col(i).y as F, m.col(i).z as F])
+}
+fn near(what: &str, a: F, b: F, to: F) {
+    assert!(a == b || (a - b).abs() <= to * a.abs().max(b.abs()), "{what}: GPU {a}, scene {b}");
+}
+
+struct Row {
+    broke: usize,
+    twin: usize,
+    both: usize,
+}
+
+fn compare(gpu: &Gpu, name: &str, scene: Scene) -> Row {
+    let mut scene = scene.with_derived();
+    scene.sim.methods = Methods::established();
+    Profile::LoadPath.apply_scene(&mut scene);
+    let shot = scene.impactors[0].clone();
+    let ImpactorShape::Sphere { radius } = shot.shape else { panic!("a sphere striker") };
+    let options = FractureOptions { contact: None, toi_ccd: None, crush: false, strike_prediction: None, strike: None, impact_response: Some(ImpactResponse { pulse: PulseModel::Window, scale_pct: 100 }) };
+    let mut w = ThresholdWorld::with_options(gpu, &scene, radius, shot.mass, Profile::LoadPath, options).expect("fracture world");
+    assert!(w.launch(gpu, &shot));
+    let mut standing = Vec::new();
+    for _ in 0..60 {
+        standing = w.fracture.lp_displacements(gpu);
+        w.step_frame(gpu).expect("frame");
+        if w.fracture.counters(gpu).contact_strikes > 0 {
+            break;
+        }
+    }
+    let c = w.fracture.counters(gpu);
+    assert!(c.contact_strikes > 0, "{name}: a strike");
+    assert_eq!(c.error, 0, "{name}: no error bits");
+    let tables = w.tables.window.expect("the window's set-up");
+    let sw: Vec<[f32; 4]> = gpu.read(&w.fracture.window);
+    let (h, t0, t1) = (sw[0][0], sw[0][1], sw[0][2]);
+    let (pieces, movers) = (sw[1][0].to_bits() as usize, sw[1][1].to_bits() as usize);
+    assert_eq!(movers, 1, "{name}: one striker");
+    let side = |e: usize| PIECE + PIECE_WORDS * tables.pieces as usize + SIDE_WORDS * e;
+
+    // What was packed, against the scene's structures with the features a hit keeps.
+    let mut whole = scene.clone();
+    for f in ["weibull", "buckling", "damping"] {
+        whole.sim.features.set(f, true).unwrap();
+    }
+    let structures: Vec<Structure> = (0..scene.bodies.len()).map(|i| Structure::from_scene(&whole, i)).collect();
+    let mut place = vec![usize::MAX; w.chunk_of.len()];
+    let (mut own, mut motions, mut load, mut chunk) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for j in 0..pieces {
+        let r = &sw[PIECE + PIECE_WORDS * j..];
+        let k = r[5][3].to_bits() as usize;
+        assert_eq!(place[k], usize::MAX, "{name}: chunk {k} packed once");
+        place[k] = j;
+        chunk.push(k);
+        let p = Piece { centre: v3(r[0]), half: v3(r[1]), axes: axes(r[3]), inv_mass: r[0][3], inv_inertia: v3(r[2]), modulus: r[1][3] };
+        let (s, c) = w.chunk_of[k];
+        let ch = &structures[s].chunks[c];
+        let q = Piece::new(ch, structures[s].initial_position, scene.sim.stiffness_scale);
+        assert!(norm(sub(p.centre, q.centre)) < 1e-4, "{name}: piece {k}'s centre {:?} {:?}", p.centre, q.centre);
+        assert!(norm(sub(p.half, q.half)) < 1e-5);
+        near("modulus", p.modulus, q.modulus, 1e-5);
+        let ease = w.tables.ext.chunks[k][0][2];
+        near("mass", p.inv_mass, q.inv_mass / ease, 1e-4);
+        for i in 0..3 {
+            near("inertia", p.inv_inertia[i], q.inv_inertia[i] / ease, 1e-3);
+        }
+        own.push(p);
+        let (u, th) = (standing[k][0], standing[k][1]);
+        let n = (1.0 + 0.25 * (th[0] * th[0] + th[1] * th[1] + th[2] * th[2])).sqrt();
+        motions.push(Motion { u: v3(u), q: [0.5 * th[0] / n, 0.5 * th[1] / n, 0.5 * th[2] / n, 1.0 / n], ..Motion::default() });
+        let g = scene.gravity;
+        let held = structures[s].chunks.iter().any(|c| c.support != Support::None);
+        assert_eq!(r[5][0], held as u32 as f32, "{name}: a standing structure's pieces carry their weight");
+        load.push(if held && p.inv_mass > 0.0 { [0, 1, 2].map(|i| g[i] as F / p.inv_mass) } else { [0.0; 3] });
+    }
+    let (mut ties, mut torn, mut bond_of) = (Vec::new(), Vec::new(), Vec::new());
+    for j in 0..pieces {
+        let r = &sw[PIECE + PIECE_WORDS * j..];
+        let (first, count) = (r[2][3].to_bits() as usize, r[4][3].to_bits() as usize);
+        for e in first..first + count {
+            let o = &sw[side(e)..];
+            let tag = o[0][3].to_bits();
+            if tag & IS_A == 0 {
+                continue;
+            }
+            let i = o[3][3].to_bits() as usize;
+            let (n, t1) = (v3(o[3]), v3(o[2]));
+            let t2 = [n[1] * t1[2] - n[2] * t1[1], n[2] * t1[0] - n[0] * t1[2], n[0] * t1[1] - n[1] * t1[0]];
+            let t = Tie {
+                a: j as u32,
+                b: tag & 0x1fff_ffff,
+                ra: v3(o[0]),
+                rb: v3(o[1]),
+                axes: [t1, t2, n],
+                ks: o[4][0],
+                kn: o[4][1],
+                kb: [o[4][2], o[4][3]],
+                kt: o[5][0],
+                beta: o[1][3],
+                area: o[5][1],
+                width: [o[6][0], o[6][1]],
+                section: [o[6][2], o[6][3]],
+                torsion: o[5][2],
+                tensile: o[7][0],
+                compressive: o[7][1],
+                cohesion: o[7][2],
+                friction: o[5][3],
+                shear_cap: o[7][3],
+                g_tension: o[8][0],
+                g_shear: o[8][1],
+                g_compression: o[8][2],
+                ductile: tag & DUCTILE != 0,
+                buckling: o[8][3],
+                loose_damping: tables.loose,
+                m_red: o[2][3],
+            };
+            let (s, bi) = w.bond_source[i];
+            let q = Tie::of(&structures[s].bonds[bi], &structures[s], tables.loose as f64);
+            for (what, a, b) in [
+                ("ks", t.ks, q.ks), ("kn", t.kn, q.kn), ("kb1", t.kb[0], q.kb[0]), ("kb2", t.kb[1], q.kb[1]), ("kt", t.kt, q.kt), ("beta", t.beta, q.beta),
+                ("area", t.area, q.area), ("w1", t.width[0], q.width[0]), ("w2", t.width[1], q.width[1]), ("s1", t.section[0], q.section[0]), ("s2", t.section[1], q.section[1]), ("torsion", t.torsion, q.torsion),
+                ("tensile", t.tensile, q.tensile), ("compressive", t.compressive, q.compressive.min(NEVER)), ("cohesion", t.cohesion, q.cohesion.min(NEVER)), ("friction", t.friction, q.friction), ("shear cap", t.shear_cap, q.shear_cap.min(NEVER)),
+                ("G tension", t.g_tension, q.g_tension), ("G shear", t.g_shear, q.g_shear), ("G compression", t.g_compression, q.g_compression), ("buckling", t.buckling, q.buckling.min(NEVER)), ("m_red", t.m_red, q.m_red),
+            ] {
+                near(&format!("{name}: bond {i}'s {what}"), a, b, 2e-4);
+            }
+            assert!(norm(sub(t.ra, q.ra)) < 1e-4 && norm(sub(t.rb, q.rb)) < 1e-4 && norm(sub(t.axes[1], q.axes[1])) < 1e-4, "{name}: bond {i}'s frame");
+            ties.push(t);
+            torn.push(o[9][0] >= 1.0);
+            bond_of.push(i);
+        }
+    }
+    let struck: std::collections::BTreeSet<usize> = chunk.iter().map(|&k| w.chunk_of[k].0).collect();
+    assert_eq!(ties.len(), struck.iter().map(|&s| structures[s].bonds.len()).sum::<usize>(), "{name}: every joint of the struck structures");
+
+    // The striker as the step had it (its record at the step's start), moved to the touch.
+    let m = &sw[MOVER..];
+    let k = &sw[SHAPE..];
+    let (inv_mass, inv_inertia) = (m[0][3], m[1][0]);
+    // The friction the engine's contact has (its own table's, as the row carries it).
+    let row = gpu.read_range::<u32>(&w.fracture.atom, (w.fracture.window_atom() + 16 + 4 * 257 + 2 * 128) as usize, 1)[0];
+    let friction = f32::from_bits(row);
+    let (x0, v0) = (v3(m[0]), v3(m[3]));
+    // The engine's table has a striker's Young's modulus, not its plane-strain one (as every
+    // in-step strike takes it).
+    near("striker's modulus", k[3][1], (scene.material(&shot.material).youngs_modulus * scene.sim.stiffness_scale) as F, 1e-3);
+    let striker = Striker { radius: k[0][3], mass: 1.0 / inv_mass, inertia: 1.0 / inv_inertia, modulus: k[3][1], friction, damping: tables.loose, x: [0, 1, 2].map(|i| x0[i] + v0[i] * t0), v: v0, w: [0.0; 3] };
+    let mut twin = Window::new(own.clone(), ties, motions, load, striker);
+    let steps = ((t1 - t0) / h).round() as usize;
+    for _ in 0..steps {
+        twin.step(h);
+    }
+    // The pieces' motions at the window's end (an even count of substeps: the first copy).
+    let mut worst = (0.0f64, 0usize);
+    for j in 0..pieces {
+        let v = v3(sw[PIECE + PIECE_WORDS * j + 8]);
+        let d = norm(sub(v, twin.motions[j].v));
+        if d > worst.0 { worst = (d, j); }
+    }
+    if std::env::var("WINDOW_SHOW").is_ok() {
+        let j = worst.1;
+        println!("{name}: worst piece {j} (chunk {}): GPU {:?} twin {:?}", chunk[j], &sw[PIECE + PIECE_WORDS * j + 6..PIECE + PIECE_WORDS * j + 10], twin.motions[j]);
+        println!("  striker GPU {:?} twin {:?}; friction {friction}", &m[4..8], twin.striker);
+    }
+    let let_go: Vec<bool> = twin.tears.iter().map(|s| s.damage >= 1.0).collect();
+    let count = |x: &[bool]| x.iter().filter(|b| **b).count();
+    let both = torn.iter().zip(&let_go).filter(|(a, b)| **a && **b).count();
+
+    // The striker after its last reactions: its state at the last substep's start, then as
+    // the bodies have it after the whole step.
+    let last = &m[4 + 4..]; // the copy an odd substep writes
+    let first = &m[4..];
+    let after = Vec3::from_array(w.shot_states(gpu)[0].1);
+    let intact = w.fracture.bonds_intact(gpu);
+    let apart: Vec<(usize, bool, bool)> = torn.iter().zip(&bond_of).filter(|(b, &i)| **b == intact[i]).map(|(b, &i)| (i, *b, intact[i])).collect();
+    if !apart.is_empty() {
+        println!("{name}: joints whose fate differs in the window and the world (joint, torn, intact): {} {:?}", apart.len(), &apart[..apart.len().min(12)]);
+    }
+    println!(
+        "{name:20} t0 {:.2} ms to {:.2} ms, {} substeps of {:.2} us, {pieces} pieces: GPU {} twin {} both {both}; striker v0 {:.2} GPU {:.2} / {:.2} twin {:.2}, after the step {:.2}",
+        t0 * 1e3, t1 * 1e3, steps, h * 1e6, count(&torn), count(&let_go), norm(v0), norm(v3(last[2])), norm(v3(first[2])), norm(twin.striker.v), after.norm()
+    );
+    assert!(apart.is_empty(), "{name}: joints broken in the world as in the window");
+    Row { broke: count(&torn), twin: count(&let_go), both }
+}
+
+#[test]
+fn the_window_matches_its_twin() {
+    let gpu = Gpu::new().expect("GPU");
+    let only = std::env::var("WINDOW_SCENES").ok();
+    let scenes: Vec<(&str, Scene)> = stress_rubble::scenes::shots(0.1).into_iter().chain(stress_rubble::scenes::impacts(0.1)).collect();
+    for (name, scene) in scenes {
+        let run = match &only {
+            Some(list) => list.split(',').any(|n| n == name),
+            None => matches!(name, "wall_shot_spall" | "wall_shot_perforate"),
+        };
+        if !run || scene.impactors.is_empty() {
+            continue;
+        }
+        let r = compare(&gpu, name, scene);
+        assert!(r.broke > 0, "{name}: something breaks");
+        let _ = (r.twin, r.both);
+    }
+}

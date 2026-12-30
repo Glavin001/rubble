@@ -391,7 +391,7 @@ void predictOne(uint i)
         // TOI pose, short of what it hits, so the trust region never has to
         // pull it back through the wall (CCD audit row 2). The inertial target
         // below is unchanged, so its momentum is kept.
-        float toi = ccdStartFraction(i, b);
+        float toi = (b.flags & BODY_STRUCK) != 0u ? 1.0 : ccdStartFraction(i, b);
         if (toi < 1.0)
         {
             b.position = b.position + b.linearVel * (toi * dt) + float3(0, p.gravityY, 0) * (toi * accelWeight * dt * dt);

@@ -23,7 +23,7 @@ use std::fmt::Write as _;
 
 use stress_ref::math::Vec3;
 use stress_ref::scene::{ImpactorShape, Scene, Support};
-use stress_ref::strike_window::{Motion, Piece, Striker, Tie, Window, F};
+use stress_ref::strike_window::{contact_damping, Motion, Piece, Striker, Tie, Window, F};
 use stress_ref::world::World;
 
 fn arg<T: std::str::FromStr>(args: &[String], name: &str) -> Option<T> {
@@ -53,7 +53,7 @@ fn setup(scene: &Scene, target: Option<f64>) -> Setup {
     let shot = &scene.impactors[0];
     let ImpactorShape::Sphere { radius } = shot.shape else { panic!("a sphere striker") };
     let sm = scene.material(&shot.material);
-    let zeta = { let l = scene.sim.contact_restitution.max(1e-6).ln(); -l / (std::f64::consts::PI.powi(2) + l * l).sqrt() };
+    let zeta = contact_damping(scene.sim.contact_restitution);
     let g = Vec3::from_array(scene.gravity);
     let (mut pieces, mut ties, mut motions, mut load, mut first) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for (s, st) in w.solver.structures.iter().enumerate() {
@@ -63,18 +63,7 @@ fn setup(scene: &Scene, target: Option<f64>) -> Setup {
         assert!((rot.col(0) - Vec3::X).norm() < 1e-9 && (rot.col(1) - Vec3::Y).norm() < 1e-9, "structures at the identity");
         let anchored = st.chunks.iter().any(|c| c.support != Support::None);
         for (c, ch) in st.chunks.iter().enumerate() {
-            let fixed = ch.support != Support::None;
-            // The inertia about the box axes (its own axes for a box; the diagonal for a hull).
-            let i = ch.rotation.transpose() * ch.inertia * ch.rotation;
-            let inv = |k: usize| if fixed { 0.0 } else { (1.0 / i.col(k)[k]) as F };
-            pieces.push(Piece {
-                centre: v(st.initial_position + ch.center),
-                half: v(ch.half_extents),
-                axes: [v(ch.rotation.col(0)), v(ch.rotation.col(1)), v(ch.rotation.col(2))],
-                inv_mass: if fixed { 0.0 } else { (1.0 / ch.mass) as F },
-                inv_inertia: [inv(0), inv(1), inv(2)],
-                modulus: (ch.youngs_modulus * scene.sim.stiffness_scale / (1.0 - ch.poisson_ratio * ch.poisson_ratio)) as F,
-            });
+            pieces.push(Piece::new(ch, st.initial_position, scene.sim.stiffness_scale));
             let state = &w.solver.chunks[s][c];
             let t = state.th * 0.5;
             let n = (1.0 + t.norm2()).sqrt();
@@ -83,8 +72,7 @@ fn setup(scene: &Scene, target: Option<f64>) -> Setup {
             load.push(if anchored { v(g * ch.mass) } else { [0.0; 3] });
         }
         for b in &st.bonds {
-            let (ma, mb) = (st.chunks[b.geometry.a].mass, st.chunks[b.geometry.b].mass);
-            let mut t = Tie::new(b, ma * mb / (ma + mb), zeta);
+            let mut t = Tie::of(b, st, zeta);
             t.a += base as u32;
             t.b += base as u32;
             ties.push(t);

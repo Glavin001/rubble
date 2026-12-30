@@ -40,6 +40,10 @@ static const uint BODY_CCD = 256u;
 // CCD_FAST_REACH contact offsets), so the next step sees one answer throughout.
 static const uint BODY_CCD_FAST = 32768u;
 static const float CCD_FAST_REACH = 2.0;
+// The fracture's strike window (stress-gpu strike_window.slangh) worked out this step's hit
+// for this body and everything of the same mark: the sweep check leaves two such bodies to it.
+// Cleared at the step's end (extract_velocity_sleep).
+static const uint BODY_STRUCK = 65536u;
 // Motion locks (world axes): bits 9..11 linear x, y, z; 12..14 angular x, y, z.
 // Read only by the lock_predict / lock_project passes.
 static const uint BODY_LOCK_SHIFT = 9u;

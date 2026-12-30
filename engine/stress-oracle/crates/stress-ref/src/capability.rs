@@ -138,6 +138,10 @@ pub enum PulseModel {
     /// work and leaves with the pieces in its path, their momentum kept
     /// (`strike_plug::exchange`). A measurement option.
     PulsePlug,
+    /// No pulse: the struck structures' pieces and the striker through the hit, by their own
+    /// short dynamics (`strike_window`; fracture.slang `fr_sw_*`). An option: no profile runs
+    /// it by itself.
+    Window,
 }
 
 /// A strike's structural response, an option on the load path (`impact_response`;

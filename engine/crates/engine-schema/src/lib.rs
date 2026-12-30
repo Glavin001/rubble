@@ -103,6 +103,9 @@ pub const BODY_CCD: u32 = 256; // 64 BODY_PARTICLE, 128 BODY_FOLLOW (engine-soft
 /// `BODY_CCD` from the velocity it leaves, past `CCD_FAST_REACH` contact offsets a step.
 /// Crush particles carry it.
 pub const BODY_CCD_FAST: u32 = 32768;
+/// `BodyState::flags` bit: the fracture's strike window worked out the body's motion this step
+/// (`common.slang` BODY_STRUCK); the continuous-collision check leaves two such bodies alone.
+pub const BODY_STRUCK: u32 = 65536;
 /// Motion locks in `BodyState::flags` (world axes): bits 9..11 linear x, y,
 /// z; 12..14 angular x, y, z (the `lock_predict` / `lock_project` passes).
 pub const BODY_LOCK_SHIFT: u32 = 9;

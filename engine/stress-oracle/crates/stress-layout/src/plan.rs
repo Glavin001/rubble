@@ -56,7 +56,7 @@ impl Module {
 /// workgroup counts), by index.
 pub mod arg {
     /// Triples in all.
-    pub const COUNT: u64 = 34;
+    pub const COUNT: u64 = 39;
     pub const CHUNKS: u64 = 0;
     pub const BONDS: u64 = 1;
     pub const BODIES: u64 = 2;
@@ -93,6 +93,13 @@ pub mod arg {
     /// A frame's crushes (`fr_crush_bonds_gate`): no group on a frame nothing crushes in.
     pub const CRUSH_BONDS: u64 = 32;
     pub const CRUSH_MARK: u64 = 33;
+    /// The strike window's (`fr_cs_gate`, `fr_sw_gate`): its fixed words, its strikers' lists,
+    /// a substep's pieces and strikers, its pieces, the step's contact rows.
+    pub const SW_FIXED: u64 = 34;
+    pub const SW_LIST: u64 = 35;
+    pub const SW_STEP: u64 = 36;
+    pub const SW_PIECES: u64 = 37;
+    pub const SW_ROWS: u64 = 38;
     /// Bytes of the triples.
     pub const BYTES: u64 = 12 * COUNT;
 }
@@ -163,7 +170,8 @@ pub enum Cmd {
     DispatchRows { module: Module, entry: &'static str, groups: u32, row: u32 },
     /// `entry` over the workgroups of triple `arg` of [`Buf::Args`]. `scan`: the free-slot
     /// scan's bind group of that index in place of the entry's own (the scan kernels run
-    /// over the chunks and again over the body slots).
+    /// over the chunks and again over the body slots); from [`WINDOW_SCAN`], the strike
+    /// window's substep of that number.
     Indirect { module: Module, entry: &'static str, arg: u64, scan: Option<u8> },
     /// `entry` over the workgroups at byte `offset` of `args`.
     IndirectAt { module: Module, entry: &'static str, args: Buf, offset: u64 },
@@ -568,10 +576,15 @@ pub struct ContactOpts {
     pub response: bool,
     /// The striker leaves with its plug (`gi_mode` 7, pulse_plug: fracture.slang `fr_gp_*`).
     pub plug: bool,
+    /// The strike window decides, in this many substeps (0: off; fracture.slang `fr_sw_*`).
+    pub window: u32,
     /// Its stages timed (`STRESS_CS_TIMING=1`).
     pub timed: bool,
     pub split: bool,
 }
+
+/// `Cmd::Indirect::scan` of the strike window's first substep of a round.
+pub const WINDOW_SCAN: u8 = 3;
 
 const CONTACT: &str = "contact fracture";
 
@@ -605,6 +618,10 @@ pub fn contact_fracture(o: &ContactOpts) -> Vec<Cmd> {
     copy_args(out);
     // The profile's verdict.
     stage(out, 2, true);
+    if o.window > 0 {
+        window(out, o, stage);
+        return std::mem::take(out);
+    }
     for pick in ["fr_cs_pick_a", "fr_cs_pick_b", "fr_cs_pick_c", "fr_cs_pick_d"] {
         indirect(out, pick, arg::CS_PICK);
     }
@@ -650,6 +667,53 @@ pub fn contact_fracture(o: &ContactOpts) -> Vec<Cmd> {
     indirect(out, "fr_cs_clean", arg::CS_LIST);
     stage(out, 5, true);
     std::mem::take(out)
+}
+
+/// The strike window (strike_window.slangh), after the detection and its gate: the struck
+/// structures and their strikers packed, their motion through the hit, what let go, and the
+/// bodies as it leaves them.
+fn window(out: &mut Vec<Cmd>, o: &ContactOpts, stage: impl Fn(&mut Vec<Cmd>, u32, bool)) {
+    indirect(out, "fr_sw_clear", arg::SW_FIXED);
+    indirect(out, "fr_sw_find", arg::CS_PICK);
+    indirect(out, "fr_sw_strikers", arg::SW_LIST);
+    indirect(out, "fr_sw_mask", arg::CS_PICK);
+    // What the struck lean on; then the lists' sizes with it.
+    indirect(out, "fr_sw_reach", arg::CS_PICK);
+    direct(out, "fr_cs_gate", 1);
+    copy_args(out);
+    labelled(out, "strike window");
+    indirect(out, "fr_cs_count", arg::CS_CHUNKS);
+    indirect(out, "fr_cs_base", arg::CS_LIST);
+    indirect(out, "fr_cs_collect", arg::CS_CHUNKS);
+    indirect(out, "fr_sw_index", arg::CS_CHUNKS);
+    indirect(out, "fr_sw_touches", arg::CS_PICK);
+    indirect(out, "fr_sw_pack", arg::CS_CHUNKS);
+    indirect(out, "fr_sw_touch", arg::CS_PICK);
+    indirect(out, "fr_sw_sort", arg::CS_CHUNKS);
+    direct(out, "fr_sw_gate", 1);
+    copy_args(out);
+    labelled(out, "strike window");
+    for s in 0..o.window {
+        out.push(Cmd::Indirect { module: F, entry: "fr_sw_step", arg: arg::SW_STEP, scan: Some(WINDOW_SCAN + (s % crate::fracture::WINDOW_ROUND) as u8) });
+    }
+    indirect(out, "fr_sw_breaks", arg::SW_PIECES);
+    direct(out, "fr_cs_gate2", 1);
+    copy_args(out);
+    stage(out, 3, true);
+    indirect(out, "fr_cs_save", arg::CS_SAVE);
+    direct(out, "fr_gate", 1);
+    split(out, o.split);
+    stage(out, 4, false);
+    indirect(out, "fr_cs_fix", arg::CS_SAVE);
+    indirect(out, "fr_sw_rows_a", arg::SW_ROWS);
+    for entry in ["fr_sw_rep", "fr_sw_sum", "fr_sw_apply"] {
+        indirect(out, entry, arg::SW_PIECES);
+    }
+    indirect(out, "fr_sw_leave", arg::SW_LIST);
+    indirect(out, "fr_sw_rows_b", arg::SW_ROWS);
+    indirect(out, "fr_sw_clean", arg::CS_CHUNKS);
+    indirect(out, "fr_cs_clean", arg::CS_LIST);
+    stage(out, 5, true);
 }
 
 /// The contact ingest (`coupling.slang`): the rigid engine's contact rows as each

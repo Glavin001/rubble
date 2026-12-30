@@ -99,6 +99,15 @@ struct FractureParams
     float gi_scale;      // a factor on the structural load (1: as computed)
     uint gi_sweeps;      // its solve's sweeps at most (even; `response_sweeps`)
     uint gi_pad;
+    // The strike window (strike_window.slangh): off at 0 substeps, else a multiple of 6.
+    uint sw_steps;
+    uint sw_atom;        // `atom` offset of its words
+    uint sw_pieces;      // room for the struck pieces, and for their joints' sides
+    uint sw_sides;
+    uint sw_colliders;   // the engine's colliders, at most
+    float sw_span;       // its length from the first touch, at least (s)
+    float sw_loose;      // the contacts' dashpot over critical
+    float sw_h;          // a substep (s)
 };
 
 struct ScanParams
@@ -270,6 +279,12 @@ static const uint ARG_STRIKE_IL_RUN = 30;
 static const uint ARG_STRIKE_GI_SOLVE = 31;
 static const uint ARG_CRUSH_BONDS = 32;
 static const uint ARG_CRUSH_MARK = 33;
+// The strike window's (`fr_cs_gate`, `fr_sw_gate`).
+static const uint ARG_SW_FIXED = 34;
+static const uint ARG_SW_LIST = 35;
+static const uint ARG_SW_STEP = 36;
+static const uint ARG_SW_PIECES = 37;
+static const uint ARG_SW_ROWS = 38;
 
 uint body_of(uint c) { return work[w_body() + c]; }
 bool dirty(uint body) { return atom[a_dirty() + body].load() != 0; }
@@ -3175,6 +3190,11 @@ void fr_cs_gate(uint3 id: SV_DispatchThreadID)
     set_args(ARG_CS_CHUNKS, any ? groups_of(params.chunk_count, 64) : 0);
     set_args(ARG_CS_BONDS, any ? groups_of(params.bond_count, 64) : 0);
     set_args(ARG_CS_SLOTS, any ? groups_of(params.body_count, 64) : 0);
+    if (params.sw_steps != 0)
+    {
+        set_args(ARG_SW_FIXED, any ? groups_of(SW_FIXED, 64) : 0);
+        set_args(ARG_SW_LIST, any ? groups_of(SW_SHAPES, 64) : 0);
+    }
 }
 
 // A strike row's identity, as rubble's warm start keys a contact (its order does not depend
@@ -5652,3 +5672,9 @@ void fr_host_apply(uint3 id: SV_DispatchThreadID)
         bodies[r + 4] = float4(w, b4.w);
     }
 }
+
+// ---- The strike window ----
+
+[[vk::binding(29, 0)]] RWStructuredBuffer<float4> sw;
+
+#include "strike_window.slangh"

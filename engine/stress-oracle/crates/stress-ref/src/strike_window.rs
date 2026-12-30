@@ -101,6 +101,46 @@ pub struct Piece {
     pub modulus: F,
 }
 
+impl Piece {
+    /// A structure's chunk as the window takes it, its centre from `origin`; a supported one
+    /// does not move.
+    pub fn new(ch: &crate::structure::ChunkData, origin: crate::math::Vec3, stiffness_scale: f64) -> Piece {
+        let v = |x: crate::math::Vec3| [x.x as F, x.y as F, x.z as F];
+        let fixed = ch.support != crate::scene::Support::None;
+        // The inertia about the box axes (its own axes for a box; the diagonal for a hull).
+        let i = ch.rotation.transpose() * ch.inertia * ch.rotation;
+        let inv = |k: usize| if fixed { 0.0 } else { (1.0 / i.col(k)[k]) as F };
+        Piece {
+            centre: v(origin + ch.center),
+            half: v(ch.half_extents),
+            axes: [v(ch.rotation.col(0)), v(ch.rotation.col(1)), v(ch.rotation.col(2))],
+            inv_mass: if fixed { 0.0 } else { (1.0 / ch.mass) as F },
+            inv_inertia: [inv(0), inv(1), inv(2)],
+            modulus: (ch.youngs_modulus * stiffness_scale / (1.0 - ch.poisson_ratio * ch.poisson_ratio)) as F,
+        }
+    }
+}
+
+/// The contacts' dashpot over critical, from the scene's restitution.
+pub fn contact_damping(restitution: f64) -> f64 {
+    let l = restitution.max(1e-6).ln();
+    -l / (std::f64::consts::PI.powi(2) + l * l).sqrt()
+}
+
+/// What a structure's window runs with: each chunk's inertia over its own, eased to hold a
+/// substep of `target` s, and the substep that is then stable (s; before any safety).
+pub fn tune(st: &crate::structure::Structure, stiffness_scale: f64, target: f64) -> (Vec<F>, f64) {
+    let pieces: Vec<Piece> = st.chunks.iter().map(|c| Piece::new(c, crate::math::Vec3::ZERO, stiffness_scale)).collect();
+    let ties = st.bonds.iter().map(|b| Tie::of(b, st, 0.0)).collect();
+    let n = pieces.len();
+    let own: Vec<F> = pieces.iter().map(|p| p.inv_mass).collect();
+    let none = Striker { radius: 0.0, mass: 1.0, inertia: 1.0, modulus: 1.0, friction: 0.0, damping: 0.0, x: [0.0; 3], v: [0.0; 3], w: [0.0; 3] };
+    let mut w = Window::new(pieces, ties, vec![Motion::default(); n], vec![[0.0; 3]; n], none);
+    w.ease(target);
+    let stable = w.stable_step();
+    (own.iter().zip(&w.pieces).map(|(m, p)| if p.inv_mass > 0.0 { m / p.inv_mass } else { 1.0 }).collect(), stable)
+}
+
 /// A piece's motion: displacement of the centre, turn, velocity and spin.
 #[derive(Clone, Copy, Debug)]
 pub struct Motion {
@@ -411,8 +451,9 @@ fn pull(t: &Tie, s: &mut Tear, ma: &Motion, mb: &Motion, dt: F) -> Pull {
 /// The regularised friction's sliding speed (world.rs `FRICTION_REGULARIZATION`).
 const SLIDE_SPEED: F = 1e-3;
 
-/// The striker against a piece's box: the force on the piece and the point it acts at.
-fn press(p: &Piece, m: &Motion, k: &Striker, dt: F) -> Option<(V, V, F)> {
+/// The striker against a piece's box: the force on the piece and the point it acts at, from
+/// `slack` deep on (the overlap it started with). `deepest`: how deep it is.
+fn press(p: &Piece, m: &Motion, k: &Striker, dt: F, slack: F, deepest: &mut F) -> Option<(V, V, F)> {
     let reach = k.radius + norm(p.half);
     let r = sub(k.x, add(p.centre, m.u));
     if dot(r, r) >= reach * reach {
@@ -437,6 +478,11 @@ fn press(p: &Piece, m: &Motion, k: &Striker, dt: F) -> Option<(V, V, F)> {
         let inside = p.half[f] - l[f].abs();
         (o, k.radius + inside, l)
     };
+    *deepest = depth;
+    if depth <= slack {
+        return None;
+    }
+    let depth = depth - slack;
     let world = |v: V| turn(m.q, add(add(mul(p.axes[0], v[0]), mul(p.axes[1], v[1])), mul(p.axes[2], v[2])));
     // Stiffness of the two half-thicknesses along the line of centres (`contact_stiffness`).
     let dir = mul(l, 1.0 / norm(l).max(1e-9));
@@ -491,12 +537,15 @@ pub struct Window {
     /// Elastic energy of the bonds and the striker's contact at the last substep's start (J).
     pub stored: f64,
     force: Vec<(V, V)>,
+    /// Per piece, how deep the striker may be in it without a push: as deep as it was at the
+    /// window's start, and no deeper than since.
+    slack: Vec<F>,
 }
 
 impl Window {
     pub fn new(pieces: Vec<Piece>, ties: Vec<Tie>, motions: Vec<Motion>, load: Vec<V>, striker: Striker) -> Window {
         let (n, b) = (pieces.len(), ties.len());
-        Window { pieces, ties, motions, tears: vec![Tear::default(); b], load, striker, time: 0.0, broke: vec![F::INFINITY; b], impulse: [0.0; 3], stored: 0.0, force: vec![([0.0; 3], [0.0; 3]); n] }
+        Window { pieces, ties, motions, tears: vec![Tear::default(); b], load, striker, time: 0.0, broke: vec![F::INFINITY; b], impulse: [0.0; 3], stored: 0.0, force: vec![([0.0; 3], [0.0; 3]); n], slack: vec![F::INFINITY; n] }
     }
 
     /// One substep: every force from the state at its start, then the pieces and the
@@ -521,8 +570,11 @@ impl Window {
         }
         let k = self.striker;
         let (mut on, mut twist) = ([0.0; 3], [0.0; 3]);
-        for ((p, m), f) in self.pieces.iter().zip(&self.motions).zip(&mut self.force) {
-            if let Some((push, at, held)) = press(p, m, &k, dt) {
+        for (((p, m), f), slack) in self.pieces.iter().zip(&self.motions).zip(&mut self.force).zip(&mut self.slack) {
+            let mut deepest = 0.0;
+            let push = press(p, m, &k, dt, *slack, &mut deepest);
+            *slack = slack.min(deepest);
+            if let Some((push, at, held)) = push {
                 *f = (add(f.0, push), add(f.1, cross(at, push)));
                 on = sub(on, push);
                 stored += held as f64;
@@ -702,6 +754,12 @@ impl Window {
 }
 
 impl Tie {
+    /// Bond `b` of `st`.
+    pub fn of(b: &crate::structure::BondData, st: &crate::structure::Structure, loose_damping: f64) -> Tie {
+        let (ma, mb) = (st.chunks[b.geometry.a].mass, st.chunks[b.geometry.b].mass);
+        Tie::new(b, ma * mb / (ma + mb), loose_damping)
+    }
+
     /// A structure's bond as the window takes it.
     pub fn new(b: &crate::structure::BondData, m_red: f64, loose_damping: f64) -> Tie {
         let (g, k, s) = (&b.geometry, &b.stiffness, &b.strength);

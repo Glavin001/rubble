@@ -17,7 +17,7 @@ use crate::ingest::{EngineBuffers, EngineIngest, NONE};
 use crate::shaders;
 use stress_layout::plan::{self, arg, Buf, Cmd};
 use stress_layout::fracture::{CrushParams, FractureParams, BODY_WORDS, CS_STATE, LP_CHUNK};
-pub use stress_layout::fracture::{
+pub use stress_layout::fracture::{WindowTables, ERROR_WINDOW, WINDOW_ROUND, 
     Base, Capacity, ChunkRecord, Counters, CrushTables, Events, ExtTables, FractureTables, FrameRecord, Layout, PartRecord, Shot, ShotPart, COUNTER_WORDS, CRUSH_ERROR_EVENTS, CRUSH_ERROR_FRAGMENTS, CRUSH_EVENT_WORDS, CRUSH_POOL_SPAN, C_CRUSH_EVENTS, ERROR_EVENTS, INFO_SUPPORT, LP_BODY, LP_CHUNK as LP_CHUNK_WORDS, MAX_SHOTS,
 };
 use stress_layout::fracture_setup::{self as setup, Bind, Buffer};
@@ -154,10 +154,10 @@ pub struct StrikeRecord {
 }
 
 /// The fracture module's binding slots (`stress_layout::fracture_setup::BINDINGS`).
-const BINDINGS: [Binding; 29] = {
-    let mut out = [Binding::Uniform; 29];
+const BINDINGS: [Binding; setup::BINDINGS.len()] = {
+    let mut out = [Binding::Uniform; setup::BINDINGS.len()];
     let mut i = 0;
-    while i < 29 {
+    while i < out.len() {
         out[i] = match setup::BINDINGS[i].access() {
             setup::Access::Uniform => Binding::Uniform,
             setup::Access::Read => Binding::Storage,
@@ -247,6 +247,30 @@ pub const MODEL_ENTRIES: [&str; 52] = [
     "fr_gp_clean",
 ];
 
+/// The entry points only the strike window runs (`FractureTables::window`): built only with it.
+pub const WINDOW_ENTRIES: [&str; 20] = [
+    "fr_sw_clear",
+    "fr_sw_find",
+    "fr_sw_strikers",
+    "fr_sw_mask",
+    "fr_sw_reach",
+    "fr_sw_index",
+    "fr_sw_touches",
+    "fr_sw_pack",
+    "fr_sw_touch",
+    "fr_sw_sort",
+    "fr_sw_gate",
+    "fr_sw_step",
+    "fr_sw_breaks",
+    "fr_sw_rows_a",
+    "fr_sw_rep",
+    "fr_sw_sum",
+    "fr_sw_apply",
+    "fr_sw_leave",
+    "fr_sw_rows_b",
+    "fr_sw_clean",
+];
+
 /// Every fracture entry point (`fracture.slang`), crush ones included.
 /// `fr_il_run`'s groups per row (`fracture.slang` `IL_RUN_ROW`).
 #[allow(dead_code)]
@@ -256,7 +280,7 @@ pub fn entries() -> &'static [&'static str] {
     &ENTRIES
 }
 
-const ENTRIES: [&str; 109] = [
+const ENTRIES: [&str; 129] = [
     "fr_loads",
     "fr_breaks",
     "fr_gate",
@@ -367,6 +391,26 @@ const ENTRIES: [&str; 109] = [
     "fr_host_apply",
     "fr_strike_gate",
     "fr_crush_bonds_gate",
+    "fr_sw_clear",
+    "fr_sw_find",
+    "fr_sw_strikers",
+    "fr_sw_mask",
+    "fr_sw_reach",
+    "fr_sw_index",
+    "fr_sw_touches",
+    "fr_sw_pack",
+    "fr_sw_touch",
+    "fr_sw_sort",
+    "fr_sw_gate",
+    "fr_sw_step",
+    "fr_sw_breaks",
+    "fr_sw_rows_a",
+    "fr_sw_rep",
+    "fr_sw_sum",
+    "fr_sw_apply",
+    "fr_sw_leave",
+    "fr_sw_rows_b",
+    "fr_sw_clean",
 ];
 
 pub use stress_layout::host_events::{ChunkLoad, HostTables, Removal, HOST_ENTRIES, SOLVER_SUPPORTS};
@@ -492,6 +536,9 @@ pub struct GpuFracture {
     /// Chunk crushing's tables, state and params (placeholders without it).
     pub crush_tab: wgpu::Buffer,
     pub crush_rw: wgpu::Buffer,
+    /// The strike window's records (a placeholder without it), and its substeps' numbers.
+    pub window: wgpu::Buffer,
+    window_steps: [wgpu::Buffer; WINDOW_ROUND as usize],
     crush_buf: wgpu::Buffer,
     crush: CrushParams,
     /// Bind groups per kernel (the scans: the new-piece scan's, then the free slots').
@@ -608,10 +655,10 @@ impl GpuFracture {
                 ));
             }
         }
-        let host_on = s.host_on;
+        let (host_on, window_on) = (s.host_on, s.window_on);
         let kernels = ENTRIES
             .iter()
-            .map(|entry| ((crush_on || !CRUSH_ENTRIES.contains(entry)) && (models_on || !MODEL_ENTRIES.contains(entry)) && (host_on || !HOST_ENTRIES.contains(entry))).then(|| gpu.compute(&shaders::FRACTURE, entry, &BINDINGS)))
+            .map(|entry| ((crush_on || !CRUSH_ENTRIES.contains(entry)) && (models_on || !MODEL_ENTRIES.contains(entry)) && (host_on || !HOST_ENTRIES.contains(entry)) && (window_on || !WINDOW_ENTRIES.contains(entry))).then(|| gpu.compute(&shaders::FRACTURE, entry, &BINDINGS)))
             .collect();
         // Every buffer as the set-up describes it, in `Buffer::ALL` order.
         let mut made: Vec<Option<wgpu::Buffer>> = s.buffers.iter().map(|spec| Some(make(gpu, spec))).collect();
@@ -641,6 +688,8 @@ impl GpuFracture {
             shots: take(Buffer::Shots),
             crush_tab: take(Buffer::CrushTab),
             crush_rw: take(Buffer::CrushRw),
+            window: take(Buffer::Window),
+            window_steps: Buffer::WINDOW_STEPS.map(&mut take),
             crush_buf: take(Buffer::CrushParams),
             crush,
             ext: take(Buffer::Ext),
@@ -671,7 +720,7 @@ impl GpuFracture {
         self.state.reset_quiet();
         let group = |scan: &wgpu::Buffer, k: &Kernel| {
             // The slots in `stress_layout::fracture_setup::BINDINGS` order.
-            let buffers: [&wgpu::Buffer; 29] = std::array::from_fn(|i| match setup::BINDINGS[i] {
+            let buffers: [&wgpu::Buffer; setup::BINDINGS.len()] = std::array::from_fn(|i| match setup::BINDINGS[i] {
                 Bind::Scan => scan,
                 Bind::EngineBodies => engine.bodies,
                 Bind::EngineColliders => engine.colliders,
@@ -684,7 +733,11 @@ impl GpuFracture {
             gpu.bind(&k.group, &buffers)
         };
         let binds = self.kernels.iter().map(|k| k.as_ref().map(|k| group(&self.scan_new, k))).collect();
-        let scan_binds = [10, 11, 12].iter().map(|&i| group(&self.scan_free, self.kernels[i].as_ref().expect("scan kernel"))).collect();
+        let mut scan_binds: Vec<wgpu::BindGroup> = [10, 11, 12].iter().map(|&i| group(&self.scan_free, self.kernels[i].as_ref().expect("scan kernel"))).collect();
+        // The strike window's substeps (`plan::WINDOW_SCAN` on).
+        if let Some(k) = ENTRIES.iter().position(|e| *e == "fr_sw_step").and_then(|i| self.kernels[i].as_ref()) {
+            scan_binds.extend(self.window_steps.iter().map(|s| group(s, k)));
+        }
         self.binds = binds;
         self.scan_binds = scan_binds;
         if let Some(v) = self.view.as_mut() {
@@ -714,6 +767,11 @@ impl GpuFracture {
     /// The room it was made with (`stress_layout::fracture_setup::setup`'s).
     pub fn room(&self) -> Capacity {
         self.room
+    }
+
+    /// Diagnostic: where `atom` holds the strike window's words.
+    pub fn window_atom(&self) -> u32 {
+        self.params.sw_atom
     }
 
     /// Chunks and bonds in use (the high-water marks [`Self::append`] raised).
@@ -770,6 +828,13 @@ impl GpuFracture {
             Buffer::Args => &self.args,
             Buffer::ScanNew => &self.scan_new,
             Buffer::ScanFree => &self.scan_free,
+            Buffer::Window => &self.window,
+            Buffer::WindowStep0 => &self.window_steps[0],
+            Buffer::WindowStep1 => &self.window_steps[1],
+            Buffer::WindowStep2 => &self.window_steps[2],
+            Buffer::WindowStep3 => &self.window_steps[3],
+            Buffer::WindowStep4 => &self.window_steps[4],
+            Buffer::WindowStep5 => &self.window_steps[5],
             Buffer::Info => &self.info,
             Buffer::ViewParamsPlaceholder => &self.placeholder_uniform,
             Buffer::ViewChunksPlaceholder => &self.placeholder[0],

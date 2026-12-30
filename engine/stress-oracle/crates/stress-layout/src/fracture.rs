@@ -58,6 +58,9 @@ pub struct FractureTables {
     /// A strike's structural response through the load path (`capability::ImpactResponse`;
     /// `None`: off). Needs the load path.
     pub impact_response: Option<stress_ref::capability::ImpactResponse>,
+    /// The strike window (`fracture.slang` `fr_sw_*`; `PulseModel::Window`), opt-in: `None`
+    /// builds and runs none of it.
+    pub window: Option<WindowTables>,
     /// Gravity (the stress frame), for the load path.
     pub gravity: [f32; 3],
     /// The load path's and the analytic strike's tables (empty for neither).
@@ -72,11 +75,61 @@ pub struct FractureTables {
     /// The engine's contact rows a step holds at most (its `max_contacts`): the in-step
     /// contact fracture reads that many at most.
     pub max_contacts: u32,
+    /// The engine's colliders, at most (the strike window's).
+    pub max_colliders: u32,
     /// Chunk crushing (`fracture.slang` `fr_crush_*`), opt-in: `None` runs none of it.
     pub crush: Option<CrushTables>,
     /// The host's events (chunks removed, supports changed, per-chunk loads;
     /// `crate::host_events`), opt-in: `None` builds and runs none of it.
     pub host: Option<crate::host_events::HostTables>,
+}
+
+/// What the strike window runs with (stress-ref `strike_window`, `fracture.slang` `fr_sw_*`).
+/// Each bond's dashpot ratio and each chunk's added inertia are in the `ext` tables.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowTables {
+    /// Substeps of a window, at most: a multiple of [`WINDOW_ROUND`].
+    pub steps: u32,
+    /// One substep (s).
+    pub substep: f32,
+    /// Its length (s) at least; it lasts to the end of the step.
+    pub span: f32,
+    /// The contacts' dashpot over critical.
+    pub loose: f32,
+    /// The engine's colliders, at most.
+    pub colliders: u32,
+    /// Room for the pieces struck structures have in one step, and for those pieces' joints
+    /// (each counted on both). More is an error ([`ERROR_WINDOW`]), never a silent drop.
+    pub pieces: u32,
+    pub sides: u32,
+}
+
+/// The substeps after which the window's copies come round (`fr_sw_step`).
+pub const WINDOW_ROUND: u32 = 6;
+/// `Counters::error` bit: more struck, or more strikers, than the window's room.
+pub const ERROR_WINDOW: u32 = 512;
+/// float4s of the window's fixed records, a piece's and a joint side's (strike_window.slangh
+/// `sw_piece(0)`, `SW_PIECE`, `SW_SIDE`).
+pub const SW_HEAD: u32 = 2 + (4 + 14) * SW_SHAPES;
+pub const SW_PIECE: u32 = 16;
+pub const SW_SIDE: u32 = 11;
+/// Strikers' colliders in one window, at most.
+pub const SW_SHAPES: u32 = 128;
+/// Its fixed `atom` words, and a piece's (`SW_FIXED`, `SW_SUM`).
+pub const SW_FIXED: u32 = 16 + 4 * 257 + 3 * SW_SHAPES + 3 * 6 * SW_SHAPES + 256;
+pub const SW_SUM: u32 = 34;
+
+impl WindowTables {
+    /// Words of `atom` it takes, with `bodies` body slots of the fracture's and the engine's
+    /// `max_bodies`.
+    pub fn atom_words(&self, bodies: u32, max_bodies: u32) -> u32 {
+        SW_FIXED + self.colliders + max_bodies + 2 * bodies + SW_SUM * self.pieces
+    }
+
+    /// float4s of its buffer (`sw`).
+    pub fn words(&self) -> u64 {
+        SW_HEAD as u64 + SW_PIECE as u64 * self.pieces as u64 + SW_SIDE as u64 * self.sides as u64
+    }
 }
 
 /// What chunk crushing is made from (engine/docs/destruction-reactions.md section 1).
@@ -330,6 +383,14 @@ pub struct FractureParams {
     pub gi_scale: f32,
     pub gi_sweeps: u32,
     pub gi_pad: u32,
+    pub sw_steps: u32,
+    pub sw_atom: u32,
+    pub sw_pieces: u32,
+    pub sw_sides: u32,
+    pub sw_colliders: u32,
+    pub sw_span: f32,
+    pub sw_loose: f32,
+    pub sw_h: f32,
 }
 
 /// What a fracture's tables hold room for (stress-gpu `GpuFracture::with_capacity`): its layout is

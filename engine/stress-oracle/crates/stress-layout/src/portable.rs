@@ -12,7 +12,7 @@ use crate::fracture::{CrushParams, Events, FractureParams, Layout};
 use crate::fracture_setup::{BufferSpec, Init, Kind, Setup};
 
 pub const MAGIC: &[u8; 8] = b"RUBBLEFX";
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// Named blobs, in order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -164,7 +164,7 @@ impl Portable {
         let crush: CrushParams = self.pod(&format!("{prefix}.crush"))?;
         let host_on = w.get(8).is_some_and(|&x| x != 0);
         let buffers = self.specs(&format!("{prefix}.buffers"), &crate::fracture_setup::Buffer::ALL, "fracture (portable)")?;
-        Ok(Setup { layout, params, crush, crush_on: w[6] != 0, models_on: w[7] != 0, host_on, buffers })
+        Ok(Setup { layout, params, crush, crush_on: w[6] != 0, models_on: w[7] != 0, window_on: params.sw_steps != 0, host_on, buffers })
     }
 }
 

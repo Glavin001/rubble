@@ -260,6 +260,10 @@ fn hull_entry(points: &[Vec3], chunk: Option<(usize, usize)>, arena: &mut HullAr
 /// Chunk shapes whose hull rubble rejected, colliding as boxes instead (reported).
 pub static HULL_FALLBACKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// The engine's material slot of an impactor's sphere: the table's default, as every other
+/// collider's slot 0, unless a world gives it the scene's friction (threshold.rs).
+pub(crate) const SPHERE_MATERIAL: u32 = 1;
+
 #[cfg(test)]
 fn cook(b: &EngineBody, arena: &mut HullArena) -> Cooked {
     cook_with(b, arena, &mut HullCache::new())
@@ -275,7 +279,7 @@ fn cook_with(b: &EngineBody, arena: &mut HullArena, hulls: &mut HullCache) -> Co
             colliders: vec![Collider {
                 body: 0,
                 shape: ShapeType::Sphere as u32,
-                material: 0,
+                material: SPHERE_MATERIAL,
                 generation: 0,
                 local_pos: [0.0; 3],
                 density: (*mass / (4.0 / 3.0 * std::f64::consts::PI * radius.powi(3))) as f32,

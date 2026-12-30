@@ -145,7 +145,8 @@ fn fracture_flag(flag: &str, v: &str) -> bool {
                 "energy" => Some(ImpactResponse { pulse: PulseModel::Energy, ..ImpactResponse::default() }),
                 "pulse_line" => Some(ImpactResponse { pulse: PulseModel::PulseLine, ..ImpactResponse::default() }),
                 "pulse_plug" => Some(ImpactResponse { pulse: PulseModel::PulsePlug, ..ImpactResponse::default() }),
-                _ => panic!("--impact-response {v}: off, static, dynamic, split, pulse, energy, pulse_line or pulse_plug"),
+                "window" => Some(ImpactResponse { pulse: PulseModel::Window, ..ImpactResponse::default() }),
+                _ => panic!("--impact-response {v}: off, static, dynamic, split, pulse, energy, pulse_line, pulse_plug or window"),
             }
         }
         _ => return false,
@@ -580,6 +581,11 @@ fn trace_frame(gpu: &stress_gpu::gpu::Gpu, w: &stress_rubble::threshold::Thresho
             let along = lam * dot(nrm).abs();
             let is_static = |x: u32| !(bodies[x as usize][3] > 0.0);
             if a == shot_body || b == shot_body {
+                if std::env::var("STRESS_BENCH_ROWS").is_ok() {
+                    let o = if a == shot_body { b } else { a };
+                    let f = |i: usize| f32::from_bits(c[i]);
+                    eprintln!("row f{frame} other {o} (static {}) n [{:.3} {:.3} {:.3}] pen {:.5} c0 {:.5} mu {:.2} la {:.3e} side {}", !(bodies[o as usize][3] > 0.0), f(4), -f(6), f(5), f(7), f(11), f(15), lam, a == shot_body);
+                }
                 let o = if a == shot_body { b } else { a };
                 if is_static(o) {
                     shot_static += along;
@@ -613,6 +619,19 @@ fn trace_frame(gpu: &stress_gpu::gpu::Gpu, w: &stress_rubble::threshold::Thresho
         rows += &format!(", \"freed_near_path\": [{}]", freed.join(", "));
     }
     let c = w.fracture.counters(gpu);
+    if c.contact_strikes > 0 && w.tables.window.is_some() {
+        // The strike window's head: its substep, first touch, end; its pieces and strikers.
+        let head: Vec<[f32; 4]> = gpu.read_range(&w.fracture.window, 0, 2);
+        if std::env::var("STRESS_BENCH_ROWS").is_ok() {
+            let m: Vec<[f32; 4]> = gpu.read_range(&w.fracture.window, 2 + 4 * 128, 14);
+            eprintln!("row f{frame} head {:?} striker from {:.4?} v {:.3?} to u {:.4?} v {:.3?}", head, &m[0][..3], &m[3][..3], &m[8][..3], &m[10][..3]);
+            let p: Vec<[f32; 4]> = gpu.read_range(&w.fracture.window, 2 + 18 * 128, 16);
+            if head[1][0].to_bits() < 20 {
+                eprintln!("row f{frame} piece 0 (chunk {}, {} joints) at {:.4?} box {:.3?} u0 {:.4?} to u {:.4?} v {:.3?} w {:.3?} slack {:.4}", p[5][3].to_bits(), p[4][3].to_bits(), &p[0][..3], p[3], &p[14][..3], &p[6][..3], &p[8][..3], &p[9][..3], p[14][3]);
+            }
+        }
+        rows += &format!(", \"window\": [{:.4e}, {:.4e}, {:.4e}, {}, {}, {}]", head[0][0], head[0][1], head[0][2], head[1][0].to_bits(), head[1][1].to_bits(), c.contact_breaks);
+    }
     eprintln!(
         "{{\"trace\": {frame}, \"shot_v\": {:.4}, \"shot_x\": {:.4}, \"broken\": {}, \"pieces\": {count}, \"pieces_mass\": {mass:.3}, \"pieces_p\": {p:.3}, \"near_pieces\": {near_count}, \"near_mass\": {near_mass:.3}, \"near_p\": {near_p:.3}, \"static_impulse\": {:.3}, \"ke\": {ke:.1}{rows}}}",
         dot(sv), dot(sp), c.broken, last.map_or(0.0, |l| total - l)
