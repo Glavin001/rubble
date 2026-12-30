@@ -311,6 +311,17 @@ fn set_window(t: &mut FractureTables, scene: &Scene, m: &stress_ref::solver::Ref
     });
 }
 
+/// The engine of a world with the strike window: the contacts of a step are all those its hits are
+/// worked out from (engine-schema `FLAGS_STRIKE_WINDOW`).
+pub fn follow_strikes(sim: &mut engine_webgpu::WgpuSim) {
+    let params = sim.params();
+    let flags = params.flags | engine_schema::FLAGS_STRIKE_WINDOW;
+    if params.flags != flags {
+        sim.set_params(engine_schema::AvbdParams { flags, ..params });
+        sim.set_spec_reach_max(engine_schema::STRIKE_WINDOW_REACH);
+    }
+}
+
 /// Chunk crushing's per-chunk law (`fracture::CrushTables::chunks`), `chunk_of`'s order: a
 /// chunk of a material with crush parameters, not a support and with mass, crushes; the
 /// others have none. Also returns how many can crush, and the materials of chunks that
@@ -792,6 +803,9 @@ impl ThresholdWorld {
         // frame or two late would differ run to run (the warm-start hash's size, which
         // colours get their own dispatch: both change results). Fixed instead: the hash
         // sized for the contact capacity, every colour its own dispatch.
+        if t.window.is_some() {
+            follow_strikes(&mut engine.sim);
+        }
         engine.sim.set_plan_hints(capacity.max_contacts, capacity.max_colors.min(32));
         let events_bytes = if fracture.crushes() { fracture.crush_events_range().1 } else { 0 };
         let ring = (0..RING)
@@ -1043,9 +1057,6 @@ impl ThresholdWorld {
         let mut params = self.engine.sim.params();
         params.dt = self.frame_dt as f32;
         params.contact_offset = 0.01;
-        if self.tables.window.is_some() {
-            params.flags |= engine_schema::FLAG_TOUCH_IN_STEP;
-        }
         params
     }
 

@@ -244,7 +244,7 @@ mod imp {
 
     /// What a fracture's error bits mean (`fracture.slang` `C_ERROR`).
     pub(crate) fn fracture_error_text(bits: u32) -> String {
-        const BITS: [(u32, &str); 9] = [
+        const BITS: [(u32, &str); 10] = [
             (1, "no free body slot"),
             (2, "a mass sum out of range"),
             (4, "a union did not settle"),
@@ -253,7 +253,7 @@ mod imp {
             (32, "more crushes than the crush events' room"),
             (64, "a load-path block was not positive definite"),
             (128, "an event list was full"),
-            (512, "more struck or more strikers than the strike window's room"),
+            (512, "more struck or more strikers than the strike window's room"), (1024, "a striker in the strike window that is neither a sphere nor a box"),
         ];
         let named: Vec<&str> = BITS.iter().filter(|b| bits & b.0 != 0).map(|b| b.1).collect();
         if named.is_empty() {
@@ -2618,9 +2618,8 @@ mod imp {
             for f in fractures.iter_mut() {
                 f.set_contact_rows(&gpu, rows);
             }
-            let params = self.sim.params();
-            if params.flags & engine_schema::FLAG_TOUCH_IN_STEP == 0 && fractures.iter().any(|f| f.has_strike_window()) {
-                self.sim.set_params(engine_schema::AvbdParams { flags: params.flags | engine_schema::FLAG_TOUCH_IN_STEP, ..params });
+            if fractures.iter().any(|f| f.has_strike_window()) {
+                stress_rubble::threshold::follow_strikes(&mut self.sim);
             }
             self.sim
                 .step_encode_with(enc, stress_rubble::threshold::CONTACT_PHASE, &mut |e| {

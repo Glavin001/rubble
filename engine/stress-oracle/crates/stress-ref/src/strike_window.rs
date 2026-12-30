@@ -136,7 +136,7 @@ pub fn tune(st: &crate::structure::Structure, stiffness_scale: f64, target: f64)
     let ties = st.bonds.iter().map(|b| Tie::of(b, st, 0.0)).collect();
     let n = pieces.len();
     let own: Vec<F> = pieces.iter().map(|p| p.inv_mass).collect();
-    let none = Striker { radius: 0.0, mass: 1.0, inertia: 1.0, modulus: 1.0, friction: 0.0, damping: 0.0, x: [0.0; 3], v: [0.0; 3], w: [0.0; 3] };
+    let none = Striker { radius: 0.0, mass: 1.0, inertia: 1.0, modulus: 1.0, friction: 0.0, damping: 0.0, x: [0.0; 3], v: [0.0; 3], w: [0.0; 3], cube: None, q: [0.0, 0.0, 0.0, 1.0] };
     let mut w = Window::new(pieces, ties, vec![Motion::default(); n], vec![[0.0; 3]; n], none);
     w.ease(target);
     let stable = w.stable_step();
@@ -210,7 +210,7 @@ pub struct Tear {
     pub offset: F,
 }
 
-/// A rigid striker: a sphere.
+/// A rigid striker: a sphere, or a box.
 #[derive(Clone, Copy, Debug)]
 pub struct Striker {
     pub radius: F,
@@ -223,6 +223,10 @@ pub struct Striker {
     pub x: V,
     pub v: V,
     pub w: V,
+    /// A box (its half extents, axes, inverse mass and inertia, and modulus; `radius` and
+    /// `inertia` unused) and its turn since the window's start.
+    pub cube: Option<Piece>,
+    pub q: Q,
 }
 
 /// A contact point between two pieces that share no bond in the window: the rigid engine's,
@@ -477,6 +481,20 @@ fn pull(t: &Tie, s: &mut Tear, ma: &Motion, mb: &Motion, dt: F) -> Pull {
 /// The regularised friction's sliding speed (world.rs `FRICTION_REGULARIZATION`).
 const SLIDE_SPEED: F = 1e-3;
 
+/// The force of a spring `k` and dashpot `c` pressed `x` deep and going deeper at `v`, over a
+/// substep `h` that moves by its end's velocity, between bodies that give `light` (velocity per
+/// impulse): the one that puts the pair where the motion itself would be at the substep's end
+/// (`x'' = -light (k x + c x')`), however few substeps its oscillation takes.
+fn spring(k: F, c: F, x: F, v: F, light: F, h: F) -> F {
+    let s = 0.5 * c * light * h;
+    let e = (-s).exp();
+    let w2 = k * light * h * h - s * s;
+    // 1 + e^2 - 2 e cos(w): what is left of the depth's own pull, without cancelling.
+    let turn = if w2 >= 0.0 { let q = (0.5 * w2.sqrt()).sin(); 4.0 * e * q * q } else { let q = (0.5 * (-w2).sqrt()).sinh(); -4.0 * e * q * q };
+    let pull = (1.0 - e) * (1.0 - e) + turn;
+    ((pull / h * x + (1.0 - e * e) * v) / (light * h)).max(0.0)
+}
+
 /// The striker against a piece's box: the force on the piece and the point it acts at, from
 /// `slack` deep on (the overlap it started with). `deepest`: how deep it is.
 fn press(p: &Piece, m: &Motion, k: &Striker, dt: F, slack: F, deepest: &mut F) -> Option<(V, V, F)> {
@@ -534,15 +552,74 @@ fn press(p: &Piece, m: &Motion, k: &Striker, dt: F, slack: F, deepest: &mut F) -
     let vn = dot(rel, normal);
     let c_max = m_red / dt;
     let damp = 2.0 * k.damping * (kc * m_red).sqrt();
-    // The spring and dashpot at the substep's end (backward Euler on the pair): stable at
-    // any step, the explicit force as the step shrinks.
-    let ease = 1.0 / (1.0 + (kc * dt + damp) * dt * light);
-    let f = ((kc * depth - (kc * dt + damp) * vn) * ease).max(0.0);
+    let f = spring(kc, damp, depth, -vn, light, dt);
     let slide = sub(rel, mul(normal, vn));
     let speed = norm(slide);
     let hold = (k.friction * f).min((0.25 * c_max).min(k.friction * f / SLIDE_SPEED) * speed);
     let drag = if speed > 0.0 { mul(slide, -hold / speed) } else { [0.0; 3] };
-    Some((add(mul(normal, f), drag), point, 0.5 * kc * ease * depth * depth))
+    Some((add(mul(normal, f), drag), point, 0.5 * kc * depth * depth))
+}
+
+/// `press` for a box: the corners and face centres of each inside the other push out through its
+/// nearest face (contact.rs `points_inside`, as the reference takes its box impactors). The
+/// force on the piece, its couples about the piece's centre and the striker's, and the energy
+/// held.
+fn press_box(p: &Piece, m: &Motion, k: &Striker, c: &Piece, dt: F, slack: F, deepest: &mut F) -> Option<(V, V, V, F)> {
+    let pc = add(p.centre, m.u);
+    let d = sub(k.x, pc);
+    let reach = norm(p.half) + norm(c.half);
+    if dot(d, d) >= reach * reach {
+        return None;
+    }
+    let (xp, xc) = (p.axes.map(|x| turn(m.q, x)), c.axes.map(|x| turn(k.q, x)));
+    let mut hits: Vec<(V, V, F)> = Vec::new();
+    for i in 0..28 {
+        let ((h, x, at), (h2, x2, at2), side) = if i < 14 { ((p.half, &xp, pc), (c.half, &xc, k.x), 1.0) } else { ((c.half, &xc, k.x), (p.half, &xp, pc), -1.0) };
+        let l = sample(h, i % 14);
+        let q = add(at, add(add(mul(x[0], l[0]), mul(x[1], l[1])), mul(x[2], l[2])));
+        let r = sub(q, at2);
+        let l2 = [0, 1, 2].map(|a| dot(x2[a], r));
+        let room = [0, 1, 2].map(|a| h2[a] - l2[a].abs());
+        let a = (0..3).min_by(|&i, &j| room[i].total_cmp(&room[j])).unwrap();
+        if room[a] <= 0.0 {
+            continue;
+        }
+        *deepest = deepest.max(room[a]);
+        if room[a] > slack {
+            hits.push((q, mul(x2[a], side * l2[a].signum()), room[a] - slack));
+        }
+    }
+    if hits.is_empty() {
+        return None;
+    }
+    let line = mul(d, 1.0 / norm(d).max(1e-9));
+    let face = |p: &Piece, x: &[V; 3]| {
+        let c = [0, 1, 2].map(|k| dot(x[k], line).abs());
+        ((0..3).map(|i| c[i] * p.half[i]).sum::<F>(), (0..3).map(|i| c[i] * 4.0 * p.half[(i + 1) % 3] * p.half[(i + 2) % 3]).sum::<F>())
+    };
+    let ((tp, ap), (tc, ac)) = (face(p, &xp), face(c, &xc));
+    let stiff = ap.min(ac) / (tp / p.modulus + tc / c.modulus) / (hits.len().max(10) as F);
+    let own = Motion { q: k.q, ..Motion::default() };
+    let (mut force, mut on_p, mut on_k, mut held) = ([0.0; 3], [0.0; 3], [0.0; 3], 0.0);
+    for (q, n, depth) in &hits {
+        let (rp, rk) = (sub(*q, pc), sub(*q, k.x));
+        let light = lightness(p, m, rp, *n) + lightness(c, &own, rk, *n);
+        // The points that push move the pair together.
+        let split = hits.len() as F * light;
+        let rate = sub(add(m.v, cross(m.w, rp)), add(k.v, cross(k.w, rk)));
+        let vn = dot(rate, *n);
+        let f = spring(stiff, 2.0 * k.damping * (stiff / light).sqrt(), *depth, -vn, split, dt);
+        let slide = sub(rate, mul(*n, vn));
+        let speed = norm(slide);
+        let hold = (k.friction * f).min((0.4 / (dt * split)).min(k.friction * f / SLIDE_SPEED) * speed);
+        let drag = if speed > 0.0 { mul(slide, -hold / speed) } else { [0.0; 3] };
+        let f = add(mul(*n, f), drag);
+        force = add(force, f);
+        on_p = add(on_p, cross(rp, f));
+        on_k = add(on_k, cross(rk, f));
+        held += 0.5 * stiff * depth * depth;
+    }
+    Some((force, on_p, on_k, held))
 }
 
 /// `n I^-1 n` of a piece, for a push along `n` at `arm` from its centre.
@@ -574,8 +651,7 @@ fn meet(t: &mut Touch, pieces: (&Piece, &Piece), motions: (&Motion, &Motion), sh
         return None;
     }
     let split = a * shares.0 + b * shares.1;
-    let stiff = k * dt + 2.0 * t.damping * (k / (a + b)).sqrt();
-    let push = ((k * (depth - t.slack) - stiff * vn) / (1.0 + stiff * dt * split)).max(0.0);
+    let push = spring(k, 2.0 * t.damping * (k / (a + b)).sqrt(), depth - t.slack, -vn, split, dt);
     let slide = sub(rate, mul(t.normal, vn));
     let speed = norm(slide);
     let hold = (t.friction * push).min((0.4 / (dt * split)).min(t.friction * push / SLIDE_SPEED) * speed);
@@ -665,11 +741,11 @@ fn bump(t: &mut Near, pieces: (&Piece, &Piece), motions: (&Motion, &Motion), dt:
         if light <= 0.0 {
             return;
         }
-        let split = 2.0 * engaged * light;
+        // The points that push move the pair together.
+        let split = engaged * light;
         let rate = rate_at(p);
         let vn = dot(rate, n);
-        let stiff = k * dt + 2.0 * t.damping * (k / light).sqrt();
-        let f = ((k * depth - stiff * vn) / (1.0 + stiff * dt * split)).max(0.0);
+        let f = spring(k, 2.0 * t.damping * (k / light).sqrt(), depth, -vn, split, dt);
         let slide = sub(rate, mul(n, vn));
         let speed = norm(slide);
         let hold = (t.friction * f).min((0.4 / (dt * split)).min(t.friction * f / SLIDE_SPEED) * speed);
@@ -772,6 +848,17 @@ impl Window {
         let (mut on, mut twist) = ([0.0; 3], [0.0; 3]);
         for (((p, m), f), slack) in self.pieces.iter().zip(&self.motions).zip(&mut self.force).zip(&mut self.slack) {
             let mut deepest = 0.0;
+            if let Some(cube) = &k.cube {
+                let push = press_box(p, m, &k, cube, dt, *slack, &mut deepest);
+                *slack = slack.min(deepest);
+                if let Some((push, on_p, on_k, held)) = push {
+                    *f = (add(f.0, push), add(f.1, on_p));
+                    on = sub(on, push);
+                    twist = sub(twist, on_k);
+                    stored += held as f64;
+                }
+                continue;
+            }
             let push = press(p, m, &k, dt, *slack, &mut deepest);
             *slack = slack.min(deepest);
             if let Some((push, at, held)) = push {
@@ -798,7 +885,14 @@ impl Window {
         }
         let k = &mut self.striker;
         k.v = add(k.v, mul(on, dt / k.mass));
-        k.w = add(k.w, mul(twist, dt / k.inertia));
+        if let Some(c) = &k.cube {
+            let b = turn(conj(k.q), twist);
+            let w = (0..3).fold([0.0; 3], |w, i| add(w, mul(c.axes[i], dot(c.axes[i], b) * c.inv_inertia[i])));
+            k.w = add(k.w, mul(turn(k.q, w), dt));
+            k.q = qnormalize(qmul(small_turn(mul(k.w, dt)), k.q));
+        } else {
+            k.w = add(k.w, mul(twist, dt / k.inertia));
+        }
         k.x = add(k.x, mul(k.v, dt));
         self.impulse = sub(self.impulse, mul(on, dt));
         self.time += dt as f64;
@@ -902,7 +996,11 @@ impl Window {
     /// Energy of the pieces' and the striker's motion (J).
     pub fn kinetic(&self) -> f64 {
         let k = &self.striker;
-        let mut e = 0.5 * (k.mass * dot(k.v, k.v) + k.inertia * dot(k.w, k.w)) as f64;
+        let mut e = 0.5 * (k.mass * dot(k.v, k.v)) as f64;
+        e += 0.5 * k.cube.map_or(k.inertia * dot(k.w, k.w), |c| {
+            let b = turn(conj(k.q), k.w);
+            (0..3).map(|i| dot(c.axes[i], b).powi(2) / c.inv_inertia[i]).sum::<F>()
+        }) as f64;
         for (p, m) in self.pieces.iter().zip(&self.motions) {
             if p.inv_mass > 0.0 {
                 let b = turn(conj(m.q), m.w);

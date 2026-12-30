@@ -226,9 +226,9 @@ fn compare(gpu: &Gpu, name: &str, scene: Scene, hit: usize) -> Row {
     // in-step strike takes it).
     assert!(movers == 0 || k[3][1] > 0.0);
     near("striker's modulus", if movers == 0 { (scene.material(&shot.material).youngs_modulus * scene.sim.stiffness_scale) as F } else { k[3][1] }, (scene.material(&shot.material).youngs_modulus * scene.sim.stiffness_scale) as F, 1e-3);
-    let mut striker = Striker { radius: k[0][3], mass: 1.0 / inv_mass, inertia: 1.0 / inv_inertia, modulus: k[3][1], friction, damping: tables.loose, x: [0, 1, 2].map(|i| x0[i] + v0[i] * t0), v: v0, w: [0.0; 3] };
+    let mut striker = Striker { radius: k[0][3], mass: 1.0 / inv_mass, inertia: 1.0 / inv_inertia, modulus: k[3][1], friction, damping: tables.loose, x: [0, 1, 2].map(|i| x0[i] + v0[i] * t0), v: v0, w: [0.0; 3], cube: None, q: [0.0, 0.0, 0.0, 1.0] };
     if movers == 0 {
-        striker = Striker { radius: 0.0, mass: 1.0, inertia: 1.0, modulus: 1.0, friction: 0.0, damping: 0.0, x: [1e6; 3], v: [0.0; 3], w: [0.0; 3] };
+        striker = Striker { radius: 0.0, mass: 1.0, inertia: 1.0, modulus: 1.0, friction: 0.0, damping: 0.0, x: [1e6; 3], v: [0.0; 3], w: [0.0; 3], cube: None, q: [0.0, 0.0, 0.0, 1.0] };
     }
     let mut twin = Window::new(own.clone(), ties, motions, load, striker);
     // A joint broken in an earlier step: loose from the start, pushing from what overlaps now.

@@ -256,6 +256,9 @@ pub struct MotionInputs {
     pub kinematic: bool,
     /// `FLAG_SPEC_VELOCITY` is set (swept bounds: the fast list may fill).
     pub look_ahead: bool,
+    /// `FLAG_TOUCH_IN_STEP` is set: `ccd_emit` gives every pair that meets within the step its
+    /// contact, with or without a CCD body.
+    pub touch: bool,
     /// The host queued impulse records, or projectiles may write some.
     pub impulses: bool,
     /// Projectile records in the character/projectile pool (`projectile_step`).
@@ -721,7 +724,7 @@ pub fn encode_step(
             e.w("convex_sat_large", 75);
             e.w("convex_manifold", 76);
         }
-        if mo.ccd {
+        if mo.ccd || mo.touch {
             e.phase("narrowphaseMain");
             e.w(if m.copy_reuse { "ccd_emit_copy_persistent" } else { "ccd_emit" }, 64);
             e.phase("ccdEmit");
@@ -2050,6 +2053,11 @@ mod tests {
         assert!(at("ccd_pick") < np);
         let emit = ccd.iter().position(|n| n.starts_with("ccd_emit")).unwrap();
         assert!(np < emit && emit < at("predict_bodies"));
+        // Every touch a contact of its own step: that pass alone, with or without a CCD body.
+        let mut i = inputs(10, 0);
+        i.motion.touch = true;
+        let touch = names(&i);
+        assert_eq!(touch.iter().filter(|n| !plain.contains(n)).collect::<Vec<_>>(), [&ccd[emit]]);
     }
 
     #[test]

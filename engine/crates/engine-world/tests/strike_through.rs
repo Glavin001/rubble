@@ -1,4 +1,4 @@
-//! End to end through the real `World` step: a ball and one or two concrete walls, the hit
+//! End to end through the real `World` step: a ball or a box and one or two concrete walls, the hit
 //! worked out in the step it happens (`ImpactPulse::Window`), against the reference on the same
 //! scenes (`stress_rubble::scenes::world_hits`; its side in `data/strike_through.jsonl`,
 //! written by stress-rubble's `examples/world_hits.rs`).
@@ -13,12 +13,13 @@
 //! alone: it runs each scene at its own step, a half and a quarter of it, and its spread over
 //! those is how far apart two right answers may be.
 //!
-//! Not covered here, because the window does not work them out yet: box strikers, vehicles and
-//! joints between bodies. They have no test and no claim.
+//! A striker is a ball, a box, a body of several boxes, or a piece of another building that breaks
+//! too. Not covered here: colliders of other shapes (an error, never a wrong answer) and joints
+//! between bodies. They have no test and no claim.
 #![cfg(feature = "stress")]
 
 use rubble::*;
-use stress_ref::scene::{ImpactorShape, Scene};
+use stress_ref::scene::{ImpactorDesc, ImpactorShape, Scene};
 
 type V3 = [f64; 3];
 
@@ -38,6 +39,12 @@ const LATER_LOSS: f64 = 0.05;
 const JOINTS: f64 = 2.0;
 /// A closed system's momentum, of the ball's.
 const MOMENTUM: f64 = 0.005;
+/// Its angular momentum, of the ball's momentum a metre off (the walls are 2 m across).
+const ANGULAR: f64 = 0.01;
+/// How much further than its spin takes it the striker, or a fragment of [`LARGE`] pieces or
+/// more, may turn in a step (rad). Small pieces may spin up and down again within one.
+const TURN: f64 = 0.1;
+const LARGE: usize = 10;
 /// Kinetic energy gained in a step beyond gravity's work, of the ball's.
 const ENERGY: f64 = 0.001;
 /// How far a stopped ball's front may pass the wall's face (m).
@@ -84,6 +91,36 @@ impl Reference {
     }
 }
 
+/// A body's rotation in the World, of one turned `q` (w first) in the scene and with the scene
+/// `turn` about the vertical.
+fn spun(q: [f64; 4], turn: f64) -> [f32; 4] {
+    assert!(q[1] == 0.0 && q[2] == 0.0, "turned about the vertical alone");
+    let half = 0.5 * turn + q[3].atan2(q[0]);
+    [0.0, half.sin() as f32, 0.0, half.cos() as f32]
+}
+
+/// The scene's striker: its impactor, or its last body (a piece of another building).
+fn striker(scene: &Scene) -> (f64, V3, V3) {
+    if let Some(k) = scene.impactors.first() {
+        return (k.mass, k.position, k.velocity);
+    }
+    let b = scene.bodies.last().unwrap();
+    let parts: Vec<(f64, V3)> = b.chunks.iter().map(|c| (8.0 * c.half_extents.iter().product::<f64>() * scene.material(&c.material).density, c.center)).collect();
+    let mass: f64 = parts.iter().map(|p| p.0).sum();
+    (mass, [0, 1, 2].map(|a| parts.iter().map(|p| p.0 * p.1[a]).sum::<f64>() / mass + b.position[a]), b.linear_velocity)
+}
+
+/// How far the striker's front is ahead of its middle, along `d`.
+fn front(shot: &ImpactorDesc, d: V3) -> f64 {
+    match shot.shape {
+        ImpactorShape::Sphere { radius } => radius,
+        ImpactorShape::Box { half_extents: h } => {
+            let (s, c) = (2.0 * shot.orientation[3].atan2(shot.orientation[0])).sin_cos();
+            (c * d[0] + s * d[1]).abs() * h[0] + (c * d[1] - s * d[0]).abs() * h[1] + d[2].abs() * h[2]
+        }
+    }
+}
+
 /// The world after a step, in the scene's frame.
 #[derive(Clone, Debug)]
 struct Step {
@@ -98,19 +135,28 @@ struct Step {
     hit: Option<V3>,
     /// Everything that moves: momentum, kinetic energy, and the most gravity gave it this step.
     momentum: V3,
+    angular: V3,
     kinetic: f64,
     fell: f64,
+    /// The furthest the striker or a large fragment turned beyond what its spin gives (rad).
+    turned: f64,
     error: u32,
 }
 
+/// The angle between two rotations (rad).
+fn between(a: [f32; 4], b: [f32; 4]) -> f64 {
+    let q = glam::Quat::from_array(a).conjugate() * glam::Quat::from_array(b);
+    2.0 * (q.xyz().length() as f64).atan2(q.w.abs() as f64)
+}
+
 /// Runs `scene` through the World, each wall a destructible of its own, all of it turned by
-/// `turn` about the vertical (as a city places its buildings).
-fn run(scene: &Scene, turn: f64, steps: usize) -> Vec<Step> {
+/// `turn` about the vertical (as a city places its buildings). `parts`: a box striker as so many
+/// boxes on one body, side by side.
+fn run(scene: &Scene, turn: f64, parts: usize, steps: usize) -> Vec<Step> {
     let mut scene = scene.clone().with_derived();
     scene.sim.methods = stress_ref::scene::Methods::established();
     stress_ref::capability::Profile::LoadPath.apply_scene(&mut scene);
-    let shot = scene.impactors[0].clone();
-    let ImpactorShape::Sphere { radius } = shot.shape else { panic!("a ball") };
+    let shot = scene.impactors.first().cloned();
     // The scene is Z up, the World Y up; `turn` about the vertical.
     let (s, c) = turn.sin_cos();
     let out = |p: V3| [(c * p[0] - s * p[1]) as f32, p[2] as f32, -(s * p[0] + c * p[1]) as f32];
@@ -157,15 +203,41 @@ fn run(scene: &Scene, turn: f64, steps: usize) -> Vec<Step> {
             .unwrap()
         })
         .collect();
-    let ball = w.create_body(&BodyDef { linear_velocity: out(shot.velocity), is_bullet: true, ..BodyDef::dynamic(out(shot.position)) }).unwrap();
-    // The scene's friction between ball and wall; the engine takes the two sides' geometric mean.
-    let mu = scene.material(&shot.material).friction.min(scene.material(&scene.bodies[0].chunks[0].material).friction);
-    let material = SurfaceMaterial { friction: (mu * mu / 0.5) as f32, ..SurfaceMaterial::default() };
-    w.create_sphere_shape(ball, &ShapeDef { update_body_mass: false, material, ..ShapeDef::default() }, [0.0; 3], radius as f32).unwrap();
-    let i = (0.4 * shot.mass * radius * radius) as f32;
-    w.body_set_mass_data(ball, MassData { mass: shot.mass as f32, center: [0.0; 3], rotational_inertia: [[i, 0.0, 0.0], [0.0, i, 0.0], [0.0, 0.0, i]] }).unwrap();
-    w.body_set_projectile(ball, Some(Projectile::default())).unwrap();
+    let ball = shot.as_ref().map(|shot| {
+        let ball = w.create_body(&BodyDef { linear_velocity: out(shot.velocity), rotation: spun(shot.orientation, turn), is_bullet: true, ..BodyDef::dynamic(out(shot.position)) }).unwrap();
+        // The scene's friction between ball and wall; the engine takes the two sides' geometric mean.
+        let mu = scene.material(&shot.material).friction.min(scene.material(&scene.bodies[0].chunks[0].material).friction);
+        let material = SurfaceMaterial { friction: (mu * mu / 0.5) as f32, ..SurfaceMaterial::default() };
+        let shape = ShapeDef { update_body_mass: false, material, ..ShapeDef::default() };
+        let i = match shot.shape {
+            ImpactorShape::Sphere { radius } => {
+                w.create_sphere_shape(ball, &shape, [0.0; 3], radius as f32).unwrap();
+                [0.4 * shot.mass * radius * radius; 3]
+            }
+            ImpactorShape::Box { half_extents: [x, y, z] } => {
+                let half = [x / parts as f64, z, y].map(|h| h as f32);
+                for p in 0..parts {
+                    // Every other part the same box given lying a quarter turn round.
+                    let at = [(2 * p + 1) as f32 * half[0] - x as f32, 0.0, 0.0];
+                    let (half, q) = if p % 2 == 0 { (half, [0.0, 0.0, 0.0, 1.0]) } else { ([half[2], half[1], half[0]], [0.0, 0.5f32.sqrt(), 0.0, 0.5f32.sqrt()]) };
+                    w.create_transformed_box_shape(ball, &shape, half, Transform::new(at, q)).unwrap();
+                }
+                [y * y + z * z, x * x + y * y, x * x + z * z].map(|r2| shot.mass / 3.0 * r2)
+            }
+        }
+        .map(|i| i as f32);
+        w.body_set_mass_data(ball, MassData { mass: shot.mass as f32, center: [0.0; 3], rotational_inertia: [[i[0], 0.0, 0.0], [0.0, i[1], 0.0], [0.0, 0.0, i[2]]] }).unwrap();
+        w.body_set_projectile(ball, Some(Projectile::default())).unwrap();
+        ball
+    });
+    for (d, b) in placed.iter().zip(&scene.bodies).filter(|(_, b)| b.linear_velocity != [0.0; 3]) {
+        let body = w.destructible_chunk_body(*d, 0).unwrap();
+        w.body_set_linear_velocity(body, out(b.linear_velocity)).unwrap();
+    }
 
+    // Each piece's and the striker's rotation and spin.
+    let pieces: Vec<(DestructibleId, u32)> = placed.iter().zip(&scene.bodies).flat_map(|(&d, b)| (0..b.chunks.len() as u32).map(move |c| (d, c))).collect();
+    let mut turns: Vec<([f32; 4], f64)> = Vec::new();
     let mut broken = vec![0; placed.len()];
     let mut strikes = 0;
     (0..steps)
@@ -181,22 +253,46 @@ fn run(scene: &Scene, turn: f64, steps: usize) -> Vec<Step> {
             let r = &runs[0];
             assert!(r.profile == "load_path" && r.in_step && !r.predicted && r.impact == Some(stress_ref::capability::PulseModel::Window), "the model asked for: {r:?}");
             let struck = std::mem::replace(&mut strikes, r.strikes) != r.strikes;
-            let hit = r.window.as_ref().filter(|_| struck).and_then(|h| h.strikers.iter().find(|s| s.body == ball.index()).map(|s| level(s.after)));
-            let (mut momentum, mut kinetic, mut fell) = ([0.0; 3], 0.0, 0.0);
-            for b in w.sim().download_bodies().iter().filter(|b| b.inv_mass > 0.0) {
+            let hit = r.window.as_ref().filter(|_| struck).and_then(|h| h.strikers.iter().find(|s| ball.is_some_and(|b| s.body == b.index())).map(|s| level(s.after)));
+            let (mut momentum, mut angular, mut kinetic, mut fell) = ([0.0; 3], [0.0; 3], 0.0, 0.0);
+            let of: Vec<BodyId> = pieces.iter().map(|&(d, c)| w.destructible_chunk_body(d, c).unwrap()).collect();
+            // The striker's own bodies: the ball, or what is left of the piece that flew in.
+            let own: std::collections::HashSet<u32> = match ball {
+                Some(b) => [b.index()].into(),
+                None => pieces.iter().zip(&of).filter(|(p, _)| p.0 == *placed.last().unwrap()).map(|(_, b)| b.index()).collect(),
+            };
+            let (mut weight, mut at, mut went) = (0.0, [0.0; 3], [0.0; 3]);
+            for (i, b) in w.sim().download_bodies().iter().enumerate().filter(|(_, b)| b.inv_mass > 0.0) {
                 let (m, v) = (1.0 / b.inv_mass as f64, back(b.linear_vel));
                 let q = glam::Quat::from_array(b.orientation);
                 let spin = (q.conjugate() * glam::Vec3::from_array(b.angular_vel)).as_dvec3();
                 let inertia = glam::Vec3::from_array(b.inv_inertia).as_dvec3();
+                let by = glam::DVec3::from_array([0, 1, 2].map(|a| if inertia[a] > 0.0 { spin[a] / inertia[a] } else { 0.0 }));
+                let (x, spin_of) = (back(b.position), back((q * by.as_vec3()).to_array()));
+                if own.contains(&(i as u32)) {
+                    weight += m;
+                    (0..3).for_each(|a| (at[a] += m * x[a], went[a] += m * v[a]).0);
+                }
                 for a in 0..3 {
                     momentum[a] += m * v[a];
+                    angular[a] += m * (x[(a + 1) % 3] * v[(a + 2) % 3] - x[(a + 2) % 3] * v[(a + 1) % 3]) + spin_of[a];
                     kinetic += 0.5 * if inertia[a] > 0.0 { spin[a] * spin[a] / inertia[a] } else { 0.0 };
                 }
                 kinetic += 0.5 * m * dot(v, v);
                 fell += m * -scene.gravity[2] * DT * (-v[2]).max(0.0);
             }
-            let b = w.read_body_state(ball).unwrap();
-            Step { ball: back(b.linear_velocity), at: back(b.transform.position), broken: broken.clone(), strikes: r.strikes, in_step: r.in_step_breaks, hit, momentum, kinetic, fell, error: r.error }
+            let mut count = std::collections::HashMap::new();
+            of.iter().for_each(|b| *count.entry(b.index()).or_insert(0) += 1);
+            let states: std::collections::HashMap<u32, ([f32; 4], f64)> = of.iter().chain(&ball).map(|&b| (b.index(), w.read_body_state(b).unwrap())).map(|(i, b)| (i, (b.transform.rotation, glam::Vec3::from_array(b.angular_velocity).length() as f64))).collect();
+            let now: Vec<([f32; 4], f64)> = of.iter().chain(&ball).map(|b| states[&b.index()]).collect();
+            // At rest where placed before the first step.
+            let before = |i: usize| turns.get(i).copied().unwrap_or((if i < of.len() { [0.0, half.sin(), 0.0, half.cos()] } else { spun(shot.as_ref().unwrap().orientation, turn) }, 0.0));
+            let turned = (0..now.len())
+                .filter(|&i| i == of.len() || count[&of[i].index()] >= LARGE)
+                .map(|i| between(before(i).0, now[i].0) - DT * before(i).1.max(now[i].1))
+                .fold(0.0, f64::max);
+            turns = now;
+            Step { ball: went.map(|p| p / weight), at: at.map(|p| p / weight), broken: broken.clone(), strikes: r.strikes, in_step: r.in_step_breaks, hit, momentum, angular, kinetic, fell, turned, error: r.error }
         })
         .collect()
 }
@@ -220,10 +316,10 @@ enum Ends {
 
 /// Every requirement of a run, as a table.
 fn judge(name: &str, scene: &Scene, steps: &[Step], ends: Ends) -> Vec<Row> {
-    let shot = &scene.impactors[0];
-    let ImpactorShape::Sphere { radius } = shot.shape else { panic!("a ball") };
-    let v0 = norm(shot.velocity);
-    let d = shot.velocity.map(|x| x / v0);
+    let (mass, from, velocity) = striker(scene);
+    let block = scene.impactors.is_empty();
+    let v0 = norm(velocity);
+    let d = velocity.map(|x| x / v0);
     let reference = Reference::of(name);
     let closed = scene.gravity == [0.0; 3];
     let speed = |k: usize| dot(steps[k].ball, d);
@@ -238,15 +334,17 @@ fn judge(name: &str, scene: &Scene, steps: &[Step], ends: Ends) -> Vec<Row> {
     // The speed after the engine's step is the one the hit gave (and the step's weight).
     let hits: Vec<(usize, V3)> = steps.iter().enumerate().filter_map(|(k, s)| s.hit.map(|h| (k, h))).collect();
     let kept = hits.iter().map(|&(k, h)| (norm([0, 1, 2].map(|a| steps[k].ball[a] - h[a] - scene.gravity[a] * DT)), k)).fold((0.0, 0), |a, b| if b.0 > a.0 { b } else { a });
-    if ends == Ends::Through {
+    if ends == Ends::Through && !block {
         rows.push(row("steps the ball's hit was worked out in", "1 or more".into(), hits.len().to_string(), !hits.is_empty()));
     }
-    rows.push(row("speed after the step - speed the hit gave (m/s)", format!("<= {:.2}", STEP_KEEPS * v0), format!("{:.3} (step {})", kept.0, kept.1), kept.0 <= STEP_KEEPS * v0));
+    if !block {
+        rows.push(row("speed after the step - speed the hit gave (m/s)", format!("<= {:.2}", STEP_KEEPS * v0), format!("{:.3} (step {})", kept.0, kept.1), kept.0 <= STEP_KEEPS * v0));
+    }
 
     // It goes as far as its speed takes it.
     let gone = (0..steps.len())
         .map(|k| {
-            let (from, came) = if k == 0 { (shot.position, v0) } else { (steps[k - 1].at, speed(k - 1)) };
+            let (from, came) = if k == 0 { (from, v0) } else { (steps[k - 1].at, speed(k - 1)) };
             let went = dot([0, 1, 2].map(|a| steps[k].at[a] - from[a]), d) / DT;
             ((came.min(speed(k)) - went).max(went - came.max(speed(k))), k, went, came)
         })
@@ -272,7 +370,7 @@ fn judge(name: &str, scene: &Scene, steps: &[Step], ends: Ends) -> Vec<Row> {
     let (lo, hi) = reference.joints();
     if ends == Ends::Held {
         rows.push(row("joints broken", format!("{lo:.0} to {hi:.0}"), total(last).to_string(), total(last) as f64 <= hi));
-        let deepest = steps.iter().map(|s| dot(s.at, d) + radius).fold(f64::MIN, f64::max);
+        let deepest = steps.iter().map(|s| dot(s.at, d) + front(&scene.impactors[0], d)).fold(f64::MIN, f64::max);
         rows.push(row("the ball's front past the wall's face (m)", format!("<= {CROSSING}"), format!("{deepest:.3}"), deepest <= CROSSING));
     } else {
         rows.push(row("joints broken", format!("{:.0} to {:.0}", lo / JOINTS, hi * JOINTS), total(last).to_string(), (lo / JOINTS..=hi * JOINTS).contains(&(total(last) as f64))));
@@ -290,20 +388,25 @@ fn judge(name: &str, scene: &Scene, steps: &[Step], ends: Ends) -> Vec<Row> {
             rows.push(row("speed lost in the steps after the first hit (m/s)", format!("{own:.2}, at most {room:.2} more"), format!("{lost:.2}"), lost <= own + room));
         }
         for (i, n) in steps[last].broken.iter().enumerate() {
-            rows.push(row(["first wall broken", "second wall broken"][i], "1 joint or more".into(), n.to_string(), *n > 0));
+            rows.push(row(if block && i + 1 == steps[last].broken.len() { "the block itself broken" } else { ["first wall broken", "second wall broken"][i] }, "1 joint or more".into(), n.to_string(), *n > 0));
         }
     }
 
     // Nothing made: momentum and energy.
-    let p0 = shot.mass * v0;
+    let p0 = mass * v0;
     if closed {
-        let off = steps.iter().map(|s| norm([0, 1, 2].map(|a| s.momentum[a] - shot.mass * shot.velocity[a]))).fold(0.0, f64::max);
+        let off = steps.iter().map(|s| norm([0, 1, 2].map(|a| s.momentum[a] - mass * velocity[a]))).fold(0.0, f64::max);
         rows.push(row("momentum off, all bodies (of the ball's)", format!("<= {MOMENTUM}"), format!("{:.5}", off / p0), off <= MOMENTUM * p0));
+        let l0 = { let (x, v) = (from, velocity); [0, 1, 2].map(|a| mass * (x[(a + 1) % 3] * v[(a + 2) % 3] - x[(a + 2) % 3] * v[(a + 1) % 3])) };
+        let off = steps.iter().map(|s| norm([0, 1, 2].map(|a| s.angular[a] - l0[a]))).fold(0.0, f64::max);
+        rows.push(row("angular momentum off, all bodies (of the ball's at 1 m)", format!("<= {ANGULAR}"), format!("{:.5}", off / p0), off <= ANGULAR * p0));
     } else {
         let most = steps.iter().map(|s| dot(s.momentum, d)).fold(f64::MIN, f64::max);
         rows.push(row("momentum along the hit, all bodies (of the ball's)", format!("<= {}", 1.0 + MOMENTUM), format!("{:.5}", most / p0), most <= p0 * (1.0 + MOMENTUM)));
     }
-    let e0 = 0.5 * shot.mass * v0 * v0;
+    let (most, k) = steps.iter().enumerate().map(|(k, s)| (s.turned, k)).fold((0.0, 0), |a, b| if b.0 > a.0 { b } else { a });
+    rows.push(row("turned beyond its spin, striker or large fragment (rad)", format!("<= {TURN}"), format!("{most:.3} (step {k})"), most <= TURN));
+    let e0 = 0.5 * mass * v0 * v0;
     let made = (0..steps.len()).map(|k| (steps[k].kinetic - if k == 0 { e0 } else { steps[k - 1].kinetic } - steps[k].fell, k)).fold((f64::MIN, 0), |a, b| if b.0 > a.0 { b } else { a });
     rows.push(row("energy made in a step (of the ball's)", format!("<= {ENERGY}"), format!("{:.5} (step {})", made.0 / e0, made.1), made.0 <= ENERGY * e0));
     rows
@@ -326,10 +429,14 @@ fn steps_of(name: &str) -> usize {
 }
 
 fn hold(name: &str, turn: f64, ends: Ends) -> Vec<Step> {
+    hold_as(name, turn, 1, ends)
+}
+
+fn hold_as(name: &str, turn: f64, parts: usize, ends: Ends) -> Vec<Step> {
     let s = scene(name);
-    let steps = run(&s, turn, steps_of(name));
+    let steps = run(&s, turn, parts, steps_of(name));
     let rows = judge(name, &s, &steps, ends);
-    print(&if turn == 0.0 { name.to_string() } else { format!("{name}, turned {:.0} degrees", turn.to_degrees()) }, &rows);
+    print(&format!("{name}, turned {:.0} degrees, striker of {parts} part(s)", turn.to_degrees()), &rows);
     let failed: Vec<&str> = rows.iter().filter(|r| !r.ok).map(|r| r.what).collect();
     assert!(failed.is_empty(), "{name}: {failed:?}\n{:?}", steps.iter().map(|s| (dot(s.ball, [0.0, 1.0, 0.0]), s.broken.clone())).collect::<Vec<_>>());
     steps
@@ -390,10 +497,64 @@ fn a_ball_rolling_up_to_a_wall_breaks_nothing() {
     hold("held_lean", 0.0, Ends::Held);
 }
 
+#[test]
+fn a_box_goes_through_a_free_wall() {
+    hold("box_free", 0.0, Ends::Through);
+}
+
+/// Everything turned, so that neither box lies along the World's axes.
+#[test]
+fn a_box_goes_through_a_wall_placed_at_an_angle() {
+    hold("box_free", 30f64.to_radians(), Ends::Through);
+}
+
+#[test]
+fn a_box_goes_through_a_wall_edge_first() {
+    hold("box_corner", 0.0, Ends::Through);
+}
+
+#[test]
+fn a_box_breaks_two_walls_in_one_step() {
+    let steps = hold("box_two", 0.0, Ends::Through);
+    let first = |i: usize| steps.iter().position(|s| s.broken[i] > 0).unwrap();
+    assert_eq!(first(0), first(1), "both walls break in the step that reaches both");
+}
+
+/// A small vehicle's body: a tonne at 15 m/s.
+#[test]
+fn a_vehicle_sized_box_goes_through_a_standing_wall() {
+    hold("box_standing", 0.0, Ends::Through);
+}
+
+#[test]
+fn a_box_the_wall_can_stop_breaks_nothing() {
+    hold("box_tap", 0.0, Ends::Held);
+}
+
+/// `box_free`'s and `box_corner`'s box made of three boxes on one body, as a vehicle's is.
+#[test]
+fn a_body_of_several_boxes_goes_through_a_wall() {
+    hold_as("box_free", 0.7, 3, Ends::Through);
+    hold_as("box_corner", 0.0, 3, Ends::Through);
+}
+
+/// A piece of a building thrown into a wall: both break.
+#[test]
+fn a_flying_block_goes_through_a_wall() {
+    hold("block_free", 0.0, Ends::Through);
+}
+
+#[test]
+fn a_flying_block_breaks_two_walls_in_one_step() {
+    let steps = hold("block_two", 0.4, Ends::Through);
+    let first = (0..steps.len()).find(|&k| steps[k].broken[0] > 0).unwrap();
+    assert!(steps[first].broken[1] > 0, "both walls in the step it reaches them");
+}
+
 /// Puts a bug back (`edit` on the fracture's WGSL) and checks the table sees it.
 fn caught(what: &str, name: &'static str, edit: impl Fn(&str) -> String + 'static) {
     let s = scene(name);
-    let steps = stress_gpu::gpu::with_wgsl_edit(move |set, wgsl| if set == "fracture" { edit(wgsl) } else { wgsl.to_string() }, || run(&s, 0.0, steps_of(name)));
+    let steps = stress_gpu::gpu::with_wgsl_edit(move |set, wgsl| if set == "fracture" { edit(wgsl) } else { wgsl.to_string() }, || run(&s, 0.0, 1, steps_of(name)));
     let rows = judge(name, &s, &steps, Ends::Through);
     print(&format!("{name}, with {what} put back"), &rows);
     assert!(rows.iter().any(|r| !r.ok), "{what} put back, and every check still passes");
@@ -422,4 +583,17 @@ fn caught_stale_contacts() {
 #[test]
 fn caught_sweep_clamp() {
     caught("the sweep's clamp", "light_through", |w| replace_once(w, "(u32(65536))", "(u32(0))"));
+}
+
+/// A hit's turn given to the bodies as if it were a pose: each of them, the striker too, tipped
+/// a quarter turn in every step with a hit (a ball shows nothing of it).
+#[test]
+fn caught_tipped_bodies() {
+    caught("the tipped bodies", "box_free", |w| {
+        let at = w.find("fn sw_turn_to_rubble_0(").expect("the turn's change of frame");
+        let from = at + w[at..].find("return ").unwrap();
+        let end = from + w[from..].find(';').unwrap();
+        let name = w[at..].split('(').nth(1).unwrap().split(':').next().unwrap().trim().to_string();
+        format!("{}return rot_to_rubble_0({name}){}", &w[..from], &w[end..])
+    });
 }

@@ -172,7 +172,7 @@ function showFractureSwitches(){
  $('strike-radius').disabled=!own||$('strike-rule').value!=='radial';
  // A strike's structural response is the load path's (Rust: `FractureOptions::impact_response`).
  const lp=labBonds()==='load_path';if(!lp)$('impact-response').value='off';
- $('impact-response').disabled=!lp;$('impact-scale').disabled=!lp||$('impact-response').value==='off';
+ $('impact-response').disabled=!lp;$('impact-scale').disabled=!lp||['off','window'].includes($('impact-response').value);
 }
 const stepHz=()=>Math.round(sim?1/sim.dt:physicsHz());
 const rates=createRates(value=>{
@@ -409,7 +409,10 @@ $('stress-scale').onchange=applyView;
 const reload=()=>serializeLoad(()=>loadLevel(Number($('level').value)));
 $('strike-prediction').onchange=reload;
 $('contact-fracture').onchange=reload;
-$('impact-response').onchange=()=>{$('impact-scale').disabled=$('impact-response').value==='off';reload()};
+$('impact-response').onchange=()=>{const v=$('impact-response').value;$('impact-scale').disabled=v==='off'||v==='window';
+ // The hit itself is worked out in its own step, from its contacts: nothing is predicted.
+ if(v==='window'){$('contact-fracture').checked=true;$('strike-prediction').checked=false}
+ reload()};
 $('impact-scale').onchange=reload;
 // A chosen strike rule only acts on predicted strikes: picking one turns prediction on.
 $('strike-rule').onchange=()=>{$('strike-radius').disabled=$('strike-rule').value!=='radial';if($('strike-rule').value)$('strike-prediction').checked=true;reload()};

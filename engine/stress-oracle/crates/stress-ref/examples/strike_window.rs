@@ -51,7 +51,12 @@ struct Setup {
 fn setup(scene: &Scene, target: Option<f64>) -> Setup {
     let w = World::new(scene);
     let shot = &scene.impactors[0];
-    let ImpactorShape::Sphere { radius } = shot.shape else { panic!("a sphere striker") };
+    // A box travels to its first touch by its overlap with the pieces, a sphere by its distance.
+    let (radius, cube) = match shot.shape {
+        ImpactorShape::Sphere { radius } => (radius, None),
+        ImpactorShape::Box { half_extents } => (0.0, Some(Vec3::from_array(half_extents))),
+    };
+    let turned = stress_ref::math::Quat::from_wxyz(shot.orientation).to_mat3();
     let sm = scene.material(&shot.material);
     let zeta = contact_damping(scene.sim.contact_restitution);
     let g = Vec3::from_array(scene.gravity);
@@ -84,6 +89,13 @@ fn setup(scene: &Scene, target: Option<f64>) -> Setup {
     // The travel to the first touch, by the pieces' boxes, less a hair.
     let start = Vec3::from_array(shot.position);
     let mut travel = f64::INFINITY;
+    let met = |b: &stress_ref::contact::OBox, at: Vec3| match cube {
+        None => b.sphere_contact(at, radius).is_some(),
+        Some(half) => {
+            let own = stress_ref::contact::OBox { center: at, rotation: turned, half, hull: None, parts: None };
+            !b.points_inside(&own).is_empty() || !own.points_inside(b).is_empty()
+        }
+    };
     for (s, st) in w.solver.structures.iter().enumerate() {
         for ch in &st.chunks {
             let b = stress_ref::contact::OBox { center: st.initial_position + ch.center, rotation: ch.rotation, half: ch.half_extents, hull: ch.hull.clone(), parts: ch.parts.clone() };
@@ -91,7 +103,7 @@ fn setup(scene: &Scene, target: Option<f64>) -> Setup {
             let (mut lo, mut hi, n) = (0.0, f64::INFINITY, 4000);
             for i in 0..=n {
                 let t = i as f64 * 0.01;
-                if b.sphere_contact(start + d * t, radius).is_some() {
+                if met(&b, start + d * t) {
                     hi = t;
                     break;
                 }
@@ -100,7 +112,7 @@ fn setup(scene: &Scene, target: Option<f64>) -> Setup {
             if hi.is_finite() {
                 for _ in 0..40 {
                     let mid = 0.5 * (lo + hi);
-                    if b.sphere_contact(start + d * mid, radius).is_some() { hi = mid } else { lo = mid }
+                    if met(&b, start + d * mid) { hi = mid } else { lo = mid }
                 }
                 travel = travel.min(lo);
             }
@@ -120,6 +132,15 @@ fn setup(scene: &Scene, target: Option<f64>) -> Setup {
         x: v(start + d * travel + g * (0.5 * t * t)),
         v: v(v1),
         w: [0.0; 3],
+        cube: cube.map(|h| Piece {
+            centre: [0.0; 3],
+            half: v(h),
+            axes: [v(turned.col(0)), v(turned.col(1)), v(turned.col(2))],
+            inv_mass: (1.0 / shot.mass) as F,
+            inv_inertia: v(Vec3::new(h.y * h.y + h.z * h.z, h.x * h.x + h.z * h.z, h.x * h.x + h.y * h.y) * (shot.mass / 3.0)).map(|i| 1.0 / i),
+            modulus: (sm.youngs_modulus * scene.sim.stiffness_scale / (1.0 - sm.poisson_ratio * sm.poisson_ratio)) as F,
+        }),
+        q: [0.0, 0.0, 0.0, 1.0],
     };
     let mut window = Window::new(pieces, ties, motions, load, striker);
     // The smallest pieces' extra inertia, where the structure's own step is short of `target`.
@@ -136,7 +157,9 @@ fn main() {
     let refs: Option<String> = arg(&args, "--ref");
     let score: Option<String> = arg(&args, "--score");
     let all: Vec<(&'static str, Scene)> = scenes::shots(0.5).into_iter().filter(|(n, _)| n.contains("shot")).chain(scenes::impacts(0.5)).chain(scenes::holdouts(0.5)).collect();
-    let list: Vec<(&'static str, Scene)> = all.into_iter().filter(|(n, _)| match which.as_str() { "all" => !n.starts_with("ho_"), "holdouts" => n.starts_with("ho_"), "impacts" => !n.starts_with("ho_") && !n.contains("shot"), "shots" => !n.starts_with("ho_") && n.contains("shot"), w => w.split(',').any(|x| x == *n) }).collect();
+    // The end-to-end tests' hits (engine-world tests/strike_through.rs), by name.
+    let world = scenes::world_hits(0.25).into_iter().filter(|(n, _)| which.split(',').any(|x| x == *n));
+    let list: Vec<(&'static str, Scene)> = all.into_iter().filter(|(n, _)| match which.as_str() { "all" => !n.starts_with("ho_"), "holdouts" => n.starts_with("ho_"), "impacts" => !n.starts_with("ho_") && !n.contains("shot"), "shots" => !n.starts_with("ho_") && n.contains("shot"), w => w.split(',').any(|x| x == *n) }).chain(world).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     let rows: Vec<String> = std::thread::scope(|scope| {
         let (next, list, refs, score) = (&next, &list, &refs, &score);

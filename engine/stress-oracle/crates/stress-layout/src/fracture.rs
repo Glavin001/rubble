@@ -111,6 +111,8 @@ pub const WINDOW_SIDES: u32 = 1 << 18;
 pub const WINDOW_ROUND: u32 = 6;
 /// `Counters::error` bit: more struck, or more strikers, than the window's room.
 pub const ERROR_WINDOW: u32 = 512;
+/// `Counters::error` bit: a striker's collider in the window that is no sphere or box.
+pub const ERROR_SHAPE: u32 = 1024;
 /// float4s of the window's fixed records, a piece's and a joint side's (strike_window.slangh
 /// `sw_piece(0)`, `SW_PIECE`, `SW_SIDE`).
 pub const SW_HEAD: u32 = 2 + (4 + 14) * SW_SHAPES;

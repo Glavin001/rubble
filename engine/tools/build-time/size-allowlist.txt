@@ -6,7 +6,7 @@ crates/engine-cuda/src/explicit.rs 1092
 crates/engine-cuda/src/lib.rs 1073
 crates/engine-exec/src/explicit_plan.rs 3890
 crates/engine-exec/src/explicit_plan/schedule.rs 1335
-crates/engine-exec/src/rigid_plan.rs 2269
+crates/engine-exec/src/rigid_plan.rs 2275
 crates/engine-ffi/src/controls.rs 1188
 crates/engine-ffi/src/lib.rs 3657
 crates/engine-fracture-wasm/src/lib.rs 1088
@@ -52,7 +52,7 @@ crates/engine-softbody/src/truck.rs 2469
 crates/engine-softbody/tests/host/explicit_beams.rs 1057
 crates/engine-terrain/src/material.rs 1938
 crates/engine-terrain/src/plan.rs 2313
-crates/engine-vehicle-wasm/src/lib.rs 1106
+crates/engine-vehicle-wasm/src/lib.rs 1107
 crates/engine-vehiclegen/src/designs/sedan.rs 1071
 crates/engine-vehiclegen/src/parts.rs 1381
 crates/engine-vehiclegen/src/solid.rs 1707

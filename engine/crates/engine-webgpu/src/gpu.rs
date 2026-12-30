@@ -3696,6 +3696,7 @@ impl WgpuSim {
                 ccd: self.has_ccd,
                 kinematic: self.has_kinematic,
                 look_ahead: self.params.flags & FLAG_SPEC_VELOCITY != 0,
+                touch: self.params.flags & engine_schema::FLAG_TOUCH_IN_STEP != 0,
                 impulses: self.impulses_this_step,
                 projectiles: self.projectile_count,
                 characters: self.characters.len() as u32,

@@ -460,7 +460,17 @@ pub fn impacts(seconds: f64) -> Vec<(&'static str, Scene)> {
 ///   into one standing wall and into two, reached within a step);
 /// - `held_tap`: 30 kg at 1 m/s into the standing wall, which stops it;
 /// - `held_lean`: 1000 kg at 0.2 m/s against the standing wall, slower than any hit that can
-///   break it by itself (a load).
+///   break it by itself (a load);
+/// - `box_free`, `box_two`: `through_free`'s and `two_in_a_step`'s hits by a box of the ball's
+///   mass, 0.4 by 0.6 by 0.3 m, its face to the wall;
+/// - `box_corner`: `box_free`'s turned 30 degrees about the vertical, an edge first;
+/// - `box_standing`: 1000 kg, 0.7 by 1.2 by 0.5 m (a small vehicle's body), at 15 m/s into the
+///   standing wall;
+/// - `box_tap`: a 0.2 m, 63 kg steel cube at 0.5 m/s against the standing wall, which stops it;
+/// - `block_free`: a piece of another building, 0.3 m of the wall's own concrete in 27 chunks
+///   (65 kg), at 40 m/s into `through_free`'s wall, off its grid. It breaks as the wall does. No
+///   impactor: the last body is the striker;
+/// - `block_two`: the same into `two_in_a_step`'s walls.
 pub fn world_hits(seconds: f64) -> Vec<(&'static str, Scene)> {
     let impact = |name: &str| impacts(seconds).into_iter().find(|(n, _)| *n == name).expect("an impact scene").1;
     // A 4.1 kg ball at 250 m/s: contacts left over from before the break weigh most on it.
@@ -473,6 +483,29 @@ pub fn world_hits(seconds: f64) -> Vec<(&'static str, Scene)> {
         shot.position[1] = -(radius + 0.5 * speed * s.sim.frame_dt);
         s.impactors.push(shot);
         realtime(s, seconds)
+    };
+    // The scene's ball as a box of its mass, turned about the vertical, its front where the
+    // ball's was.
+    let boxed = |mut s: Scene, half: [f64; 3], degrees: f64| {
+        let shot = &mut s.impactors[0];
+        let stress_ref::scene::ImpactorShape::Sphere { radius } = shot.shape else { panic!("a ball") };
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        shot.position[1] -= half[0] * sin + half[1] * cos - radius;
+        let (hs, hc) = (0.5 * degrees.to_radians()).sin_cos();
+        shot.orientation = [hc, 0.0, 0.0, hs]; // w first
+        shot.shape = stress_ref::scene::ImpactorShape::Box { half_extents: half };
+        s
+    };
+    // The scene's ball as a block of the wall's concrete, its front where the ball's was.
+    let block = |mut s: Scene| {
+        use stress_ref::builders::{auto_bonds, body, grid};
+        let shot = s.impactors.pop().expect("a ball");
+        let stress_ref::scene::ImpactorShape::Sphere { radius } = shot.shape else { panic!("a ball") };
+        let [x, y, z] = shot.position;
+        let chunks = grid(stress_ref::math::Vec3::new(x - 0.12, y + radius - 0.3, z - 0.11), [3; 3], stress_ref::math::Vec3::splat(0.1), "concrete");
+        let bonds = auto_bonds(&chunks, |_, _| "concrete".into());
+        s.bodies.push(stress_ref::scene::BodyDesc { linear_velocity: shot.velocity, ..body("block", chunks, bonds) });
+        s
     };
     let mut apart = impact("wall_row2_ball");
     apart.bodies[1].position[1] += 1.4;
@@ -489,6 +522,21 @@ pub fn world_hits(seconds: f64) -> Vec<(&'static str, Scene)> {
         ("light_two", shot("wall_row_shot")),
         ("held_tap", standing(0.0977, steel_ball_mass(0.0977), 1.0)),
         ("held_lean", standing(0.2, 1000.0, 0.2)),
+        ("box_free", boxed(impact("wall_ball_ram"), [0.2, 0.3, 0.15], 0.0)),
+        ("box_two", {
+            let mut s = impact("wall_row2_ball");
+            s.impactors[0].position[1] += 0.45 * 40.0 / 60.0 + 0.15;
+            boxed(s, [0.2, 0.3, 0.15], 0.0)
+        }),
+        ("box_corner", boxed(impact("wall_ball_ram"), [0.2, 0.3, 0.15], 30.0)),
+        ("box_standing", boxed(standing(0.25, 1000.0, 15.0), [0.35, 0.6, 0.25], 0.0)),
+        ("box_tap", boxed(standing(0.1, 7850.0 * 0.008, 0.5), [0.1; 3], 0.0)),
+        ("block_free", block(impact("wall_ball_ram"))),
+        ("block_two", {
+            let mut s = impact("wall_row2_ball");
+            s.impactors[0].position[1] += 0.45 * 40.0 / 60.0 + 0.15;
+            block(s)
+        }),
     ];
     for (label, s) in &mut out {
         s.name = label.to_string();

@@ -9,6 +9,18 @@
 
 use stress_ref::scene::Scene;
 
+/// The striker's velocity and mass: the impactor, or all of the last body's pieces.
+fn striker(w: &stress_ref::world::World) -> (stress_ref::math::Vec3, f64) {
+    if let Some(k) = w.impactors.first() {
+        return (k.velocity, k.mass);
+    }
+    let s = w.solver.structures.len() - 1;
+    let chunks = &w.solver.structures[s].chunks;
+    let mass: f64 = chunks.iter().map(|c| c.mass).sum();
+    let p = (0..chunks.len()).fold(stress_ref::math::Vec3::ZERO, |p, c| p + w.solver.chunk_velocity(s, c).0 * chunks[c].mass);
+    (p * (1.0 / mass), mass)
+}
+
 fn run(name: &str, mut scene: Scene, safety: f64) -> serde_json::Value {
     scene.sim.scale_safety(safety);
     let (scene, _) = stress_rubble::bench_sets::prepare(scene, "realtime", &[], &[]);
@@ -20,11 +32,11 @@ fn run(name: &str, mut scene: Scene, safety: f64) -> serde_json::Value {
         let t = std::time::Instant::now();
         w.step_frame();
         eprintln!("{name} at {safety}: {:.2} s", t.elapsed().as_secs_f64());
-        ball.push(w.impactors[0].velocity.to_array().map(round));
+        ball.push(striker(&w).0.to_array().map(round));
         broken.push(w.solver.broken_bond_count());
     }
-    let shot = &scene.impactors[0];
-    serde_json::json!({ "scene": name, "safety": safety, "frame_dt": scene.sim.frame_dt, "mass": shot.mass, "v0": shot.velocity, "ball": ball, "broken": broken })
+    let v0 = scene.impactors.first().map_or_else(|| scene.bodies.last().unwrap().linear_velocity, |s| s.velocity);
+    serde_json::json!({ "scene": name, "safety": safety, "frame_dt": scene.sim.frame_dt, "mass": striker(&w).1, "v0": v0, "ball": ball, "broken": broken })
 }
 
 /// `WORLD_HITS_TRACE=MS`: the first scene named, frame by frame of that long: the ball's speed,

@@ -556,8 +556,8 @@ pub enum ImpactPulse {
     /// struck structures' pieces and what strikes them move by their own short dynamics
     /// through the step (stress-ref `strike_window`), joints holding, softening and breaking
     /// and pieces touching as they go, and all of them leave the step with the speeds that
-    /// gave: a striker loses what the breaking and the pushing took. Round strikers and
-    /// broken-off pieces for now.
+    /// gave: a striker loses what the breaking and the pushing took. Balls, boxes,
+    /// bodies made of several, and flying pieces; a striker of another shape is an error.
     Window,
 }
 

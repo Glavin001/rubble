@@ -615,10 +615,12 @@ float3 ccdRelativeMotion(BodyState bf, BodyState bo)
 
 // A TOI shapes the step only if moving the whole step would carry the fast
 // body deeper than the contact depth past it; grazing and sliding contacts
-// keep the ordinary prediction.
+// keep the ordinary prediction. With FLAG_TOUCH_IN_STEP a touch from apart does
+// however shallow it ends: it is a contact of this step, not of the next.
 bool ccdTOIMatters(float t, float3 n, float3 r)
 {
-    return (1.0 - t) * dot(r, n) > PARAMS.contactOffset;
+    bool touch = (PARAMS.flags & FLAG_TOUCH_IN_STEP) != 0u && t > 0.0;
+    return (1.0 - t) * dot(r, n) > (touch ? 0.0 : PARAMS.contactOffset);
 }
 
 // gCandidates[i]._pad after ccd_toi: 0 none, else asuint(t) + 1 (bit 31 clear,
