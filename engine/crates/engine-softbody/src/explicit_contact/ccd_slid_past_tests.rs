@@ -76,8 +76,6 @@ fn a_shifted_point_may_not_spend_the_gap_a_pair_keeps() {
 /// these, all at 0.1 mm.
 #[test]
 fn one_pair_of_edges_always_resolves() {
-    let hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
     let mut seed = 1u64;
     let mut any = |s: f32| {
         let mut next = || {
@@ -105,7 +103,6 @@ fn one_pair_of_edges_always_resolves() {
             }
         }
     }
-    std::panic::set_hook(hook);
     assert!(failed.is_empty(), "{} unresolved, first {}", failed.len(), failed[0]);
 }
 
@@ -127,8 +124,6 @@ fn a_node_sliding_in_over_a_panels_edge_is_left_alone() {
 /// step that did not cross them. Contact found no answer for 5 of these.
 #[test]
 fn a_node_and_a_panel_always_resolve() {
-    let hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
     let mut seed = 7u64;
     let mut whole = |s: f32| -> f32 {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
@@ -154,6 +149,5 @@ fn a_node_and_a_panel_always_resolve() {
             Ok((end, _)) => assert!(pair.crossing(x, end).is_none(), "crossed"),
         }
     }
-    std::panic::set_hook(hook);
     assert!(tried > 20_000 && failed.is_empty(), "{} of {tried} unresolved, first {:?}", failed.len(), failed.first());
 }
