@@ -126,6 +126,15 @@ impl WebWorld {
             j["perfFlags"] = g.perf_flags().into();
             j["perfFlags2"] = g.perf_flags2().into();
             j["selfSplitUsed"] = g.self_split_used().into();
+            // Vehicle contact's frames without a group on the wide passes: the setting can
+            // act, frames on the split group path and those that took them, the host's
+            // reads of the plan's count (the last one and the read's state), and why the
+            // last sampled group frame did not take them.
+            let v = g.vv_wide_stats();
+            j["vvWide"] = serde_json::json!({
+                "on": v.on, "groupFrames": v.group_frames, "wideFrames": v.wide_frames,
+                "reads": v.reads, "seen": v.seen, "readState": v.read_state, "why": v.why,
+            });
         }
         // (Modules created synchronously after the first step before their compile finished:
         // none on a correct schedule; engine_webgpu::note_pipeline_creation.)
