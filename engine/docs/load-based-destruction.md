@@ -243,6 +243,27 @@ on the T4: its 2,064 empty launches. Nothing here has been timed in Chrome.
 Rigid scenes are unchanged: seven scenes hash bit for bit the same as before this work at eight
 checkpoints over 60 steps (on the software device).
 
+## Films
+
+`engine-world-lab/examples/destruction_film` runs a take through `World` and draws it: loads,
+the force in every joint, or the inside of one hit. Nothing in a take is scripted but what is
+thrown. All of it is on a software device so far, so it says nothing about speed.
+
+- One 100 kg ball at 0.7, 12 and 60 m/s (`speeds`). The reference: nothing breaks and it comes
+  back at 0.1 m/s; through, leaving at 4.3 m/s (379 joints); through, at 32.7 m/s (565). The take
+  has not been run yet with these speeds.
+- One car at 3, 10 and 25 m/s (`cars`): it stops at a wall that holds; both are damaged; both are
+  wrecked. **The reference disagrees at 3 m/s**: two steps in, its wall has lost 118 joints and
+  its car 74. Its runs are not finished, so none of the three is compared yet.
+- A car and a bus into a row of shops at 15 m/s (`storefront`) runs to the end of its third second
+  now that a piece no longer goes missing, but 3,071 of about 3,800 joints break. That looks like
+  too many for two vehicles, and has not been checked against the reference.
+- A skidding car loses 2 to 8 joints before it reaches anything. The reference loses 6 standing
+  and 68 in 0.1 s of skidding at 25 m/s: this car is fragile there too.
+- The engine's friction overshoots on a sliding ball: launched at 1.00 m/s without spin, it goes
+  to 0.56 and back to 0.80 m/s round the 0.71 m/s it should roll at. No energy is made. Not fixed;
+  it matters for the rolling ball.
+
 ## Other tests
 
 - `strike_window_gpu.rs`: GPU against twin in three scenes; same joints (54, 90, 335), exit
