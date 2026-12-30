@@ -686,6 +686,15 @@ impl GpuFracture {
             }
         }
         let (host_on, window_on) = (s.host_on, s.window_on);
+        if window_on {
+            let most = WINDOW_ENTRIES.iter().filter_map(|e| crate::reflection::entry_storage(shaders::FRACTURE.name, e)).max().unwrap_or(0);
+            if most > gpu.storage_limit {
+                return Err(format!(
+                    "fracture: the strike window binds up to {most} storage buffers per shader stage and this device allows {} (WebGPU's default is 8): request a device with maxStorageBuffersPerShaderStage of at least {most}, or use another impact response",
+                    gpu.storage_limit
+                ));
+            }
+        }
         let kernels = ENTRIES
             .iter()
             .map(|entry| ((crush_on || !CRUSH_ENTRIES.contains(entry)) && (models_on || !MODEL_ENTRIES.contains(entry)) && (host_on || !HOST_ENTRIES.contains(entry)) && (window_on || !WINDOW_ENTRIES.contains(entry))).then(|| gpu.compute(&shaders::FRACTURE, entry, &BINDINGS)))

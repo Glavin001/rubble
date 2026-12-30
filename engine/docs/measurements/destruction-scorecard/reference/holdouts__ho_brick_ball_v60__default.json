@@ -1,0 +1,85 @@
+{
+ "args": "--seconds 0.5",
+ "by": "stress_bench --solver oracle --set holdouts --config realtime on branch claude/happy-ritchie-zj8kky, 2026-12",
+ "line": {
+  "broken_bonds": 421.0,
+  "config": "realtime",
+  "damage": {
+   "class": "toppled",
+   "structures": [
+    {
+     "class": "toppled",
+     "fragments": 149,
+     "main_mass_fraction": 0.06250000000000004,
+     "path_chunks": 9,
+     "path_chunks_off": 9,
+     "structure": "wall",
+     "supported": true
+    }
+   ]
+  },
+  "digest": "1511e57cba3abfb6",
+  "features": [],
+  "fragments": 149.0,
+  "frame_dt": 0.016666666666666666,
+  "frame_ms": [
+   12.592461,
+   197.951079,
+   551.0823780000001,
+   568.631428,
+   547.131698,
+   545.6722480000001,
+   491.327603,
+   475.178834,
+   501.725412,
+   446.249976,
+   488.611819,
+   479.64029800000003,
+   493.091571,
+   464.026512,
+   435.82724900000005,
+   417.703637,
+   418.606937,
+   413.16995099999997,
+   405.688242,
+   415.23319,
+   401.119826,
+   429.73805500000003,
+   424.81019599999996,
+   394.49985100000004,
+   360.289869,
+   355.71694599999995,
+   369.48028100000005,
+   397.364072,
+   359.20283400000005,
+   352.503628
+  ],
+  "frame_wait_ms": [],
+  "metrics": {
+   "breach": true,
+   "debris_mass": 570.0000000000002,
+   "debris_speed": 1.4546957093495425
+  },
+  "profile": null,
+  "ram": 30.854755294290364,
+  "redone_frames": 0,
+  "regime": "ho_brick_ball_v60",
+  "repeat": 0,
+  "seconds": 0.5,
+  "shot_depth": 14.129522032875098,
+  "shot_v": [
+   0.0008197352734143987,
+   30.531726378931015,
+   -4.453044792123843
+  ],
+  "shot_v0": [
+   0.0,
+   60.0,
+   0.0
+  ],
+  "solver": "oracle",
+  "unverified_fractures": 0
+ },
+ "regime": "ho_brick_ball_v60",
+ "set": "holdouts"
+}
