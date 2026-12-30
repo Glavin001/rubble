@@ -162,6 +162,8 @@ impl DeviceInterface for Device {
             max_bindings_per_bind_group: 1000,
             max_storage_buffers_per_shader_stage: 512,
             max_uniform_buffers_per_shader_stage: 64,
+            // Every buffer together (Metal allows 29, wgpu's default is 28).
+            max_buffers_and_acceleration_structures_per_shader_stage: 512 + 64,
             max_dynamic_uniform_buffers_per_pipeline_layout: 64,
             max_dynamic_storage_buffers_per_pipeline_layout: 64,
             max_compute_workgroup_storage_size: 48 << 10,

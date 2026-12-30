@@ -1,7 +1,8 @@
 # Kernel compiles an edit of each Slang file invalidates (tools/build-time/fanout.py).
 # Lines only come down: --init keeps the lower of the old line and today's count.
+physics/body.slang 556
 physics/atomics.slang 555
-physics/common.slang 555
+physics/common.slang 553
 kernels/ccd_step.slang 543
 kernels/ccd_step_mark.slang 543
 kernels/ccd_step_store.slang 543

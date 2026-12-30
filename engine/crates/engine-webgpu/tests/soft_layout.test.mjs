@@ -11,7 +11,7 @@ import { RigidStep, capWords, DEFAULT_VEHICLE_CAPACITY, wasm } from '../vehicle.
 import { SOFT, loadTruck, loadJbeam, proceduralCar, latticeCrate, calibratedSettings, softCapWords, DEFAULT_SOFT_CAPACITY } from '../soft.mjs';
 
 test('body flag and event code match soft_step.slang', () => {
-  const src = readFileSync(new URL('../../../slang/physics/common.slang', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../../../slang/physics/body.slang', import.meta.url), 'utf8');
   assert.match(src, new RegExp(`BODY_PARTICLE = ${SOFT.BODY_PARTICLE}u`));
   const kern = readFileSync(new URL('../../../slang/kernels/soft_step.slang', import.meta.url), 'utf8');
   assert.match(kern, new RegExp(`EVENT_BEAM_BREAK = ${SOFT.EVENT_BEAM_BREAK}u`));
