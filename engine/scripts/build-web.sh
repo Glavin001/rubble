@@ -296,7 +296,19 @@ for f in wgsl/manifest.json vehicle_wasm fracture-wasm vehiclegen-wasm vehicleri
   fi
 done
 step "Scene snapshots (scene_export, host build)"
+# (Release: without link-time optimisation one scene's inertia differs in its last bit.)
 cargo run "${PROFILE_ARGS[@]}" -p engine-scenes --no-default-features --bin scene_export
+
+step "Host tools (vehicle_gen_rig, the Physics Lab's recorder)"
+# Programs this build runs once, not what ships, so they take the `fast` profile in every
+# build: release's optimisation level without link-time optimisation. Their outputs are the
+# same bytes (docs/measurements/build-time.md, "The site's host tools"). One cargo command,
+# because each selection of packages has its own features and would compile
+# engine-softbody and engine-softbody-authoring again: on two cores the two release builds
+# this replaces took 11 minutes and this one 3.8.
+[[ "$WEB_PROFILE" == fast ]] || export CARGO_INCREMENTAL=0 # (it would only grow the cache)
+cargo build --profile fast -p engine-softbody-lab -p engine-softbody-authoring \
+  --example vehicle_gen_rig --test host
 
 step "Generated vehicles (the generator and rigger, run: every registered design)"
 # Rubble's generated vehicles are built here from their code (engine-vehiclegen's registry,
@@ -311,9 +323,9 @@ if [[ -L "$OUT/__mods" ]]; then
   echo "    $OUT/__mods links to $MODS_LINK: using that local folder (the vehicles are not generated)"
 else
   MODS_TMP="$(mktemp -d)"
-  RIG=(cargo run "${PROFILE_ARGS[@]}" -q -p engine-softbody-lab --example vehicle_gen_rig --)
-  DESIGNS=($("${RIG[@]}" --list))
-  "${RIG[@]}" --list-json > "$MODS_TMP/designs.json"
+  RIG="${CARGO_TARGET_DIR:-$ENGINE/target}/fast/examples/vehicle_gen_rig"
+  DESIGNS=($("$RIG" --list))
+  "$RIG" --list-json > "$MODS_TMP/designs.json"
   # A design is built in memory from the generator's own parameters: its output depends
   # only on these crates' sources, the lock file and the compiler.
   mods_key="$( ( (git ls-files -z crates/engine-vehiclegen crates/engine-softbody \
@@ -330,7 +342,7 @@ else
     local design
     for design in "$@"; do
       gen_design() {
-        cargo run -q "${PROFILE_ARGS[@]}" -p engine-softbody-lab --example vehicle_gen_rig -- "$design" --out "$MODS_TMP/${design}_new"
+        "$RIG" "$design" --out "$MODS_TMP/${design}_new"
       }
       cached "mod-$design" "$mods_key" "$MODS_TMP/${design}_new" gen_design
     done
