@@ -319,7 +319,27 @@ impl Ctx<'_> {
     /// The row's bound; true when the row is now [`Self::previous_fit`]'s.
     pub(in super::super) fn fit_bound(&self, r: &mut VRow, pre: &[Vec<Vec3>], vb: &[Vec<Vec3>], warm: &Warm, old: Option<&VRow>, st: &mut CcdStats) -> bool {
         self.impact_bound(r, pre, vb, warm);
-        warm.laws() && self.previous_fit(r, pre, old, st)
+        if !warm.laws() || self.previous_fit(r, pre, old, st) {
+            return warm.laws();
+        }
+        if old.is_none() {
+            self.turned_return(r, pre);
+        }
+        false
+    }
+
+    /// A parting pair that turns can have been apart a step earlier though its own material points,
+    /// carried straight back along the row, were not ([`Self::return_bound`]). Going back as fast as
+    /// it left still needs no work. Only a pair's first row in a pass proposes it, and
+    /// [`Self::sweep_passes`] takes it only with the pair's whole gap kept.
+    fn turned_return(&self, r: &mut VRow, pre: &[Vec<Vec3>]) {
+        if pre.is_empty() || self.sphere_row(r) || !matches!(self.pairs[r.q].nn, 2 | 3) {
+            return;
+        }
+        let u = Self::normal(r, pre);
+        if u > r.b && r.s0 - u * self.h <= 0. {
+            (r.b, r.imp) = (u, false);
+        }
     }
 
     pub(super) fn return_bound(&self, r: &mut VRow, pre: &[Vec<Vec3>], warm: &Warm) -> bool {
@@ -394,8 +414,9 @@ impl Ctx<'_> {
             return true;
         }
         // The same holds for a feature that left past the other's end. No
-        // crossing and an unspent gap certify it without any load.
-        if warm.laws() && matches!(pair.nn, 2 | 3) && !self.sphere_row(r) && r.l == 0. {
+        // crossing and an unspent gap certify it without any load, and are all that can certify a
+        // `turned_return`.
+        if warm.laws() && matches!(pair.nn, 2 | 3) && !self.sphere_row(r) && (r.l == 0. || r.s0 - r.b * self.h <= 0.) {
             let gap = |x| closest(pair.nn, x).1.length();
             if gap(b) >= relin_share() * gap(a).min(pair.xi) {
                 return true;

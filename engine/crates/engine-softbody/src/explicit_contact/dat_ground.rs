@@ -8,7 +8,9 @@ use crate::explicit_beams::{
 };
 use glam::Vec3;
 
-pub(super) fn constrain(
+/// `pre`: the velocities before this step's kick, under strict contact's laws, else empty.
+pub(super) fn constrain_from(
+    pre: &[Vec3],
     car: &ExplicitBeams,
     offsets: &[Vec3],
     x0: &[Vec3],
@@ -43,7 +45,14 @@ pub(super) fn constrain(
             let friction =
                 contact_friction(normal_dv, Vec3::ZERO, old, Vec3::Y, &surface, node.friction);
             let slip = old.with_y(0.);
-            let tangential = friction.with_y(0.);
+            let mut tangential = friction.with_y(0.);
+            if let Some(pre) = pre.get(i) {
+                let stopping = tangential.clamp_length_max(slip.length());
+                let share = opposing(pre.with_y(0.), slip, stopping);
+                if share < 1. {
+                    tangential = stopping * share;
+                }
+            }
             let next_slip = if tangential.length_squared() >= slip.length_squared() {
                 Vec3::ZERO
             } else {
@@ -68,10 +77,46 @@ pub(super) fn constrain(
     changed
 }
 
+/// How much of the friction `dv` opposes the slide. A node sliding at `pre` and kicked back to
+/// `slip` within the step slid both ways: stopped, it would gain half the friction's impulse times
+/// the speed it had. Friction may take a reversed slide down to that speed and no further, which
+/// does no work.
+fn opposing(pre: Vec3, slip: Vec3, dv: Vec3) -> f32 {
+    let along = (pre + slip).dot(dv);
+    if along + dv.length_squared() <= 0. { 1. } else { (-along / dv.length_squared()).clamp(0., 1.) }
+}
+
+#[cfg(test)]
+fn constrain(car: &ExplicitBeams, offsets: &[Vec3], x0: &[Vec3], x1: &mut [Vec3], vel: &mut [Vec3], stats: &mut DatStats) -> bool {
+    constrain_from(&[], car, offsets, x0, x1, vel, stats)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::explicit_beams::Node;
+
+    /// A 2 kg node drags along the road at 3 m/s and this step's forces turn it round, pressing it
+    /// down hard enough to stop it. Friction may take none of the 1 m/s it came back at, and of
+    /// 5 m/s only what it has beyond 3. Stopping it dead added 2 x 1 x (3 + 0)/2 = 3 J, and
+    /// 2 x 5 x (3 + 0)/2 = 15 J.
+    #[test]
+    fn friction_does_not_push_a_sliding_node_the_way_it_was_going() {
+        let mut car = ExplicitBeams::empty(Default::default());
+        car.ground = 0.;
+        car.nodes.push(Node { pos: Vec3::ZERO, vel: Vec3::ZERO, force: Vec3::ZERO, mass: 2., friction: 1., flags: 0 });
+        for (pre, back, out, stopped) in [(3f32, -1f32, -1f32, 3f32), (3., -5., -3., 15.), (3., 2., 0., -6.)] {
+            let v = Vec3::new(back, -50., 0.);
+            for (laws, out, work) in [(true, out, stopped.min(0.)), (false, 0f32, stopped)] {
+                let pre = [Vec3::X * pre];
+                let (mut end, mut vel) = ([STEP * v], [v]);
+                constrain_from(if laws { &pre } else { &[] }, &car, &[Vec3::ZERO], &[Vec3::ZERO], &mut end, &mut vel, &mut DatStats::default());
+                assert!((vel[0] - Vec3::X * out).length() < 1e-5, "{back}: left at {}, not {out}", vel[0]);
+                let done = (vel[0].x - v.x) * (vel[0].x + pre[0].x);
+                assert!((done - work).abs() < 1e-4, "{back}: friction did {done} J, not {work}");
+            }
+        }
+    }
 
     fn trial(flags: u32, start: f32, v: Vec3, shift: f32, friction: f32) -> (Vec3, Vec3, DatStats) {
         let mut car = ExplicitBeams::empty(Default::default());

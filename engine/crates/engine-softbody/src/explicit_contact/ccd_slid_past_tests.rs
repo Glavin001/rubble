@@ -151,3 +151,23 @@ fn a_node_and_a_panel_always_resolve() {
     }
     assert!(tried > 20_000 && failed.is_empty(), "{} of {tried} unresolved, first {:?}", failed.len(), failed.first());
 }
+
+/// A spins about its middle, its far end falling at 20 m/s, while B slides out over it at 10 m/s,
+/// 0.2 mm above. Under B, 5 mm out after a step, A is 20/0.1 x 10 x 0.0005² = 0.5 mm lower, and so
+/// it was a step ago, on the other side. B was leaving at 1 m/s: a step ago they were
+/// 0.2 - 0.5 + 0.5 mm apart, though not the points now opposite. Kicked back at 3 m/s, B may return
+/// as it left and keep its 0.2 mm: 2 N s, half of it on each edge's two nodes, and no work.
+/// Contact stopped it dead with 3 N s, which adds 3 x (1 + 0)/2 = 1.5 J.
+#[test]
+fn a_pair_that_turns_may_go_back_as_it_left() {
+    let (gap, slide) = (2e-4, Vec3::X * 10.);
+    let x = [Vec3::X * -0.1, Vec3::X * 0.1, Vec3::new(0., -0.1, gap), Vec3::new(0., 0.1, gap)];
+    let edges = |up: f32| [Vec3::Z * 20., Vec3::Z * -20., slide + Vec3::Z * up, slide + Vec3::Z * up];
+    let (pre, v) = (edges(1.), edges(-3.));
+    let (end, vel) = solve(x, pre, v).expect("no rigid blocks");
+    let work: f32 = (0..4).map(|j| (vel[j] - v[j]).dot(0.5 * (vel[j] + pre[j]))).sum();
+    assert!(work.abs() < 1e-3, "contact did {work} J");
+    assert!((vel[2].z + 2.).abs() < 1e-3 && (vel[0].z - 19.).abs() < 1e-3, "{vel:?}");
+    let apart = closest(2, end).1.length();
+    assert!((apart - gap).abs() < 0.01 * gap, "{} mm", apart * 1e3);
+}

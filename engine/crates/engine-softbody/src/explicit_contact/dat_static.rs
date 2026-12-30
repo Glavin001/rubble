@@ -87,7 +87,8 @@ impl<'a> Walls<'a> {
         let mut changed = false;
         for (v, vehicle) in self.vehicles.iter().enumerate() {
             if self.ground {
-                changed |= ground::constrain(
+                changed |= ground::constrain_from(
+                    self.pre.get(v).map_or(&[], |pre| &pre[..]),
                     vehicle,
                     &self.offsets[v],
                     &x0[v],
