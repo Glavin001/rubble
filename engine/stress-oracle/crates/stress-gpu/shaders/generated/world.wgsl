@@ -330,6 +330,8 @@ var<workgroup> g_run_0 : u32;
 
 var<workgroup> g_halt_0 : u32;
 
+var<workgroup> g_sums_0 : u32;
+
 fn stop_genuine_0( _S6 : u32,  _S7 : u32) -> bool
 {
     var at_0 : u32 = islands_0[_S6].range_0.x;
@@ -391,8 +393,6 @@ fn stop_seen_0( _S10 : u32,  _S11 : u32)
     }
     return;
 }
-
-var<workgroup> g_sums_0 : u32;
 
 var<workgroup> g_group_uniform_0 : u32;
 
@@ -3813,12 +3813,11 @@ fn island_frame_at_0( gi_0 : u32,  tid_4 : u32)
         g_halt_0 = u32(0);
         if(contact_island_0)
         {
-            var _S347 : u32 = info_4.w;
-            stop_seen_0(params_0.halt_index_0, _S347 + u32(1));
+            var _S347 : u32 = params_0.halt_index_0;
             var _S348 : u32 = islands_0[params_0.halt_index_0].info_0.y;
             if(_S348 != u32(0))
             {
-                settled_0 = _S348 <= _S347;
+                settled_0 = _S348 <= (info_4.w);
             }
             else
             {
@@ -3834,6 +3833,7 @@ fn island_frame_at_0( gi_0 : u32,  tid_4 : u32)
                 _S349 = i32(1);
             }
             g_sums_0 = u32(_S349);
+            stop_seen_0(_S347, info_4.w + u32(1));
         }
     }
     workgroupBarrier();
@@ -4472,12 +4472,11 @@ fn island_frame_at_1( gi_1 : u32,  tid_5 : u32)
         g_halt_0 = u32(0);
         if(contact_island_1)
         {
-            var _S389 : u32 = info_5.w;
-            stop_seen_0(params_0.halt_index_0, _S389 + u32(1));
+            var _S389 : u32 = params_0.halt_index_0;
             var _S390 : u32 = islands_0[params_0.halt_index_0].info_0.y;
             if(_S390 != u32(0))
             {
-                settled_1 = _S390 <= _S389;
+                settled_1 = _S390 <= (info_5.w);
             }
             else
             {
@@ -4493,6 +4492,7 @@ fn island_frame_at_1( gi_1 : u32,  tid_5 : u32)
                 _S391 = i32(1);
             }
             g_sums_0 = u32(_S391);
+            stop_seen_0(_S389, info_5.w + u32(1));
         }
     }
     workgroupBarrier();

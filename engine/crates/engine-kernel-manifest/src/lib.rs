@@ -13,3 +13,4 @@ pub mod explicit;
 pub mod fracture;
 pub mod rigid;
 pub mod terrain;
+pub mod world;

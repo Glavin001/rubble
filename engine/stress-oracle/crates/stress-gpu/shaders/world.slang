@@ -2028,11 +2028,11 @@ void island_frame_at<let INLINE_BONDS : uint, let FOLD_SUMS : uint, let GROUP : 
         if (FOLD_SUMS != 0 && contact_island)
         {
             Island sentinel = islands[params.halt_index];
-            stop_seen(sentinel, info.w + 1);
             // The sums as the sums dispatch made them: unless a split in an earlier
             // substep stopped the batch (one in this substep, by another island of this
             // dispatch, records this substep).
             g_sums = (sentinel.info.y != 0 && sentinel.info.y <= info.w) ? 0 : 1;
+            stop_seen(sentinel, info.w + 1);
         }
     }
     GroupMemoryBarrierWithGroupSync();

@@ -78,7 +78,7 @@ thread_local! {
 }
 
 /// Runs `f` with every shader this thread's `Gpu`s build in it edited: `edit(set, wgsl)`. For
-/// tests that put a fixed bug back to show they catch it.
+/// tests that put a fixed bug back to show they catch it, on the platforms that compile WGSL.
 #[doc(hidden)]
 pub fn with_wgsl_edit<T>(edit: impl Fn(&str, &str) -> String + 'static, f: impl FnOnce() -> T) -> T {
     struct Clear;
@@ -93,47 +93,30 @@ pub fn with_wgsl_edit<T>(edit: impl Fn(&str, &str) -> String + 'static, f: impl 
 }
 
 /// Whether an adapter is the CPU at work: lavapipe, llvmpipe, SwiftShader.
-pub fn software(info: &wgpu::AdapterInfo) -> bool {
-    let name = info.name.to_lowercase();
-    info.device_type == wgpu::DeviceType::Cpu || ["llvmpipe", "lavapipe", "swiftshader", "softpipe"].iter().any(|s| name.contains(s))
-}
+pub use engine_gpu::software;
 
 impl Gpu {
-    /// The default high-performance adapter (Metal on macOS, WebGPU in a browser).
+    /// The device `RUBBLE_GPU` picks (`engine_gpu`: CUDA, Metal, Vulkan; WebGPU in a browser).
     /// `STRESS_GPU_SHADERS=metallib|msl|wgsl` picks the shader path (default: the Metal
-    /// library on Metal, WGSL elsewhere). `STRESS_REQUIRE_GPU=1` refuses a software renderer;
-    /// `WGPU_BACKEND` picks the backend.
+    /// library on Metal, WGSL elsewhere). `STRESS_REQUIRE_GPU=1` refuses a software renderer,
+    /// as every `RUBBLE_GPU` that names a GPU does.
     pub fn new() -> Result<Gpu, String> {
-        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-        // As the engine's own devices (engine-webgpu `instance_flags`): an extra compute pass
-        // before every indirect dispatch otherwise, and a strike window makes thousands.
-        if !cfg!(debug_assertions) {
-            desc.flags -= wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL;
-        }
-        desc.flags = desc.flags.with_env();
-        desc.backends = desc.backends.with_env();
-        let instance = wgpu::Instance::new(desc);
-        pollster::block_on(Self::with_instance(&instance, None))
+        pollster::block_on(Self::open(None, None))
     }
 
     /// A device on `instance` able to present to `surface` (if given).
     pub async fn with_instance(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> Result<Gpu, String> {
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: surface,
-                ..Default::default()
-            })
-            .await
-            .map_err(|e| format!("no GPU adapter: {e}"))?;
-        let adapter_info = adapter.get_info();
-        // A machine without its GPU's driver falls back to a software renderer without a word:
-        // a run whose times or results are to be a GPU's asks for one.
+        Self::open(Some(instance), surface).await
+    }
+
+    async fn open(instance: Option<&wgpu::Instance>, surface: Option<&wgpu::Surface<'_>>) -> Result<Gpu, String> {
+        // GPU timestamps for profiling, and Metal libraries, where the platform has them.
+        let features = wgpu::Features::PASSTHROUGH_SHADERS | wgpu::Features::TIMESTAMP_QUERY;
+        let engine_gpu::Opened { adapter, info: adapter_info, device, queue } = engine_gpu::open(engine_gpu::Request { label: "stress-gpu", features, instance, surface }).await?;
         if software(&adapter_info) && std::env::var("STRESS_REQUIRE_GPU").is_ok_and(|v| v == "1") {
-            return Err(format!("STRESS_REQUIRE_GPU=1: {} ({:?}) is a software renderer", adapter_info.name, adapter_info.backend));
+            return Err(format!("STRESS_REQUIRE_GPU=1: {}", engine_gpu::describe(&adapter_info)));
         }
-        let metal = adapter_info.backend == wgpu::Backend::Metal;
-        let passthrough = metal && adapter.features().contains(wgpu::Features::PASSTHROUGH_SHADERS);
+        let passthrough = adapter_info.backend == wgpu::Backend::Metal && device.features().contains(wgpu::Features::PASSTHROUGH_SHADERS);
         let requested = std::env::var("STRESS_GPU_SHADERS").ok();
         let shader_path = match (requested.as_deref(), passthrough) {
             (Some("wgsl"), _) | (None, false) => ShaderPath::Wgsl,
@@ -141,18 +124,6 @@ impl Gpu {
             (Some("metallib") | None, true) => ShaderPath::MetalLib,
             (Some(other), _) => return Err(format!("STRESS_GPU_SHADERS={other}: expected wgsl, or msl/metallib on the Metal backend")),
         };
-        let mut required_features = if passthrough { wgpu::Features::PASSTHROUGH_SHADERS } else { wgpu::Features::empty() };
-        // GPU timestamps for profiling, where available.
-        required_features |= adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
-                label: Some("stress-gpu"),
-                required_features,
-                required_limits: adapter.limits(),
-                ..Default::default()
-            })
-            .await
-            .map_err(|e| format!("no GPU device: {e}"))?;
         let fast_math = match std::env::var("STRESS_GPU_MATH").as_deref() {
             Ok("fast") => true,
             Ok("precise") | Err(_) => false,
@@ -166,7 +137,7 @@ impl Gpu {
                 _ => return Err(format!("STRESS_GPU_STORAGE_LIMIT={v}: expected a count up to the device's {device_limit}")),
             },
         };
-        Ok(Gpu { adapter: Some(adapter), device, queue, adapter_info, shader_path, passthrough, fast_math, storage_limit, uploads: Default::default() })
+        Ok(Gpu { adapter, device, queue, adapter_info, shader_path, passthrough, fast_math, storage_limit, uploads: Default::default() })
     }
 
     /// A device the host already opened (rubble's `World`: the fracture runs on the
@@ -210,7 +181,11 @@ impl Gpu {
     pub fn module(&self, set: &ShaderSet) -> wgpu::ShaderModule {
         if let Some(wgsl) = WGSL_EDIT.with_borrow(|e| e.as_ref().map(|edit| edit(set.name, set.wgsl))) {
             assert!(self.shader_path == ShaderPath::Wgsl, "a WGSL edit needs the WGSL path");
-            return self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(set.name), source: wgpu::ShaderSource::Wgsl(wgsl.into()) });
+            // Another name where the text is another: a platform that runs the kernel built
+            // from the Slang source (CUDA) has none by it and says so, instead of running the
+            // kernel as it was.
+            let label = if wgsl == set.wgsl { set.name.to_string() } else { format!("{} (edited WGSL)", set.name) };
+            return self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(&label), source: wgpu::ShaderSource::Wgsl(wgsl.into()) });
         }
         let path = match self.shader_path {
             ShaderPath::MetalLib if set.metallib.is_empty() => ShaderPath::MetalSource,

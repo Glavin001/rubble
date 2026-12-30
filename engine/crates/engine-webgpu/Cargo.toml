@@ -8,6 +8,7 @@ description = "WebGPU / wgpu submission of the shared Slang phase graph (SPIR-V 
 [dependencies]
 engine-schema.workspace = true
 engine-gpu-wait.workspace = true
+engine-gpu = { workspace = true, optional = true }
 web-time.workspace = true
 engine-exec.workspace = true
 engine-vehicle.workspace = true
@@ -37,7 +38,9 @@ objc2-metal = "0.3"
 # Slang → WGSL tables only, which is all `wgsl_export` needs (the web build's host tool,
 # so it does not compile the native wgpu stack).
 default = ["gpu"]
-gpu = ["dep:wgpu", "dep:pollster"]
+gpu = ["dep:wgpu", "dep:pollster", "dep:engine-gpu"]
+# NVIDIA CUDA among the platforms (`engine-gpu`, RUBBLE_GPU=cuda).
+cuda = ["gpu", "engine-gpu/cuda"]
 
 [dev-dependencies]
 engine-softbody-authoring.workspace = true

@@ -75,6 +75,8 @@ impl Pipe {
 /// prewarm thread; another thread asking meanwhile waits for that compile).
 struct LazyKernel {
     pipeline: std::sync::OnceLock<wgpu::ComputePipeline>,
+    /// The entry `wgsl` is: a persistent world's `narrowphase` is `narrowphase_persistent`.
+    entry: String,
     wgsl: String,
     layout: wgpu::BindGroupLayout,
 }
@@ -84,7 +86,7 @@ impl LazyKernel {
         self.pipeline.get_or_init(|| scoped(device, || format!("pipeline {name}"), || {
             let (_t, off) = (crate::explicit_pipe_log::Timed::new(name), rigid_shader_checks_off(device, name));
             let module = crate::explicit_beams_gpu::shader_module_without(device, wgpu::ShaderModuleDescriptor {
-                label: Some(name),
+                label: Some(&self.entry),
                 source: wgpu::ShaderSource::Wgsl(self.wgsl.as_str().into()),
             }, off);
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -314,17 +316,17 @@ pub async fn creation_errors() -> Vec<String> {
 }
 
 /// One kernel over `bufs`: its bind group now, its pipeline on first use (`LazyKernel`).
-fn build_pipe(device: &wgpu::Device, name: &str, wgsl: String, bufs: &[wgpu::Buffer]) -> Pipe {
+fn build_pipe(device: &wgpu::Device, name: &str, entry: &str, wgsl: String, bufs: &[wgpu::Buffer]) -> Pipe {
     let storage = wgsl.matches("var<storage").count();
     let workgroup = wgsl.matches("var<workgroup>").count();
     scoped(
         device,
         || format!("kernel {name} ({storage} storage buffers, {workgroup} workgroup arrays)"),
-        || build_pipe_inner(device, name, wgsl, bufs),
+        || build_pipe_inner(device, name, entry, wgsl, bufs),
     )
 }
 
-fn build_pipe_inner(device: &wgpu::Device, name: &str, wgsl: String, bufs: &[wgpu::Buffer]) -> Pipe {
+fn build_pipe_inner(device: &wgpu::Device, name: &str, entry: &str, wgsl: String, bufs: &[wgpu::Buffer]) -> Pipe {
     let binds = bindings_of(&wgsl);
     let entries = warm::layout_entries(&binds);
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -336,6 +338,7 @@ fn build_pipe_inner(device: &wgpu::Device, name: &str, wgsl: String, bufs: &[wgp
     Pipe {
         kernel: Arc::new(LazyKernel {
             pipeline: std::sync::OnceLock::new(),
+            entry: entry.into(),
             wgsl,
             layout: layout.clone(),
         }),
@@ -756,13 +759,7 @@ fn persistent_entry(name: &str) -> &str {
 /// `terrain_enable` (tests/indirect_args_writers.rs fails on any other writer). Debug
 /// builds keep the validation (wgpu's debug defaults). The browser validates indirect
 /// dispatches itself.
-pub fn instance_flags() -> wgpu::InstanceFlags {
-    let mut flags = wgpu::InstanceFlags::from_build_config();
-    if !cfg!(debug_assertions) {
-        flags -= wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL;
-    }
-    flags.with_env()
-}
+pub use engine_gpu::instance_flags;
 
 /// The host words as the scratch block (binding 21) starts a step: word 5, the
 /// uniform's last-step sleep events (`rigid_plan::host_words`), is the finer-scan
@@ -816,42 +813,18 @@ pub fn default_device_with(
     timestamps: bool,
 ) -> anyhow::Result<(wgpu::AdapterInfo, wgpu::Device, wgpu::Queue)> {
     hold_gpu_lock();
-    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-    desc.backends = wgpu::Backends::METAL | wgpu::Backends::VULKAN | wgpu::Backends::GL;
-    desc.flags = instance_flags();
-    let instance = wgpu::Instance::new(desc);
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::HighPerformance,
-        compatible_surface: None,
-        ..Default::default()
-    }))
-    .map_err(|e| anyhow::anyhow!("no wgpu adapter: {e}"))?;
-    let info = adapter.get_info();
-    let (device, queue) = pollster::block_on(
-        adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("engine-webgpu-sim"),
-            // Per-phase GPU timing (`RUBBLE_GPU_TIMING=1`, and the terrain's
-            // `RUBBLE_TERRAIN_TIMING` / `RUBBLE_TERRAIN_GPU_MS`) needs timestamp queries.
-            required_features: if timestamps
-                || [
-                    "RUBBLE_GPU_TIMING",
-                    "RUBBLE_TERRAIN_TIMING",
-                    "RUBBLE_TERRAIN_GPU_MS",
-                ]
-                .iter()
-                .any(|k| std::env::var(k).is_ok_and(|v| v == "1"))
-            {
-                adapter.features()
-                    & (wgpu::Features::TIMESTAMP_QUERY
-                        | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS)
-            } else {
-                wgpu::Features::empty()
-            },
-            required_limits: adapter.limits(),
-            ..Default::default()
-        }),
-    )?;
-    Ok((info, device, queue))
+    // Per-phase GPU timing (`RUBBLE_GPU_TIMING=1`, and the terrain's `RUBBLE_TERRAIN_TIMING` /
+    // `RUBBLE_TERRAIN_GPU_MS`) needs timestamp queries.
+    let timed = ["RUBBLE_GPU_TIMING", "RUBBLE_TERRAIN_TIMING", "RUBBLE_TERRAIN_GPU_MS"];
+    let timestamps = timestamps || timed.iter().any(|k| std::env::var(k).is_ok_and(|v| v == "1"));
+    let features = if timestamps {
+        wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
+    } else {
+        wgpu::Features::empty()
+    };
+    let request = engine_gpu::Request { label: "engine-webgpu-sim", features, ..Default::default() };
+    let o = pollster::block_on(engine_gpu::open(request)).map_err(anyhow::Error::msg)?;
+    Ok((o.info, o.device, o.queue))
 }
 
 impl WgpuSim {
@@ -1200,7 +1173,7 @@ impl WgpuSim {
             {
                 continue;
             }
-            pipes.insert(name.clone(), build_pipe(&device, name, wgsl, &bufs));
+            pipes.insert(name.clone(), build_pipe(&device, name, entry, wgsl, &bufs));
         }
 
         let hull_records = capacity.max_hull_vertices;

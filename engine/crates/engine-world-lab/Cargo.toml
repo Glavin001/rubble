@@ -32,6 +32,8 @@ engine-scenes = { path = "../engine-scenes", default-features = false }
 [features]
 # (engine-world's default: its examples need the stress oracle.)
 stress = []
+# NVIDIA CUDA among the platforms (`engine-gpu`, RUBBLE_GPU=cuda).
+cuda = ["engine-world/cuda"]
 default = ["stress"]
 
 [[example]]

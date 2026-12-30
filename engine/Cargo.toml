@@ -12,6 +12,7 @@ members = [
     "crates/engine-metal",
     "crates/engine-webgpu",
     "crates/engine-cuda",
+    "crates/engine-cuda-device",
     "crates/engine-viewer",
     "crates/engine-fracture",
     "crates/engine-fracture-wasm",
@@ -22,6 +23,7 @@ members = [
     "crates/engine-vehicle-wasm",
     "crates/engine-softbody",
     "crates/engine-terrain",
+    "crates/engine-gpu",
     "crates/engine-gpu-wait",
     "crates/engine-world",
     "crates/engine-world-wasm",
@@ -41,7 +43,9 @@ license = "MIT"
 version = "0.1.0"
 
 [workspace.dependencies]
+engine-gpu = { path = "crates/engine-gpu" }
 engine-gpu-wait = { path = "crates/engine-gpu-wait" }
+engine-cuda-device = { path = "crates/engine-cuda-device" }
 web-time = "1.1"
 bytemuck = { version = "1", features = ["derive"] }
 glam = { version = "0.29", features = ["bytemuck"] }

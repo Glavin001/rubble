@@ -613,6 +613,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "engine-cuda-device"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cudarc",
+ "engine-kernel-manifest",
+ "engine-slang-build",
+ "wgpu",
+]
+
+[[package]]
 name = "engine-exec"
 version = "0.1.0"
 dependencies = [
@@ -674,6 +685,15 @@ dependencies = [
  "serde-wasm-bindgen",
  "serde_json",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "engine-gpu"
+version = "0.1.0"
+dependencies = [
+ "engine-cuda-device",
+ "pollster",
+ "wgpu",
 ]
 
 [[package]]
@@ -900,6 +920,7 @@ dependencies = [
  "anyhow",
  "bytemuck",
  "engine-exec",
+ "engine-gpu",
  "engine-gpu-wait",
  "engine-kernel-manifest",
  "engine-scenes",
@@ -2600,6 +2621,7 @@ name = "stress-gpu"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "engine-gpu",
  "engine-gpu-wait",
  "naga",
  "pollster",

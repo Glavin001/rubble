@@ -34,6 +34,8 @@ gpu = ["dep:stress-gpu", "dep:bytemuck"]
 view = ["gpu", "dep:winit", "dep:pollster", "dep:bytemuck", "dep:engine-fracture"]
 # The shared showcase behaviours with rubble as the engine (slow).
 showcases = []
+# NVIDIA CUDA among the platforms (`engine-gpu`, RUBBLE_GPU=cuda).
+cuda = ["gpu", "engine-webgpu/cuda", "stress-gpu/cuda"]
 
 [[bin]]
 name = "destruction-view"

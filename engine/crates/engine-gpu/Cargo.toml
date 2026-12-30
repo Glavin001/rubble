@@ -1,0 +1,17 @@
+[package]
+name = "engine-gpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The one place that picks the platform: NVIDIA CUDA, Apple Metal, Vulkan or WebGPU, all as a wgpu device"
+
+[dependencies]
+wgpu.workspace = true
+pollster.workspace = true
+engine-cuda-device = { workspace = true, optional = true }
+
+[features]
+# NVIDIA CUDA (its kernels are built with slangc and nvcc).
+cuda = ["dep:engine-cuda-device"]
+# The CUDA kernels inside the binary.
+cuda-embed = ["cuda", "engine-cuda-device/embed"]

@@ -1,0 +1,24 @@
+[package]
+name = "engine-cuda-device"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "NVIDIA CUDA as a wgpu device: buffers, copies, launches, mapping and timestamps, and the library of every kernel the World runs. No physics."
+
+[dependencies]
+anyhow.workspace = true
+# `custom`: wgpu's own way in for a device it does not ship.
+wgpu = { workspace = true, features = ["custom"] }
+# Driver API only, loaded at run time: builds without CUDA installed and needs just the
+# NVIDIA driver (libcuda) where it runs.
+cudarc = { version = "0.19", default-features = false, features = ["std", "driver", "dynamic-loading", "cuda-12060"] }
+
+[build-dependencies]
+engine-kernel-manifest.workspace = true
+engine-slang-build.workspace = true
+anyhow.workspace = true
+
+[features]
+# The kernel library inside the binary (what ships). Without it the library is the file the
+# build wrote, or RUBBLE_CUDA_KERNELS's (tests and tools: many binaries, one library).
+embed = []
