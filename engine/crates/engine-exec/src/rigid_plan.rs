@@ -160,6 +160,9 @@ pub struct StepModes {
     /// its index from 1). Same flags: a round's only input is the flags the round before
     /// it left.
     pub gate_quiet_rounds: bool,
+    /// The awake-indexed uniform query a lane per cell, a workgroup per listed collider
+    /// ([`rest_query_slot`]); same candidates, in another append order.
+    pub rest_query_lanes: bool,
 }
 
 /// Scene sizes and last step's counters this step is planned from.
@@ -339,6 +342,12 @@ const LOOP_SLOTS: u32 = 33 * (LOOP_ITERATIONS_MAX + 1);
 /// Pass-table slot of the solve loop.
 pub fn loop_pass(q: u32, iterations: u32) -> u32 {
     LOOP_PASS + q * (LOOP_ITERATIONS_MAX + 1) + iterations
+}
+
+/// The awake-indexed uniform query's work slot ([`StepModes::rest_query_lanes`]: a
+/// workgroup per listed collider over slot 89, else a thread each over slot 81).
+pub fn rest_query_slot(m: &StepModes) -> u32 {
+    if m.rest_query_lanes { 89 } else { 81 }
 }
 
 /// Widest headroom the tail's pass table covers.
@@ -538,7 +547,7 @@ pub fn encode_step(
                 e.d("ccd_register", n_bodies);
             }
             e.w("broadphase_insert_awake_uniform", 81);
-            e.w("broadphase_query_awake_uniform", 81);
+            e.w("broadphase_query_awake_uniform", rest_query_slot(m));
             // Sleepers' pairs with the large dynamics: a walk from each (slot 88), or a
             // thread per collider for a very large one (slot 85); empty without any.
             e.d("write_sleeper_large_args", 64);
@@ -1476,11 +1485,13 @@ pub fn host_words(c: &WorldCapacity, m: &StepModes, i: &StepInputs, h: &HostStat
         // Bit 4: the uniform grid's rest tables (world_step.slang restUniform).
         // Bit 5: incremental inserts (world_step.slang restIncremental).
         // Bit 6: a GPU fracture re-frames bodies (world_step.slang gpuReframes).
+        // Bit 7: the uniform query's lanes ([`rest_query_slot`]).
         s[25] = 1
             | (u32::from(m.rest_rebuild) << 1)
             | (u32::from(m.rest_uniform) << 4)
             | (u32::from(m.rest_incremental) << 5)
-            | (u32::from(m.gpu_reframes) << 6);
+            | (u32::from(m.gpu_reframes) << 6)
+            | (u32::from(m.rest_query_lanes) << 7);
         s[5] = i.last.sleep_events;
     }
     s
