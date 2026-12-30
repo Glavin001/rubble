@@ -1026,6 +1026,8 @@ fn main() {
     }
     #[cfg(feature = "gpu")]
     let gpu = (solver != "oracle").then(|| stress_gpu::gpu::Gpu::new().expect("GPU"));
+    // What it ran on, in every line: a machine without its GPU's driver falls back to the CPU.
+    let adapter = gpu.as_ref().map(|g| format!("{} ({:?})", g.adapter_info.name, g.adapter_info.backend));
     let named = |l: Vec<(&'static str, Scene)>| l.into_iter().map(|(n, s)| (n.to_string(), s)).collect::<Vec<_>>();
     let list = match set.as_str() {
         "accuracy" => named(accuracy(seconds)),
@@ -1077,7 +1079,7 @@ fn main() {
                     continue;
                 }
             };
-            let mut line = serde_json::json!({"solver": solver, "config": config, "features": overrides.iter().map(|(n, on)| format!("{n}={}", if *on { "on" } else { "off" })).collect::<Vec<_>>(), "regime": name, "repeat": repeat, "seconds": seconds, "frame_dt": scene.sim.frame_dt,
+            let mut line = serde_json::json!({"adapter": adapter, "solver": solver, "config": config, "features": overrides.iter().map(|(n, on)| format!("{n}={}", if *on { "on" } else { "off" })).collect::<Vec<_>>(), "regime": name, "repeat": repeat, "seconds": seconds, "frame_dt": scene.sim.frame_dt,
                     "frame_ms": run.frames, "frame_wait_ms": run.waits, "engine_ms": stress_rubble::profile::take(), "ram": run.ram, "shot_v0": stress_rubble::bench_sets::shot_v0(&scene), "shot_v": run.shot_v, "shot_depth": run.shot_p.and_then(|p| stress_rubble::bench_sets::shot_depth(&scene, p)), "fragments": run.fragments, "broken_bonds": run.broken, "redone_frames": run.redone, "unverified_fractures": run.unverified, "profile": run.profile, "metrics": run.metrics, "damage": run.damage, "digest": run.digest});
             // The lost-support record only on its set's lines (every other line as before).
             if let Some(lost) = run.lost {

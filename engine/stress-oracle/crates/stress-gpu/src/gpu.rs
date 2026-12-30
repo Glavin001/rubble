@@ -92,12 +92,27 @@ pub fn with_wgsl_edit<T>(edit: impl Fn(&str, &str) -> String + 'static, f: impl 
     f()
 }
 
+/// Whether an adapter is the CPU at work: lavapipe, llvmpipe, SwiftShader.
+pub fn software(info: &wgpu::AdapterInfo) -> bool {
+    let name = info.name.to_lowercase();
+    info.device_type == wgpu::DeviceType::Cpu || ["llvmpipe", "lavapipe", "swiftshader", "softpipe"].iter().any(|s| name.contains(s))
+}
+
 impl Gpu {
     /// The default high-performance adapter (Metal on macOS, WebGPU in a browser).
     /// `STRESS_GPU_SHADERS=metallib|msl|wgsl` picks the shader path (default: the Metal
-    /// library on Metal, WGSL elsewhere).
+    /// library on Metal, WGSL elsewhere). `STRESS_REQUIRE_GPU=1` refuses a software renderer;
+    /// `WGPU_BACKEND` picks the backend.
     pub fn new() -> Result<Gpu, String> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        // As the engine's own devices (engine-webgpu `instance_flags`): an extra compute pass
+        // before every indirect dispatch otherwise, and a strike window makes thousands.
+        if !cfg!(debug_assertions) {
+            desc.flags -= wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL;
+        }
+        desc.flags = desc.flags.with_env();
+        desc.backends = desc.backends.with_env();
+        let instance = wgpu::Instance::new(desc);
         pollster::block_on(Self::with_instance(&instance, None))
     }
 
@@ -112,6 +127,11 @@ impl Gpu {
             .await
             .map_err(|e| format!("no GPU adapter: {e}"))?;
         let adapter_info = adapter.get_info();
+        // A machine without its GPU's driver falls back to a software renderer without a word:
+        // a run whose times or results are to be a GPU's asks for one.
+        if software(&adapter_info) && std::env::var("STRESS_REQUIRE_GPU").is_ok_and(|v| v == "1") {
+            return Err(format!("STRESS_REQUIRE_GPU=1: {} ({:?}) is a software renderer", adapter_info.name, adapter_info.backend));
+        }
         let metal = adapter_info.backend == wgpu::Backend::Metal;
         let passthrough = metal && adapter.features().contains(wgpu::Features::PASSTHROUGH_SHADERS);
         let requested = std::env::var("STRESS_GPU_SHADERS").ok();
