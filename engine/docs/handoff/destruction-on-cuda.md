@@ -5,6 +5,11 @@ For an agent picking this up. Branch `claude/destruction-on-cuda`, PR
 and the measurements are in the documents under "Read first"; this file is the state and
 the open work.
 
+**Since then (2026-12-30):** `World` and everything above it run on CUDA through
+`engine-cuda-device`, a wgpu device, so there is one host for every platform. The separate
+CUDA fracture host this page described, its saved fixtures and their tests are gone; what
+follows is what still holds. `engine/docs/world-on-cuda.md`, `platform-differences.md`.
+
 ## The goal
 
 A destructible city that runs from one source on WebGPU (the browser), Apple Metal and
@@ -16,7 +21,7 @@ impacts (projectiles, rams) in real time, as close as possible to the CPU refere
 
 | What | Where |
 |---|---|
-| The CUDA port: what runs, the plan's steps C0 to C7, every verdict | `engine/docs/world-on-cuda.md` |
+| How the World runs on CUDA, and how to run it | `engine/docs/world-on-cuda.md` |
 | CUDA frame times, where the time goes, the two-build gate, sanitizers | `engine/docs/measurements/destruction-cuda-profile.md` |
 | Every model scored against the CPU reference (34 scenes) | `engine/docs/measurements/destruction-scorecard.md` |
 | Why each model scores as it does, and the opt-in options | `engine/stress-oracle/findings/{blast-gpu-standing-loads,load-path-strike-overbreak,strike-force-from-structure-response,strike-plug-and-passage,lost-support-in-the-fracture-world}.md` |
@@ -28,13 +33,9 @@ impacts (projectiles, rams) in real time, as close as possible to the CPU refere
   (no GPU types) holds what the stage does as data: the dispatch order (`plan.rs`), buffer
   set-up (`fracture_setup.rs`, `ingest_setup.rs`, `blast_setup.rs`), per-frame host writes
   (`fracture_writes.rs`, `blast_writes.rs`), binding tables, host events
-  (`host_events.rs`). Each host composes these helpers and may tune on top.
+  (`host_events.rs`).
 - **wgpu host** (`stress-gpu`: `GpuFracture`, `EngineIngest`, `BlastFrame`) replays the
   plan. `STRESS_FRACTURE_RECORDER=legacy` keeps the old hand-recorded path as a reference.
-- **CUDA host** (`engine/crates/engine-cuda`, feature `stress`: `CudaFracture`,
-  `CudaFractureWorld`). All four models run on a T4: `threshold`, `load_path`,
-  `impact_local`, `blast_gpu` (vibe-land's GPU stress solver), plus crushing and the
-  in-step contact fracture. Two runs of every matrix row are bit for bit.
 - **Scorecard** against the CPU reference: standing loads, lost supports, impacts.
   Headline: load path with in-step contact fracture 93 / 86–87 / 73; threshold
   63 / 48 / 43; `blast_gpu` 69 / 46 / 53.
@@ -47,14 +48,13 @@ impacts (projectiles, rams) in real time, as close as possible to the CPU refere
   cells match. Again at a3263e2fb (2026-11-30, after main's active-scaled contact ingest
   and strike and crush gating were ported into the plan, below): 20 of 20 rows under the
   plan and 20 of 20 under the legacy recorder; nine `engine-world` destruction suites the
-  same test for test. See "With every option off, equal to main" in `world-on-cuda.md`.
+  same test for test.
 - **Main's 2026-11-30 ingest and gating (its pull request 167) in the plan.** Main changed
   what the stage dispatches: the ingest's rows, record passes and awake-body copy are
   indirect, sized by prep kernels (`ingest_prep_*`, counts in `RowCounts` words 512..523,
   copied to `ingest_setup::Buffer::Indirect`); a frame's strike kernels are sized by
   `fr_strike_gate` and its crush bonds and mark by `fr_crush_bonds_gate` (triples 25..33).
-  `plan.rs`, `ingest_setup.rs` and both hosts carry it; the CUDA fixtures were written
-  again (their buffers changed).
+  `plan.rs`, `ingest_setup.rs` and the host carry it.
 
 ## Rules learned here (keep them)
 
@@ -68,12 +68,7 @@ impacts (projectiles, rams) in real time, as close as possible to the CPU refere
   difference there as a regression without repeating it.
 - When main edits the stage's dispatch order (stress-gpu `fracture.rs`, `ingest.rs`), git
   merges it into the legacy recorder only. Port it into `plan.rs` by hand, then compare the
-  two recorders (`STRESS_FRACTURE_RECORDER=legacy`) and main on the bench, and write the
-  CUDA fixtures again (`engine/tools/destruction-matrix/make.sh`; the four committed ones
-  too) when a buffer's size or a binding table changed.
-- After a merge into this branch run `cargo test -p engine-cuda --release --features
-  stress` (it needs slangc: use the build container, below). Its counts of entries and
-  parameter banks are asserted and CI fails on them.
+  two recorders (`STRESS_FRACTURE_RECORDER=legacy`) and main on the bench.
 
 ## How to run things
 
@@ -94,12 +89,8 @@ engine/stress-oracle/scripts/destruction_scorecard.sh
 engine/tools/destruction-matrix/run.sh
 engine/tools/destruction-matrix/run.sh --base REF --head REF
 
-# CUDA tests on a T4 (local Docker build, then Modal). The fracture world launches no
-# vehicle module, and their fatbins take most of an emulated build:
-ENGINE_CUDA_EXPLICIT_MODULES=none engine/tools/modal/run_cuda_tests.sh \
-  --features stress --tests fracture_world,fracture_kernels
-#   add: --sanitize synccheck --filter bit_for_bit      (or memcheck)
-#   add: --env STRESS_INGEST_MERGE=tile                 (the opt-in merge)
+# World's shared tests on a T4 through CUDA:
+engine/tools/modal/platform_tests.sh cuda
 
 # Regenerate the stress shaders after editing a .slang (output is checked in):
 engine/stress-oracle/crates/stress-gpu/scripts/compile_shaders.sh
@@ -117,26 +108,15 @@ each JSON line's `digest`, `broken_bonds`, `fragments`, `ram` and `profile` fiel
 
 ## Open work, in the order I would take it
 
-1. **Sanitizer cover for the opt-in kernels.** The host-event kernels (`fr_host_*`) and
-   the plug kernels (`fr_gp_*`) have no CUDA fixture, so no sanitizer run reaches them.
-   Write fixtures with `stress-rubble/examples/fracture_fixture.rs` (lost supports on, and
-   `pulse_plug`), add them to `engine-cuda/tests/fracture_world.rs`, run both sanitizers.
-2. **Why the tile merge differs.** `ingest_merge_tile` is claimed to do the same
+1. **Why the tile merge differs.** `ingest_merge_tile` is claimed to do the same
    operations in the same order as `ingest_merge`. On Metal it does not give the same
    floats. Find whether its record order differs or the compiler contracts the arithmetic
    differently; if it can be made bit for bit, it can become the default by the owner's
    decision. On a T4 it is worth 5–12 % of a frame.
-3. **`World` on CUDA** (plan step C5, not started). `engine_world::World` is concrete
-   over `WgpuSim`. Make it generic over the rigid host (`World<H: RigidHost = WgpuSim>`,
-   the trait is started in `engine-exec/src/rigid_host.rs`) so the `engine-world` suites
-   run on CUDA. Crushing through `World`, blast pressure, support loss and the city need
-   this. The city also needs the sleep archive, the awake-indexed broadphase and
-   `pose_pack` on CUDA (C7).
-4. **Lost-support calls on `World`.** They exist on the fracture world (both hosts) only.
-5. **Impact accuracy** (scorecard impact 73 for the best default; findings name the
+2. **Impact accuracy** (scorecard impact 73 for the best default; findings name the
    causes): pieces freed by a strike do not act as strikers; city hits need a short-pulse
    response; rams need softening inside the solve.
-6. **First-load compile time in a windowed Chrome.** Headless load time equals main's,
+3. **First-load compile time in a windowed Chrome.** Headless load time equals main's,
    but a headless Chrome arms no GPU watchdog. Use
    `engine/tools/vehicle-lab/sync-pipelines.js` as a preload.
 
@@ -144,8 +124,8 @@ each JSON line's `digest`, `broken_bonds`, `fragments`, `ram` and `profile` fiel
 
 - Turning any opt-in option on by default (`pulse_plug`, the tile merge, section bending,
   lost-support behaviour), and which model is the default.
-- CI cannot run the GPU tests: the repository has no `MODAL_TOKEN_ID` /
-  `MODAL_TOKEN_SECRET` secrets and no `cuda` label. They were run by hand on Modal.
+- CI cannot run the CUDA tests: the repository has no `MODAL_TOKEN_ID` /
+  `MODAL_TOKEN_SECRET` secrets. They are run by hand on Modal.
 
 ## Known, the same on main, not changed here
 

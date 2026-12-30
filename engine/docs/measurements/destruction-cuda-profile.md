@@ -5,11 +5,15 @@ default), one container of 2 cores and 4 GiB; branch `claude/doc-cudacover`, com
 `0ac460966` (the noise runs and the two-build run on `23935b631`'s code, which differs
 only in the matrix tool). Measurement only: no kernel, shader or physics changed.
 
+**Since 2026-12-30** the matrix builds its worlds in code and steps them live on any
+platform (`stress-rubble`'s `destruction_matrix`); CUDA runs the same host as the others
+(`docs/world-on-cuda.md`). The numbers of this page are the older CUDA host's, which replayed
+saved worlds (`fracture_replay`, `make.sh` and `ROW.ffx` below are gone).
+
 ```sh
 cd engine
-tools/destruction-matrix/make.sh            # the fixtures, on the Mac (GPU lock), ~1 min
-tools/destruction-matrix/run.sh             # one build: the table and the time by kernel
-TOP=80 tools/destruction-matrix/run.sh      # every kernel a row (this page's breakdown)
+tools/destruction-matrix/run.sh             # one build: the table
+PROFILE=1 tools/destruction-matrix/run.sh   # and the time by kernel
 tools/destruction-matrix/run.sh --noise     # the build against itself (3 times for the noise)
 tools/destruction-matrix/run.sh --base REF [--head REF]   # two commits
 ```
@@ -18,22 +22,20 @@ tools/destruction-matrix/run.sh --base REF [--head REF]   # two commits
 
 Each row is a portable fracture world (`crates/engine-cuda/tests/fixtures/ROW.ffx`)
 written by stress-rubble's `fracture_fixture` the moment the scene's shots are launched,
-with its wgpu trace beside it (`ROW.ffx.wgpu.txt`, 60 frames on the M3 Max). Untracked and
-regenerable with `make.sh ROW` (they go stale when a buffer layout changes), except the four
-committed for `tests/fracture_world.rs` (marked c).
+with its wgpu trace beside it (`ROW.ffx.wgpu.txt`, 60 frames on the M3 Max).
 
 | row | scene, profile | what it covers |
 |---|---|---|
-| `wall_shot_spall.threshold` (c) | 0.2 m anchored wall, 4.1 kg ball at 100 m/s | the threshold rule, a predicted strike |
+| `wall_shot_spall.threshold` | 0.2 m anchored wall, 4.1 kg ball at 100 m/s | the threshold rule, a predicted strike |
 | `wall_shot_spall.load_path` | same, load path | the in-step contact fracture, the load path's sweeps |
 | `wall_shot_spall.impact_local` | same, analytic local impact | the analytic strike |
 | `wall_shot_spall.blast_gpu` | same, the stress solver | vibe-land's GPU stress solver in the frame |
-| `wall_shot_gated.threshold` (c) | the shot 6 frames later, gated | frames behind the quiet gate (`fr_quiet`, `Cmd::IngestMerge`), skipped frames 2 to 5, then the strike |
+| `wall_shot_gated.threshold` | the shot 6 frames later, gated | frames behind the quiet gate (`fr_quiet`, `Cmd::IngestMerge`), skipped frames 2 to 5, then the strike |
 | `wall_shot_gated.load_path` | same, load path | the gate with the load path |
 | `wall_shot_late.load_path` | the shot 6 frames later, not gated | the control for the gated load-path row |
-| `house_breaks.threshold` (c) | the idle house, gated, the host breaks 40 bonds before frames 10 and 30 | `fr_host_breaks`, in quiet frames; 29 frames skipped |
+| `house_breaks.threshold` | the idle house, gated, the host breaks 40 bonds before frames 10 and 30 | `fr_host_breaks`, in quiet frames; 29 frames skipped |
 | `house_idle.threshold` | the idle house | a frame where nothing happens |
-| `crush_wall.threshold` (c) | the crush tests' wall and ball, crushing on | `fr_crush_*`, crush events read back through the status ring |
+| `crush_wall.threshold` | the crush tests' wall and ball, crushing on | `fr_crush_*`, crush events read back through the status ring |
 | `plate_weight.load_path` | a 250 kg weight set on a cantilever plate's tip, no shot | a standing load: the load path breaks the root at frame 3 |
 | `wall_row_shot.threshold` | two walls in a row, a ball at 250 m/s | two structures |
 | `shot_grid.threshold` | 8 x 6 anchored walls (10,560 chunks, 24,384 bonds), a shot into each front wall, 2 frames apart | scale |

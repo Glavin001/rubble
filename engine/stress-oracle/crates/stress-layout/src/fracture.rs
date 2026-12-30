@@ -1,8 +1,7 @@
 //! The GPU fracture's plain data (stress-gpu `fracture`, `shaders/fracture.slang`): what it
 //! is made from (its tables), what its tables hold room for, where its `work`, `atom`,
 //! `frames` and `lp` arrays keep each thing ([`Layout`]), and its uniforms' records, with
-//! no GPU types: shared by every host of the fracture (wgpu today; CUDA by the same data,
-//! engine/docs/world-on-cuda.md C6). [`crate::fracture_setup`] turns them into buffers,
+//! no GPU types: [`crate::fracture_setup`] turns them into buffers,
 //! [`crate::fracture_writes`] into the host's writes.
 
 use stress_ref::capability::{LoadModel, StrikeModel};

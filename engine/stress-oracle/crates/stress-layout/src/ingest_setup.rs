@@ -1,5 +1,4 @@
-//! The contact ingest's buffers as data (stress-gpu `ingest.rs`, `shaders/coupling.slang`;
-//! engine/docs/world-on-cuda.md C6): its records, every buffer it owns by a stable id with
+//! The contact ingest's buffers as data (stress-gpu `ingest.rs`, `shaders/coupling.slang`): its records, every buffer it owns by a stable id with
 //! its size and first contents, and the order its kernels bind them in ([`BINDINGS`]). A
 //! host makes what [`setup`] lists; its passes' parameters are the plan's
 //! (`plan::ingest`, `Cmd::Params`).

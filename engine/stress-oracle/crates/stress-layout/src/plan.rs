@@ -1,7 +1,7 @@
 //! The fracture world's frame as a command list, without a GPU: what stress-gpu's
 //! `GpuFracture` dispatches each step, in order, as data. A host (wgpu today; CUDA and
 //! native Metal by the same list) allocates the buffers, binds them and replays the
-//! commands; none of them decides an order of its own (engine/docs/world-on-cuda.md, C6).
+//! commands; none of them decides an order of its own.
 //!
 //! The list for a frame does not depend on what breaks in it: every dispatch whose size
 //! the frame decides is indirect, sized on the GPU by a gate kernel (`fr_gate`,
@@ -1163,7 +1163,7 @@ mod tests {
         }
     }
 
-    /// The counts of engine/docs/world-on-cuda.md's inventory (the fracture's own
+    /// The fixed counts (the fracture's own
     /// dispatches: without the ingest's ten and the solver's).
     #[test]
     fn a_frame_s_dispatch_counts() {
@@ -1263,7 +1263,7 @@ mod tests {
         }
     }
 
-    /// engine/docs/world-on-cuda.md's count of the solver's frame at 16 iterations: the
+    /// The count of the solver's frame at 16 iterations: the
     /// sync and loads, the topology's gate and 12, the islands' frames, the solve, the wide
     /// path's 3 + 4 + 16 x (its gate + 28) + 2, the stress, the breaks.
     #[test]

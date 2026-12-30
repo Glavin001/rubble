@@ -2,8 +2,8 @@
 once, results kept by content.
 
 The reference is pure CPU and deterministic, so nothing here needs a GPU or this
-machine: the destruction scorecard's reference outcomes (engine/docs/world-on-cuda.md,
-"the accuracy side") are made here and cached. A result is keyed by the bytes of the
+machine: the destruction scorecard's reference outcomes
+(engine/docs/measurements/destruction-scorecard.md) are made here and cached. A result is keyed by the bytes of the
 `stress-ref` crate and the run's arguments; it is computed once.
 
 Usage from the repo root (`modal.sh` runs the pinned Modal CLI in Docker):

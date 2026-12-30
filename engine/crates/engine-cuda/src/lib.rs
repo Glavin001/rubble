@@ -37,20 +37,9 @@ pub use table::{CudaKernel, CUDA_KERNELS, CUDA_TERRAIN_KERNELS, PTX_ARCH, SASS_A
 pub mod explicit;
 pub use explicit::{CudaExplicitBeams, CudaSnapshot, CUDA_EXPLICIT_KERNELS, CUDA_LOOP_CAP_TEST};
 pub mod world;
-mod hooks;
 mod sim_portable;
 mod phase_profile;
 pub mod replay_tools;
-#[cfg(feature = "stress")]
-pub mod fracture;
-#[cfg(feature = "stress")]
-pub mod fracture_host;
-#[cfg(feature = "stress")]
-pub mod fracture_profile;
-#[cfg(feature = "stress")]
-pub mod fracture_trace;
-#[cfg(feature = "stress")]
-pub mod fracture_world;
 pub use world::{CouplingDef, CouplingState, CudaWorld, StepTimes, CUDA_COUPLING_KERNELS};
 
 /// Binding 23: colour slots, work slots and convex slots, three words each.
@@ -167,13 +156,6 @@ impl CudaSim {
 
     /// Persistent-contact world with every default the WebGPU host ships.
     pub fn new(capacity: WorldCapacity) -> anyhow::Result<Self> {
-        Self::with_storage(capacity, false)
-    }
-
-    /// `canonical`: the contact rows as engine-schema `Contact` records in their two halves
-    /// (WebGPU's `ContactStorage::Canonical`), which a stage reading them needs (the fracture
-    /// world's ingest and in-step contact fracture); its entries are built with `stress`.
-    pub fn with_storage(capacity: WorldCapacity, canonical: bool) -> anyhow::Result<Self> {
         anyhow::ensure!(
             Self::has_ptx(),
             "engine-cuda was built without nvcc: no PTX embedded (see engine/TOOLCHAIN.md)"
@@ -194,7 +176,7 @@ impl CudaSim {
         let stream =
             result::stream::create(result::stream::StreamKind::NonBlocking).map_err(map)?;
 
-        let sizes = rigid_plan::buffer_sizes(&capacity, !canonical, !canonical);
+        let sizes = rigid_plan::buffer_sizes(&capacity, true, true);
         let mut bufs = Vec::with_capacity(BIND_COUNT);
         for &size in &sizes {
             let bytes = size.max(16) as usize;
@@ -311,7 +293,6 @@ impl CudaSim {
             gate_quiet_rounds: !control("ENGINE_GATE", &["all"]),
             ..StepModes::default()
         };
-        let modes = if canonical { rigid_host::canonical_modes(modes) } else { modes };
         let indirect = vec![0u32; (sizes[INDIRECT_BINDING as usize] / 4) as usize];
         Ok(Self {
             ctx,
@@ -803,19 +784,13 @@ impl CudaSim {
 
     /// Encode and queue one step without waiting (except for indirect counts).
     pub fn step_submit(&mut self) -> Result<(), ExecError> {
-        self.step_submit_hooked(None).map(|_| ())
-    }
-
-    /// [`Self::step_submit`]; `hook`: see `hooks.rs` `step_submit_with`.
-    pub(crate) fn step_submit_hooked(&mut self, mut hook: Option<hooks::Hook<'_>>) -> Result<bool, ExecError> {
         self.bind_ctx()?;
-        let mut hooked = false;
         // Skip only when the counters describe the latest step.
         if !self.next_step_runs() {
             self.counted_steps += 1;
             self.steps_done += 1;
             self.last_step_ran = false;
-            return Ok(false);
+            return Ok(());
         }
         self.last_step_ran = true;
         let (cell, levels, _) = rigid_host::choose_grid(
@@ -892,10 +867,6 @@ impl CudaSim {
                         unsafe { result::event::record(ev, self.stream) }.map_err(backend)?;
                         self.phase_events.push((name, ev));
                     }
-                    if let Some((_, h)) = hook.as_mut().filter(|h| h.0 == name) {
-                        h(self)?;
-                        hooked = true;
-                    }
                 }
                 Cmd::Dispatch {
                     kernel,
@@ -929,7 +900,7 @@ impl CudaSim {
         self.steps_done = self.steps_done.saturating_add(1);
         self.gpu_impulses.applied();
         self.wake_pending = false;
-        Ok(hooked)
+        Ok(())
     }
 
     /// Wait for every queued step and read the counters.

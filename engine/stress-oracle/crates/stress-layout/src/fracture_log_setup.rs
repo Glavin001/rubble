@@ -1,5 +1,5 @@
 //! The fracture's change log's buffers as data (stress-gpu `fracture_log.rs`,
-//! `shaders/fracture_log.slang`; engine/docs/world-on-cuda.md C6): its parameters, every
+//! `shaders/fracture_log.slang`): its parameters, every
 //! buffer it owns with its size and first contents, and the order its kernels bind them in
 //! ([`BINDINGS`]). Its entries are dispatched by the fracture's plan (`plan::log`).
 

@@ -205,7 +205,7 @@ free wall and its ball balances to 3e-7.
 
 ## On a real GPU
 
-A Tesla T4 through CUDA, six saved hits replayed (`fracture_replay --profile`, each launch timed).
+A Tesla T4 through CUDA, six saved hits replayed by the CUDA host of the time, each launch timed.
 
 **Results hold.** Every hit repeats bit for bit. Joints and exit speeds are those of the software
 renderer to within the scene's own spread: moving the ball of `wall_row2_ball` by 1 to 5 micrometres
@@ -273,9 +273,6 @@ thrown. All of it is on a software device so far, so it says nothing about speed
   `every_method_is_classified` (eight method switches that came with #209), `two_sum_and_two_product…`,
   `coupled_frames…`, `solve_modes…`, `overhang_snaps…` and `catalogue_matches…`.
 - CI builds the wasm pages, the C library on three systems and the kernels for CUDA.
-- `engine-cuda` on a T4: `fracture_kernels` (4) and `fracture_world` (3) pass; the new one is a ball
-  through two walls. Its first tolerance (1 %) was less than the scene's own spread and failed at
-  1.001 %; it is now that measured spread and half as much again on either side.
 - One `World` test, a vehicle-sized box through a wall, crashed the software Vulkan driver in the
   engine's own broad phase. It is Mesa's bug: it reads a buffer's size through a null address in a
   branch no lane takes. `tools/software-vulkan/null_lane.c` steps over it, and the test passes.

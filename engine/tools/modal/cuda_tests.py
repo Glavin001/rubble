@@ -59,25 +59,15 @@ gpu_debug_image = gpu_image.apt_install("curl", "ca-certificates", "gnupg").run_
     f" && apt-get install -y --no-install-recommends cuda-sanitizer-{CUDA_PKG.replace('.', '-')}"
 )
 
-# The fracture world's portable fixtures the stress tests read (tests/fracture_world.rs):
-# every one beside the tests under this size (the committed ones; not the scale row's).
-FIXTURES = "crates/engine-cuda/tests/fixtures"
-FIXTURE_MAX_BYTES = 1 << 20
-
-
 def package_tests(engine_dir: Path, env: dict[str, str] | None = None) -> bytes:
     """`cargo test --no-run` for engine-cuda; returns a tar.gz of its test executables.
 
-    `ENGINE_CUDA_TEST_FEATURES` (e.g. `stress`): the crate's features to build with;
-    with `stress` the fracture fixtures beside the tests ship too (`fixtures/`).
-    `ENGINE_CUDA_TESTS` (e.g. `fracture_world`): only those test targets (comma list).
+    `ENGINE_CUDA_TESTS` (e.g. `cudasim`): only those test targets (comma list).
     """
     env = {**os.environ, **(env or {})}
-    features = env.get("ENGINE_CUDA_TEST_FEATURES", "")
     targets = [t for t in env.get("ENGINE_CUDA_TESTS", "").split(",") if t]
     cmd = [
         "cargo", "test", "-p", "engine-cuda", "--release",
-        *(["--features", features] if features else []),
         *([a for t in targets for a in ("--test", t)] or ["--tests"]), "--no-run",
         "--message-format=json-render-diagnostics",
     ]
@@ -104,15 +94,6 @@ def package_tests(engine_dir: Path, env: dict[str, str] | None = None) -> bytes:
                 info.mtime, info.uid, info.gid, info.uname, info.gname = 0, 0, 0, "", ""
                 with open(exe, "rb") as f:
                     tar.addfile(info, f)
-            fixtures = engine_dir / FIXTURES
-            if "stress" in features.split(",") and fixtures.is_dir():
-                for fx in sorted(fixtures.glob("*.ffx")):
-                    if fx.stat().st_size > FIXTURE_MAX_BYTES:
-                        continue
-                    info = tar.gettarinfo(fx, arcname=f"fixtures/{fx.name}")
-                    info.mtime, info.uid, info.gid, info.uname, info.gname = 0, 0, 0, "", ""
-                    with open(fx, "rb") as f:
-                        tar.addfile(info, f)
     return buf.getvalue()
 
 
@@ -142,12 +123,6 @@ def _run_tests(
     )
     log = [f"gpu: {smi.stdout.strip() or smi.stderr.strip()}"]
     env = {**os.environ, "ENGINE_CUDA_DEVICE": "1", "RUST_BACKTRACE": "1"}
-    fixtures = root / "fixtures"
-    if fixtures.is_dir():
-        # The fracture tests' fixtures (package_tests with the `stress` feature).
-        env["RUBBLE_FRACTURE_FIXTURES"] = str(fixtures)
-        env["RUBBLE_FRACTURE_FIXTURE"] = str(fixtures / "wall_shot_spall.threshold.ffx")
-        log.append(f"fixtures: {', '.join(sorted(p.name for p in fixtures.iterdir()))}")
     if perf:
         env["ENGINE_CUDA_PERF"] = "1"
     if sync:

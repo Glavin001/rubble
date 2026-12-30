@@ -1,4 +1,4 @@
-//! The fracture's buffers as data (engine/docs/world-on-cuda.md C6): for a fracture's
+//! The fracture's buffers as data: for a fracture's
 //! tables and room, every buffer it owns, by a stable id, with its byte size, its kind and
 //! its first contents, and the order its kernels bind them in ([`BINDINGS`]). A host
 //! allocates what [`setup`] lists, fills each from its [`Init`], and binds each kernel's

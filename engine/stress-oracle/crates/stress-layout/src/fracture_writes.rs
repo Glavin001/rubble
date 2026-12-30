@@ -1,4 +1,4 @@
-//! The fracture host's writes as data (engine/docs/world-on-cuda.md C6): each thing a host
+//! The fracture host's writes as data: each thing a host
 //! changes between frames (the frame's state when off its sequence, the quiet gate's
 //! streak, the host's breaks, the shots, the contact rows, placed and retired tables, the
 //! crush flow and blast loads) as the bytes it writes where, in order. A host applies them

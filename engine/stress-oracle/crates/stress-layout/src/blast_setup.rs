@@ -1,5 +1,5 @@
 //! The stress solver's buffers as data (vibe-land's GPU stress solver, stress-gpu
-//! `blast.rs`; engine/docs/world-on-cuda.md C6): its records, every buffer it owns by a
+//! `blast.rs`): its records, every buffer it owns by a
 //! stable id with its size and first contents, and each of its modules' binding slots in
 //! order. A host makes what [`solver`] (and [`motion`], [`wide`] for the native solve, and
 //! [`frame`] in the fracture's frame) lists and binds each module's slots from its table;

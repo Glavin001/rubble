@@ -111,8 +111,9 @@ within 0.7 %.
   and trust only differences well past the run-to-run spread (Modal README, "The
   World's own cost on CUDA"). The plan by the World broadphase (`cpl_query`) does not
   run there: CUDA plans by the scan, the same proxies.
-- **Code without a CUDA host.** Fracture and terrain are not on CUDA yet
-  (`engine/docs/world-on-cuda.md`).
+- **World's own code** (rigid, fracture, terrain) is not in this matrix: it runs on CUDA
+  through the same host as everywhere (`engine/docs/world-on-cuda.md`). Compare two commits of
+  the fracture with `tools/destruction-matrix/run.sh --base REF`.
 - **States the base cannot read.** Both builds replay the same portable fixtures
   (`out/scenario-matrix/portable/`). If the head changes what a fixture holds, make the
   fixtures again from the head (`run.sh --make`, `matrix.py --make-portable`). The base
