@@ -816,7 +816,7 @@ impl Ctx<'_> {
                 let at = [0, 1, 2, 3].map(|j| a[j] + (b[j] - a[j]) * t);
                 let (mut w, mut n) = if warm.laws() { pr.line(at) } else { let (w, gv) = closest(pr.nn, at); (w, gv.normalize_or_zero()) };
                 if let Some(r) = old.filter(|_| warm.laws()) {
-                    (w, n) = rows[r].refit(w, n, matches!(pr.nn, 2 | 3) && round_no >= rounds, pr, a, b);
+                    (w, n) = rows[r].refit(w, n, (round_no / rounds) as u8, pr, a, b);
                 }
                 if warm.surface_impacts && round_no == 0 && hit.len() == 1 && old.is_none()
                     && self.first_sphere.is_some_and(|first| pr.k[3].0 >= first) {
@@ -841,7 +841,10 @@ impl Ctx<'_> {
                 // from the rounds' start positions cut side 60's zones from 2,750 to 30 but let
                 // head 100 cross 7 times, 2026-11-27.)
                 let mut r = VRow { q, k: pr.k, w, n, b: (s0 - pr.xi).max(0.0) / self.h, l: warm.prev.get(&pr.k).copied().unwrap_or(0.0), s0, imp: false };
-                let event = warm.laws() && old.is_some() && r.s0 <= 0. && self.event_fit(&mut r, a, b, st);
+                // A row past the ordinary rounds that carries nothing while the motion tried still
+                // crosses was read off that motion's far side, and would be again: fit where they met.
+                let astray = old.is_some_and(|i| r.s0 <= 0. || round_no >= rounds && rows[i].l == 0.);
+                let event = warm.laws() && astray && self.event_fit(&mut r, a, b, st);
                 // The fit to the last step's closest points is one row, whatever this step's drift: a
                 // pair it did not resolve would alternate between it and the ordinary fit.
                 if returned.contains(&q) {

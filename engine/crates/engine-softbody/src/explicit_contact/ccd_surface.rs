@@ -61,25 +61,29 @@ impl Warm {
 impl VRow {
     // Near-parallel edges can alternate between two closest points, and a node leaving over a
     // panel's side between the face's normal and the side's. After
-    // ordinary refits stall, bisect the change in material coordinates and
-    // unit normal. This changes only the next linearization. Solve from the
+    // ordinary refits stall, take half the change in material coordinates and
+    // unit normal, then a third, a quarter and so on each time `rounds` are spent: a share 1/k
+    // settles closest points that move up to 2k - 1 times as far back as the fit moved.
+    // This changes only the next linearization. Solve from the
     // free velocities and certify the actual closest points on the new drift.
     // Without a finite crossing the end normal already points to the side
     // the pair really reached, even if it slid around the other feature.
-    pub(in super::super) fn refit(&self, w: [f32; 4], mut n: Vec3, bisect: bool, pair: &CcdPair, a: [Vec3; 4], b: [Vec3; 4]) -> ([f32; 4], Vec3) {
+    pub(in super::super) fn refit(&self, w: [f32; 4], mut n: Vec3, spent: u8, pair: &CcdPair, a: [Vec3; 4], b: [Vec3; 4]) -> ([f32; 4], Vec3) {
         if n.dot(self.n) < 0. {
             if matches!(pair.nn, 2 | 3) && pair.crossing(a, b).is_none() { return (w, n); }
             n = -n;
         }
-        if !bisect || n == Vec3::ZERO || self.opposite_end(w) {
+        if spent == 0 || !matches!(pair.nn, 2 | 3) || n == Vec3::ZERO || self.opposite_end(w) {
             return (w, n);
         }
+        let share = 1. / (1. + f32::from(spent));
+        let mix = |old: f32, new: f32| (1. - share) * old + share * new;
+        n = ((1. - share) * self.n + share * n).normalize_or_zero();
         if pair.nn == 3 {
-            return ([0, 1, 2, 3].map(|j| 0.5 * (self.w[j] + w[j])), (self.n + n).normalize_or_zero());
+            return ([0, 1, 2, 3].map(|j| mix(self.w[j], w[j])), n);
         }
-        let s = -0.5 * (self.w[1] + w[1]);
-        let t = 0.5 * (self.w[3] + w[3]);
-        ([s - 1., -s, 1. - t, t], (self.n + n).normalize_or_zero())
+        let (s, t) = (-mix(self.w[1], w[1]), mix(self.w[3], w[3]));
+        ([s - 1., -s, 1. - t, t], n)
     }
 
     /// The gap along the row at the step's start and end (`end`: the least the pair measured).

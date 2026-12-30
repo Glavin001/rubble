@@ -22,6 +22,10 @@ fn solve_pair(nn: usize, k: [(usize, u32); 4], x: [Vec3; 4], pre: [Vec3; 4], v: 
 }
 
 fn solve_masses(nn: usize, k: [(usize, u32); 4], mass: [f32; 4], x: [Vec3; 4], pre: [Vec3; 4], v: [Vec3; 4]) -> Result<([Vec3; 4], [Vec3; 4]), String> {
+    solve_gap(XI, nn, k, mass, x, pre, v)
+}
+
+fn solve_gap(xi: f32, nn: usize, k: [(usize, u32); 4], mass: [f32; 4], x: [Vec3; 4], pre: [Vec3; 4], v: [Vec3; 4]) -> Result<([Vec3; 4], [Vec3; 4]), String> {
     let split = |x: [Vec3; 4]| [x[..nn].to_vec(), x[nn..].to_vec()];
     let (x0, mut vel) = (split(x), split(v));
     let m = [mass[..nn].to_vec(), mass[nn..].to_vec()];
@@ -29,7 +33,7 @@ fn solve_masses(nn: usize, k: [(usize, u32); 4], mass: [f32; 4], x: [Vec3; 4], p
     let mut end = split([0, 1, 2, 3].map(|j| x[j] + H * v[j]));
     std::panic::catch_unwind(move || {
         let mut warm = Warm { vf: vel.to_vec(), ..Default::default() };
-        let pairs = [CcdPair { covered: 0, k, nn, xi: XI }];
+        let pairs = [CcdPair { covered: 0, k, nn, xi }];
         resolve(&pairs, &x0, &mut end, &mut vel, &m, &im, H, if nn == 2 { 8 } else { 64 }, 0, None, &mut CcdStats::default(), &split(pre), 0., Some(&mut warm), None, None, None);
         let all = |x: &[Vec<Vec3>; 2]| { let x = x.concat(); [x[0], x[1], x[2], x[3]] };
         (all(&end), all(&vel))
@@ -240,4 +244,47 @@ fn a_node_leaving_over_a_panels_side_settles() {
         }
     }
     assert!(failed == 0, "{failed} of 20000 unresolved");
+}
+
+/// How many of `runs` cases fail to settle, with each velocity up to `kick` m/s off `v`.
+/// Two bars 0.13 m long, of 0.2 kg nodes, nearly parallel, in the Kit's 100 km/h head-on.
+fn unsettled(runs: usize, kick: f32, x: [Vec3; 4], pre: [Vec3; 4], v: [Vec3; 4]) -> usize {
+    let mut seed = 5u64;
+    let mut any = || {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((seed >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * 2. * kick
+    };
+    (0..runs).filter(|_| solve_gap(0.0005, 2, K, [0.2; 4], x, pre, v.map(|v| v + Vec3::new(any(), any(), any()))).is_err()).count()
+}
+
+/// Bars 4 degrees apart: when a fit moves, the closest points of the motion it allows move three
+/// times as far the other way. Halving the way between two fits settles only less than that. Up to
+/// 1,000 of these 1,000 swung until the rounds ran out.
+#[test]
+fn near_parallel_edges_settle() {
+    let cases = [
+        ([Vec3::new(0.0651769, 0.7616996, -0.002226), Vec3::new(-0.0649147, 0.7622293, 0.0018089), Vec3::new(-0.0547608, 0.7615764, 0.0019767), Vec3::new(0.0753274, 0.7624259, -0.0020263)],
+         [Vec3::new(0.1564, -0.2931, 0.4309), Vec3::new(0.1075, -0.4706, -0.9007), Vec3::new(0.1072, -0.4567, -0.7968), Vec3::new(0.1539, -0.2793, 0.5349)],
+         [Vec3::new(11.9364, -8.8446, 28.5314), Vec3::new(-12.981, -6.1441, 30.1198), Vec3::new(-11.8042, -3.4666, -31.3528), Vec3::new(12.6599, -8.9902, -27.2797)]),
+        ([Vec3::new(0.0651769, 0.7616996, -0.002226), Vec3::new(-0.0649147, 0.7622293, 0.0018089), Vec3::new(-0.0547608, 0.7615764, 0.0019767), Vec3::new(0.0753274, 0.7624259, -0.0020263)],
+         [Vec3::new(0.1564, -0.2931, 0.4309), Vec3::new(0.1075, -0.4706, -0.9007), Vec3::new(0.1072, -0.4567, -0.7968), Vec3::new(0.1539, -0.2793, 0.5349)],
+         [Vec3::new(12.7003, -5.3064, 27.7578), Vec3::new(-10.4414, -5.7834, 26.701), Vec3::new(-12.8042, -3.8275, -29.4871), Vec3::new(11.926, -6.4147, -24.8739)]),
+        ([Vec3::new(0.0649967, 0.7615331, -0.002038), Vec3::new(-0.0650974, 0.7620144, 0.0019222), Vec3::new(-0.0549433, 0.7613651, 0.0020956), Vec3::new(0.0751468, 0.7622631, -0.0018322)],
+         [Vec3::new(-0.3604, -0.3328, 0.376), Vec3::new(-0.3654, -0.4297, 0.2267), Vec3::new(-0.3651, -0.4225, 0.2379), Vec3::new(-0.3611, -0.3256, 0.3882)],
+         [Vec3::new(14.686, -6.1943, 25.0302), Vec3::new(-13.1817, -6.4762, 27.8995), Vec3::new(-14.1059, -3.8189, -26.8329), Vec3::new(12.633, -6.3501, -24.965)]),
+    ];
+    for (x, pre, v) in cases {
+        assert_eq!(unsettled(1000, 0.02, x, pre, v), 0);
+    }
+}
+
+/// The motion a round tries takes the bars through each other. Read off its far side the contact
+/// finds a gap and carries nothing, so the next round tries the same: 458 of these 1,000 never
+/// settled. The moment they met says which side they came from.
+#[test]
+fn edges_that_passed_through_are_held_where_they_met() {
+    let x = [Vec3::new(0.0649967, 0.7615331, -0.002038), Vec3::new(-0.0650974, 0.7620144, 0.0019222), Vec3::new(-0.0549433, 0.7613651, 0.0020956), Vec3::new(0.0751468, 0.7622631, -0.0018322)];
+    let pre = [Vec3::new(-0.3604, -0.3328, 0.376), Vec3::new(-0.3654, -0.4297, 0.2267), Vec3::new(-0.3651, -0.4225, 0.2379), Vec3::new(-0.3611, -0.3256, 0.3882)];
+    let v = [Vec3::new(15.684, -6.365, 25.293), Vec3::new(-14.100, -6.268, 28.173), Vec3::new(-15.019, -4.663, -27.262), Vec3::new(13.534, -5.728, -24.626)];
+    assert_eq!(unsettled(1000, 0.002, x, pre, v), 0);
 }
