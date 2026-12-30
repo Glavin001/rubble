@@ -807,7 +807,7 @@ impl Ctx<'_> {
                 let mut quiet = false;
                 if let Some(i) = old {
                     let r = &rows[i];
-                    let (s_end, gt, s_true) = self.end_gaps(r, b);
+                    let (s_end, gt, s_true) = self.held_gaps(r, b, warm.laws());
                     let all = std::env::var("DAT_RELIN_ALL").is_ok_and(|v| v == "1");
                     let passes = self.sweep_passes(r, a, b, s_end.min(s_true), warm);
                     quiet = passes;
@@ -870,7 +870,7 @@ impl Ctx<'_> {
                     continue;
                 }
                 if flight.is_none() {
-                    (w, n) = active::lever_arm(pr.nn, a, w, n, warm.laws().then_some((at, pr.xi)), st);
+                    (w, n) = active::lever_arm(pr.nn, a, w, n, warm.laws().then(|| (at, if old.is_some() { pr.xi.min(gv.length()) } else { pr.xi })), st);
                 }
                 if !quiet {
                     fresh += 1;

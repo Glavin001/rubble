@@ -155,6 +155,16 @@ impl Ctx<'_> {
         (end, gt, actual)
     }
 
+    // The same under strict contact's laws, whose sweep excludes every
+    // crossing itself: the closest points are then as far apart as they are.
+    // An edge that slid past the other's end is on the open side however far
+    // the line between the two turned, and that line's share along the row's
+    // normal says nothing about the gap.
+    pub(in super::super) fn held_gaps(&self, r: &VRow, b: [Vec3; 4], laws: bool) -> (f32, Vec3, f32) {
+        let (end, gap, along) = self.end_gaps(r, b);
+        (end, gap, if laws && !self.sphere_row(r) { gap.length() } else { along })
+    }
+
     // Read-only equivalent of a round with no fresh or relinearised
     // contacts. A redirected hit still requires the fallback.
     pub(in super::super) fn certified(
@@ -172,7 +182,7 @@ impl Ctx<'_> {
             let r = &rows[i];
             let a = r.k.map(|(b, j)| self.x0[b][j as usize]);
             let b = r.k.map(|(b, j)| x1[b][j as usize]);
-            let (end, _, actual) = self.end_gaps(r, b);
+            let (end, _, actual) = self.held_gaps(r, b, warm.laws());
             self.sweep_passes(r, a, b, end.min(actual), warm)
         })
     }
@@ -206,7 +216,7 @@ impl Ctx<'_> {
             let r = &rows[i];
             let a = r.k.map(|(b, j)| self.x0[b][j as usize]);
             let b = r.k.map(|(v, j)| end[v][j as usize]);
-            let (material, _, closest) = self.end_gaps(r, b);
+            let (material, _, closest) = self.held_gaps(r, b, warm.laws());
             if !self.sweep_passes(r, a, b, material.min(closest), warm) {
                 let crossing = (!self.sphere_row(r)).then(|| pair.crossing(a, b)).flatten();
                 return format!("sweep {:?}, signed start {} m, material end {material} m, closest end {closest} m, incoming crossing sample {crossing:?}",pair.k,r.s0);
@@ -271,7 +281,7 @@ impl Ctx<'_> {
         let before = r.k.map(|(b, i)| self.x0[b][i as usize] - pre[b][i as usize] * self.h);
         let (w, gap) = closest(pair.nn, before);
         // The impulse acts at the start of this step, after the pair slid on.
-        let (w, n) = crate::explicit_contact::ccd_vel::active::lever_arm(pair.nn, start, w, gap.normalize_or_zero(), Some((before, pair.xi)), st);
+        let (w, n) = crate::explicit_contact::ccd_vel::active::lever_arm(pair.nn, start, w, gap.normalize_or_zero(), Some((before, pair.xi.min(gap.length()))), st);
         let s0: f32 = (0..4).map(|j| w[j] * n.dot(start[j])).sum();
         if n == Vec3::ZERO || s0 <= 0. || old.is_some_and(|o| o.w == w && o.n == n)
             || pair.crossing(before, start).is_some()
