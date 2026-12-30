@@ -62,6 +62,7 @@ pub mod statics;
 pub mod strike_plug;
 pub mod strike_response;
 pub mod strike_verdict;
+pub mod strike_window;
 pub mod structure;
 pub mod viaduct;
 pub mod world;
