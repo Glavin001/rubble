@@ -89,8 +89,9 @@ The rules the two CUDA hosts already follow, which every new stage inherits:
   only) is an open follow-up that would help every stage at once, not part of this plan.
 - **Deferred-load hazard check.** Every emitted `.cu` passes
   `cuda_layout::deferred_load_hazards` (Slang's CUDA backend can load an element after a
-  store to it; it broke `prefix_color_tiles_parallel`). Stress shaders have never been
-  through it.
+  store to it; it broke `prefix_color_tiles_parallel`). The stress kernels go through it too.
+  It covers swaps, stores in a called function and a loop's last round
+  (`engine-slang-build/src/deferred_loads.rs`); the strike window's sort was such a swap.
 - **Barriers in uniform control flow.** `__syncthreads` in divergent code is undefined on
   CUDA as in Chrome. The Chrome rule (`gsUniformLanes`) already makes the engine kernels
   safe; stress shaders run on Chrome WGSL too, so they should be, but `synccheck`

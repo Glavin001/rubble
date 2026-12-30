@@ -5,13 +5,11 @@ This page says what works, what it was measured with, and what is still wrong. N
 Physics numbers are from 30 Dec 2026 (code `f00d2293`) unless a row says otherwise. Nothing here
 is on by default.
 
-**Correction, 30 Dec 2026: no number on this page is from a real GPU.** This page, the pull
-request and the reports said "Tesla T4". The runs were in containers with a T4, but those
-containers have no NVIDIA graphics driver (`libGLX_nvidia.so.0` is missing), the image had Mesa,
-and wgpu fell back to its CPU renderer (llvmpipe) without a word. The T4 sat at 0 % use. The
-scores, tests and hashes hold as results of the same kernels on a software device. **The frame
-times say nothing about a GPU, and the speed of a hit on one is not known.** Benches now print and
-record their adapter, and `STRESS_REQUIRE_GPU=1` refuses a software one.
+**Correction, 30 Dec 2026: the scores on this page are from a software renderer, not a GPU.** This
+page, the pull request and the reports said "Tesla T4". The runs were in containers with a T4, but
+those containers have no NVIDIA graphics driver, and wgpu fell back to Mesa's CPU renderer without a
+word. The T4 sat at 0 % use. Benches now print and record their adapter, and `STRESS_REQUIRE_GPU=1`
+refuses a software one. What did run on a T4 since, through CUDA, is under "On a real GPU".
 
 ## Where it stands
 
@@ -19,9 +17,9 @@ record their adapter, and `STRESS_REQUIRE_GPU=1` refuses a software one.
 |---|---|
 | 0 Baseline | done |
 | 1 Impact maths on the CPU | passes the scores; the count of broken joints does not settle for large walls (below) |
-| 2 On the GPU, through `World` | works for balls, boxes, bodies of several, flying blocks, on a software device only; one end-to-end test fails (below) |
+| 2 On the GPU, through `World` | works for balls, boxes, bodies of several, flying blocks. `World` itself has only run on a software device; the strike window has run on a T4 |
 | 3 Street, debug view, playable scenes, videos | not started |
-| 4 Speed | started; not yet measured on a real GPU (0.5 to 1.6 s a step with a hit on a CPU renderer) |
+| 4 Speed | started: a step with a hit takes 36 to 87 ms at worst on a T4 for one structure; the target is 8 ms |
 | 5 Mini city | not started |
 
 ## The approach: the strike window
@@ -163,13 +161,45 @@ Energy made in a window, of the striker's: 0.6 % or less in the scorecard's impa
 hits at the step the GPU uses; at 4 µs it is 0.3 % or less everywhere. Momentum of a
 free wall and its ball balances to 3e-7.
 
-## Speed
+## On a real GPU
 
-Not known on a GPU. On a CPU renderer, one structure, ms a step: idle 30 to 85, of which nearly all
-was wgpu checking the arguments of 1,032 indirect dispatches (the bench now leaves that out, as the
-engine does); a step with a hit 500 to 1,250 at the 95th percentile, 1,600 at worst. The target is
-8 ms at worst for a whole city in Chrome. Rigid scenes are unchanged: seven scenes hash bit for bit the same as before
-this work at eight checkpoints over 60 steps (on the software device).
+A Tesla T4 through CUDA, six saved hits replayed (`fracture_replay --profile`, each launch timed).
+
+**Results hold.** Every hit repeats bit for bit. Joints and exit speeds are those of the software
+renderer to within the scene's own spread: moving the ball of `wall_row2_ball` by 1 to 5 micrometres
+gives 692 to 763 joints and 20.6 to 23.1 m/s (reference 20.5); the T4 gives 693 and 22.6. The T4 did
+show one real fault, a kernel Slang's CUDA output got wrong (fixed; the build now refuses the
+pattern).
+
+**Speed**, the fracture's part of the worst step of each hit, ms:
+
+| Hit | Pieces | Before | Now |
+|---|---|---|---|
+| `wall_ball_ram` | 220 | 64 | 36 |
+| `house_ball_ram` | 319 | 78 | 50 |
+| `b5_ball_v20` | 840 | 82 | 53 |
+| `tall_wall_ball_v75` | 2440 | 132 | 87 |
+
+What made the difference, none of it changing a result (five scenes hash the same on software
+Vulkan before and after):
+
+- a joint is worked out once, not once for each of its pieces;
+- pairs that cannot have closed their gap yet are passed over (about 90 % of them);
+- the points of a near pair are shared out over the threads of a group, not left to one thread;
+- a piece adds its forces eight at a time, not one read after another.
+
+**A substep waits for its slowest thread, not for the amount of work.** Found by doing one kind of
+work twice and seeing what got slower: twice the joints cost nothing, twice the contact points of a
+near pair doubled the pass.
+
+Tried and dropped: every substep in one launch of one group. It saves the launches (about 10 ms) but
+leaves the work to one of the GPU's 40 processors: 142 ms for the house against 81, same kernels.
+
+**Not good enough yet.** With the window on, a step in which nothing is struck still costs 7.5 ms
+on the T4: its 2,064 empty launches. Nothing here has been timed in Chrome.
+
+Rigid scenes are unchanged: seven scenes hash bit for bit the same as before this work at eight
+checkpoints over 60 steps (on the software device).
 
 ## Other tests
 
@@ -180,7 +210,12 @@ this work at eight checkpoints over 60 steps (on the software device).
   `every_method_is_classified` (eight method switches that came with #209), `two_sum_and_two_product…`,
   `coupled_frames…`, `solve_modes…`, `overhang_snaps…` and `catalogue_matches…`.
 - CI builds the wasm pages, the C library on three systems and the kernels for CUDA.
-- Not run: a hit on CUDA, Metal, Chrome, the lab page's new `window` choice.
+- `engine-cuda` on a T4: `fracture_kernels` (4) and `fracture_world` (3) pass; the new one is a ball
+  through two walls. Its first tolerance (1 %) was less than the scene's own spread and failed at
+  1.001 %; it is now that measured spread and half as much again on either side.
+- One `World` test, a vehicle-sized box through a wall, crashes the software Vulkan driver in the
+  engine's own broad phase. The committed code from before does the same. Not explained.
+- Not run: Metal, Chrome, the lab page's new `window` choice.
 
 ## The questions asked at the start
 
@@ -197,14 +232,14 @@ this work at eight checkpoints over 60 steps (on the software device).
 
 ## Next
 
-1. A hit on a real GPU, through CUDA: do the results hold, and what does it cost? Then speed (stage
-   4) before the street, if it is too slow to play. Stop encoding
-   substeps when no striker is near, end the window when nothing pushes, gather per joint side,
-   then tiles in workgroup memory with ghost zones. Stop rule: if the sum does not reach 50 ms a
-   hit on one house without changing a result, rethink the substep itself.
-2. `house_car_ball`: why 4.5 times the joints. A shorter window is not the answer (1 ms: 516
+1. The street (stage 3): a debug view, playable hits, videos.
+2. Speed (stage 4). First the empty launches of a step with no hit. Then tiles: a group that takes
+   100 to 200 pieces and their neighbours a few substeps on in its own memory, so that a launch does
+   four or more substeps. (The stop rule set before this round, 50 ms a hit on one house without
+   changing a result, is just met.)
+3. `house_car_ball`: why 4.5 times the joints. A shorter window is not the answer (1 ms: 516
    joints, 5 ms: 473, on software Vulkan).
-3. The joint count's rise with finer steps in large walls.
+4. The joint count's rise with finer steps in large walls.
 
 ## Reproduce
 
