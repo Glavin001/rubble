@@ -194,6 +194,7 @@ impl WgpuSim {
             steps_done: self.steps_done,
             host_modes: format!("{:?}", self.step_modes()),
             movable_radius: self.movable_radius,
+            spec_reach_max: self.spec_reach_max,
         };
         (header, blobs)
     }

@@ -48,6 +48,8 @@ pub mod fracture_host;
 #[cfg(feature = "stress")]
 pub mod fracture_profile;
 #[cfg(feature = "stress")]
+pub mod fracture_trace;
+#[cfg(feature = "stress")]
 pub mod fracture_world;
 pub use world::{CouplingDef, CouplingState, CudaWorld, StepTimes, CUDA_COUPLING_KERNELS};
 
@@ -113,6 +115,8 @@ pub struct CudaSim {
     grid_levels: u32,
     /// The grid is sized for a moving collider this large (`set_movable_radius`).
     movable_radius: f32,
+    /// `set_spec_reach_max`.
+    spec_reach_max: f32,
     sleep_island_rounds: u32,
     last_counters: StepCounters,
     last_timings: PhaseTimingsMs,
@@ -331,6 +335,7 @@ impl CudaSim {
             has_soil: false,
             grid_levels: 0,
             movable_radius: 0.0,
+            spec_reach_max: 0.0,
             sleep_island_rounds: 8,
             last_counters: StepCounters::default(),
             last_timings: PhaseTimingsMs::default(),
@@ -824,7 +829,7 @@ impl CudaSim {
         self.grid_levels = levels;
         let m = self.step_modes();
         let i = self.step_inputs(&m);
-        let s = rigid_plan::host_words(
+        let mut s = rigid_plan::host_words(
             &self.capacity,
             &m,
             &i,
@@ -837,6 +842,9 @@ impl CudaSim {
                 persist_list_limit: 0,
             },
         );
+        // Word 31: the look-ahead contacts' reach cap (FLAG_SPEC_VELOCITY), 0: the
+        // kernels' default (`WgpuSim::set_spec_reach_max`).
+        s[31] = self.spec_reach_max.to_bits();
         // Host words and uniform first: the plan's copies then forward last
         // step's GPU counts into the uniform and reset the counters.
         self.upload(21, 0, bytemuck::cast_slice(&s))?;

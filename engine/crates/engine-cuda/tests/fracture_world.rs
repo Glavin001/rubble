@@ -199,3 +199,69 @@ fn the_coverage_fixtures_take_their_paths_and_repeat_bit_for_bit() {
     }
     eprintln!("{ran} coverage fixtures replayed");
 }
+
+/// A ball through one wall, then in the next step through a second one (`wall_row2_ball`, the
+/// strike window): what each hit leaves of its speed and breaks, as wgpu worked it out from the
+/// same file (`fracture_fixture --window`'s trace), and bit for bit in three replays. How far a
+/// device's rounding may move the answer is the scene's own spread on wgpu: nine runs, the ball
+/// moved by 0 and by 1, 2, 3 and 5 micrometres each way (`--nudge`), then half their width more
+/// on either side. (The reference's own answer is held in stress-rubble's `strike_window_gpu`
+/// and engine-world's `strike_through`.)
+///
+/// Slang's CUDA lost records in the window's sort (engine-slang-build
+/// `deferred_load_hazards`): the ball left the second wall at 26.98 m/s.
+#[test]
+fn a_ball_goes_through_two_walls_as_on_wgpu() {
+    // Per frame, the least and most of those nine: joints broken in all, the ball's speed after
+    // the hit (m/s).
+    const WGPU: [([f32; 2], [f32; 2]); 4] = [
+        ([0.0, 0.0], [40.0, 40.0]),
+        ([333.0, 343.0], [33.0493, 33.0761]),
+        ([680.0, 745.0], [20.7142, 23.2888]),
+        ([692.0, 763.0], [20.6383, 23.1432]),
+    ];
+    let within = |x: f32, [least, most]: [f32; 2]| (x - 0.5 * (least + most)).abs() <= most - least;
+    let path = format!("{}/wall_row2_ball.window.ffx", fixtures_dir());
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let p = Portable::from_bytes(&bytes).unwrap_or_else(|e| panic!("{path}: {e}"));
+    FractureFixture::read(&p)
+        .expect("the fixture")
+        .check()
+        .expect("every bank");
+    if !CudaSim::available() {
+        eprintln!("no CUDA device or no device code: skipped");
+        return;
+    }
+    let replay = || -> Vec<(u32, f32, u64, u64)> {
+        let mut w = CudaFractureWorld::from_portable(&p).expect("the world");
+        let mut speed = WGPU[0].1[0];
+        (0..WGPU.len())
+            .map(|k| {
+                w.step_frame().unwrap_or_else(|e| panic!("frame {k}: {e}"));
+                let c = w.fracture.counters().expect("the counters");
+                assert_eq!(c.error, 0, "frame {k}: fracture error bits");
+                let hit = w.fracture.strike_window().expect("the window");
+                let struck = hit.expect("the strike window is on");
+                if let Some(ball) = struck.strikers.first() {
+                    assert!((ball.before[1] - speed).abs() < 1e-3, "frame {k}: the ball came at {:?}, the last hit left it at {speed}", ball.before);
+                    speed = ball.after[1];
+                }
+                let alive = fnv1a(FNV_START, &w.fracture.alive_words().expect("alive"));
+                let bodies: Vec<u32> = bytemuck::cast_slice(&w.sim.download_bodies()).to_vec();
+                (c.broken, speed, alive, fnv1a(FNV_START, &bodies))
+            })
+            .collect()
+    };
+    let a = replay();
+    for (k, (got, want)) in a.iter().zip(WGPU).enumerate() {
+        eprintln!("frame {k}: {} joints broken, the ball at {:.4} m/s (wgpu {:?} and {:?})", got.0, got.1, want.0, want.1);
+        assert!(within(got.1, want.1), "frame {k}: the ball at {} m/s, on wgpu {:?}", got.1, want.1);
+        assert!(within(got.0 as f32, want.0), "frame {k}: {} joints, on wgpu {:?}", got.0, want.0);
+    }
+    for again in 0..2 {
+        let b = replay();
+        if let Some(k) = (0..a.len()).find(|&k| a[k] != b[k]) {
+            panic!("replay {again} differs first at frame {k}: {:?} against {:?}", a[k], b[k]);
+        }
+    }
+}

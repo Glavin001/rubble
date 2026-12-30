@@ -42,6 +42,10 @@ pub struct RigidHeader {
     /// fracture's split); 0 when none was reserved.
     #[serde(default)]
     pub movable_radius: f32,
+    /// How far ahead a body's contacts are made (m; `set_spec_reach_max`); 0: the kernels'
+    /// own.
+    #[serde(default)]
+    pub spec_reach_max: f32,
 }
 
 /// The coupling's carried state (`explicit_plan::coupling::world`); its work buffer is a
@@ -277,6 +281,7 @@ mod tests {
                 steps_done: 90,
                 host_modes: String::new(),
                 movable_radius: 0.0,
+                spec_reach_max: 0.0,
             },
             coupling: CouplingHeader {
                 layout: up.layout.coupling.expect("coupling room"),

@@ -232,6 +232,8 @@ pub struct CudaFracture {
     sync_each: bool,
     /// Set: each launch timed between two events (a measurement; `fracture_profile`).
     pub profile: Option<crate::fracture_profile::LaunchTimes>,
+    /// Set: what each launch leaves, read back (`fracture_trace`).
+    pub(crate) tracing: Option<crate::fracture_trace::Trace>,
 }
 
 fn alloc<B>(spec: &BufferSpec<B>) -> Result<DevBuf, ExecError> {
@@ -352,12 +354,13 @@ impl CudaFracture {
             launches: 0,
             sync_each: std::env::var("ENGINE_CUDA_SYNC").as_deref() == Ok("1"),
             profile: None,
+            tracing: None,
         };
         f.load()?;
         Ok(f)
     }
 
-    fn own(&self, b: setup::Buffer) -> DevBuf {
+    pub(crate) fn own(&self, b: setup::Buffer) -> DevBuf {
         self.bufs.own(b)
     }
 
@@ -412,7 +415,9 @@ impl CudaFracture {
         let e = |what: &str, x: cudarc::driver::DriverError| {
             err(format!("CUDA: {name}: {what}: {x:?}"))
         };
-        let m = unsafe { result::module::load_data(t.image.as_ptr() as *const c_void) }
+        let other = crate::fracture_trace::other_kernel(&name);
+        let image: &[u8] = other.as_deref().unwrap_or(t.image);
+        let m = unsafe { result::module::load_data(image.as_ptr() as *const c_void) }
             .map_err(|x| e("load", x))?;
         let c = |s: String| CString::new(s).expect("an entry name");
         let function = unsafe { result::module::get_function(m, c(t.entry.to_string())) }
@@ -542,7 +547,14 @@ impl CudaFracture {
                 ))
             })?;
         }
+        if self.tracing.is_some() {
+            self.traced(entry)?;
+        }
         Ok(())
+    }
+
+    pub(crate) fn engine(&self) -> Engine {
+        self.bufs.engine
     }
 
     /// Apply a host write (`fracture_writes`) in stream order.

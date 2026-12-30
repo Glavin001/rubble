@@ -17,7 +17,9 @@
 //! `--scene`: a `--set shots` scene, `crush_wall` (the crush tests' punch-through wall and
 //! ball, chunk crushing on) or `shot_grid` (the scale scene, `--grid NXxNY` walls, default
 //! 8x6: 10,560 chunks, a shot into each front wall). Every impactor of the scene is launched
-//! at the start. `--crush`: chunk crushing (`FractureOptions::crush`). `--gated`: each
+//! at the start; or an `impacts` or `holdouts` scene. `--window`: its hits by the strike window
+//! (`--impact-response window`), what each did to its striker printed under its frame.
+//! `--crush`: chunk crushing (`FractureOptions::crush`). `--gated`: each
 //! frame's merge and fracture behind the quiet gate (`ThresholdWorld::gated`, the World's
 //! path; the file's `world.drive`). `--delay N`: the shots N frames further back
 //! (`scenes::later`: quiet frames before the strike). `--host-breaks F:FIRST:COUNT[,...]`:
@@ -73,6 +75,7 @@ fn main() {
     let flag = |n: &str| std::env::args().any(|a| a == n);
     let seconds = frames as f64 / 60.0;
     let mut crush = flag("--crush");
+    let window = flag("--window");
     let scene = match name.as_str() {
         "crush_wall" => {
             crush = true;
@@ -85,17 +88,31 @@ fn main() {
         }
         _ => match stress_rubble::lost_supports::lost_supports().into_iter().find(|(n, _)| *n == name) {
             Some((_, s)) => stress_rubble::bench_sets::prepare(s, &profile_name, &[], &[]).0,
-            None => stress_rubble::scenes::shots(seconds).into_iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("--scene {name}: not a shots or lost_supports scene, crush_wall or shot_grid")).1,
+            None => {
+                use stress_rubble::scenes::{holdouts, impacts, shots};
+                let (_, mut s) = shots(seconds).into_iter().chain(impacts(seconds)).chain(holdouts(seconds)).find(|(n, _)| *n == name).unwrap_or_else(|| panic!("--scene {name}: not a shots, impacts, holdouts or lost_supports scene, crush_wall or shot_grid"));
+                if window {
+                    // As stress_bench prepares a scene for `--config load_path`.
+                    s = stress_rubble::bench_sets::prepare(s, &profile_name, &[], &[]).0;
+                }
+                s
+            }
         },
     };
     let host = !(scene.loads.is_empty() && scene.events.is_empty());
+    // A measurement: how far the scene's answer moves when its impactors start this much to the
+    // side (m). Two devices' roundings differ by no less.
+    let mut scene = scene;
+    if let Some(d) = arg("--nudge").and_then(|v| v.parse::<f64>().ok()) {
+        scene.impactors.iter_mut().for_each(|i| i.position[0] += d);
+    }
     let scene = match arg("--delay").and_then(|v| v.parse::<usize>().ok()) {
         Some(n) if n > 0 => stress_rubble::scenes::later(scene, n),
         _ => scene,
     };
     let drive = names::Drive { gated: flag("--gated") as u32, ..Default::default() };
     let gpu = stress_gpu::gpu::Gpu::new().expect("GPU");
-    let options = stress_rubble::threshold::FractureOptions { crush, ..Default::default() };
+    let options = stress_rubble::threshold::FractureOptions { crush, impact_response: window.then_some(stress_ref::capability::ImpactResponse { pulse: stress_ref::capability::PulseModel::Window, scale_pct: 100 }), ..Default::default() };
     let mut w = ThresholdWorld::with_impactors_host(&gpu, &scene, profile, options, true, host.then(Default::default)).unwrap_or_else(|e| panic!("fracture world: {e}"));
     w.gated = drive.gated != 0;
     // The scene's events: the load path settled under its loads before the moment (in the
@@ -186,6 +203,7 @@ fn main() {
 
     // The reference trace: the same lines fracture_replay prints.
     let mut lines = Vec::new();
+    let mut strikes = 0;
     let l = w.fracture.layout;
     let body_words = std::mem::size_of::<engine_schema::BodyState>() / 4;
     for k in 0..frames {
@@ -218,6 +236,12 @@ fn main() {
         );
         println!("{line}");
         lines.push(line);
+        if c.contact_strikes != strikes {
+            strikes = c.contact_strikes;
+            if let Some(hit) = w.fracture.strike_window(&gpu) {
+                println!("  hit: {hit}");
+            }
+        }
     }
     std::fs::write(format!("{out}.wgpu.txt"), lines.join("\n") + "\n").expect("the trace");
     if let Some(ev) = &events {

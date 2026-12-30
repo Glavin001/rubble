@@ -25,6 +25,12 @@
 //! `--launch-floor`: after the frames, a launch's GPU time when it does no work
 //! (`CudaFracture::launch_floor`).
 //!
+//! `--profile`: one run with each launch timed: the frames with a hit in them, their kernels by
+//! time. Each hit of the strike window prints what it did to its striker.
+//!
+//! `--trace FRAME`: that frame twice, each launch's results compared (`fracture_trace`): the first
+//! launch that left something else is the kernel that depends on its threads' order.
+//!
 //! `--merge-stats`: each frame, what the contact ingest's merge had to do (`merge_stats.rs`).
 //!
 //! `--matrix DIR [ROW ...]`: every fixture in DIR (or the rows named), one table
@@ -86,6 +92,7 @@ pub fn run(
     if profile {
         w.enable_profile();
     }
+    let mut strikes = 0;
     for k in 0..frames {
         if !profile {
             w.enable_timing();
@@ -118,6 +125,12 @@ pub fn run(
         );
         if print {
             println!("{text}");
+            if c.contact_strikes != strikes {
+                strikes = c.contact_strikes;
+                if let Some(hit) = w.fracture.strike_window().map_err(e)? {
+                    println!("  hit: {hit}");
+                }
+            }
         }
         if c.error != 0 {
             anyhow::bail!("frame {k}: fracture error bits 0x{:x}", c.error);
@@ -234,6 +247,47 @@ pub fn frames_of(p: &Portable) -> anyhow::Result<u32> {
         .unwrap_or(record.frames.max(1)))
 }
 
+/// Frame `frame` in two worlds, launch by launch: where they part, and the strike window's
+/// records that differ there.
+fn trace(p: &Portable, frame: u32) -> anyhow::Result<()> {
+    let one = || -> anyhow::Result<engine_cuda::fracture_trace::Trace> {
+        let mut w = CudaFractureWorld::from_portable(p)?;
+        for k in 0..=frame {
+            if k == frame {
+                w.fracture.trace(arg("--launches").and_then(|v| v.parse().ok()).unwrap_or(80));
+            }
+            w.step_frame().map_err(|e| anyhow::anyhow!("frame {k}: {e}"))?;
+        }
+        Ok(w.fracture.take_trace().unwrap_or_default())
+    };
+    let (a, b) = (one()?, one()?);
+    let mut parted = 0;
+    for (k, (x, y)) in a.lines.iter().zip(&b.lines).enumerate() {
+        if x == y {
+            println!("{k:3} {x}");
+        } else {
+            println!("{k:3} {x}\n  * {y}");
+            parted += 1;
+            if parted == 6 {
+                break;
+            }
+        }
+    }
+    println!("the window's records at its gate: {} and {}", a.sides.len(), b.sides.len());
+    // The first piece whose sides differ, whole: each side's other chunk and kind.
+    if let Some((x, _)) = a.sides.iter().zip(&b.sides).find(|(x, y)| x != y) {
+        let head: Vec<&str> = x.split(' ').take(2).collect();
+        for t in [&a, &b] {
+            let list: Vec<String> = t.sides.iter().filter(|l| l.split(' ').take(2).eq(head.iter().copied()) && l.contains(" side ")).map(|l| l.split(' ').collect::<Vec<_>>()).map(|w| format!("{}{}", w[5], match &w[9][..1] { "0" | "8" => "j", "4" | "c" => "J", "2" | "a" => "t", _ => "n" })).collect();
+            println!("  {}: {}", head.join(" "), list.join(" "));
+        }
+    }
+    for (x, y) in a.sides.iter().zip(&b.sides).filter(|(x, y)| x != y).take(6) {
+        println!("  {x}\n  {y}\n");
+    }
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
     if let Some(dir) = arg("--matrix") {
         return matrix::main(&dir);
@@ -261,6 +315,21 @@ fn main() -> anyhow::Result<()> {
             "check: {} chunks, {} bonds, {} body slots; {} bodies, {} colliders; ingest {:?}; contact sweeps {}, shots {}; gated {}, {} host breaks; {banks} kernel banks resolve; the first frame's lists hold {cmds} commands",
             l.n, l.e, l.b, f.rigid.body_count, f.rigid.collider_count, f.dims, f.record.contact_sweeps, f.setup.params.shot_count, f.drive.gated, f.host_breaks.len()
         );
+        return Ok(());
+    }
+    if let Some(frame) = arg("--trace").and_then(|v| v.parse::<u32>().ok()) {
+        return trace(&p, frame);
+    }
+    if flag("--profile") {
+        let (lines, profiles) = run(&p, frames, false, true)?;
+        for (k, (l, f)) in lines.iter().zip(&profiles).enumerate() {
+            let before = if k == 0 { 0 } else { lines[k - 1].contact_strikes };
+            let mut kernels: Vec<&KernelTime> = f.kernels.iter().collect();
+            kernels.sort_by(|a, b| b.ms.total_cmp(&a.ms));
+            let total: f64 = kernels.iter().map(|x| x.ms).sum();
+            let top: Vec<String> = kernels.iter().take(6).map(|x| format!("{} {:.2} ({})", x.kernel, x.ms, x.launches)).collect();
+            println!("frame {k}: {} strikes; fracture {total:.2} ms in {} launches: {}", l.contact_strikes - before, f.fracture_launches, top.join(", "));
+        }
         return Ok(());
     }
     let mut all = Vec::new();
