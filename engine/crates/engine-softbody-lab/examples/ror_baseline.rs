@@ -1,3 +1,4 @@
+//! Legacy solver experiment using CarParams. Exclude these numbers from stock kit results.
 //! A Rigs of Rods-style CPU baseline: what Rubble's node–beam vehicles cost and how
 //! they crash when solved the way Rigs of Rods and BeamNG solve them.
 //!
@@ -177,12 +178,13 @@ fn main() {
             let b = (0..d.nodes.len() as u32).collect();
             (d, b)
         }
-        _ => {
+        "default" | "sedan" => {
             let p = if car == "default" { CarParams::default() } else { CarParams::sedan() };
             let (d, _) = car_desc(&p);
             let b = d.part("body").unwrap().nodes.clone();
             (d, b)
         }
+        _ => panic!("legacy RoR experiment requires default, sedan or hires"),
     };
     let lift = 0.06 - desc.bounds().0[1];
     let probe = Car::new(&desc, Vec3::new(0.0, lift, 0.0), Vec3::ZERO, false);

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rubble · Impact speeds</title>
+<style>
+:root{color-scheme:dark;--mint:#85ecd1;--muted:#adbdca;--ink:#0d151f;--rule:#314152}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:#f1f6fa;font:14px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:min(1920px,172vh);margin:auto;padding:18px 2vw 40px}
+header,.bar,.caption,.stats,.line{display:flex;align-items:center;gap:12px}
+header{justify-content:space-between;margin-bottom:12px;flex-wrap:wrap}
+.brand,h2{color:var(--mint);letter-spacing:.14em;font-weight:750;font-size:13px}
+h1,h2{margin:0}h1{font-size:21px;letter-spacing:-.03em;font-weight:600}h2{color:var(--muted);margin:16px 0 8px;font-size:12px;text-transform:uppercase}
+button,select{color:inherit;background:#1a2938;border:1px solid var(--rule);font:inherit;cursor:pointer;padding:7px 12px;border-radius:6px}
+button:hover,select:hover{border-color:var(--mint)}button[aria-pressed=true],#play{background:var(--mint);border-color:transparent;color:#0b1c22;font-weight:650}#play{width:80px}
+.bar{gap:7px;position:sticky;top:0;z-index:2;background:var(--ink);border-block:1px solid var(--rule);padding:10px 0;flex-wrap:wrap}
+#slider{flex:1;accent-color:var(--mint);cursor:pointer;min-width:100px}output{width:85px;color:var(--mint);font:700 15px ui-monospace,monospace;text-align:center}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+article{--accent:var(--mint);background:#172431;border-radius:7px;overflow:hidden}
+article:nth-child(2){--accent:#80bbff}article:nth-child(3){--accent:#ffbf6b}
+.photo{display:block;border:0;border-radius:0;padding:0;position:relative;width:100%;cursor:zoom-in;background:#111a25}
+img{display:block;width:100%;height:auto;aspect-ratio:16/9}
+.badge{position:absolute;top:9px;left:9px;padding:4px 9px;background:#0c151ff0;color:var(--accent);border-radius:4px;font-weight:750;font-size:16px}
+.caption,.stats{justify-content:space-between;padding:8px 12px;gap:4px;font-size:13px;flex-wrap:wrap}.caption b{color:var(--accent)}.stats{color:var(--muted);padding-top:0;font-size:12px}
+.line{flex-wrap:wrap;gap:6px}small,p,summary{color:var(--muted)}summary{cursor:pointer;font-weight:600}
+details{margin:17px 0;overflow:auto;padding:12px 0;border-top:1px solid var(--rule)}
+table{font-size:13px;text-align:right;width:100%;border-collapse:collapse;min-width:780px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule)}td:first-child,th:first-child{text-align:left}
+.warn{color:#ffbf6b}#close{display:none}
+body.focus article:not(.chosen),body.focus section:not(:has(.chosen)),[hidden]{display:none!important}
+body.focus .grid{display:block;max-width:min(106vh,1024px);margin:auto}
+body.focus .photo{cursor:zoom-out}body.focus #close{display:inline-block}
+@media(max-width:850px){.grid{grid-template-columns:1fr;gap:14px}main{padding:12px}#slider{order:10;flex-basis:100%}.bar{gap:4px}.bar button,.bar select{padding:7px}#play{width:63px}.brand{display:none}.caption,.stats{font-size:12px}}
+</style>
+<main>
+<header><div class="line"><span class="brand">RUBBLE　</span><h1>Mid-size sedan / Impact speeds</h1></div>
+<div class="line" id="views"><button id="close">Back to comparison</button><button data-view="both" aria-pressed="true">Both</button><button data-view="S11">Wall</button><button data-view="S13">Post</button></div></header>
+<div class="bar">
+<button id="play">Play</button><button id="prev" aria-label="Previous sample">◀</button><button id="next" aria-label="Next sample">▶</button>
+<output id="time"></output><input type="range" id="slider" aria-label="Sample" min="0" value="17" step="1">
+<button id="zero">Impact</button>
+<select id="rate" aria-label="Playback speed"><option value=".05">0.05×</option><option value=".1" selected>0.10×</option><option value=".25">0.25×</option><option value="1">1×</option></select>
+<label><input id="loop" type="checkbox" checked> Loop</label>
+</div>
+<div class="line" id="plan" style="margin-top:12px" hidden>
+<button id="track" aria-pressed="true">Track</button>
+<button data-ms="96">Overhead +96 ms</button>
+<button data-ms="296">Overhead +296 ms</button>
+</div>
+<div id="cases"></div>
+<details id="diagnostics"><summary>Measurements and known limitations</summary>
+<p>Each column uses the same generated kit vehicle. Rubble’s CPU reference solver ran at 0.5 ms with continuous contact and self-collision. Each displayed frame is 8 ms apart, timed from nominal impact. Blender renders the recorded deformations. The measured peak and residual crush use the full test, along the length for the wall and across the struck left side for the post.</p>
+<table><thead><tr><th>Run</th><th>Initial kJ</th><th>Peak mm</th><th>Residual mm</th><th>Broken beams</th><th>Contact loss J</th><th>Energy rise J</th><th>Node depth mm</th><th>Mesh depth mm</th></tr></thead><tbody id="numbers"></tbody></table>
+<p>Node and mesh depths measure sampled overlap with the obstacle. Contact loss and the largest synchronized energy increase are separate diagnostics. These are experimental stress tests. Energy increases, node crossings and mesh clipping remain unresolved.</p>
+<div id="warnings"></div>
+</details>
+<small>Click a car to enlarge it. Space plays or pauses. Arrow keys step through samples. Escape restores the comparison.</small>
+</main>
+<script>
+const times=__TIMES__, runs=__RECORDS__, by=id=>document.getElementById(id);
+const slider=by('slider'),play=by('play'),cards=[],sections=[],labels={S11:'Full-width wall',S13:'75° side post'};
+let i=17,playing=false,overhead=false,view='both',focus=-1;
+slider.max=times.length-1;
+for (let id of ['S11','S13']) {
+ const s=document.createElement('section');
+ s.dataset.id=id;s.innerHTML='<h2>'+labels[id]+'</h2><div class="grid"></div>';by('cases').append(s);sections.push(s);
+ runs.forEach((r,n)=>{
+  if(r.scenario!==id)return;
+  const card=document.createElement('article'),name=labels[id]+' · '+r.speed_kmh+' km/h';
+  card.innerHTML='<button class="photo"><img alt="'+name+'"><span class="badge">'+r.speed_kmh+' km/h</span></button><div class="caption"><b>'+r.peak_mm+' mm peak crush</b><span>'+r.residual_mm+' mm residual</span></div><div class="stats"><span></span><span></span></div>';
+  card.querySelector('button').onclick=()=>select(view,focus===n?-1:n);
+  s.lastElementChild.append(card);cards.push(card);
+  const row=by('numbers').insertRow();
+  [name,r.initial_kj,r.peak_mm,r.residual_mm,r.broken,r.contact_removed_j.toFixed(3),r.energy_rise_j.toFixed(3),r.node_mm,r.visual_mm].forEach(v=>row.insertCell().textContent=v);
+  if(r.issues){const p=document.createElement('p');p.className="warn";p.textContent=name+' — '+r.issues;by('warnings').append(p)}
+ })
+}
+function select(mode,n=-1){
+ view=mode;focus=n;document.body.classList.toggle('focus',n>=0);
+ sections.forEach(s=>s.hidden=mode!=='both'&&mode!==s.dataset.id);
+ cards.forEach((c,k)=>c.classList.toggle('chosen',k===n));
+ document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===mode));
+ if(n>=0)window.scrollTo(0,0);
+}
+function show(k,above=false){
+ overhead=above;
+ i=Math.max(0,Math.min(times.length-1,k));slider.value=i;
+ by('track').setAttribute('aria-pressed',!above);
+ document.querySelectorAll('[data-ms]').forEach(b=>b.setAttribute('aria-pressed',above&&times[i]===+b.dataset.ms));
+ by('time').textContent=(times[i]>0?'+':'')+times[i]+' ms';
+ cards.forEach((card,n)=>{
+  const r=runs[n],a=r.samples[i];card.querySelector('img').src=above?r.plan[times[i]]:r.images[i];
+  const stats=card.querySelector('.stats');
+  stats.firstElementChild.textContent=a.bent+' bent beams';
+  stats.lastElementChild.textContent=a.broken+' broken beams';
+ });
+}
+let timer,stamp,cursor;
+function pause(){cancelAnimationFrame(timer);playing=false;play.textContent='Play'}
+function tick(now){
+ const step=Number(by('rate').value);
+ cursor+=(now-stamp)*step/8;stamp=now;
+ if(cursor>=times.length-1){
+  if(i!==times.length-1)show(times.length-1);
+  if(!by('loop').checked){pause();return}
+  if(cursor>=times.length-1+800*step/8){cursor=0;show(0)}
+ }else if(i!==Math.floor(cursor)){show(Math.floor(cursor))}
+ timer=requestAnimationFrame(tick);
+}
+play.onclick=()=>{if(playing){pause();return}playing=true;play.textContent='Pause';if(i===times.length-1||overhead)show(0);cursor=i;stamp=performance.now();timer=requestAnimationFrame(tick)};
+by('plan').hidden=!runs.every(r=>r.plan);
+by('track').onclick=()=>jump(i);
+document.querySelectorAll('[data-ms]').forEach(b=>b.onclick=()=>{pause();show(times.indexOf(+b.dataset.ms),true)});
+function jump(index){pause();show(index)}
+slider.oninput=()=>jump(+slider.value);by('prev').onclick=()=>jump(i-1);by('next').onclick=()=>jump(i+1);by('zero').onclick=()=>jump(times.indexOf(0));
+by('close').onclick=()=>select(view);
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>select(b.dataset.view));
+document.addEventListener('keydown',e=>{
+ if(e.target.tagName==='SELECT'||e.altKey||e.metaKey||e.ctrlKey)return;
+ if(e.key==='Escape')select(view);
+ if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();jump(i+(e.key==='ArrowRight'?1:-1))}
+ if(e.code==='Space'&&!e.repeat){e.preventDefault();play.click()}
+});
+show(i);
+</script>
+</html>

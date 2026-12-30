@@ -16,9 +16,13 @@ use engine_softbody_authoring::paint_overlap::crash_mode;
 
 fn velocity(scene: &str, kmh: f32, secs: f32) {
     std::env::set_var("DAT_RESPONSE", "vel");
+    std::env::set_var("DAT_ENERGY", "1");
     let r = crash_mode(scene, kmh, secs, 2, true, false, true, false, false, Some(true)).expect("the scene");
     for (k, x) in r.iter().enumerate() {
-        let c = x.2.expect("continuous").ccd;
+        let stats = x.2.expect("continuous");
+        let c = stats.ccd;
+        println!("{scene} run {k} signed continuous contact work {:.6} J", stats.contact_work);
+        assert!(stats.contact_work.is_finite());
         println!("| velocity | {scene} {kmh} km/h run {k} | paint {:.0} mm, from 0.3 s {:.0} mm, above 1 cm {:.2} s, crossings {} | zones {}, unresolved {}, momentum {:.1e} N*s, {:.1e} N*m*s |", x.0[6] * 1e3, x.0[8] * 1e3, x.0[9], x.1, c.zones, c.unresolved, c.dp, c.dl);
         assert!(x.0.iter().all(|v| v.is_finite()), "run {k}: {:?}", x.0);
         assert_eq!(x.1, 0, "run {k}: collision meshes crossed");

@@ -22,18 +22,18 @@ native() { local name="$1"; shift; want "$name" || return 0; echo "== $name"; mk
 
 if want test; then echo "== kernel replay test"; (cd "$ENGINE" && bounded 120 "$(ls -t "$BIN"/deps/kernel_replay-* | grep -v '\.d$' | head -1)" --nocapture 2>&1 | tail -30); fi
 
-LAB='mode=mountain&car=sedan&res=low&cars=8&terrain=ledges'
+LAB='mode=mountain&car=kit_midsize&cars=8&terrain=ledges'
 browser b-lab8 --page vehicle-lab.html --query "$LAB&timing=step" --warm 6 --secs 10 --trace 3 --replay 15
 browser b-lab8-phases --page vehicle-lab.html --query "$LAB&timing=phases" --warm 6 --secs 8 --trace 0
 # The ring with sleep off (every brick awake, as the native probe runs it).
-RING='car=sedan&auto=1&sleep=0'
+RING='car=kit_midsize&auto=1&sleep=0'
 browser b-ring --page brick-ring-drive.html --query "$RING&timing=step" --warm 4 --secs 10 --trace 3 --replay 15
 browser b-ring-phases --page brick-ring-drive.html --query "$RING&timing=phases" --warm 4 --secs 8 --trace 0
 browser b-ring-labels --page brick-ring-drive.html --query "$RING&timing=step" --warm 4 --secs 10 --trace 0 --labels
 
-native n-lab8 env RUBBLE_KERNEL_REPLAY_AT=360 "$BIN/examples/vehicle_lab" --mode gpu --measure mountain-perf --cars 8 --terrain ledges --timing step --secs 10
-native n-lab8-phases "$BIN/examples/vehicle_lab" --mode gpu --measure mountain-perf --cars 8 --terrain ledges --timing phases --secs 6
-native n-ring env BR_CAR=showcase BR_SECS=6 RUBBLE_KERNEL_REPLAY_AT=240 "$BIN/examples/brick_ring_drive_probe"
-native n-ring-phases env BR_CAR=showcase BR_SECS=6 BR_PHASES=1 "$BIN/examples/brick_ring_drive_probe"
+native n-lab8 env RUBBLE_KERNEL_REPLAY_AT=360 "$BIN/examples/vehicle_lab" --mode gpu --measure mountain-perf --car out/gen/kit_midsize_new --cars 8 --terrain ledges --timing step --secs 10
+native n-lab8-phases "$BIN/examples/vehicle_lab" --mode gpu --measure mountain-perf --car out/gen/kit_midsize_new --cars 8 --terrain ledges --timing phases --secs 6
+native n-ring env BR_CAR=kit_midsize BR_SECS=6 RUBBLE_KERNEL_REPLAY_AT=240 "$BIN/examples/brick_ring_drive_probe"
+native n-ring-phases env BR_CAR=kit_midsize BR_SECS=6 BR_PHASES=1 "$BIN/examples/brick_ring_drive_probe"
 native n-ring110k env BR_CAR=none BR_SECS=3 RUBBLE_KERNEL_REPLAY_AT=60 "$BIN/examples/brick_ring_drive_probe"
 echo "baseline done: $OUT"

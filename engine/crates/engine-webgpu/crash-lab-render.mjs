@@ -20,6 +20,8 @@
 //           0.1 % to 8 %), broken magenta;
 //   part    the beam's part (labParts: front, rear, roof, cabin, tyres, suspension).
 
+import { HALL_WGSL, FLOOR_WGSL } from './crash-facility.mjs';
+
 export const STRAIN_STOPS = [[0.0, [0.46, 0.53, 0.63]], [0.12, [0.62, 0.66, 0.70]], [0.4, [1.0, 0.84, 0.18]], [0.7, [1.0, 0.48, 0.08]], [1.0, [0.93, 0.08, 0.07]]];
 export const PART_COLORS = [[0.15, 0.85, 0.95], [0.62, 0.42, 0.98], [1.0, 0.84, 0.2], [1.0, 0.36, 0.7], [0.32, 0.34, 0.38], [0.7, 0.74, 0.8]];
 export const COLOR_MODES = ['strain', 'damage', 'part'];
@@ -34,7 +36,9 @@ export const partCss = (i) => css(PART_COLORS[i % PART_COLORS.length]);
 
 const wgslVec = (c) => `vec3f(${c.map((x) => x.toFixed(3)).join(', ')})`;
 
-const SHADER = (sides) => /* wgsl */`
+const SHADER = (sides, facility) => /* wgsl */`
+${HALL_WGSL}
+${FLOOR_WGSL}
 struct Frame { viewProj: mat4x4f, eye: vec4f, light: vec4f, opts: vec4f, lightVP: mat4x4f, invViewProj: mat4x4f };
 struct Lab {
   colorMode: u32, skinMode: u32, flags: u32, grabNode: u32,
@@ -73,17 +77,19 @@ fn tonemap(c: vec3f) -> vec3f {
   return pow(m, vec3f(1.0 / 2.2));
 }
 fn shadowAt(w: vec3f) -> f32 {
-  let p = frame.lightVP * vec4f(w + vec3f(0.0, 0.02, 0.0), 1.0);
+  // Ground receives but never casts. A depth offset of 0.002 across
+  // 159 metres lost the shadow of every contact patch and low sill.
+  let p = frame.lightVP * vec4f(w, 1.0);
   let uv = p.xy * vec2f(0.5, -0.5) + 0.5;
   if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || p.z > 1.0) { return 1.0; }
   let texel = 1.0 / 2048.0;
   var s = 0.0;
   for (var x = -2; x <= 2; x++) {
     for (var y = -2; y <= 2; y++) {
-      s += textureSampleCompareLevel(shadowTex, shadowSamp, uv + vec2f(f32(x), f32(y)) * texel * 2.5, p.z - 0.002);
+      s += textureSampleCompareLevel(shadowTex, shadowSamp, uv + vec2f(f32(x), f32(y)) * texel * 1.2, p.z - 0.002 / 159.0);
     }
   }
-  return s / 25.0;
+  return mix(s / 25.0, 1.0, smoothstep(0.92, 1.0, max(abs(p.x), abs(p.y))));
 }
 // Studio lighting: a key light (the sun's direction), a cool rim from behind and a
 // soft hemisphere fill; linear albedo in, display colour out.
@@ -341,6 +347,19 @@ struct BgFrag { @location(0) c: vec4f, @builtin(frag_depth) depth: f32 };
   let dist = length(w.xz - focus);
   let fade = exp(-dist * dist / 500.0);
   let fw = max(fwidth(w.xz), vec2f(1e-4));
+  if (${facility}) {
+    let room = hallHit(a - vec3f(0., lab.floorY, 0.), normalize(d));
+    var bg: BgFrag;
+    bg.depth = .99999;
+    if (hit && room.w < 0.) {
+      let clip = frame.viewProj * vec4f(w, 1.);
+      bg.c = vec4f(hallDisplay(hallFloor(w.xz, max(fw.x, fw.y), shadowAt(w))), 1.);
+      if (lab.reflect < .5) { bg.depth = clamp(clip.z / clip.w, 0., .99999); }
+    } else {
+      bg.c = vec4f(hallDisplay(hallLight(room, 0.)), 1.);
+    }
+    return bg;
+  }
   let g1 = abs(fract(w.xz) - 0.5) / fw;
   let g5 = abs(fract(w.xz / 5.0) - 0.5) / (fw / 5.0);
   let line1 = 1.0 - min(min(g1.x, g1.y) * 0.5, 1.0);
@@ -398,7 +417,7 @@ struct BgFrag { @location(0) c: vec4f, @builtin(frag_depth) depth: f32 };
  * @param {GPUSampler} o.shadowSampler
  * @param {GPUTextureFormat} [o.depthFormat] the page's depth attachment ('depth24plus')
  */
-export function createCrashLabRenderer({ device, format, sampleCount, frameBuf, shadowView, shadowSampler, depthFormat = 'depth24plus' }) {
+export function createCrashLabRenderer({ facility = false, device, format, sampleCount, frameBuf, shadowView, shadowSampler, depthFormat = 'depth24plus' }) {
   let sim = null, layout = null, mod = null, pipes = null, bufs = null, groups = null, sides = 0;
   const labBuf = device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const countsBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -412,7 +431,7 @@ export function createCrashLabRenderer({ device, format, sampleCount, frameBuf, 
 
   const build = (n) => {
     sides = n;
-    mod = device.createShaderModule({ label: 'crash-lab', code: SHADER(n) });
+    mod = device.createShaderModule({ label: 'crash-lab', code: SHADER(n, facility) });
     const target = (blend) => [{ format, ...(blend ? { blend: { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } } : {}) }];
     const rp = (vs, fs, { blend = false, write = true, cull = 'none' } = {}) => device.createRenderPipeline({
       layout: 'auto', vertex: { module: mod, entryPoint: vs }, fragment: { module: mod, entryPoint: fs, targets: target(blend) },
@@ -516,9 +535,12 @@ export function createCrashLabRenderer({ device, format, sampleCount, frameBuf, 
       device.queue.writeBuffer(bufs.pos, 0, state.pos);
       device.queue.writeBuffer(bufs.rest, 0, state.rest);
     },
-    drawShadow(sp) {
+    drawShadow(sp, bodyVisible = false) {
       if (!sim || !layout.triangles) return;
-      sp.setPipeline(pipes.shadow); sp.setBindGroup(0, groups.shadow); sp.draw(layout.triangles * 3);
+      sp.setPipeline(pipes.shadow); sp.setBindGroup(0, groups.shadow);
+      if (bodyVisible) {
+        for (const [first, count] of opts.solidTris) sp.draw(count * 3, 1, first * 3);
+      } else sp.draw(layout.triangles * 3);
     },
     /** The studio backdrop and floor (first, in place of the sky and ground). */
     drawBackground(rp) {

@@ -2,7 +2,7 @@
 // (it runs in the page once it is ready, before the probe's seconds).
 //
 //   LIMIT=560 bash engine/tools/vehicle-lab/run.sh --probe --secs 3 --eval engine/tools/vehicle-lab/draw-cost.js \
-//     --out engine/out/draw-cost "c5:mode=mountain&car=gen&cars=5&renderScale=1"
+//     --out engine/out/draw-cost "c5:mode=mountain&car=kit_midsize&cars=5&renderScale=1"
 //
 // It lets the run reach SETTLE simulated seconds (the cars on their way down), reads the
 // drawn frames' GPU ms while the World steps (the page's own report: skinning, shadow

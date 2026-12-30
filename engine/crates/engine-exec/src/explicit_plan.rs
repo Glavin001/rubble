@@ -32,6 +32,7 @@ pub mod portable;
 pub mod schedule;
 pub mod continuous;
 mod loop_cap;
+mod extensions;
 pub use loop_cap::{explicit_loop_cap_hit, EXPLICIT_LOOP_CAP, EXPLICIT_LOOP_CAP_TAG};
 mod surface_fast;
 mod edge;
@@ -1317,6 +1318,7 @@ impl ExplicitUpload {
         let mut ext_recs: Vec<[u32; 4]> = Vec::new();
         let mut ext_state: Vec<[f32; 4]> = Vec::new();
         let mut ext_index: Vec<u32> = Vec::new();
+        let mut passive_lists = Vec::new();
         let mut tri_break_recs: Vec<[u32; 4]> = Vec::new();
         let mut deform_spans: Vec<(u32, u32)> = Vec::with_capacity(nv);
         let mut deform_total = 0u32;
@@ -1339,6 +1341,7 @@ impl ExplicitUpload {
                         .flat_map(|x| x.extra_groups)
                         .map(|g| g.unsigned_abs() + 1),
                 )
+                .chain(v.passive_groups.values().flatten().map(|&g| g + 1))
                 .max()
                 .filter(|&g| g > 1)
                 .unwrap_or(0);
@@ -1476,37 +1479,8 @@ impl ExplicitUpload {
             let deform_first = deform_total;
             deform_spans.push((deform_first, v.deform_state.len() as u32));
             deform_total += v.deform_state.len() as u32;
-            for x in &v.beam_ext {
-                use engine_softbody::explicit_beams::ExplicitKind as K;
-                let kind = v.beams[x.beam as usize].kind;
-                let mut e1 = x.e1.map(f32::to_bits);
-                match kind {
-                    K::JbeamLbeam => e1[0] += node_off,
-                    K::JbeamPressureTri => {
-                        e1[0] += node_off;
-                        e1[1] += beam_off;
-                    }
-                    K::JbeamPressureGroup => e1[0] += beam_off,
-                    K::JbeamAeroTri => e1[0] += node_off,
-                    _ => {}
-                }
-                let dg = |g: u32| if g == 0 { 0 } else { deform_first + g };
-                ext_recs.push([
-                    x.mask,
-                    dg(x.deform[0]),
-                    dg(x.deform[1]),
-                    x.trigger.to_bits(),
-                ]);
-                ext_recs.push(e1);
-                ext_recs.push(x.e2.map(f32::to_bits));
-                ext_recs.push([
-                    x.ramp_delta.to_bits(),
-                    x.ramp_steps,
-                    x.extra_groups[0] as u32,
-                    x.extra_groups[1] as u32,
-                ]);
-                ext_state.push([x.ramp_left as f32, x.pressure[0], x.pressure[1], 0.0]);
-            }
+            extensions::append(v, node_off, beam_off, deform_first, total_beams,
+                &mut ext_recs, &mut ext_state, &mut passive_lists);
             if any_ext {
                 ext_index.extend((0..v.beams.len()).map(|j| match v.ext_of.get(j) {
                     Some(&x) if x != 0 => ext_first + x,
@@ -2547,6 +2521,7 @@ impl ExplicitUpload {
         statics.extend(tri_break_recs);
         let ext_index_base = lists.len() as u32;
         lists.extend(ext_index);
+        lists.extend(passive_lists);
         let tri_excl_base = if any_tri_excl {
             let at = lists.len() as u32;
             lists.extend(tri_excl_list);
@@ -2978,7 +2953,7 @@ impl FramePlanner {
 
     /// Vehicle–vehicle contact between every vehicle of the fleet
     /// (`engine/docs/explicit-beams-vehicle-contact-spec.md`): on by default; it runs
-    /// when the fleet has more than one vehicle.
+    /// for multiple vehicles and for single-vehicle continuous contact.
     pub fn set_vehicle_contact(&mut self, on: bool) {
         if on && !self.contact.on {
             self.contact.fresh = true;
@@ -2991,9 +2966,9 @@ impl FramePlanner {
         self.contact.on
     }
 
-    /// Whether frames run the vehicle contact passes (on, more than one vehicle).
+    /// A continuous self-contact pass needs a group even for one vehicle.
     pub fn contact_active(&self) -> bool {
-        self.contact.on && self.nv > 1
+        self.contact.on && (self.nv > 1 || (self.nv == 1 && self.continuous.on))
     }
 
     /// The frame bounds margin (m, default [`DEFAULT_CONTACT_MARGIN`]).

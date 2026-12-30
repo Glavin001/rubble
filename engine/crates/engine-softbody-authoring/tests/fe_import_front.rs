@@ -114,7 +114,7 @@ fn cradle_car(mounts: &[(f64, f64)]) -> (CoarseCar, Vec<f64>) {
         car.nodes.push(CoarseNode { name, part: part.into(), pos: p, mass: m, contact: false, zone: None });
     }
     fn beam(car: &mut CoarseCar, ks: &mut Vec<f64>, a: &str, b: &str, part: &str, k: f64) {
-        car.beams.push(CoarseBeam { a: a.into(), b: b.into(), part: part.into(), kind: BeamKind::Normal, role: BeamRole::Structure, yield_n: None, break_n: None, k: Some(k), deform_limit: None, deform_limit_expansion: None, break_group: None, deform_group: None, precompression: None });
+        car.beams.push(CoarseBeam { a: a.into(), b: b.into(), part: part.into(), kind: BeamKind::Normal, role: BeamRole::Structure, yield_n: None, break_n: None, k: Some(k), deform_limit: None, deform_limit_expansion: None, break_at_expansion: false, tension_yield_n: None, sheet_sites: None, break_group: None, deform_group: None, precompression: None });
         ks.push(k);
     }
     let mut corners = Vec::new();
@@ -186,4 +186,29 @@ fn a_cradle_on_four_mounts_sags_under_the_limit() {
     println!("two front mounts: rigid {:.3} mm, measured {:.3} mm at {}", s2.rigid_m * 1e3, s2.sag_m * 1e3, s2.at);
     // more, or no static solution at all (five links: a mechanism)
     assert!(!(s2.sag_m <= s.sag_m), "{} mm on two against {} on four", s2.sag_m * 1e3, s.sag_m * 1e3);
+}
+
+#[test]
+fn passive_sheet_sites_cannot_silently_lose_a_support() {
+    let mut car = reduced().car.clone();
+    let indices: Vec<_> = car.beams.iter().enumerate()
+        .filter(|(_, b)| b.kind == BeamKind::Normal && b.break_group.is_none() && b.part == "body")
+        .take(5).map(|(i, _)| i).collect();
+    assert_eq!(indices.len(), 5);
+    for (i, &j) in indices.iter().enumerate() {
+        let b = &mut car.beams[j];
+        b.yield_n = Some(500.);
+        b.deform_limit_expansion = Some(0.32);
+        b.break_at_expansion = true;
+        b.sheet_sites = Some(SheetSites::Edge(format!("edge{i}")));
+    }
+    let tie = indices[4];
+    car.beams[tie].sheet_sites = Some(SheetSites::Follows(vec!["edge0".into(), "edge1".into(), "edge2".into()]));
+    car.validate().unwrap();
+    car.beams[tie].sheet_sites = Some(SheetSites::Follows((0..4).map(|i| format!("edge{i}")).collect()));
+    car.validate().unwrap();
+    for bad in [vec![], vec![0, 0], vec![4], vec![0, 1, 2, 3, 1]] {
+        car.beams[tie].sheet_sites = Some(SheetSites::Follows(bad.iter().map(|i| format!("edge{i}")).collect()));
+        assert!(car.validate().unwrap_err().contains("distinct sheet sites"));
+    }
 }

@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>X1 · Sedan into canopy</title>
+<style>
+*{box-sizing:border-box}body{background:#081722;color:#d9e9ee;margin:0;display:grid;place-content:center;min-height:100vh;font:16px system-ui}
+main{width:min(100vw,160vh)}canvas{display:block;width:100%}footer{display:flex;gap:1em;align-items:center;padding:0 3.2% 1.6%}
+input{flex:1;min-width:1em;accent-color:#63dbcd}button,a{font:inherit;color:#7ce3db;cursor:pointer}
+button{background:#133644;border:1px solid #2b696d;padding:8px 22px;border-radius:6px;min-width:112px}
+output{font:15px monospace;white-space:nowrap}
+nav{display:flex;flex-wrap:wrap;gap:6px}
+nav button{min-width:0;padding:8px 10px;font-size:14px}
+button:hover{background:#235563}footer{flex-wrap:wrap;gap:10px}
+@media(max-width:1100px){nav{order:2;width:100%}}
+</style>
+<main>
+<canvas width="1440" height="825" aria-label="Two matching sedans strike support piers beneath loaded canopies"></canvas>
+<footer><button>▶ Play</button><input type="range" min="0" max="200" value="0" aria-label="Replay frame"><output></output><nav aria-label="Jump to measured event"></nav><a href="results.json">Data ↓</a></footer>
+</main>
+<script>
+const run=__DATA__;
+const design=run.every(v=>v.design==='kit_midsize')?'Vehicle Kit midsize':'Generated sedan';
+const canvas=document.querySelector('canvas'),g=canvas.getContext('2d'),btn=document.querySelector('button'),slider=document.querySelector('input'),out=document.querySelector('output');
+const white='#f1f8fa',soft='#acc5cf',mint='#74e9d3',amber='#ffb671',blue='#6fb9ff',deep='#081722';
+const exchange = /*__EXCHANGE__*/{};
+const red='#ff879b',limit=1e-4,ms=i=>(i/2).toFixed(1)+' ms';
+const count=run[0].samples.length, end=run[0].samples.at(-1).i;
+const measured=run.every(v=>exchange[v.name]?.length===end);
+const paired=measured&&run.every(v=>exchange[v.name].every(r=>r.fixedRowsNs&&r.pinnedZonesNs));
+const peak=(rows,f)=>rows.reduce((a,b)=>f(b)>f(a)?b:a);
+function prepare(v){
+ const rows=exchange[v.name],p=[{loss:0,work:0,bad:0,max:0,gain:0,err:0,fixed:0}];
+ for(const r of rows){
+  if(r.step!==p.length)throw Error('Out-of-order measurement at step '+p.length);
+  const b=p.at(-1),err=r.errors[0],work=b.work+r.meterJ;
+  p.push({work,loss:-100*work/v.incident,err,bad:b.bad+(err>=limit),max:Math.max(b.max,err),
+    gain:Math.max(b.gain,r.meterJ),fixed:b.fixed+(paired?r.fixedRowsNs[2]+r.pinnedZonesNs[2]:0)});
+ }
+ for(const s of v.samples)if(Math.abs(s.work-p[s.i].work)>1e-5)throw Error('Mesh and ledger disagree on step '+s.i);
+ v.trace=p;
+}
+if(measured)run.forEach(prepare);
+const all=measured?Object.values(exchange).flat():[];
+const worstGain=measured?peak(all,r=>r.meterJ):null;
+const worstLoss=measured?peak(all,r=>-r.meterJ):null;
+const worstError=paired?peak(all,r=>r.errors[0]):null;
+const budget=measured?run[0].trace.findIndex(q=>q.loss>5):-1;
+// Compare the independently reconstructed axial demand with the
+// effective capacity, including the tensile yield correction.
+for(const v of run)if(v.bracketLoads){
+ let peak=null;
+ v.bracketPeaks=v.bracketLoads.map((loads,i)=>{
+  for(const q of loads)if(q&&(!peak||q[1]-q[2]>peak.load-peak.capacity))
+   peak={step:i,load:q[1],capacity:q[2],mode:q[0]<0?'tension':'compression'};
+  return peak;
+ });
+}
+const bracketPeak=run[0].bracketPeaks?.at(-1);
+const events=[
+ [bracketPeak?.step,'Bracket demand'],
+ [run[0].first,'Pier hit'],[worstLoss?.step,'Peak loss'],[budget,'Historical 5%'],[run[0].release[0],'Release'],
+ [worstGain?.meterJ>limit?worstGain.step:null,'Energy gain'],[run[0].second,'Roof hit'],
+ [worstError?.errors[0]>=limit?worstError.step:null,'Impulse peak']
+].filter(([i])=>Number.isInteger(i)&&i>=0).sort((a,b)=>a[0]-b[0]);
+const maxLoss=measured?Math.max(6,...run.flatMap(v=>v.trace.map(p=>p.loss)))*1.1:10;
+const maxErr=paired?Math.max(2*limit,worstError.errors[0]*1.12):1;
+const micro=x=>(x*1e6).toFixed(1)+' µN·s';
+function spark(v,left,top,key,ceil,threshold,tint){
+ const x=i=>left+24+618*i/end,y=s=>top+49-46*Math.max(s,0)/ceil;
+ box(left+24,top,618,50,4,'#0a202e');
+ line(x(0),y(threshold),x(end),y(threshold),'#bacad6',1.5,[5,5]);
+ const p=v.trace;
+ for(let j=1;j<=end;j++){
+  const a=p[j-1][key],b=p[j][key];
+  line(x(j-1),y(a),x(j),y(b),Math.max(a,b)>threshold?tint:mint,j<=tick?2.3:1.1);
+ }
+ if(tick<end)box(x(tick),top,x(end)-x(tick),50,0,'#0614218a');
+ line(x(tick),top-2,x(tick),top+53,white,2);
+ disc(x(tick),y(p[tick][key]),4,white);
+}
+function traces(v,left){
+ const q=v.trace[tick],x=left+24,right=left+642;
+ text('Contact loss · unverified',x,535,19,soft,620);
+ text((-q.work/1000).toFixed(2)+' kJ    '+q.loss.toFixed(2)+'%',right,535,21,soft,710,'right');
+ spark(v,left,548,'loss',maxLoss,5,amber);
+ text('Largest energy gain',x,624,17,soft);
+ text('+'+q.gain.toFixed(2)+' J in one step',right,624,18,q.gain>limit?amber:white,610,'right');
+ if(!paired){
+  text('Fixed-support reactions unavailable in this recording',x,677,18,soft);return;
+ }
+ text('Unpaired impulse   /   100 µN·s limit',x,662,19,soft,620);
+ text(q.bad+' over limit',right,662,20,q.bad?red:mint,710,'right');
+ spark(v,left,675,'err',maxErr,limit,red);
+ text('Peak '+micro(q.max),x,750,18,q.bad?red:white,600);
+ text('Support received '+q.fixed.toFixed(0)+' N·s forward',right,750,17,soft,580,'right');
+}
+function ledger(){
+ const rows=run.map(v=>exchange[v.name][tick-1]);
+ const vector=v=>v.map(x=>x.toFixed(4)).join('   ');
+ const norm=v=>micro(Math.hypot(...v));
+ const item=(y,label,f,flag=()=>false)=>{
+  text(label,68,y,18,soft,550);
+  rows.forEach((r,j)=>text(r?f(r,j):'—',j?1370:690,y,18,flag(r,j)?red:white,600,'right'));
+ };
+ box(44,160,1352,610,14,'#102938');
+ text('Recorded step '+tick+' / '+end,68,201,23);
+ text('Weak brackets',690,201,23,amber,670,'right');
+ text('Stronger brackets',1370,201,23,mint,670,'right');
+ line(68,220,1370,220,'#38576b');
+ text('Impulse received   ·   x / y / z in N·s   ·   y is up, z is forward',68,254,18,mint,650);
+ for(const [j,s] of ['Sedan','Pier','Canopy'].entries())item(290+34*j,s,r=>vector(r.carPierCanopyNs[j]));
+ item(392,'Fixed nodes in contact rows',r=>vector(r.fixedRowsNs));
+ item(426,'Fixed supports in rigid projections',r=>vector(r.pinnedZonesNs));
+ item(461,'Unpaired impulse   /   100 µN·s limit',r=>micro(r.errors[0]),r=>r?.errors[0]>=limit);
+ item(495,'Velocity rounding alone',r=>r.roundingNs?norm(r.roundingNs):'Unavailable');
+ item(529,'Rigid projection imbalance alone',r=>r.zoneErrorNs?norm(r.zoneErrorNs):'Unavailable');
+ line(68,548,1370,548,'#38576b');
+ text('Contact work   ·   negative removes energy, positive adds energy',68,581,18,mint,650);
+ item(618,'This step',r=>r.meterJ.toFixed(5)+' J',r=>r?.meterJ>limit);
+ item(653,'Of which fixed projections',r=>r.anchoredJ.toFixed(5)+' J');
+ item(688,'Work reconstruction error',r=>(r.errors[1]*1e6).toFixed(3)+' µJ',r=>r?.errors[1]>=limit);
+ item(723,'Net loss since launch · unverified',(_,j)=>run[j].trace[tick].loss.toFixed(2)+'%',()=>false);
+}
+function text(s,x,y,size,color=white,weight=500,align='left'){
+ g.fillStyle=color;g.textAlign=align;g.font=weight+' '+size+'px system-ui';g.fillText(s,x,y);
+}
+function line(x,y,a,b,color,w=1,dash=[]){
+ g.setLineDash(dash);g.beginPath();g.moveTo(x,y);g.lineTo(a,b);g.strokeStyle=color;g.lineWidth=w;g.stroke();g.setLineDash([]);
+}
+function box(x,y,w,h,r,color){g.fillStyle=color;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()}
+function disc(x,y,r,color){g.fillStyle=color;g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fill()}
+function plate(x,y,w,h,color){
+ const grad=g.createLinearGradient(x,y,x,y+h);grad.addColorStop(0,color);grad.addColorStop(1,'#3e647a');
+ box(x,y+6,w,h,6,'#050e14');box(x,y,w,h,6,grad);
+ line(x+5,y+2,x+w-5,y+2,'#ffffff66',2);
+ for(const a of [x+11,x+w-11])for(const b of [y+11,y+h-11]){
+  disc(a,b,4,'#274053');disc(a,b-1,2,'#b5ccd6');
+ }
+}
+function card(x,y,w,h){
+ box(x,y,w,h,16,'#102938');
+ for(let i=x+22;i<x+w-18;i+=32)line(i,y+13,i,y+h-12,'#193847');
+ for(let i=y+22;i<y+h-16;i+=32)line(x+14,i,x+w-14,i,'#193847');
+}
+function pane(v,i,left){
+ const a=v.samples[i],car=a.p[0],bay=a.p[1],weak=v.name==='weak',color=weak?amber:mint;
+ // One fixed camera for both launches, including the full rebound.
+ const scale=0.95;
+ const P=([x,y,z])=>[left+579+scale*(95*z-18*x),438+scale*(-102*y+13*x+2*z)];
+ const chord=(pts,j,k,c,w)=>line(...P(pts[j]),...P(pts[k]),c,w);
+ const tile=(coords,color,edge)=>{
+   g.beginPath();coords.forEach((q,k)=>k?g.lineTo(...P(q)):g.moveTo(...P(q)));g.closePath();
+   g.fillStyle=color;g.fill();g.strokeStyle=edge;g.lineWidth=1;g.stroke();
+ };
+ card(left,160,667,measured?611:585);
+ text(weak?'Weak brackets':'Stronger brackets',left+24,198,24,color,680);
+ text((v.strength/1000).toFixed(1)+' kN each',left+640,198,20,soft,560,'right');
+ const landed=v.second!==null&&tick>=v.second;
+ const released=v.release.filter(t=>t<=tick).length;
+ text(landed?'Canopy pressing on sedan':released===2?'Both brackets released':released?'One bracket released':v.first!==null&&tick>=v.first?'Pier struck':'Approaching pier',left+24,231,21,white,630);
+ const wheel=(w)=>{
+   const [j,k,r]=w,[x,y]=P(car[j].map((p,d)=>(p+car[k][d])/2));
+   disc(x,y,r*99*scale,'#05121b');disc(x,y,r*74*scale,'#314655');disc(x,y,r*58*scale,'#85a0ad');
+   disc(x,y,r*45*scale,'#1d3447');disc(x,y,r*18*scale,'#b6d2de');
+ };
+ for(let k=0;k<=6;k++)line(...P([-1.2,0,-k+0.5]),...P([1.2,0,-k+0.5]),'#304e5e');
+ for(let x=-1;x<=1;x++)line(...P([x,0,0.7]),...P([x,0,-5.2]),'#416071');
+ v.wheels.filter(w=>car[w[0]][0]<0).forEach(wheel);
+ const dead=new Set(a.retired),hot=new Set(a.changed.flatMap(k=>v.meshes[0].beams[k]));
+ const faces=v.meshes[0].faces.map((f,k)=>({f,k,order:f.reduce((sum,j)=>sum+car[j][0],0)})).sort((a,b)=>a.order-b.order);
+ for(const {f,k,order} of faces){
+   if(dead.has(k))continue;
+   const active=f.some(j=>hot.has(j)),high=f.every(j=>car[j][1]>0.93);
+   tile(f.map(j=>car[j]),active?'#a65f3f':high?'#26618a':order>0?'#398eba':'#305c80',active?'#f5ab72':'#66bce2');
+ }
+ v.wheels.filter(w=>car[w[0]][0]>=0).forEach(wheel);
+ for(const f of v.meshes[1].faces.slice(0,16))tile(f.map(j=>bay[j]),'#486073','#b5c7d1');
+ for(const [index,[j,k]] of [[8,14],[9,15]].entries())if(!(a.bracketBroken?.[index]??a.broken))chord(bay,j,k,tick===bracketPeak?.step?white:color,5);
+ tile([12,13,15,14].map(j=>bay[j]),'#536877e8',color);
+ for(const [j,k] of [[12,13],[13,15],[14,15],[14,12]])chord(bay,j,k,color,4);
+ for(const j of [12,13,14,15])disc(...P(bay[j]),5,white);
+ for(const [k] of a.late)chord(car,...v.meshes[0].beams[k],'#ff5473',5);
+ if(measured){
+   const drop=Math.round((1.78-(bay[14][1]+bay[15][1])/2)*1000);
+   text(drop+' mm drop',left+642,231,18,soft,600,'right');
+   line(left+22,469,left+645,469,'#426270');
+   text('Yielded or broken   '+a.changed.length,left+24,495,17,amber,640);
+   const force=v.bracketPeaks?.[tick];
+   const info=landed?'Changes since roof hit   '+a.late.length:force?'Peak demand   '+(force.load/1000).toFixed(1)+' / '+(force.capacity/1000).toFixed(1)+' kN':'Awaiting load';
+   text(info,left+642,495,17,a.late.length?red:soft,640,'right');
+   traces(v,left);return;
+ }
+ line(left+22,519,left+645,519,'#426270');
+ const value=(label,s,y,c=white)=>{text(label,left+24,y,18,soft);text(s,left+640,y,20,c,660,'right')};
+ value('Canopy edge drop',Math.round((1.78-(bay[14][1]+bay[15][1])/2)*1000)+' mm',555,color);
+ value('Yielded or broken lengths',a.changed.length,594);
+ value('Changed since weak roof hit',a.late.length,633,a.late.length?'#ff8096':white);
+ value('Contact work',(a.work/1000).toFixed(2)+' kJ',672);
+ value('Contact loss / initial car energy',(-a.work*100/v.incident).toFixed(2)+'%',711,soft);
+}
+let step=0,playing=false,stamp=0,tick=0;
+let details=false;
+function caption(){
+ const v=run[0];
+ if(!measured)return design+' at 28.8 km/h   ·   1,000 kg hinged canopy   ·   Only bracket strength changes';
+ if(details)return 'Step with the slider’s arrow keys. Rounding and projection errors are diagnostics and stay in the measured imbalance.';
+ if(bracketPeak&&tick===bracketPeak.step)
+   return 'At '+ms(tick)+' the weak bracket is closest to failure in '+bracketPeak.mode+'. The check uses extension and axial speed at every step.';
+ if(worstError?.errors[0]>=limit&&tick>=worstError.step&&worstError.zoneErrorNs)
+   return 'At '+ms(worstError.step)+' the unpaired impulse peaks at '+micro(worstError.errors[0])+'. Rigid projection alone accounts for '+micro(Math.hypot(...worstError.zoneErrorNs))+'.';
+ if(tick>=worstGain.step&&tick<worstGain.step+80&&worstGain.meterJ>limit)
+   return 'At '+ms(worstGain.step)+' contact adds '+worstGain.meterJ.toFixed(2)+' J in one step in the '+(exchange.strong.includes(worstGain)?'stronger':'weak')+' bay. Net loss can hide this gain.';
+ if(v.first!==null&&!v.release.length&&tick>=v.first&&paired){
+   const r=exchange.weak[v.first-1],support=r.fixedRowsNs[2]+r.pinnedZonesNs[2];
+   if(tick===end)return 'No return strike. Both sets of brackets held. This run fails the release check.';
+   return 'At first impact the mobile pier took '+r.carPierCanopyNs[1][2].toFixed(2)+' N·s forward and fixed supports took '+support.toFixed(2)+' N·s. Both canopies stay up.';
+ }
+ if(v.second!==null&&tick>=v.second)return 'The falling canopy hits the same car. Pink links changed after this strike. Check both impulse traces.';
+ if(v.release.length&&tick>=v.release[0])return 'The weaker connections release under load. The stronger bay stays intact under the same strike.';
+ if(budget>=0&&tick>=budget)return (run[1].trace[budget].loss>5?'Both bays exceeded':'The weak bay exceeded')+' the historical 5% marker at '+ms(budget)+'. Compare that time with bracket release.';
+ if(tick>=worstLoss.step&&worstLoss.anchoredJ<0)return 'At '+ms(worstLoss.step)+' a projection tied to fixed supports removes '+(-worstLoss.anchoredJ).toFixed(1)+' J. Check the support reaction.';
+ return design+' at 28.8 km/h   ·   1,000 kg hinged canopy   ·   Only bracket strength changes';
+}
+function seek(t){
+ tick=Math.min(end,Math.max(0,Math.round(t)));
+ step=run[0].samples.findLastIndex(q=>q.i<=tick);
+ const sample=run[0].samples[step].i;
+ slider.value=tick;out.textContent=sample===tick?ms(tick):'Mesh '+ms(sample);
+ box(0,0,1440,825,0,deep);
+ text('RUBBLE     /     PHYSICS LAB     /     X1',45,41,17,mint,750);
+ text('CPU     •     SINGLE BAY     •     DIAGNOSTIC',1394,41,16,soft,650,'right');
+ text(design+' strikes the canopy pier',44,100,45,white,720);
+ text(ms(tick),1394,100,36,mint,680,'right');
+ text(caption(),46,140,20,soft);
+ if(details)ledger();else{pane(run[0],step,44);pane(run[1],step,729);}
+ text(details?'Each step spans 0.5 ms. Use the scene view to locate each impact and the ledger to check the reaction.':measured?'Orange marks damaged areas. The impulse check includes the fixed supports. Select Ledger to inspect one step.':'Orange shows damaged areas. Pink marks links changed since the weak canopy hit. Contact loss remains unverified.',44,804,19,soft);
+}
+function show(i){seek(run[0].samples[i].i)}
+function pause(){playing=false;btn.textContent='▶ Play'}
+function animate(t){
+ if(!playing)return;
+ if(t-stamp>=1000/30){stamp=t;show((step+1)%count);if(step===count-1)pause()}
+ if(playing)requestAnimationFrame(animate);
+}
+slider.max=end;
+btn.onclick=()=>{if(playing)return pause();playing=true;btn.textContent='Ⅱ Pause';requestAnimationFrame(animate)};
+slider.oninput=()=>{pause();seek(+slider.value)};
+for(const [i,label] of events){
+ const b=document.createElement('button');b.textContent=label;b.title=label+' · '+ms(i);
+ b.onclick=()=>{pause();seek(i)};document.querySelector('nav').append(b);
+}
+canvas.onclick=e=>{
+ const rect=canvas.getBoundingClientRect(),x=(e.clientX-rect.left)*1440/rect.width,y=(e.clientY-rect.top)*825/rect.height;
+ const local=x-(x>720?729:44)-24;
+ if(!details&&measured&&local>=0&&local<=618&&((y>=548&&y<=598)||(y>=675&&y<=725))){
+   pause();seek(end*local/618);
+ }
+};
+let inspect;
+if(paired){
+ inspect=document.createElement('button');inspect.textContent='Ledger';
+ inspect.onclick=()=>{pause();details=!details;inspect.textContent=details?'Scene':'Ledger';seek(tick)};
+ document.querySelector('nav').append(inspect);
+}
+window.rubbleFilm={count,show:i=>{pause();details=false;if(inspect)inspect.textContent='Ledger';show(i)}};show(0);
+</script>

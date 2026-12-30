@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1">
+<title>Rubble · Head-on contact</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#08141d;color:#eef6f9;font:16px/1.4 system-ui;font-variant-numeric:tabular-nums}
+main{max-width:1440px;margin:auto;padding:2vw}header,.row,.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.row{justify-content:space-between}h1{font-size:clamp(24px,2.4vw,38px);margin:4px 0 6px;letter-spacing:-1px}small,p{color:#adbfca}p{margin:4px 0 12px}
+small{font-size:14px}strong{font-size:21px}label{font-weight:650}#model{color:#94dfd0;letter-spacing:2px;text-transform:uppercase;font-size:13px;font-weight:700}
+button,select{border:1px solid #3e5464;border-radius:8px;background:#172b38;color:inherit;font:inherit;font-weight:600;padding:7px 12px;cursor:pointer}
+button:hover,select:hover{border-color:#bee7ef}#play{background:#94dfd0;color:#06241e;width:96px}#clock{font:600 21px ui-monospace,monospace;margin-left:auto}
+#slider{width:100%;accent-color:#94dfd0;margin:13px 0;cursor:pointer}
+section{background:#102330;border-radius:12px;overflow:hidden;border:1px solid #263f4d}
+#views,#charts{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:12px 0}
+.row{padding:9px 16px}canvas{display:block;width:100%}.base{color:#ffc379}.head{color:#79e4d1}
+#detail{margin:12px 0 14px;padding:12px 16px;background:#152e3d;border-radius:10px}
+#detail b{color:#fff}#detail span{color:#b6cbd6}.graph{cursor:crosshair}
+@media(max-width:760px){#views,#charts{grid-template-columns:1fr}.row{gap:5px}main{padding:12px}}
+</style>
+<main>
+<header><div><div id=model></div><h1>What changes in the first 71.5 ms?</h1></div>
+<select id=view aria-label="Camera"><option>Impact close-up</option><option>Full cars</option><option>Overhead</option></select></header>
+<p>50 km/h each · Unpowered head-on impact · Experimental velocity contact · 2,000 steps/s · CPU</p>
+<div id=views></div>
+<div class="bar"><button id=play>▶ Play</button><button id=back>−½ ms</button><button id=next>+½ ms</button>
+<button id=start>Launch</button><button id=spike>Peak gain</button><button id=end>End</button>
+<select id=rate aria-label="Playback speed"><option value=5>5 ms/s</option><option selected value=10>10 ms/s</option><option value=25>25 ms/s</option></select>
+<label><input id=ghost type=checkbox checked> Base mesh</label><output id=clock></output></div>
+<input id=slider type=range value=0 min=0 max=143 aria-label="Simulation step">
+<div id=detail class=row></div>
+<div id=charts></div>
+<p id=summary></p>
+<small>Physical triangles and wheel hubs, with an illustrative tyre radius. Rings track the same left-car node throughout, selected for the largest final 3D difference. The cross marks each car’s mass center. Dashed amber lines show the base mesh at the same instant. View changes affect both panels.</small>
+<br><small>Time starts at launch with 50 mm between the front skins. Contact work excludes other forces. A positive step can be hidden by a net loss. Comparing different solver histories cannot isolate the effect of one spike.</small>
+</main>
+<script>
+const {model,runs,cars,names}=/*DATA*/;
+const $=id=>document.getElementById(id), colors=['#ffc379','#79e4d1'], last=runs[0].frames.length-1;
+const dist=(a,b)=>1000*Math.hypot(...a.map((v,i)=>v-b[i]));
+const apart=(i,k)=>dist(...runs.map(r=>r.frames[k][0].xyz[i]));
+const pin=cars[0].mass.reduce((best,_,i)=>apart(i,last)>apart(best,last)?i:best,0);
+const peak=runs[1].delta.indexOf(runs[1].peak);
+$('model').textContent='Rubble   /   '+(model==='kit_midsize'?'Vehicle Kit midsize sedan':'Legacy generated sedan');
+$('spike').textContent='Peak gain · '+peak/2+' ms';
+$('summary').textContent='The two cars start with '+(runs[0].initial/1000).toFixed(1)+' kJ. The candidate’s largest positive step adds '+runs[1].peak.toFixed(2)+' J ('+(100*runs[1].peak/runs[1].initial).toFixed(5)+'% of launch energy).';
+runs.forEach((r,i)=>{
+  $('views').insertAdjacentHTML('beforeend',`<section><div class=row><strong class=${i?'head':'base'}>${i?'Candidate':'Base'} · ${r.rev}</strong><small id="breaks${i}"></small></div><canvas width=1300 height=570 id="scene${i}"></canvas><div class=row id="work${i}"></div></section>`);
+  $('charts').insertAdjacentHTML('beforeend',`<section><div class=row><label>${i?'Cumulative contact work · kJ':'Positive work only · J per step'}</label><small class=base>Base</small><small class=head>Candidate</small></div><canvas class=graph width=1300 height=230 id="chart${i}"></canvas></section>`);
+});
+function drawScene(i,k){
+  const c=$('scene'+i).getContext('2d'), mode=$('view').selectedIndex;
+  const frame=runs[i].frames[k], scale=[303,124,217][mode], top=mode===2;
+  const project=([x,y,z])=>[650+scale*z,top?285+scale*x:277+scale*(.74-.96*y+.24*x)];
+  const gradient=c.createLinearGradient(0,0,0,570);
+  gradient.addColorStop(0,'#213d4c');gradient.addColorStop(1,'#102430');c.fillStyle=gradient;c.fillRect(0,0,1300,570);
+  function path(points,color,width,fill){
+    c.beginPath(); for(const p of points)c.lineTo(...p);
+    if(fill){c.closePath();c.fillStyle=fill;c.fill()}
+    c.lineWidth=width;c.strokeStyle=color;c.stroke()
+  }
+  for(let x=650%(.5*scale);x<1300;x+=.5*scale)path([[x,0],[x,570]],'#a6d6ef18',2);
+  for(let y=285%(.5*scale);y<570;y+=.5*scale)path([[0,y],[1300,y]],'#a6d6ef18',2);
+  path([[650,0],[650,570]],'#c4ddec65',2);
+  function circle(p,r,fill,stroke,width){
+    c.beginPath();c.arc(...p,r,0,2*Math.PI);c.fillStyle=fill;c.fill();c.strokeStyle=stroke;c.lineWidth=width;c.stroke()
+  }
+  function mesh(f,ghost){
+    const faces=[];
+    f.forEach(({xyz,dead},j)=>{
+      const points=xyz.map(project);
+      cars[j].faces.forEach((t,id)=>{
+        if(dead.includes(id))return;
+        const depth=t.reduce((s,n)=>s+(top?xyz[n][1]:xyz[n][0]+.25*xyz[n][1]),0)/3;
+        if(ghost && !top && depth<.54)return;
+        faces.push([depth,t.map(n=>points[n]),j]);
+      });
+    });
+    c.setLineDash(ghost?[10,7]:[]);
+    for(const [depth,p,j] of faces.sort((a,b)=>a[0]-b[0])){
+      if(ghost){path([...p,p[0]],'#ffc3799c',2);continue}
+      const light=30+Math.min(1,depth)*19+(p[1][1]-p[0][1])*.016;
+      path(p,'#0a213799',1.8,`hsl(${j?15:204} 69% ${light}%)`);
+    }
+    c.setLineDash([]);
+  }
+  mesh(frame,false);
+  if(!top)frame.forEach(({xyz},j)=>{
+    for(const [a,b,r] of cars[j].wheels){
+      const hub=xyz[a].map((v,n)=>(v+xyz[b][n])/2);
+      if(hub[0]<0)continue;
+      const p=project(hub);
+      for(const [s,color] of [[1,'#0a151d'],[.7,'#90aab9'],[.59,'#253b49'],[.2,'#91aab9']])circle(p,r*scale*s,color,'#091820',2);
+    }
+  });
+  if(i&&$('ghost').checked)mesh(runs[0].frames[k],true);
+  for(const car of frame){
+    const [x,y]=project(car.com);circle([x,y],14,'#0b1e2d','#fff',2);
+    path([[x-9,y],[x+9,y]],'#fff',3);path([[x,y-9],[x,y+9]],'#fff',3)
+  }
+  const marker=project(frame[0].xyz[pin]);
+  if(i&&$('ghost').checked){
+    const ref=project(runs[0].frames[k][0].xyz[pin]);
+    circle(ref,13,'#11212b',colors[0],5);path([ref,marker],'white',3);
+  }
+  circle(marker,14,'#11212b',colors[i],6);circle(marker,3,'white','white',1);
+  c.font='bold 23px system-ui';c.fillStyle='white';c.fillText('0.5 m',30,530);
+  path([[30,543],[30+scale*.5,543]],'white',4);
+  $('breaks'+i).textContent=frame.reduce((s,v)=>s+v.broken,0)+' broken beams · both cars';
+  const raw=runs[i].delta[k],step=Math.abs(raw)<.005?0:raw;
+  $('work'+i).innerHTML=`<span>This step <b>${step>0?'+':''}${step.toFixed(2)} J</b></span><span>Net <b>${(runs[i].net[k]/1000).toFixed(2)} kJ</b></span>`;
+}
+function chart(i,k){
+  const el=$('chart'+i), c=el.getContext('2d');
+  const series=runs.map(r=>i?r.net.map(x=>x/1000):r.delta.map(x=>Math.max(x,0)));
+  const lo=Math.floor(Math.min(...series.flat())),hi=Math.max(lo+1,Math.ceil(Math.max(...series.flat())));
+  const X=j=>74+1190*j/last,Y=v=>20+154*(hi-v)/(hi-lo);
+  c.clearRect(0,0,1300,230); c.font='24px system-ui';
+  for(const v of [hi,lo]){
+    c.fillStyle='#354f60';c.fillRect(74,Y(v),1190,2);
+    c.fillStyle='#c2d0db';c.fillText(v,10,Y(v)+8)
+  }
+  [0,20,40,60,71.5].forEach(t=>c.fillText(t+' ms',X(2*t)-t,216));
+  series.forEach((s,n)=>{
+    c.beginPath();c.strokeStyle=colors[n];c.lineWidth=4;c.setLineDash(!n&&i?[10,7]:[]);
+    s.forEach((v,j)=>{
+      if(i)c.lineTo(X(j),Y(v));
+      else if(v>0){const x=X(j)+(n?2.5:-2.5);c.moveTo(x,Y(0));c.lineTo(x,Y(v))}
+    });
+    c.stroke(); c.setLineDash([]);
+  });
+  c.fillStyle='#ffffffaa';c.fillRect(X(k)-1,4,2,183);
+  el.onclick=e=>seek(Math.round((e.offsetX*1300/el.clientWidth-74)*last/1190));
+}
+let step=0,raf;
+function show(k){
+  step=Math.max(0,Math.min(last,k));$('slider').value=step;
+  $('clock').textContent=(step/2).toFixed(1)+' ms';
+  for(let i=0;i<2;i++){drawScene(i,step);chart(i,step)}
+  $('detail').innerHTML='<b>3D offset between runs</b><span id="node"></span><span>Left car mass center &nbsp;<b>'+
+    dist(...runs.map(r=>r.frames[step][0].com)).toFixed(2)+' mm</b></span>';
+  $('node').textContent=names[pin]+'   ·   '+apart(pin,step).toFixed(1)+' mm';
+}
+function seek(k){cancelAnimationFrame(raf);raf=0;$('play').textContent='▶ Play';show(k)}
+$('play').onclick=()=>{
+  if(raf)return seek(step);
+  const start=step===last?0:step,t=performance.now(),speed=+$('rate').value;
+  $('play').textContent='Ⅱ Pause';
+  function tick(now){
+    const k=start+Math.floor((now-t)*speed/500);
+    if(k>=last)return seek(last);
+    if(k!==step)show(k);
+    raf=requestAnimationFrame(tick);
+  }
+  raf=requestAnimationFrame(tick);
+};
+$('rate').onchange=()=>{if(raf){seek(step);$('play').click()}};
+$('slider').oninput=e=>seek(+e.target.value);
+$('back').onclick=()=>seek(step-1);$('next').onclick=()=>seek(step+1);
+$('start').onclick=()=>seek(0);$('end').onclick=()=>seek(last);$('spike').onclick=()=>seek(peak);
+$('view').onchange=$('ghost').onchange=()=>show(step);
+seek(last);
+</script></html>

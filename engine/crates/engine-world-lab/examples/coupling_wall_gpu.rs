@@ -1,4 +1,4 @@
-//! The ETK (BeamNG community content, local only) into one obstacle in a small GPU World,
+//! The stock kit_midsize (CW_MOD and CW_PC to override) into one obstacle in a small GPU World,
 //! through the explicit vehicles' rigid coupling: a diagnosis of what the coupling
 //! transmits (`engine/docs/explicit-vehicles-in-world.md`). Compare with the CPU
 //! reference `engine-softbody` example `coupling_probe`.
@@ -13,11 +13,11 @@
 //!
 //! Run as the one GPU job: `engine/scripts/with-gpu-lock.py --limit 300 -- env
 //! RUBBLE_GPU_LOCK=0 target/release/examples/coupling_wall_gpu`.
-use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings, JbeamWheels};
+use engine_world_lab::vehicle;
+use engine_softbody::explicit_beams::ExplicitBeamsSettings;
 use glam::{Quat, Vec3};
 use rubble::brick_ring_drive::{ring_coupling, ring_world_def};
 use rubble::explicit_scene::place_vehicle;
-use rubble::showcase_scene::jbeam_vehicle_on;
 use rubble::*;
 
 fn env_f(k: &str, d: f32) -> f32 {
@@ -39,27 +39,10 @@ fn main() -> anyhow::Result<()> {
         turbulence: false,
         ..Default::default()
     };
-    // CW_MOD: another mod folder (a generated car's, `vehicle_gen_rig`),
-    // CW_PC its `.pc` under the folder (default the ETK's).
-    let dir = std::env::var("CW_MOD").map(std::path::PathBuf::from).unwrap_or_else(|_| {
-        std::path::PathBuf::from(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../engine-webgpu/__mods/etkk_tex"
-        ))
-    });
-    let list: Vec<String> =
-        serde_json::from_str(&std::fs::read_to_string(dir.join("files.json"))?)?;
-    let mut files = Vec::new();
-    for f in list.iter().filter(|f| f.ends_with(".jbeam")) {
-        files.push((f.clone(), std::fs::read_to_string(dir.join(f))?));
-    }
-    let pc = std::fs::read_to_string(dir.join(std::env::var("CW_PC").unwrap_or_else(|_| "etkk/kc6.pc".into())))?;
-    let refs: Vec<(&str, &str)> = files
-        .iter()
-        .map(|(n, t)| (n.as_str(), t.as_str()))
-        .collect();
-    let (template, _): (ExplicitBeams, _) =
-        jbeam_vehicle_on(&refs, Some(&pc), settings, JbeamWheels::Raycast)?;
+    // Legacy ETK control: CW_MOD=crates/engine-webgpu/__mods/etkk_tex CW_PC=etkk/kc6.pc.
+    let dir = std::env::var("CW_MOD").unwrap_or_else(|_| vehicle::STOCK.into());
+    let pc = std::env::var("CW_PC").ok();
+    let (template, _) = vehicle::Export::open(&dir, pc.as_deref())?.vehicle(settings)?;
     let masses: Vec<f32> = template.nodes.iter().map(|n| n.mass).collect();
     let m: f32 = masses.iter().sum();
 

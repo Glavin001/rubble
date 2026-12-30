@@ -12,10 +12,11 @@
 //!
 //! ```text
 //! perl -e 'alarm 900; exec @ARGV' cargo run --release -p engine-world-lab --example ccd_cannonball \
-//!     [-- --car sedan1|sedan|etkk] [--modes cpu,gpu,world] [--speeds 30,100,300,600]
+//!     [-- --car kit_midsize|sedan1|sedan|etkk] [--modes cpu,gpu,world] [--speeds 30,100,300,600]
 //! ```
 //! (`etkk`: the imported ETK, `RUBBLE_ETK=<vehicles dir holding etkk/>`.)
 
+use engine_world_lab::vehicle;
 use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings};
 use engine_softbody::explicit_rigid::{ProxyGeom, ProxySet, ProxyShape, RigidProxy};
 use engine_webgpu::explicit_coupling::{read_proxies, write_proxies};
@@ -33,15 +34,7 @@ fn arg(k: &str) -> Option<String> {
         .and_then(|i| a.get(i + 1).cloned())
 }
 
-fn car(name: &str) -> ExplicitBeams {
-    let settings = ExplicitBeamsSettings {
-        fast_inv_sqrt: true,
-        drag: false,
-        turbulence: false,
-        triangle_throttle: true,
-        centred_damping: false,
-        centred_objective: false,
-    };
+fn legacy(name: &str, settings: ExplicitBeamsSettings) -> ExplicitBeams {
     let text = match name {
         "sedan1" => {
             use engine_softbody_authoring::authoring::{build, style, BuildParams, Resolution};
@@ -74,13 +67,25 @@ fn car(name: &str) -> ExplicitBeams {
             )
             .0
         }
-        _ => std::fs::read_to_string(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../docs/explicit-beams-acceptance/vehicles/rubble_sedan_ror.truck"
-        ))
-        .expect("sedan"),
+        other => panic!("unknown --car {other} (kit_midsize, sedan1, sedan, etkk)"),
     };
-    let mut sim = ExplicitBeams::from_truck(&text, Vec3::ZERO, Vec3::ZERO, settings).unwrap();
+    ExplicitBeams::from_truck(&text, Vec3::ZERO, Vec3::ZERO, settings).unwrap()
+}
+
+fn car(name: &str) -> ExplicitBeams {
+    let settings = ExplicitBeamsSettings {
+        fast_inv_sqrt: true,
+        drag: false,
+        turbulence: false,
+        triangle_throttle: true,
+        centred_damping: false,
+        centred_objective: false,
+    };
+    let mut sim = match name {
+        vehicle::STOCK => vehicle::stock(settings).expect("kit_midsize"),
+        "sedan" => vehicle::legacy_sedan(settings).expect("sedan"),
+        _ => legacy(name, settings),
+    };
     // Long axis along z, lowest node 2 cm above the ground at y = 0, centred on x = 0.
     let b = |s: &ExplicitBeams| {
         s.nodes.iter().fold((Vec3::MAX, Vec3::MIN), |(a, b), n| {
@@ -346,7 +351,7 @@ fn run_world(sim: &ExplicitBeams, shot: Shot, speed: f32) -> Out {
 }
 
 fn main() {
-    let name = arg("--car").unwrap_or_else(|| "sedan1".into());
+    let name = vehicle::car_arg();
     let modes = arg("--modes").unwrap_or_else(|| "cpu,gpu,world".into());
     let speeds: Vec<f32> = arg("--speeds")
         .unwrap_or_else(|| "30,100,300,600".into())

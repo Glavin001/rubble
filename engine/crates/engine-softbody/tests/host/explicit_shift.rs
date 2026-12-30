@@ -244,3 +244,120 @@ fn a_node_outside_a_wall_does_not_end_a_step_inside_it() {
         assert!(speed < 0.5, "{push} kN: the guarded node is left at {speed} m/s");
     }
 }
+
+/// A 0.5 ms mixed surface contact like the S01 battery corner. Start just
+/// across the plane to isolate the work budget when a contact already
+/// exists. Two triangles and six independent beam segments meet the wall
+/// with almost all their weight on a single light node.
+fn corner_step(weighted: bool, budgeted: bool, moving_base: bool) -> (f64, f64, f64, f32) {
+    use engine_softbody::explicit_beams::{Beam, ExplicitKind, ExplicitType, Node, Triangle};
+
+    let mut s = ExplicitBeams::empty(QUIET);
+    s.boxes.extend(wall());
+    s.ground = -100.;
+    s.two_body_contact = true;
+    s.fixed_contact = true;
+    s.dissipative_contact = true;
+    s.surface_contact = true;
+    s.collision_range = 0.025;
+    s.static_guard = false;
+    s.weighted_split = weighted;
+    s.budgeted_shift = budgeted;
+    let tip = Vec3::new(0., 2., WALL_Z + 0.002);
+    let node = |pos| Node {
+        pos,
+        vel: Vec3::ZERO,
+        force: Vec3::ZERO,
+        mass: 1.33,
+        flags: 0,
+        friction: 1.,
+    };
+    s.nodes.push(node(tip));
+    for i in 1..=9 {
+        let (sn, cs) = (std::f32::consts::TAU * i as f32 / 9.).sin_cos();
+        let p = tip + Vec3::new(0.1 * cs, 0.1 * sn, -0.2);
+        s.nodes.push(node(p));
+        s.beams.push(Beam::new(
+            0,
+            i,
+            ExplicitKind::JbeamPlain,
+            ExplicitType::Deformable,
+            1e6,
+            0.,
+            p.distance(tip),
+            f32::INFINITY,
+            f32::INFINITY,
+            0.,
+        ));
+    }
+    s.nodes[0].vel.z = 0.2;
+    if moving_base {
+        for n in &mut s.nodes[1..] {
+            n.vel.z = 0.2;
+        }
+    }
+    for nodes in [[0, 1, 2], [0, 2, 3]] {
+        s.triangles.push(Triangle {
+            nodes,
+            wait: 0,
+            idle: 0,
+        });
+    }
+    s.finish();
+    // The beams start relaxed. No gravity impulse or displacement along
+    // gravity in this step. Measure the actual spring storage, including
+    // the quadratic term invisible to the initial force times motion.
+    let kinetic = |s: &ExplicitBeams| {
+        s.nodes
+            .iter()
+            .map(|n| 0.5 * f64::from(n.mass) * n.vel.as_dvec3().length_squared())
+            .sum::<f64>()
+    };
+    let start = kinetic(&s);
+    let rest: Vec<_> = s.nodes.iter().map(|n| n.pos).collect();
+    s.surface_pass();
+    assert_eq!(s.surface_last, 8);
+    s.step_nodes();
+    // Isolate the shift from the original relaxed state. Integrating
+    // velocity can also compress the springs if
+    // the far ends keep moving while the corner stops.
+    let springs = |p: &dyn Fn(usize) -> Vec3| {
+        s.beams
+            .iter()
+            .map(|b| {
+                let len = p(b.a as usize).distance(p(b.b as usize));
+                0.5 * f64::from(b.k) * f64::from(len - b.rest).powi(2)
+            })
+            .sum::<f64>()
+    };
+    let shift_j = springs(&|i| rest[i] + s.shift_applied[i]);
+    let total_j = springs(&|i| s.nodes[i].pos);
+    (start - kinetic(&s), shift_j, total_j, s.shift_applied[0].z)
+}
+
+#[test]
+fn mixed_wall_hits_share_a_single_shift_budget_at_2khz() {
+    assert_eq!(STEP, 0.0005);
+    let (removed, shift, _, dz) = corner_step(false, false, false);
+    // Negative control. Each of eight hits independently moves the
+    // corner about 5 mm, storing kilojoules from millijoules of closing.
+    assert!(removed > 0. && dz < -0.039 && shift > 1000.);
+    for weighted in [false, true] {
+        let (removed, shift, total, dz) = corner_step(weighted, true, false);
+        assert!(dz < 0. && shift > 0. && shift <= removed);
+        assert!(total <= removed, "stored {total} J after removing {removed} J");
+    }
+}
+
+#[test]
+fn moving_beam_ends_still_limit_the_wall_shift_to_its_budget() {
+    // The shift rule bounds its own contribution. It does not bound
+    // the additional transient storage from explicit velocity integration
+    // when the rest of the assembly keeps moving after the tip stops.
+    for weighted in [false, true] {
+        let (removed, shift, total, dz) = corner_step(weighted, true, true);
+        println!("weighted={weighted} dz={dz} m, removed={removed} J, shift={shift} J, final springs={total} J");
+        assert!(dz < 0. && shift > 0. && shift <= removed);
+        assert!(total.is_finite());
+    }
+}

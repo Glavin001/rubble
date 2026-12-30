@@ -111,3 +111,47 @@ impl Lab {
         Some(Ok(json!({ "surfaceFast": self.bench.opts.surface_fast, "vvWide": self.bench.opts.vv_wide, "rebuild": rebuild })))
     }
 }
+
+impl super::Bench {
+    /// Contact groups cannot omit expired nodes. Never let the host invent a
+    /// retirement that the GPU will refuse when the next frame starts.
+    pub fn set_debris_ttl(&mut self, ttl: Option<DebrisTtl>) {
+        let active = ttl.filter(|_| !self.opts.continuous);
+        self.opts.debris_ttl = active;
+        self.debris.ttl = active;
+    }
+}
+
+impl Lab {
+    pub(super) fn continuous_command(&mut self, world: &mut World, on: bool) -> anyhow::Result<Value> {
+        if on {
+            let retired = self.bench.debris.nodes > 0 || self.fleet.iter().any(|c| c.debris.nodes > 0);
+            anyhow::ensure!(!retired, "restart before enabling continuous contact after debris retirement");
+        }
+        if let Some(x) = world.explicit_vehicles_mut() {
+            super::continuous_on(x, on)?;
+        }
+        self.bench.opts.continuous = on;
+        if on {
+            self.bench.set_debris_ttl(None);
+        }
+        Ok(json!({ "continuous": on }))
+    }
+}
+
+#[test]
+fn continuous_contact_keeps_released_panels_simulated() {
+    use engine_softbody::explicit_beams::ExplicitBeams;
+    use engine_softbody::procedural::{car_truck, CarParams};
+    let car = ExplicitBeams::from_truck(
+        &car_truck(&CarParams::sedan()), glam::Vec3::ZERO, glam::Vec3::ZERO, Default::default(),
+    ).unwrap();
+    let opts = LabOptions { continuous: true, ..Default::default() };
+    let mut bench = super::Bench::new(opts, &car, 1.0 / 60.0);
+    assert!(bench.debris.ttl.is_none() && bench.opts.debris_ttl.is_none());
+    bench.set_debris_ttl(Some(LAB_DEBRIS_TTL));
+    assert!(bench.debris.ttl.is_none());
+    bench.opts.continuous = false;
+    bench.set_debris_ttl(Some(LAB_DEBRIS_TTL));
+    assert!(bench.debris.ttl.is_some());
+}

@@ -5,10 +5,10 @@
 # the first 30 steps, and with BR_PHASES=1 the segment means (rigid passes against the
 # vehicles' coupling and frame).
 #
-#   bash engine/tools/brick-ring-drive/ab.sh [car] [secs]     # car: sedan (default) or etk
+#   bash engine/tools/brick-ring-drive/ab.sh [car] [secs]     # car: kit_midsize (default) or etk
 set -u
 cd "$(dirname "$0")/../.."
-CAR=${1:-sedan}
+CAR=${1:-kit_midsize}
 SECS=${2:-8}
 PROBE=target/release/examples/brick_ring_drive_probe
 run() {

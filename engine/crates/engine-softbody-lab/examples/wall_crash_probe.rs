@@ -5,7 +5,7 @@
 //! ```bash
 //! cargo run --release -p engine-softbody-lab --example wall_crash_probe [-- design]
 //! ```
-//! The car is the generated sedan (`rig::rig_vehicle`, as `vehicle_film`), surface contact
+//! The car is the Vehicle Kit midsize sedan, surface contact
 //! on, edge contact and continuous contact on (`PROBE_CONTINUOUS=0` turns those two off),
 //! `PROBE_KMH` (56) into a rigid wall over `PROBE_OVERLAP` (0.4) of its width from the
 //! left (+x), the lab's preset (`vehicle_lab::Lab::restart`, `"offset"`): its face 1 m
@@ -20,11 +20,11 @@
 //!
 //! Then the crash's energy: kinetic before, after, the beams' stored energy, what the
 //! contact response removed, and the rebound (restitution).
-use engine_softbody::desc::SoftVehicleDesc;
+mod stock;
 use engine_softbody::explicit_beams::{ExplicitBeams, StaticBox};
 use engine_softbody::explicit_contact::{elastic_energy, ExplicitBeamsWorld};
-use engine_softbody_authoring::authoring::rig;
-use engine_softbody_authoring::authoring::skin::{deform, ShowcaseVisual};
+
+use engine_softbody_authoring::authoring::skin::deform;
 use engine_softbody_authoring::vehicle_compare::settings;
 use glam::Vec3;
 
@@ -33,30 +33,11 @@ fn env(k: &str, d: f32) -> f32 {
 }
 
 fn main() -> Result<(), String> {
-    let design = std::env::args().nth(1).unwrap_or_else(|| "sedan".into());
-    let built = rig::rig_vehicle(&design, None, None)?;
-    let files = rig::mod_files(&built);
-    let refs: Vec<(String, String)> = files
-        .iter()
-        .filter(|(p, _)| p.ends_with(".jbeam"))
-        .map(|(p, b)| (p.clone(), String::from_utf8_lossy(b).into_owned()))
-        .collect();
-    let pc = files
-        .iter()
-        .find(|(p, _)| p.ends_with(".pc"))
-        .map(|(_, b)| String::from_utf8_lossy(b).into_owned());
-    let r: Vec<(&str, &str)> = refs.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
-    let desc: SoftVehicleDesc = engine_softbody::jbeam::load_jbeam(&r, pc.as_deref())?;
-
-    // The skinned paint, bound on a spawn at the desc's positions (vehicle_film's).
+    let design = std::env::args().nth(1).unwrap_or_else(|| "kit_midsize".into());
+    let l = stock::load(&design)?;
+    let desc = l.desc.clone();
     let (probe, _) = ExplicitBeams::from_desc_jbeam_raycast(&desc, Vec3::ZERO, Vec3::ZERO, settings())?;
-    let flex = engine_softbody::jbeam::assembled_rows(&r, pc.as_deref(), "flexbodies")?;
-    let g = &built.input.glb;
-    let meshes: Vec<_> = g.meshes.iter().map(|m| engine_softbody_authoring::flexskin::glb_mesh(g, m)).collect();
-    let paint = engine_softbody_authoring::glb::paint_of(g).unwrap_or([0.5, 0.05, 0.04]);
-    let (vis, _): (ShowcaseVisual, _) = engine_softbody_authoring::flexmesh::jbeam_visual_skinned(
-        &flex, &[], &desc, &probe, &meshes, &Default::default(), paint, Some(&built.skin),
-    )?;
+    let vis = stock::visual(&l,&desc,&probe)?;
 
     let kmh = env("PROBE_KMH", 56.0);
     let overlap = env("PROBE_OVERLAP", 0.4);

@@ -5,6 +5,13 @@ description: The owner's rules for deciding physics, accuracy, performance and v
 
 # Deciding trade-offs the way the owner does
 
+Start with the [CPU workflow](../../../engine/docs/destruction-validation.md#cpu-workflow)
+and [current scorecard](../../../ROADMAP.md#cpu-scorecard). Freeze the failure,
+player consequence and severity, inputs, independent prediction and bound,
+control, command and stop condition. Apply the 15/30/60/120 minute checkpoints.
+Rerun the integrated default against main. Separate gain screens from physical
+work balance. Missing loss predictions block sign-off. GPU port and timing follow later.
+
 Written 2026-11-26 from the owner's own words over the continuous-contact work, reviewed by
 Fable, so that agents and people make these decisions without asking. **Decide by these rules,
 act, and report the decision and its evidence first.** Ask only in the cases listed under "When
@@ -12,11 +19,9 @@ to ask".
 
 ## Hard rules: never traded
 
-1. **No energy created.** Created energy is a bug, never a trade-off: it runs away and is
-   obvious to the eye. A contact pass's change of mechanical energy (kinetic + gravitational +
-   stored in the beams, per group, per step) is at most zero to rounding; known-solution tests
-   keep at most 1.001 of their energy; bodies at rest gain nothing. A default that creates energy
-   is reverted at once to the last one that does not.
+1. **No artificial energy creation.** Include external work, released storage and
+   physical sinks. Check positive steps separately from cumulative drift. Distinguish
+   meter uncertainty from a demonstrated defect and a defect from runaway growth.
 2. **Momentum conserved** (linear to rounding, angular within the tests' bar). No truncation,
    freezing or scaling of motion as a failsafe.
 3. **No crossings.** Collision meshes never pass through each other (0 crossings, a hard test).
@@ -29,22 +34,16 @@ to ask".
 
 ## Graded goals, in order
 
-6. **Real time selects among accurate methods.** It rules out cost multipliers (32× sub-steps,
-   3-5× more contact primitives), and it never buys a breach of 1-5 or an undisclosed lossy cut
-   (fewer rounds, capped ACCD, a pass every N steps: AGENTS.md). If no method meets both yet,
-   the accurate one stays on, slower, the cost is reported, and draws drop before the physics
-   changes. Lossless speed-ups first; one with no measured gain is not kept.
-7. **Physically accurate and visually realistic, both.** Neither is bought with the other: fit
-   the collision skin to the paint, never the paint to the lattice (the approved look stays);
-   node count and mass are not the knob, but placement, diagonals and skin fit are free.
-8. **Energy removal: numerical residue within limits.** Removal cannot run away (at worst things
-   slowly come to rest), so it is judged by what it changes. Over 8 runs:
-   - contact's net removal at most 5 % of the pre-impact kinetic energy per crash (fail above),
-     target at most 2 %; the elastic bars keep at least 0.98, rebound within 5 % of exact;
-   - crush, permanent set and rebound within 5 % of the physics reference (a symmetric head-on's
-     rigid-wall equivalent) or the scene's own 8-run spread;
-   - the recorded value is a ratchet: it only goes down. Between 2 and 5 %: ship, report, keep
-     fixing properly, never patch.
+6. **CPU correctness first.** Allow more precision, resolution, contact detail,
+   forward substeps or a different reference algorithm. Document convergence.
+   The integrated default must pass the same physical contract. Retain timing
+   targets for later GPU qualification.
+7. **Physically accurate and visually realistic.** Fit the collision skin to the
+   paint. Preserve the approved look and justify mass or resolution changes.
+8. **Use the scenario prediction.** The universal 5% loss ceiling and 2% target
+   are historical. Preserve the production regression gates and distinct bounds
+   on rebound, crush, permanent set, paint and individual analytical controls.
+   A smaller loss fraction alone proves nothing about correct work transfer.
 
 ## What "accurate" means
 
@@ -57,7 +56,7 @@ to ask".
 - **Meaningful, not just measurable**: quantify an error against a reference and show it
   (video, stills, numbers: crush, permanent set, rebound, beams broken), then judge.
 - **Be explicit about compromises**: every report lists each one with its number.
-- Measure on the generated sedan, 8 runs a crash.
+- Measure on the stock Vehicle Kit midsize sedan (`kit_midsize`), 8 runs a crash.
 
 ## Visual against physical
 
@@ -73,8 +72,7 @@ to ask".
 - **Proper fixes over interim patches**: a cap or correction that hides an error is not the
   answer.
 - **Measure before deciding**, and decide from the numbers.
-- **Ask Fable** (the expert model; the owner asked for it) for an independent design or review on
-  hard physics and GPU questions; give it the code and the measurements, not the conclusion.
+- Seek independent review on hard questions. Supply code, inputs and measurements.
 - Jobs bounded to 5 minutes; commit and push each verified step.
 
 ## When to ask the owner
@@ -91,9 +89,9 @@ else: decide, act, report first.
 | Hold the full paint thickness in contact (contact absorbs up to 765 kJ)? | No: a cushion (4). |
 | Cap restitution at 1.25 and raise the paint guard to 8 cm? | No: it hides a fault in the response's form and raises a guard. |
 | e = 1 on the whole response that adds energy to the elastic bars? | Revert at once (1). |
-| Crashing cars at a 32× smaller step? | No: a cost multiplier (6). |
+| Crashing cars at a 32× smaller step? | Allowed on CPU with baseline and convergence evidence (6). |
 | Fit the paint to the node lattice? | No: changes the approved look (7). |
-| 3-5× more contact primitives on the visible surface? | No: a cost multiplier (6). |
+| 3-5× more contact primitives on the visible surface? | Allowed on CPU with baseline and convergence evidence (6). |
 | Contact removes 18 %: 21 % less crush and cars stuck together against the rigid-wall reference? | Fix: binding (3) and visible removal (8). |
 | Paint overlaps a few cm in the hardest crash, collision meshes apart? | Accept within the guard, aim lower. |
 | Subcycled penalty keeps 1.017 of the bars' energy? | Energy created: revert (1). |

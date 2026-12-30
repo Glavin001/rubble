@@ -39,6 +39,12 @@ fn expected() -> serde_json::Value {
 }
 
 #[test]
+fn only_kit_defaults_localize_mirrored_bumper_joints() {
+    assert!(fe_import::kit_car::hints(summary()).local_bumper_groups);
+    assert!(!reduce::Options::default().hints.local_bumper_groups);
+}
+
+#[test]
 fn classification_finds_body_doors_hood_engine_and_wheels() {
     let r = reduced();
     let groups: Vec<&str> = r.report.groups.iter().map(|g| g.name.as_str()).collect();

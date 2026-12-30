@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glazing · second strike</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.45 system-ui;color:#163037;background:#f1f5f4;margin:0 auto;max-width:1280px;padding:clamp(12px,3vw,42px)}
+h1{letter-spacing:-.035em;font-size:clamp(26px,3vw,44px);margin:.25em 0}h2{margin:0;font-size:20px}
+small{font-weight:750;letter-spacing:.09em;text-transform:uppercase;color:#416970}
+.row{display:flex;flex-wrap:wrap;gap:.7em;align-items:center}.split{display:grid;grid-template-columns:1fr 1fr;gap:1em}
+button,select{border:1px solid #bfd0d2;background:white;color:inherit;border-radius:8px;padding:8px 14px;font:inherit;font-weight:600;cursor:pointer}
+button:first-child{background:#006c5d;color:white}button:hover,select:hover{border-color:#006c5d}
+section{background:white;border-radius:14px;overflow:hidden;border:1px solid #c9d8dd}
+header,footer{padding:14px 16px}header{display:flex;justify-content:space-between;align-items:center}
+svg{display:block;background:#10252c;width:100%}footer{font-variant-numeric:tabular-nums;font-size:14px}
+footer strong{display:block;font-size:16px}.fail{color:#af352c}.pass{color:#007664}
+nav{margin:1em 0}#time{flex:1;accent-color:#006c5d}output{font-weight:750;font-variant-numeric:tabular-nums}
+.key{display:flex;flex-wrap:wrap;gap:16px;background:#10252c;color:#dce7e8;padding:10px 14px;border-radius:10px;margin-bottom:10px;font-size:14px}
+a{color:#006c5d}p{max-width:90ch} @media(max-width:760px){.split{grid-template-columns:1fr}}
+</style>
+<small id="title"></small>
+<h1>Can a second strike get through?</h1>
+<p>The first spring probe frees a triangular shard. A second point reaches the original pane at 80 ms. Watch it pass the empty frame or bounce off the returning shard.</p>
+<nav class="row"><label>Second lane <select id="lane"><option value="0">−25 mm</option><option value="1" selected>+25 mm</option><option value="2">−180 mm · outer opening</option></select></label>
+<label>View <select id="view"><option>Oblique</option><option>Face on</option></select></label></nav>
+<div class="key"><span style="color:#ffe1a0">● Second point</span><span style="color:#7debd7">◆ Live glass</span><span style="color:#dcadff">━ Film ties</span><span>△ Spring probe</span><span>┄ Original frame</span></div>
+<main class="split">
+<section><header><h2>Bare</h2><strong></strong></header><svg viewBox="0 0 600 340"></svg><footer></footer></section>
+<section><header><h2>Film backed</h2><strong></strong></header><svg viewBox="0 0 600 340"></svg><footer></footer></section>
+</main>
+<nav class="row"><button id="play">Play</button><input type="range" id="time" min="0" max="180" value="160" aria-label="Elapsed time"><output></output></nav>
+<nav class="row"><button data-k="0">Launch</button><button data-k="20">First strike</button><button id="release">Both released</button><button data-k="160">Frame crossing</button><button id="strike">Second impact</button><button data-k="180">End</button></nav>
+<p>Loss is unverified for each strike. The second measurement begins at 80 ms. The solver's work ledger is checked against the motion and forces of the point and all three shard nodes. The drawing enlarges points for visibility.</p>
+<a href="strikes.json" download>Download 2 kHz recordings</a>
+<script>
+const trials=__TRIALS__;
+const q=s=>document.querySelector(s),time=q('#time'),lane=q('#lane'),play=q('#play');
+q('#title').textContent='Physics Lab · CPU · '+Math.round(trials[0].mass*1000)+' g second point';
+const project=p=>q('#view').selectedIndex?[300+560*p[0],170-560*p[1]]:[300-p[2]*560+p[0]*215,170-520*p[1]+125*p[0]];
+function draw(card,trial,k){
+ const f=trial.frames[k],frames=trial.frames,T=trial.hit,tip=f.point;
+ let g='';
+ const line=(points,color,width=2,dash='',fill='none')=>g+='<polyline points="'+points.map(p=>project(p).join(',')).join(' ')+'" stroke="'+color+'" stroke-width="'+width+'" fill="'+fill+'" stroke-dasharray="'+dash+'"/>';
+ const dot=(p,r,color)=>{let [x,y]=project(p);g+='<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+color+'" stroke="#10252c" stroke-width="1.5"/>'};
+ line([3,4,5,3].map(i=>frames[0].pane[i]),'#819ba3',1.5,'5 5');
+ if(trial.film) for(let i=0;i<3;i++){line([f.pane[i],f.pane[i+6]],'#dcadff',3);dot(f.pane[i+6],4,'#dcadff')}
+ trial.faces.forEach((face,i)=>{if(f.live&(1<<i))line([...face,face[0]].map(j=>f.pane[j]),'#7debd7',2,'','#217b7566')});
+ f.pane.slice(0,6).forEach((p,i)=>dot(p,3.5,i<3?'#7debd7':'#a8bac0'));
+ for(let i=1;i<5;i++){line([f.tool[0],f.tool[i],f.tool[i%4+1]],'#ccdfe2',1.5);dot(f.tool[i],3,'#e8efef')}
+ dot(f.tool[0],4,'#e8efef');
+ line(frames.slice(Math.max(0,k-35),k+1).map(r=>r.point),'#fabb50',2.5);
+ dot(tip,7,'#ffe1a0');
+ card.querySelector('svg').innerHTML=g;
+ card.querySelector('header strong').textContent=k<trial.release?'Mounted':k<160?'Released':T&&k>=T?'Contact at '+(T/2)+' ms':k===180?'Through':'In flight';
+ const pct=100*trial.loss/trial.incident;
+ card.querySelector('footer').innerHTML='Point Z '+(1000*tip[2]).toFixed(1)+' mm · Impulse '+(1000*f.impulse).toFixed(1)+' mN·s<strong>Full second strike · '+pct.toFixed(2)+'% signed loss '+'</strong>';
+}
+function show(k){time.value=k;q('output').textContent=(k/2).toFixed(1)+' ms';document.querySelectorAll('section').forEach((card,i)=>draw(card,trials[2*lane.value+i],k));}
+let anim;
+function pause(){cancelAnimationFrame(anim);play.textContent='Play';anim=null}
+function seek(k){pause();show(k)}
+play.onclick=()=>{if(anim)return pause();const start=performance.now(),from=+time.value===180?0:+time.value;play.textContent='Pause';
+ const next=t=>{let k=Math.min(180,from+Math.floor((t-start)*.032));show(k);if(k===180)pause();else anim=requestAnimationFrame(next)};anim=requestAnimationFrame(next)};
+time.oninput=()=>seek(+time.value);
+document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>seek(+b.dataset.k));
+q('#release').onclick=()=>seek(Math.max(trials[2*lane.value].release,trials[2*lane.value+1].release));
+q('#strike').onclick=()=>seek(trials[2*lane.value+1].hit??160);
+lane.onchange=q('#view').onchange=()=>{q('#strike').disabled=lane.value==='2';seek(+time.value)};
+show(160);
+</script></html>

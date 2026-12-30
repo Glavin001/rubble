@@ -1,0 +1,885 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rubble · Physics lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.5 system-ui,sans-serif;background:#f3f5f5;color:#152f37}
+header,.row,nav,.controls,.legend{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{padding:16px 3vw;background:#10272e;color:#e5ffff}
+header strong{font-size:17px;letter-spacing:.05em}header strong:before{content:"";display:inline-block;width:12px;height:12px;background:#5ee2bd;margin-right:11px}
+#summary{margin-left:auto;color:#abe3d8}main{display:grid;grid-template-columns:230px minmax(0,1fr);gap:24px;max-width:1570px;margin:auto;padding:24px}
+[hidden]{display:none!important}h1{margin:0;font-size:clamp(26px,3vw,36px);letter-spacing:-.04em;line-height:1.2}
+p{max-width:88ch;color:#46616b;margin:10px 0 16px}
+button,select,.button{font:inherit;color:inherit;padding:7px 11px;background:white;border:1px solid #c4d1d3;border-radius:7px;cursor:pointer}
+button:hover,.button:hover{border-color:#008770}button:focus-visible,input:focus-visible{outline:3px solid #00b6a2}
+button.active,#play{background:#006f60;color:white;border-color:#006f60}
+#play{min-width:78px;font-weight:600}button:disabled{opacity:.55;cursor:default}
+@media(min-width:951px){aside{position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);overflow-y:auto;scrollbar-gutter:stable}}
+aside button{display:flex;align-items:center;gap:10px;text-align:left;width:100%;border-color:transparent;background:none}
+aside button span{height:9px;width:9px;flex-shrink:0;border-radius:50%;background:#079d77}
+aside button span.fail{background:#e44c35}aside button.active span{box-shadow:0 0 0 2px #fff}
+aside h3,small{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#53737c;font-weight:750}
+aside h3{margin:22px 0 6px 10px}
+.row{justify-content:space-between}.card{background:white;border-radius:12px;border:1px solid #d9e0e1;padding:16px;margin-top:14px;min-width:0}
+.stage{background:radial-gradient(ellipse at 50% 40%,#244851,#112a33 75%);color:#dbeff0;position:relative;border-radius:12px;overflow:hidden}
+.stage nav{padding:12px 14px;gap:14px}.stage button{background:#15363e;border-color:#527079;font-size:13px}
+.stage label{font-size:13px;white-space:nowrap}input{accent-color:#1cad93}label input{vertical-align:middle}
+canvas{width:100%;display:block;touch-action:none}#view{height:clamp(290px,42vh,590px);cursor:grab}
+#plot{height:160px;cursor:crosshair}#view:active{cursor:grabbing}
+.legend{padding:10px 16px;font-size:12px;gap:16px;color:#c4dadf}.legend span:before{content:"";display:inline-block;margin-right:6px;width:9px;height:9px;background:var(--c)}
+#events{margin:10px 0 0;display:flex;gap:6px;flex-wrap:wrap}#events button{font-size:12px;padding:4px 8px}
+#time,#signal,#stats,.num{font:13px ui-monospace,monospace;font-variant-numeric:tabular-nums}
+#stats{margin-left:auto}#time{white-space:nowrap}#seek{flex:1;min-width:100px}
+#signal{font-size:16px;color:#006f60}.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid #e5edef;text-align:left;padding:9px 4px}
+th{color:#557078;font-weight:500}td:last-child{text-align:right}#status{font-weight:700;padding:5px 12px;border-radius:16px}
+.pass{color:#036853;background:#d8f6eb}.bad{color:#982f1c;background:#ffe7dc}
+#empty{max-width:700px;margin:10vh auto;padding:22px}
+footer{color:#516872;font-size:12px;margin:16px 0}
+@media(max-width:950px){main{grid-template-columns:1fr;padding:12px;gap:10px}.pair{grid-template-columns:1fr}aside{display:flex;overflow:auto;gap:6px}aside h3{display:none}aside button{white-space:nowrap;width:auto}#stats{margin:0}#summary{margin:0}}
+
+main>section,.experiment>*{min-width:0}
+.experiment{display:grid;grid-template-columns:minmax(0,1fr) minmax(286px,29%);gap:14px;margin-top:16px;align-items:start}
+.experiment.plain{display:block}
+#guide{background:#fff;border:1px solid #cedddd;border-radius:12px;overflow:hidden}
+#guide section{padding:14px 17px}
+#guide section+section{border-top:1px solid #dfebeb}
+#guide p{margin:6px 0 0;color:#2e4b52;line-height:1.45}
+#guide small{color:#007765}#guide #mode{color:#8b5009}
+#result{background:#edf8f5}#result.failed{background:#fff0e9}
+#reading{font-size:27px;font-weight:700;letter-spacing:-.03em;overflow-wrap:anywhere}
+#rule{font-variant-numeric:tabular-nums;color:#41616a;font-size:13px}
+#recovery{background:#075646;color:white}
+#recovery,#compare{display:block;margin-top:12px;color:#006c5d;text-align:left;font-weight:600;font-size:13px;width:100%}
+#highlight{font-weight:600;margin-top:5px}
+#live{color:#8bf1d6;font-variant-numeric:tabular-nums}#phase{display:flex;justify-content:space-between;gap:5px 18px;flex-wrap:wrap;background:#0c252d;color:#cae0e2;padding:10px 15px;font-size:13px;border-bottom:1px solid #35575d}
+#phase b{color:#ffce84;margin-right:10px}
+.stage nav{gap:10px;padding:9px 12px}.stage button{padding:5px 9px}
+.stage select{padding:4px}.legend{gap:9px}
+#view{height:clamp(295px,38vh,515px)}
+#status{font-size:13px}
+#events button.active{background:#e3f6f0;border-color:#76c3b0;color:#075646}
+#text{margin:4px 0}details{margin-top:12px}summary{cursor:pointer;color:#426169}
+#plot{height:180px}.pair{grid-template-columns:minmax(0,45fr) minmax(0,55fr);align-items:start}
+tr.key{background:#f0f9f7}td{overflow-wrap:anywhere}#checks{overflow-x:auto}
+@media(max-width:1140px){.experiment{grid-template-columns:minmax(0,1fr)}#guide{display:grid;grid-template-columns:1fr 1fr}#guide section+section{border-top:0;border-left:1px solid #dfebeb}}
+@media(max-width:950px){aside{min-width:0}.pair{grid-template-columns:1fr}#summary{font-size:12px}}
+@media(max-width:670px){#guide{display:block}#guide section+section{border-left:0;border-top:1px solid #dfebeb}#guide section{padding:11px 14px}nav{font-size:12px}.legend{font-size:11px}.controls{gap:6px}#seek{order:2;flex-basis:100%}#checks{padding:8px}td,th{font-size:12px}}
+
+.stage .views{display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:10px 12px;background:#0b242b}
+.views button{font-weight:600;border-color:transparent;border-radius:7px;padding:7px 11px}
+.views button[aria-pressed=true]{color:#062d2b;background:#83edcf}
+#renderInfo{font-size:12px;margin-left:auto;color:#bcd6dc;padding:4px}
+.stage[data-view=realistic] :is(.legend span,.diagnostic),.stage:not([data-view=beams]) .faces,.stage:not([data-view=realistic]) #skinNote{display:none}
+#skinNote{flex:1}
+#contact:not([hidden]){display:flex;gap:6px 18px;align-items:center;flex-wrap:wrap;background:#09242b;color:#c4dcdf;padding:9px 14px;font-size:12px;font-variant-numeric:tabular-nums}
+#contact b{color:#91f1d9}
+#contact b.warn{color:#ffae8d}
+#contact span{white-space:nowrap}
+#contact #pairWork{flex-basis:100%;white-space:normal;color:#ffbc99;line-height:1.45}
+#command{background:#0c252d;border-bottom:1px solid #35575d;padding:11px 15px 9px;font-variant-numeric:tabular-nums}
+#signals{display:grid;grid-template-columns:minmax(155px,1fr) minmax(96px,1.2fr) minmax(155px,1fr);gap:16px;align-items:center}
+#signals small{display:block;font-size:10px;color:#abc4c9;letter-spacing:.08em}
+#signals strong{font-size:18px;line-height:1.3;display:block}
+#signals div:last-child{text-align:right;color:#8bf1d6}
+#inputValue,#action{color:#ffcf7c}
+#commandPlot{height:46px;cursor:crosshair}
+#command p{margin:6px 0 0;font-size:13px;color:#dfebee;max-width:none}
+#action{margin-right:9px}
+#command:not([hidden]) + #phase{display:none}
+@media(max-width:650px){
+  #signals{grid-template-columns:1fr 1fr;gap:6px}
+  #signals strong{font-size:15px}
+  #commandPlot{grid-column:1/-1;grid-row:2;height:32px}
+}
+#seamShots[hidden]{display:none}
+#seamShots button[aria-pressed=true],#solvers button[aria-pressed=true]{background:#8aead3;color:#09252e}
+</style>
+<header><strong>RUBBLE</strong> / Physics lab <span id="summary"></span></header>
+<section id="empty" class="card"><h1>Open a specimen recording</h1>
+<p>This is the viewer template. A lab run creates a standalone copy with measured frames and checks. You can also load its specimens.json file below.</p>
+<label class="button">Choose recording <input type="file" id="file" accept=".json"></label><p id="error" role="alert"></p></section>
+<main hidden>
+<aside></aside>
+<section>
+<div class="row"><small id="method"></small><span id="status"></span></div>
+<h1 id="title"></h1>
+<div class="experiment"><div>
+<div class="stage" data-view="realistic">
+<div class="views" role="group" aria-label="View the same recorded sample">
+<button data-mode="realistic" aria-pressed="true">Realistic</button>
+<button data-mode="engineering" aria-pressed="false">Engineering</button>
+<button data-mode="beams" aria-pressed="false">Node-beam</button>
+<div id="renderInfo"></div></div>
+<nav id="seamShots" hidden aria-label="Compare tear probes at the same time"></nav>
+<nav id="solvers" hidden aria-label="Physics recording"></nav>
+<nav>
+<label id="guideLabel"><input type="checkbox" id="annotate" checked> Guide</label>
+<button id="iso">Orbit</button><button id="front">Front</button><button id="side">Side</button><button id="reset">Fit</button>
+<label class="faces"><input type="checkbox" id="faces" checked> Surfaces</label>
+<label class="diagnostic"><input type="checkbox" id="mesh" checked> Links</label>
+<label class="diagnostic"><input type="checkbox" id="rest" checked> Original</label>
+<label>Motion <select id="gain" style="background:#183c46"><option value="1">1×</option><option value="5">5×</option><option value="25">25×</option></select></label>
+</nav>
+<div id="command" hidden>
+<div id="signals">
+<div><small>Input · <span id="inputTitle"></span></small><strong id="inputValue"></strong></div>
+<canvas id="commandPlot" aria-label="Rig input magnitude over time. Click to seek." title="Input magnitude over time · Click to seek"></canvas>
+<div><small>Response · <span id="responseTitle"></span></small><strong id="responseValue"></strong></div>
+</div>
+<p><b id="action"></b><span id="actionDetail"></span></p>
+</div>
+<div id="phase"><div><b id="stageName"></b><span id="stageText"></span></div><strong id="live"></strong></div>
+<canvas id="view" aria-label="Orbit the recorded specimen by dragging. Scroll to zoom."></canvas>
+<div id="contact" hidden>
+<span title="Signed change in energy due to all contact in the world over this step">Step work <b id="stepWork"></b></span>
+<span title="Cumulative signed work due to contact only. The loss fraction alone cannot certify impact physics.">Contact so far <b id="contactWork"></b></span>
+<span title="Number of rigid impact zones used this step when contact iterations did not settle">Rigid zones <b id="zones"></b></span>
+<span title="Tool struts intersecting live sheet faces at this sample. This cannot exclude a crossing between samples.">Intersections <b id="intersections"></b></span>
+<span id="pairWork" hidden title="Largest individual loss during compression at this step. Speeds along the normal before the step and after compression. Other contacts, rebound and rigid zones can change the total."></span>
+</div>
+<div class="legend"><div id="skinNote">Recorded motion · Illustrative finishes and hardware</div><span style="--c:#55dbc7">Intact</span><span style="--c:#ffb248">Plastic set</span>
+<span style="--c:#ff7058">Broken ends</span><span style="--c:#c293fd">Backing film</span>
+<span style="--c:#fafbff">Held or driven</span><div id="stats"></div></div></div>
+<div class="card">
+<div class="controls"><button id="play">Play</button><button id="back" aria-label="Previous sample">−</button><button id="next" aria-label="Next sample">+</button>
+<select id="rate" aria-label="Playback speed"><option value="0.01">0.01×</option><option value=".025">0.025×</option><option value="0.05">0.05×</option><option value="0.1">0.1×</option><option value=".25" selected>0.25×</option><option value="1">1×</option></select>
+<input type="range" id="seek" min="0" value="0" aria-label="Sample"><output id="time"></output></div>
+<div id="events"></div></div>
+</div>
+<div id="guide">
+<section><small id="mode"></small><p id="setup"></p></section>
+<section><small>What to expect</small><p id="expect"></p></section>
+<section><small>Why it matters</small><p id="why"></p></section>
+<section id="result"><small>Recorded run · key check</small><div id="highlight"></div>
+<div id="reading"></div><div id="rule"></div><button id="recovery" hidden>Free recovery →</button><button id="compare"></button></section>
+</div></div>
+<details id="details"><summary>Test method and assumptions</summary><p id="text"></p></details>
+<div class="pair">
+<section class="card"><div class="row"><strong id="quantity"></strong><span id="signal"></span></div><canvas id="plot" aria-label="Measured signal versus time. Click to seek."></canvas><small>Time · ms <span id="plotKey"></span></small></section>
+<section class="card" id="checks"><strong>Run acceptance</strong><table><thead><tr><th>Measurement</th><th>Observed</th><th>Target</th><th>Result</th></tr></thead><tbody></tbody></table></section>
+</div>
+<footer>With recorded inputs, gold arrows show applied force, commanded motion or an initial launch. Force arrows vary with load within the experiment. A dot points toward you and a cross points away. Dots in the structure are points of mass. Lines are structural connections. White squares are points held still or moved by the test rig. The dashed outline marks the starting shape. Engineering highlights the near wall grid. Switch to Node-beam for both skins and the internal braces. Drag to orbit · Scroll to zoom · Select an event to inspect it. Surfaces illustrate the structural grid. Red marks show broken endpoints. Open compression stops are hidden. Motion magnification changes the drawing only. Measurements always use the original solver positions. The plot marks breaks in red. Step back once from a break to see the immediately preceding solver step.</footer>
+</section></main>
+<script type="application/json" id="lab-renderer"><!--LAB_MODULES--></script>
+<script src="specimen-render.js"></script>
+<script src="actuation.js"></script>
+<script type="application/json" id="data"><!--RUBBLE_DATA--></script>
+<script>
+'use strict';
+const $=s=>document.querySelector(s), txt=(s,t)=>$(s).textContent=t;
+let data, scene, index=0, yaw, pitch, scale, center, radius, running=false, elapsed=0, last=0;
+const pass=c=>c.checks.every(g=>g.pass), fmt=x=>Number(x.toPrecision(5)).toString();
+const ms=f=>f.step*data.step_s*1000;
+function button(label,container,action) {
+  const b=document.createElement('button'); b.textContent=label; b.onclick=action;
+  $(container).append(b);return b;
+}
+function load(d) {
+  if(d.schema!==1 || !(d.step_s>0) || !d.cases?.length || !d.cases.every(c=>c.frames?.length && c.checks?.length))
+    throw Error('Choose a complete schema 1 recording.');
+  data=d;
+  if(d.alternate){
+    const nav=$('#solvers');
+    nav.hidden=false;
+    nav.append('Physics');
+    const options=[d,d.alternate];
+    for(const recording of options){
+      const b=button(recording.backend,'#solvers',()=>{
+        const i=data.cases.indexOf(scene),j=index,camera=[center,radius,scale,yaw,pitch],gain=$('#gain').value;
+        data=recording;
+        choose(i);
+        [center,radius,scale,yaw,pitch]=camera;
+        $('#gain').value=gain;
+        seek(j);
+        txt('#summary',data.backend+'   /   '+Math.round(1/data.step_s).toLocaleString()+' Hz');
+        nav.querySelectorAll('button').forEach(el=>el.setAttribute('aria-pressed',String(el===b)));
+      });
+      b.setAttribute('aria-pressed',String(recording===d));
+    }
+  }
+  txt('#summary',d.backend+'   /   '+Math.round(1/d.step_s).toLocaleString()+' Hz   /   '+d.cases.filter(pass).length+' of '+d.cases.length+' passed');
+  let group;
+  d.cases.forEach((c,i)=>{
+    if(group!==c.scene.group) {
+      group=c.scene.group;
+      const h=document.createElement('h3');h.textContent=group;$('aside').append(h);
+    }
+    const b=button(c.scene.name,'aside',()=>choose(i));
+    const dot=document.createElement('span'); if(!pass(c)) dot.className='fail'; b.prepend(dot);
+    b.setAttribute('aria-label',c.scene.name+(pass(c)?' passed':' failed'));
+  });
+  $('#empty').hidden=true;$('main').hidden=false;
+  const panel=d.cases.findIndex(c=>c.scene.name==='Steel wall · dent');
+  const failed=d.cases.findIndex(c=>!pass(c));
+  const params=new URLSearchParams(location.hash.slice(1));
+  const wanted=d.cases.findIndex(c=>c.scene.name===params.get('test'));
+  choose([wanted,failed,panel,0].find(i=>i>=0));
+  if(failed>=0)$('aside button.active').scrollIntoView({block:'nearest'});
+  const mark=milestones.find(m=>m.label===params.get('event'));
+  if(mark)seek(mark.j);
+  if(['realistic','engineering','beams'].includes(params.get('view')))setMode(params.get('view'));
+}
+let guide, milestones=[];
+const bounds=g=>g.min===g.max?fmt(g.min):fmt(g.min)+' – '+fmt(g.max);
+function explain(info){
+  guide=data.guides?.[info.name];
+  if(scene===data.previousSeam && guide)guide={...guide,
+    question:'Earlier seam · Why did the probe pass?',
+    expect:'The two central faces vanish. That costs a third of the sheet before the last link breaks.',
+    why:'This run passed the original probe test. Compare the retained area with the narrow seam at the same time.'};
+  const q=scene.checks.find(q=>q.label===guide?.check);
+  if(!q || ![guide.driver,guide.target].every(a=>scene.frames[0].positions[a.node])) guide=null;
+  for(const id of ['#guide','#phase','#guideLabel']) $(id).hidden=!guide;
+  $('.experiment').classList.toggle('plain',!guide);
+  $('#details').open=!guide;
+  txt('#title',guide?.question||info.name);
+  txt('#method',(guide?info.name:info.group)+'   /   '+info.method);
+  if(!guide)return;
+  txt('#mode','Input  ·  '+guide.mode);
+  txt('#setup',guide.setup);txt('#expect',guide.expect);txt('#why',guide.why);
+  if(info.name.startsWith('Glazing ·')){
+    const tip=scene.checks.find(c=>c.label==='Tip mass');
+    if(tip)txt('#setup',guide.setup+' The 500 g probe carries a '+fmt(tip.value)+' g tip.');
+    txt('#expect',guide.expect+' The probe carries 6.25 J.');
+  }
+  if(scene.checks.some(c=>c.label==='Total contact work'))
+    txt('#expect',$('#expect').textContent+' Contact loss is unverified. The checks cover motion and conservation bounds.');
+  // Show a real failure ahead of a passing headline measurement.
+  const key=scene.checks.find(c=>!c.pass)||q;
+  txt('#highlight',key.label);
+  txt('#reading',fmt(key.value)+' '+key.unit);
+  txt('#rule',(key.pass?'Within target':'Outside target')+'  ·  '+bounds(key)+' '+key.unit);
+  $('#result').classList.toggle('failed',!key.pass);
+  const companion=data.cases.findIndex(c=>c.scene.protocol?.kind==='Springback'&&c.scene.protocol.source===info.name);
+  $('#recovery').hidden=companion<0;
+  $('#recovery').onclick=()=>{choose(companion);$('aside button.active').scrollIntoView({block:'nearest',inline:'nearest'})};
+  const other=data.cases.findIndex(c=>c.scene.name===guide.compare);
+  $('#compare').hidden=other<0;
+  txt('#compare','Compare → '+guide.compare);
+  $('#compare').onclick=()=>{choose(other);$('aside button.active').scrollIntoView({block:'nearest',inline:'nearest'})};
+}
+function choose(i,prior=false) {
+  pause();scene=prior?data.previousSeam:data.cases[i];
+  const punch=scene.scene.name.startsWith('Wall punch ·');
+  const uniform=scene.scene.name.startsWith('Uniform sheet ·');
+  const shots=$('#seamShots');
+  shots.setAttribute('aria-label',uniform?'Compare identical sheets at the same time':punch?'Compare punch strikes at the same time':'Compare tear probes at the same time');
+  shots.replaceChildren();
+  shots.hidden=!scene.frames[0].sheet;
+  if(!shots.hidden){
+    shots.append('Same time');
+    const choices=uniform?[['Light left','light left'],['Light right','light right'],['Hard left','hard left'],['Hard right','hard right']]:
+      punch?[['Light strike','dent'],['Opening','opening']]:[['Earlier seam','open seam',true],['Gap','open seam'],['Left lip','left lip'],['Right lip','right lip']];
+    if(punch)choices.push(['Left rim','left rim'],['Right rim','right rim'],['Punch alone','punch alone']);
+    for(const [label,path,old] of choices){
+      const id=data.cases.findIndex(c=>c.scene.name===(uniform?'Uniform sheet · ':punch?'Wall punch · ':'Tear · ')+path);
+      if(id<0||old&&!data.previousSeam)continue;
+      const b=button(label,'#seamShots',()=>{
+        const step=scene.frames[index].step, camera=[center,radius,scale,yaw,pitch],gain=$('#gain').value;
+        choose(id,old);
+        [center,radius,scale,yaw,pitch]=camera;
+        $('#gain').value=gain;
+        const j=scene.frames.findIndex(f=>f.step>=step);
+        seek(j<0?scene.frames.length-1:j);
+      });
+      b.setAttribute('aria-pressed',String(scene===(old?data.previousSeam:data.cases[id])));
+    }
+  }
+  document.querySelectorAll('aside button').forEach((b,j)=>b.classList.toggle('active',i===j));
+  const info=scene.scene;
+  explain(info);
+  txt('#text',info.description);txt('#quantity',info.signal);
+  txt('#status',scene.checks.filter(g=>g.pass).length+' / '+scene.checks.length+' checks passed');$('#status').className=pass(scene)?'pass':'bad';
+  if(prior){
+    txt('#status','Earlier design · original checks only');$('#status').className='';
+    txt('#highlight','Minimum retained area');
+    const area=Math.min(...scene.frames.map(f=>f.sheet.kept_mm2))/scene.frames[0].sheet.kept_mm2;
+    txt('#reading',(100*area).toFixed(2)+'%');
+    txt('#rule','Current target · at least 99%');
+    $('#result').classList.toggle('failed',area<.99);
+  }
+  const body=$('tbody');body.replaceChildren();
+  for(const g of scene.checks) {
+    const tr=body.insertRow();
+    const range=bounds(g);if(g.label===guide?.check)tr.className='key';
+    for(const v of [g.label,fmt(g.value)+' '+g.unit,range,g.pass?'Pass':'Fail']) tr.insertCell().textContent=v;
+    tr.cells[3].className=g.pass?'pass':'bad';
+  }
+  $('#seek').max=scene.frames.length-1; $('#events').replaceChildren();
+  milestones=[];
+  function mark(label,j,explanation){
+    const b=button(label+' · '+fmt(ms(scene.frames[j]))+' ms','#events',()=>seek(j));
+    if(explanation)b.title=explanation;
+    milestones.push({j,b,label,explanation});
+  }
+  mark('Start',0,scene.frames[0].input?'Gold arrows show the commanded direction.':'Gold arrows show initial directions only. Length is illustrative.');
+  const work=info.unit==='J'&&scene.checks.find(c=>c.label==='Later contact work');
+  const exceed=work?scene.frames.findIndex(f=>f.value<work.min||f.value>work.max):-1;
+  const frames=scene.frames;
+  if(frames.every((f,j)=>f.contact && f.step===j)){
+    const delta=j=>j?frames[j].contact.work_j-frames[j-1].contact.work_j:0;
+    const worst=frames.reduce((best,_,j)=>delta(j)<delta(best)?j:best,0);
+    const fallback=frames.findIndex(f=>f.contact.zones>0);
+    if(worst)mark('Largest loss',worst,'Largest energy loss to contact in one step across the scene. Energy spent bending or breaking the material is counted separately.');
+    if(fallback>=0)mark('First rigid zone',fallback,'The contact solve used a rigid fallback here. Check whether the tool and sheet still move independently.');
+  }
+  let plastic=false,broken=0,peak=0;
+  scene.frames.forEach((f,j)=>{
+    if(Math.abs(f.value)>Math.abs(scene.frames[peak].value))peak=j;
+    if(!plastic&&f.yielded.length){mark('First yield',j,'Orange links have changed their resting length. Watch what remains after unloading.');plastic=true;}
+    if(broken<f.broken.length){
+      const ids=f.broken.filter(id=>!scene.frames[j-1]?.broken.includes(id));
+      const labels=[...new Set(ids.map(id=>scene.links[id][2]))];
+      mark(labels.join(' + ')+' break'+(ids.length>1?' ×'+ids.length:''),j,'Red rings mark the ends of failed links. Step back one sample to inspect them before release.');broken=f.broken.length;
+    }
+    if(j&&f.sheet){
+      const before=scene.frames[j-1].sheet;
+      if(uniform){
+        if(scene.checks.find(c=>c.label==='Impact')?.value===f.step)
+          mark('Impact',j,'The free punch contacts the uniform panel.');
+        if(scene.checks.find(c=>c.label==='First intersection step (0 if none)')?.value===f.step)
+          mark('First intersection',j,'A segment of the punch crosses a live sheet face at this sample.');
+        if((f.sheet.sectors?.length||0)>(before.sectors?.length||0))
+          mark('Lip released',j,'The sheet splits along a failed link. Orange outlines show material still carried by the surviving sheet.');
+        if(f.sheet.kept_mm2<before.kept_mm2-.2)
+          mark('Area lost',j,'Whole triangles retired after a link broke. Compare both sides at this step.');
+        if(new Set(f.sheet.owners).size>new Set(before.owners).size)
+          mark('Separated',j,'The recorded links now form additional fragments.');
+        return;
+      }
+      if(f.sheet.contact.length<before.contact.length)
+        mark(punch?'Faces released':'Contact opens',j,punch?'The failed band loses contact faces. The rim and centre keep their own surfaces.':'The two centre faces stop colliding. The diagonal still connects the halves.');
+      if(new Set(f.sheet.owners).size>new Set(before.owners).size)
+        mark('Separated',j,punch?'The square now flies free. Watch it move ahead of the punch.':'The diagonal has failed. Each fragment now moves independently.');
+      const hit=scene.checks.find(c=>c.label==='Impact');
+      if(hit?.value===f.step)mark(punch?'Impact':'Probe hit',j,punch?'The tip slows as the spring compresses. No actuator drives the punch.':'First measured change in tip speed. Follow the probe as it rebounds.');
+      if(punch&&info.unit==='J'&&f.step===80)mark('Start counting',j,'The graph measures continuous contact work across the entire scene from this step.');
+      if(punch&&scene.checks.find(c=>c.label==='Rim hit')?.value===f.step)
+        mark('Rim hit',j,'The second probe begins to slow down.');
+      if(j===exceed)mark('Outside budget',j,'First sample outside the final work allowance. Step back to see the preceding state.');
+      if(punch&&scene.checks.find(c=>c.label==='Cleared wall')?.value===f.step)
+        mark('Clear',j,'Every punch node is now behind the surviving rim.');
+      if(!hit&&f.value<=0&&scene.frames[j-1].value>0)
+        mark('Through gap',j,'The tip has crossed the plane. Check the contact work and the travel of the full probe.');
+    }
+    if(j&&f.grips.length<scene.frames[j-1].grips.length)mark('Release',j,'The centre is now free to vibrate. The rim stays clamped while the wall settles.');
+  });
+  if(peak&&!punch)mark('Peak',peak,'Largest recorded magnitude of '+info.signal.toLowerCase()+'.');
+  Actuation.prepare(scene.frames,mark);
+  mark('End',scene.frames.length-1,'Final recorded shape. The checks evaluate the entire run.');
+  milestones.sort((a,b)=>a.j-b.j);
+  for(const m of milestones)$('#events').append(m.b);
+  const duration=ms(scene.frames.at(-1));
+  $('#rate').value=duration<=100?'0.01':duration<=500?'0.1':duration<=1800?'.25':'1';
+  $('#gain').value=String(guide?.gain||1);index=0;elapsed=0;fit();
+}
+function fit(){
+  // Fit the swept bounds once. Keep the reference frame still as pieces
+  // separate, including complete withdrawal beyond the original skin.
+  const lo=[Infinity,Infinity,Infinity], hi=lo.map(x=>-x);
+  for(const frame of scene.frames) for(const p of frame.positions) {
+    for(let j=0;j<3;j++){lo[j]=Math.min(lo[j],p[j]);hi[j]=Math.max(hi[j],p[j]);}
+  }
+  center=lo.map((x,j)=>(x+hi[j])/2);
+  radius=.01;
+  for(const frame of scene.frames) for(const [x,y,z] of frame.positions)
+    radius=Math.max(radius,Math.hypot(x-center[0],y-center[1],z-center[2]));
+  [yaw,pitch]=guide?.camera||[-.54,.30];scale=1;
+  if(guide && $('#annotate').checked){
+    // Fit the full motion in the chosen teaching view. Keep the same scale as time advances.
+    const el=$('#view'),w=el.clientWidth,h=el.clientHeight;
+    let mx=.001,my=.001;
+    const gain=+$('#gain').value,initial=scene.frames[0].positions;
+    const c=Math.cos(yaw),s=Math.sin(yaw),u=Math.cos(pitch),v=Math.sin(pitch);
+    for(const frame of scene.frames)frame.positions.forEach((q,i)=>{
+      const [x,y,z]=q.map((a,j)=>a-center[j]+(gain-1)*(a-initial[i][j]));
+      mx=Math.max(mx,Math.abs(x*c+z*s));
+      my=Math.max(my,Math.abs(y*u-(z*c-x*s)*v));
+    });
+    scale=Math.min(w*.32/mx,h*.39/my)*radius/(Math.min(w,h)*.37);
+  }
+  draw();
+}
+function surface(id){
+  const el=$(id),dpr=window.devicePixelRatio||1,w=el.clientWidth,h=el.clientHeight;
+  if(el.width!==Math.round(w*dpr)||el.height!==Math.round(h*dpr)){
+    el.width=Math.round(w*dpr);el.height=Math.round(h*dpr);
+  }
+  const ctx=el.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+  return {ctx,w,h};
+}
+let mode='realistic';
+function setMode(next){
+  mode=next;
+  $('.stage').dataset.view=mode;
+  for(const b of document.querySelectorAll('[data-mode]'))
+    b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
+  draw();
+}
+for(const b of document.querySelectorAll('[data-mode]'))b.onclick=()=>setMode(b.dataset.mode);
+function draw(){
+  if(!scene)return;
+  const f=scene.frames[index], start=scene.frames[0];
+  txt('#stats',f.yielded.length+' set · '+f.broken.length+' broken / '+scene.links.length);
+  txt('#time',fmt(ms(f))+' ms');txt('#signal',fmt(f.value)+' '+scene.scene.unit);$('#seek').value=index;
+  const realistic=mode==='realistic',engineering=mode==='engineering';
+  const guided=guide&&$('#annotate').checked;
+  if(f.sheet && guided && !realistic){
+    const s=f.sheet;
+    const pending=s.contact.length>s.paint.length;
+    txt('#stats',pending?'Coral · contact pending removal':
+      new Set(s.owners).size===1?'Cyan · one connected sheet':'Cyan and violet · separate fragments');
+  }
+  txt('#live',scene.scene.signal+'  ·  '+fmt(f.value)+' '+scene.scene.unit);
+  if(guide){
+    for(const m of milestones)m.b.classList.toggle('active',m.j===index);
+    const m=milestones.findLast(m=>m.j===index);
+    txt('#stageName',m?.label||'In motion');
+    let text=m?.explanation;
+    if(realistic){
+      if(!index)text=guided?'Gold arrows show the initial direction. Markers follow the parts.':'Select Guide to see the input and its direction.';
+      else if(m?.label==='First yield')text='The specimen has begun to change its resting shape.';
+      else if(m?.label.includes('break'))text='A connection has failed. See the broken ends in Engineering.';
+    }else if(!index&&!guided)text='Select Guide to identify the parts and input direction.';
+    txt('#stageText',text||(!f.grips.length?'Follow the free motion.':f.grips.length===start.grips.length?
+      (realistic?'Follow the surface as the load changes.':'White squares mark fixed or driven points.'):'The drive is disconnected. Watch the part settle.'));
+  }
+  drawContact(scene,index);
+  Actuation.draw(scene.frames,index);
+  const {ctx:g,w,h}=surface('#view'),k=scale*Math.min(w,h)*.37/radius;
+  const c=Math.cos(yaw),s=Math.sin(yaw),u=Math.cos(pitch),v=Math.sin(pitch);
+  function project(pos){
+    const [x,y,z]=pos.map((q,j)=>q-center[j]),z1=z*c-x*s;
+    return [w/2+k*(x*c+z*s),h/2-k*(y*u-z1*v),z1*u+y*v];
+  }
+  function line(a,b,color,width=1) {
+    g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.strokeStyle=color;g.lineWidth=width;g.stroke();
+  }
+  const gain=+$('#gain').value;
+  const positions=f.positions.map((q,i)=>q.map((x,j)=>x+(gain-1)*(x-start.positions[i][j])));
+  const p=positions.map(project);
+  txt('#renderInfo',mode==='beams'?'Recorded structure':SpecimenSurface.paint(g,scene,f,positions,{gain,w,h,k,yaw,pitch,center,project}));
+  if(!realistic){
+    g.save();
+    if(engineering){
+      g.fillStyle='#06202d55';g.fillRect(0,0,w,h);
+    }
+    // The wall has two 7 × 7 grids. Engineering keeps the near grid
+    // legible, with all yielded links still drawn. Node-beam shows both.
+    const wall=engineering&&guide?.section&&p.length===98;
+    const near=i=>!wall||((i<49)===(c*u>=0));
+    const grid=(a,b)=>!wall||(near(a)&&near(b)&&[1,7].includes(Math.abs(a-b)));
+    const original=start.positions.map(project);
+    if(!engineering)for(let x=w/2%32;x<w;x+=32)line([x,0],[x,h],'#ffffff0a');
+    if(!engineering)for(let y=h/2%32;y<h;y+=32)line([0,y],[w,y],'#ffffff0a');
+    if($('#rest').checked){
+      g.setLineDash([5,5]);for(const [a,b] of scene.links)if(grid(a,b))line(original[a],original[b],engineering?'#fff9':'#b7cdd177',1.4);g.setLineDash([]);
+    }
+    if(engineering&&guided&&scene.scene.name.startsWith('Uniform sheet ·')&&$('#rest').checked){
+      const live=new Set([...f.sheet.paint,...(f.sheet.sectors||[]).map(s=>s.face)]);
+      g.fillStyle='#ff634780';
+      scene.faces.forEach((face,i)=>{
+        if(live.has(i))return;
+        g.beginPath();
+        for(const v of face)g.lineTo(original[v][0],original[v][1]);
+        g.closePath();g.fill();
+      });
+      if(live.size<scene.faces.length)txt('#stats','Coral on original grid · missing material');
+    }
+    const broken=new Set(f.broken),slack=new Set(f.slack),yielded=new Set(f.yielded),grips=new Set(f.grips);
+    const ends=new Set();
+    f.broken.forEach(i=>{const [a,b]=scene.links[i];ends.add(a);ends.add(b)});
+    if(engineering?f.sheet&&guided:$('#faces').checked){
+      const depth=t=>t.reduce((z,i)=>z+p[i][2],0);
+      for(const t of SpecimenSurface.contactFaces(scene,f).sort((a,b)=>depth(a)-depth(b))){
+        const [a,b,d]=t.map(i=>p[i]);g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.lineTo(d[0],d[1]);g.closePath();
+        const shade=42+16*Math.tanh((a[2]-d[2])*10);
+        const pending=f.sheet&&!f.sheet.paint.includes(scene.faces.indexOf(t));
+        const second=f.sheet&&f.sheet.owners[t[0]]!==f.sheet.owners[0];
+        g.fillStyle=pending?'#ff675990':second?'#be8affb0':f.sheet?'#21bfda77':'hsla(193,38%,'+shade+'%,.64)';
+        g.fill();
+        if(f.sheet){
+          g.lineWidth=1.5;g.strokeStyle=pending?'#ff7966':second?'#dec5ff':'#bdfaff';g.stroke();
+        }
+      }
+    }
+    if(engineering?guided:$('#faces').checked){
+      for(const patch of f.sheet?.sectors||[])patch.triangles.forEach((t,k)=>{
+        const base=SpecimenSurface.sectorRest(scene,patch.face,k);
+        g.beginPath();
+        for(const [i,pt] of t.entries()){
+          const q=project(pt.map((x,a)=>x+(gain-1)*(x-base[i][a])));
+          g.lineTo(q[0],q[1]);
+        }
+        g.closePath();g.fillStyle='#ffb74742';g.strokeStyle='#ffcc80';
+        g.lineWidth=1.2;g.fill();g.stroke();
+      });
+    }
+    if(!engineering&&scene.links[0]?.[2]==='Weld'){
+      for(let i=2;i<p.length;i++)line(p[i-2],p[i],'#92b8c8',7);
+    }
+    const sparse=p.length<20;
+    scene.links.forEach(([a,b,role],i)=>{
+      if(broken.has(i)||slack.has(i)||(!$('#mesh').checked&&scene.faces.length&&!yielded.has(i)&&role!=='Film'))return;
+      if(!grid(a,b)&&!yielded.has(i))return;
+      const color=yielded.has(i)?'#ffb248':role==='Film'?'#c293fd':guided&&['Probe','Tool'].includes(role)?'#ffd078':'#55dbc7';
+      line(p[a],p[b],wall&&!yielded.has(i)?'#8df4e4aa':color,
+        engineering?(yielded.has(i)?2.5:sparse?2:1):sparse?4:role==='Film'?3:1.2);
+    });
+    p.forEach(([x,y],i)=>{
+      if(!near(i)&&!ends.has(i))return;
+      const r=sparse?5:2.5;
+      if(grips.has(i)){g.fillStyle='#f5ffff';g.fillRect(x-r,y-r,2*r,2*r);}
+      else {g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fillStyle='#79ebd5';g.fill();}
+      if(ends.has(i)){g.beginPath();g.arc(x,y,r+3,0,Math.PI*2);g.strokeStyle='#ff7058';g.lineWidth=2.5;g.stroke();}
+    });
+    g.restore();
+  }
+  const ink=mode==='beams'?'#d0e1e5':'#112b35';
+  g.font='12px system-ui';g.fillStyle=ink;
+  const bar=10**Math.floor(Math.log10(100/k));
+  line([16,h-20],[16+bar*k,h-20],ink,2);
+  g.fillText(fmt(bar*1000)+' mm',16,h-29);
+  if(gain!==1){g.fillStyle=mode==='beams'?'#ffcd7b':'#713001';g.font='bold 13px system-ui';g.fillText('Displacement ×'+gain,16,18);}
+  if(guided){
+    drawGuide(g,w,h,p,project,line,realistic);
+    if(f.contact?.loss)drawLoss(g,p,line,f.contact.loss);
+    if(f.sheet)drawSheet(g,w,h,f.sheet,start.sheet,realistic);
+    if(!realistic && guide.section && w>=570)drawSection(g,w,h,f,start);
+  }
+  plot();
+}
+// Outline the two features at the recorded pose. Their weighted centres
+// can differ after motion or rotation during the step.
+function drawLoss(g,p,line,hit){
+  g.save();
+  g.lineJoin='round';
+  for(const [start,end] of [[0,hit.split],[hit.split,4]]){
+    const points=hit.ids.slice(start,end).map(i=>p[i]);
+    const centre=[0,1].map(k=>points.reduce((s,q,i)=>s+q[k]*Math.abs(hit.weights[start+i]),0));
+    for(const [color,width] of [['#271722',4],['#ffad7e',2]]){
+      for(let i=1;i<points.length;i++)line(points[i-1],points[i],color,width);
+      if(points.length===3)line(points[2],points[0],color,width);
+      g.beginPath();g.arc(...centre,start===0?9:5,0,2*Math.PI);
+      g.lineWidth=width;g.strokeStyle=color;g.stroke();
+    }
+  }
+  g.restore();
+}
+function drawContact(scene,j){
+  const f=scene.frames[j], d=f.contact, prev=scene.frames[j-1];
+  $('#contact').hidden=!d;
+  if(!d)return;
+  const step=j===0?0:prev.contact&&prev.step+1===f.step?d.work_j-prev.contact.work_j:null;
+  const energy=x=>Math.abs(x)<0.001?(x*1000).toFixed(2)+' mJ':x.toFixed(3)+' J';
+  const hit=d.loss;
+  $('#pairWork').hidden=!hit;
+  if(hit){
+    const feature=nodes=>{
+      const body=['Panel','Tool','Witness'][nodes[0][0]];
+      return body+' '+['','node','edge','face'][nodes.length]+' '+nodes.map(n=>n[1]).join('/');
+    };
+    const pair=feature(hit.nodes.slice(0,hit.split))+' ↔ '+feature(hit.nodes.slice(hit.split));
+    txt('#pairWork','Largest compression loss · '+pair+' · '+energy(hit.work)+' · '+
+      fmt(hit.impulse)+' N·s · Normal speed '+hit.pre.toFixed(2)+' → '+hit.post.toFixed(2)+' m/s');
+  }
+  txt('#stepWork',step==null?'—':energy(step));
+  const total=scene.checks.find(c=>c.label==='Total contact work');
+  const limit=total?' · loss unverified':'';
+  txt('#contactWork',energy(d.work_j)+limit);
+  $('#contactWork').classList.toggle('warn',!!total&&(d.work_j<total.min||d.work_j>total.max));
+  txt('#zones',String(d.zones));
+  $('#zones').classList.toggle('warn',d.zones>0);
+  $('#intersections').parentElement.hidden=d.intersections==null;
+  txt('#intersections',String(d.intersections??''));
+  $('#intersections').classList.toggle('warn',d.intersections>0);
+}
+// Measure the original material belonging to live triangles, independent of
+// the viewing angle, momentary stretch and display magnification.
+function drawSheet(g,w,h,s,initial,realistic){
+  const count=new Set(s.owners).size, pending=s.contact.length-s.paint.length;
+  const lost=Math.round(initial.kept_mm2-s.kept_mm2);
+  const retained=(100*s.kept_mm2/initial.kept_mm2).toFixed(2)+'% kept';
+  const state=count===1?'1 connected piece':count+' fragments';
+  function tag(text,y,color){
+    const width=Math.min(w-24,g.measureText(text).width+22);
+    g.fillStyle='#09252eea';g.beginPath();g.roundRect((w-width)/2,y,width,24,7);g.fill();
+    g.fillStyle=color;g.fillText(text,w/2,y+16,width-14);
+  }
+  g.save();g.textAlign='center';g.font='600 13px system-ui';
+  tag(retained+'   ·   '+lost.toLocaleString('en-US')+' mm² lost   ·   '+state,7,'#edfcff');
+  if(!realistic){
+    const pct=(100*s.contact_mm2/initial.kept_mm2).toFixed(2);
+    const pieces=(s.sectors||[]).filter(p=>!s.contact.includes(p.face)).length;
+    const note=pending?'   ·   '+pending+' pending retirement':'';
+    const body='Contact   '+s.contact.length+' faces'+(pieces?' + '+6*pieces+' sectors':'')+'   ·   '+pct+'% of sheet'+note;
+    if(w<550)g.font='600 11px system-ui';
+    tag(body,h-31,pending?'#ffb4a5':'#a0f9eb');
+  }
+  g.restore();
+}
+// True recorded centre row in its original X-Z plane. Only the
+// displacement is enlarged. No curve fitting between the panel nodes.
+function drawSection(g,w,h,f,start){
+  const ids=guide.section,width=Math.min(205,w*.30),height=128;
+  const x=w-width-13,y=h-height-13;
+  const rest=ids.map(i=>start.positions[i]);
+  const dx=rest.at(-1)[0]-rest[0][0],k=(width-24)/dx;
+  if(!Number.isFinite(k))return;
+  g.save();g.translate(x,y);
+  g.fillStyle='#0a242eed';g.beginPath();g.roundRect(0,0,width,height,8);g.fill();
+  g.fillStyle='#c1e3ee';g.font='600 11px system-ui';g.fillText('Side profile  ·  bend ×3',12,18);
+  const points=ids.map((i,j)=>[12+(rest[j][0]-rest[0][0])*k,48-3*k*(f.positions[i][2]-rest[j][2])]);
+  g.strokeStyle='#c5d7de';g.setLineDash([4,4]);g.beginPath();g.moveTo(12,48);g.lineTo(width-12,48);g.stroke();
+  g.setLineDash([]);g.lineWidth=2;g.strokeStyle=g.fillStyle='#83f1cf';
+  g.beginPath();for(const [a,b] of points)g.lineTo(a,b);g.stroke();
+  for(const [a,b] of points){g.beginPath();g.arc(a,b,2.7,0,2*Math.PI);g.fill()}
+  g.fillText('Dashed line = original',12,height-10);
+  g.restore();
+}
+// Labels follow the actual projected nodes, including orbit and display gain.
+// Arrows are authored launch or loading directions, never inferred forces.
+function drawGuide(g,w,h,p,project,line,compact){
+  const gold='#ffd078',ice='#b0e8ff';
+  const a=p[guide.driver.node],b=p[guide.target.node];
+  g.save();g.font=compact?'600 11px system-ui':'600 12px system-ui';
+  g.lineCap='round';g.lineJoin='round';
+  const input=scene.frames[index].input;
+  const sense=Actuation.direction(input);
+  const axis=input?.pulse?.[1]||input?.axis||guide.vector;
+  const origin=project([0,0,0]),q=project(axis);
+  const dx=q[0]-origin[0],dy=q[1]-origin[1],length=Math.hypot(dx,dy);
+  // Keep the callouts local in the surface view. Use the initial projections
+  // to choose sides so motion through the centre doesn't flip the labels.
+  const boxes=[];
+  function marker(pos,text,color,sign,node){
+    const [x,y]=pos;
+    if(x<0||x>w||y<0||y>h)return;
+    const r=sign?6:4.5;
+    const [,y0]=project(scene.frames[0].positions[node]);
+    const width=g.measureText(text).width+18;
+    const first=sign&&length>.001&&Math.abs(dy)>.25*length?
+      (sign*dy>0?-1:1):(y0<=h/2?-1:1);
+    const clamp=(z,min,max)=>Math.max(min,Math.min(max,z));
+    // Reserve space for the scale, magnification and the other marker.
+    let best;
+    for(const side of [first,-first]){
+      for(const shift of [0,-width*.75,width*.75]){
+        const cx=clamp(x+shift,width/2+5,w-width/2-5);
+        const edge=cx-width/2;
+        const cy=clamp(y+side*(sign?51:35),edge<140&&+$('#gain').value>1?36:15,edge<100?h-53:h-15);
+        const cost=Math.abs(shift)*.15+(side===first?0:14)+Math.abs(cy-y-side*(sign?51:35))+
+          500*boxes.some(box=>Math.abs(box.x-cx)<(width+box.width)/2+5&&Math.abs(box.y-cy)<24)+
+          100*[a,b].filter(pt=>Math.abs(pt[0]-cx)<width/2+9&&Math.abs(pt[1]-cy)<19).length;
+        if(!best||cost<best.cost)best={x:cx,y:cy,width,cost};
+      }
+    }
+    const {x:cx,y:cy,cost}=best;
+    if(cost<100){
+      boxes.push(best);
+      const end=[clamp(x,cx-width/2+8,cx+width/2-8),cy+(cy<y?10:-10)];
+      const d=Math.hypot(end[0]-x,end[1]-y);
+      const start=[x+(end[0]-x)*r/d,y+(end[1]-y)*r/d];
+      line(start,end,'#10273399',2.6);
+      line(start,end,color,1);
+      g.fillStyle='#102733dc';g.beginPath();g.roundRect(cx-width/2,cy-10,width,20,10);g.fill();
+      g.fillStyle=color;g.fillText(text,cx-width/2+9,cy+3.8);
+    }
+    g.beginPath();g.arc(x,y,r,0,2*Math.PI);
+    g.strokeStyle='#0c2432ba';g.lineWidth=3.5;g.stroke();
+    g.strokeStyle=color;g.lineWidth=1.8;g.stroke();
+  }
+  const left=guide.section||a[0]<b[0];
+  function pin(pos,text,color,west,top){
+    const width=g.measureText(text).width+18;
+    const x=west?12:w-width-12, y=top?34:h-68;
+    const X=x+width/2,Y=y+13;
+    const inside=pos[0]>0&&pos[0]<w&&pos[1]>0&&pos[1]<h;
+    if(!inside)return;
+    line([X,Y],pos,'#09252e',3);line([X,Y],pos,color,1.3);
+    g.strokeStyle=color;g.lineWidth=2;g.beginPath();g.arc(pos[0],pos[1],8,0,2*Math.PI);g.stroke();
+    g.fillStyle='#0a242e';g.beginPath();g.roundRect(x,y,width,26,6);g.fill();g.lineWidth=1;g.stroke();
+    g.fillStyle=color;g.fillText(text,x+9,y+17);
+  }
+  const above=!guide.section&&a[1]<=b[1]+5;
+  if(compact){
+    marker(a,guide.driver.label,gold,1,guide.driver.node);
+    marker(b,guide.target.label,guide.opposed?gold:ice,guide.opposed?-1:0,guide.target.node);
+  }else{
+    pin(a,guide.driver.label,gold,left,above);
+    pin(b,guide.target.label,ice,!left,!above);
+  }
+  if(scene.scene.name.startsWith('Wall punch ·')&&scene.frames[index].sheet.owners[8]!==0){
+    const xy=p[10];
+    if(compact)marker(xy,'Plug','#e5c6ff',0,10);
+    else pin(xy,'Plug','#e5c6ff',left,!above);
+  }
+  if(sense||input?.pulse){
+    function direction(anchor,sign){
+      if(length<.001){
+        // Dot towards the viewer, cross away.
+        const [x,y]=anchor;
+        for(const [color,width] of [['#102733',4],[gold,2]]){
+          if(sign*q[2]>0)line([x-.5,y],[x+.5,y],color,width+1);
+          else for(const side of [1,-1])line([x-3,y+side*3],[x+3,y-side*3],color,width);
+        }
+        return;
+      }
+      const point=(r,l=0)=>[anchor[0]+sign*(r*dx-l*dy)/length,anchor[1]+sign*(r*dy+l*dx)/length];
+      // At a viewport edge, start at the ring and point downstream.
+      const ratio=Actuation.ratio(input);
+      const reach=compact?19+16*ratio:24+33*ratio;
+      const [x,y]=point(-reach);
+      const inward=compact&&(x<0||x>w||y<0||y>h);
+      const tip=point(compact?(inward?reach:-9):-12);
+      const ends=inward?[point(9),point(reach-7,4),point(reach-7,-4)]:
+        compact?[point(-reach),point(-16,4),point(-16,-4)]:[point(-reach),point(-23,7),point(-23,-7)];
+      for(const [color,weight] of compact?[['#102733c9',4],[gold,2]]:[['#0b232d',7],[gold,3]]){
+        for(const end of ends)line(tip,end,color,weight);
+      }
+    }
+    if(input?.pulse)direction(p[input.pulse[0]],1);
+    else if(input?.kind==='Twist'){
+      // Trace a positive rotation about the tube's X axis in world
+      // space. The arc reverses with the commanded return stroke.
+      const end=scene.frames[0].positions[guide.driver.node];
+      const clock=Math.atan2(end[2],end[1]),radius=Math.hypot(end[1],end[2]);
+      const path=Array.from({length:31},(_,i)=>{
+        const t=clock+.3+(sense===1?i:30-i)*.075;
+        return project([end[0],1.45*radius*Math.cos(t),1.45*radius*Math.sin(t)]);
+      });
+      const tip=path.at(-1),near=path.at(-3);
+      const ang=Math.atan2(near[1]-tip[1],near[0]-tip[0]);
+      for(const [color,width] of [['#102733cf',4.5],[gold,2]]){
+        g.beginPath();for(const pt of path)g.lineTo(pt[0],pt[1]);
+        g.strokeStyle=color;g.lineWidth=width;g.stroke();
+        for(const turn of [-.55,.55])line(tip,[tip[0]+10*Math.cos(ang+turn),tip[1]+10*Math.sin(ang+turn)],color,width);
+      }
+    }else if(guide.loadNodes){
+      const groups=axis[2]<0?guide.loadNodes.inward:guide.loadNodes.outward;
+      groups.forEach((ids,i)=>ids.forEach(id=>direction(p[id],i?-sense:sense)));
+    }else{
+      direction(a,sense);
+      if(guide.opposed)direction(b,-sense);
+    }
+  }
+  g.restore();
+}
+const margin=57, right=19;
+function plot(){
+  const {ctx:g,w,h}=surface('#plot'), samples=scene.frames;
+  const predicted=samples.every(f=>Number.isFinite(f.prediction));
+  const vs=samples.map(f=>f.value);
+  if(predicted)vs.push(...samples.map(f=>f.prediction));
+  const lo=Math.min(0,...vs),hi=Math.max(0,...vs),dy=(hi-lo)||1;
+  const end=ms(samples.at(-1)), x=f=>margin+(w-margin-right)*ms(f)/end;
+  const y=f=>h-25-(h-43)*(f.value-lo)/dy;
+  g.font='11px system-ui';g.fillStyle='#506c77';g.textAlign='right';
+  for(let i=0;i<4;i++){
+    const value=lo+dy*i/3, py=y({value});
+    g.beginPath();g.moveTo(margin,py);g.lineTo(w-right,py);
+    g.strokeStyle='#dbe4e8';g.stroke();g.fillText(Number(value.toPrecision(3)),margin-7,py+4);
+  }
+  g.textAlign='center';
+  for(let i=0;i<=4;i++)g.fillText(fmt(i*end/4),margin+(w-margin-right)*i/4,h-6);
+  const release=samples.find(f=>f.input?.phase==='Released');
+  txt('#plotKey',release?' · Shaded area begins at release'+(scene.scene.protocol?.kind==='Springback'?' · Dashed line shows predicted set':''):'');
+  if(release){
+    const start=x(release), width=w-right-start;
+    g.fillStyle='#16866b13';g.fillRect(start,10,width,h-35);
+    if(width>82){
+      g.textAlign='left';g.fillStyle='#07634f';g.fillText('Drive off',start+5,16);
+    }
+    if(scene.scene.protocol?.kind==='Springback'){
+      const py=y({value:scene.scene.protocol.expected});
+      g.setLineDash([4,3]);g.strokeStyle='#a15600';g.lineWidth=1.5;
+      g.beginPath();g.moveTo(margin,py);g.lineTo(w-right,py);g.stroke();g.setLineDash([]);
+    }
+  }
+  g.strokeStyle='#007b69';g.lineWidth=2;g.beginPath();
+  samples.forEach(f=>g.lineTo(x(f),y(f)));g.stroke();
+  if(predicted){
+    const f=samples[index];
+    txt('#plotKey',' · Measured '+fmt(f.value)+' '+scene.scene.unit+' · Dashed prediction '+fmt(f.prediction)+' '+scene.scene.unit);
+    g.save();g.strokeStyle='#ffbd5a';g.setLineDash([5,5]);g.lineWidth=1.6;g.beginPath();
+    samples.forEach(f=>g.lineTo(x(f),y({value:f.prediction})));g.stroke();g.restore();
+  }
+  for(const [i,f] of samples.entries()){
+    if(!i || f.broken.length===samples[i-1].broken.length)continue;
+    g.fillStyle='#bf4827';g.fillRect(x(f)-2,6,4,7);
+  }
+  const current=samples[index];
+  g.beginPath();g.moveTo(x(current),10);g.lineTo(x(current),h-25);g.strokeStyle='#172e38';g.lineWidth=1;g.stroke();
+  g.beginPath();g.arc(x(current),y(current),4,0,2*Math.PI);g.fillStyle='#182d39';g.fill();
+}
+function pause(){
+  running=false;txt('#play','Play');cancelAnimationFrame(animation);
+}
+let animation=0;
+function seek(j){
+  pause();
+  index=Math.max(0,Math.min(j,scene.frames.length-1));
+  elapsed=ms(scene.frames[index]);draw();
+}
+function advance(now){
+  if(!running)return;
+  elapsed+=(now-last)*Number($('#rate').value);last=now;
+  const prev=index;
+  while(index+1<scene.frames.length && ms(scene.frames[index+1])<=elapsed)index++;
+  if(prev!==index)draw();
+  if(index===scene.frames.length-1)pause();
+  else animation=requestAnimationFrame(advance);
+}
+$('#play').onclick=()=>{
+  if(running)return pause();
+  if(index===scene.frames.length-1)seek(0);
+  running=true;last=performance.now();txt('#play','Pause');animation=requestAnimationFrame(advance);
+};
+$('#seek').oninput=e=>seek(+e.target.value);
+$('#back').onclick=()=>seek(index-1);
+$('#next').onclick=()=>seek(index+1);
+for(const chart of ['#plot','#commandPlot'])$(chart).onclick=e=>{
+  const [l,r]=chart==='#plot'?[margin,right]:[5,5];
+  const t=(e.offsetX-l)/($(chart).clientWidth-l-r)*ms(scene.frames.at(-1));
+  let nearest=0;
+  scene.frames.forEach((f,i)=>{if(Math.abs(ms(f)-t)<Math.abs(ms(scene.frames[nearest])-t))nearest=i});
+  seek(nearest);
+};
+$('#reset').onclick=fit;
+$('#iso').onclick=()=>{yaw=-.54;pitch=.3;scale=1;draw()};
+$('#front').onclick=()=>{yaw=pitch=0;scale=1;draw()};
+$('#side').onclick=()=>{yaw=Math.PI/2;pitch=0;scale=1;draw()};
+for(const id of ['#rest','#mesh','#faces','#gain','#annotate'])$(id).onchange=draw;
+const view=$('#view');
+let drag;
+view.onpointerdown=e=>{
+  view.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,yaw,pitch];
+};
+view.onpointermove=e=>{
+  if(!drag||!view.hasPointerCapture(e.pointerId))return;
+  yaw=drag[2]+.009*(e.clientX-drag[0]);
+  pitch=Math.max(-Math.PI/2,Math.min(Math.PI/2,drag[3]+.009*(e.clientY-drag[1])));draw();
+};
+view.onlostpointercapture=()=>{drag=null};
+view.addEventListener('wheel',e=>{
+  e.preventDefault();scale=Math.max(.2,Math.min(25,scale*Math.exp(-.001*e.deltaY)));draw();
+},{passive:false});
+window.addEventListener('resize',draw);
+function read(source){
+  try{load(JSON.parse(source))}
+  catch(e){
+    $('#empty').hidden=false;$('main').hidden=true;$('aside').replaceChildren();
+    txt('#error','Unable to open recording. '+e.message);
+  }
+}
+$('#file').onchange=async e=>{
+  const file=e.target.files[0];
+  if(file)read(await file.text());
+};
+const embedded=$('#data').textContent.trim();
+if(embedded.startsWith('{'))read(embedded);
+SpecimenSurface.ready.then(draw);
+</script>
+</html>

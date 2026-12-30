@@ -13,7 +13,7 @@
 //   cargo run --release -p engine-webgpu --no-default-features --bin wgsl_export
 //   wasm-pack build crates/engine-world-wasm --release --target web \
 //     --out-dir ../engine-webgpu/generated/world-wasm --no-typescript
-//   node --experimental-websocket crash-lab-check.mjs [run ...] [--car sedan|e36|...] [--out DIR] [--stock]
+//   node --experimental-websocket crash-lab-check.mjs [run ...] [--car kit_midsize|sedan|e36|...] [--out DIR] [--stock]
 //
 // --stock: a user's Chrome (a visible window, no --enable-unsafe-webgpu or other
 // flags; check-chrome.mjs), where a windowed GPU watchdog applies. Every run also
@@ -40,7 +40,7 @@ const MODS = normalize(process.env.RUBBLE_MODS || join(ROOT, '../../../inspirati
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
 const OUT = opt('--out', join(ROOT, 'recordings', 'crash-lab'));
-const CAR = opt('--car', 'sedan');
+const CAR = opt('--car', 'kit_midsize');
 // --size WxH: the window (screenshots) size; 1280x720 by default.
 const [W, H] = opt('--size', '1280x720').split('x').map(Number);
 // --stock: a user's Chrome (a visible window, no WebGPU flags; check-chrome.mjs).
@@ -49,7 +49,7 @@ const only = args.filter((a, i) => !a.startsWith('--') && (!args[i - 1]?.startsW
 const CHROME = process.env.CHROME || (process.platform === 'darwin'
   ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome');
 mkdirSync(OUT, { recursive: true });
-const CARS = { sedan: 'car=sedan', showcase: 'car=showcase', showcase1: 'car=showcase&style=sedan1',
+const CARS = { kit_midsize: 'car=kit_midsize', sedan: 'car=sedan', showcase: 'car=showcase', showcase1: 'car=showcase&style=sedan1',
   // Community BeamNG cars from a local conversion cache (community_cache: one LOD,
   // textures at 1K; engine-webgpu/__mods, never committed), on raycast wheels.
   etkk: 'mod=/__mods/etkk_tex&pc=etkk/kr6.pc&wheels=raycast', ccf: 'mod=/__mods/ccf_tex&pc=ccf/f4_sport_M.pc&wheels=raycast',

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Support loss · Rubble Physics Lab</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f7f6;color:#122f36;font:16px/1.45 system-ui;margin:0 auto;padding:28px 4vw;max-width:1250px}
+h1{font-size:clamp(24px,3vw,39px);letter-spacing:-.04em;margin:6px 0}p{margin:6px 0 18px}small{letter-spacing:.13em;font-weight:700;color:#43646c}
+main{background:#102931;color:#eefafa;border-radius:18px;padding:18px}
+nav,header,footer{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button{background:#203e48;border:1px solid #55747b;border-radius:8px;color:inherit;font:inherit;padding:6px 14px;cursor:pointer}
+#play,button:hover{background:#87ebd2;color:#0d2930}
+output{margin-left:auto;font:bold 18px monospace;color:#87ebd2}
+input{width:100%;margin:14px 0;accent-color:#87ebd2}
+section{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+article{background:#1b3842;border-radius:10px;overflow:hidden}
+header,footer{padding:9px 12px;justify-content:space-between;font-weight:600}
+svg{display:block;width:100%;font:14px system-ui}footer{font:15px monospace}
+#graph{height:162px;width:100%;display:block}
+aside{display:flex;flex-wrap:wrap;gap:6px 22px;color:#c1d3d8;font-size:14px;margin-top:15px}
+#note{margin:12px 0 0;color:#c5d9dc}
+@media(max-width:680px){body{padding:12px}main{padding:10px}section{gap:4px}header,footer{font-size:12px;padding:6px}button{font-size:14px;padding:5px}aside{gap:4px 10px}}
+</style>
+<small>RUBBLE &nbsp; / &nbsp; PHYSICS LAB &nbsp; / &nbsp; B1 &nbsp; · &nbsp; CPU REPLAY</small>
+<h1>Can the hanger catch the load?</h1>
+<p>A hanger and a prop each carry half of a 2 kg block’s weight. At 10 ms the prop gives up its share. Watch the tension spike when the transfer is sudden.</p>
+<main>
+<nav><button id="play">▶ Play</button><button id="start">Before</button><button id="event">First break</button><button id="finish">End</button><button id="zoom">Zoom into break</button><output></output></nav>
+<input aria-label="Elapsed time in milliseconds" type="range" min="0" max="300" step=".001">
+<section></section>
+<aside><b>Hanger tension · N</b><span style="color:#ffae72">━ A · Sudden</span><span style="color:#87ebd2">━ B · 100 ms ramp</span><span style="color:#aabaff">━ C · Stronger</span><span>┄ A &amp; B limit</span></aside>
+<canvas id="graph"></canvas>
+<div id="note"></div>
+</main>
+<p>Each cube is 100 mm tall. The blue block’s fall is drawn to scale. The amber arrow shows the remaining upward force from the prop. For the gradual release, that force fades linearly after the prop is removed.</p>
+<p id="compare"></p>
+<script>
+const runs=__RUNS__;
+const $=selector=>document.querySelector(selector), range=$('input'), plot=$('canvas');
+const colors=['#ffae72','#87ebd2','#aabaff'];
+const first=runs[0], brokenAt=1000*first.time[first.force.findIndex(f=>f===0)];
+const fmt=n=>n.toFixed(2);
+$('section').innerHTML=runs.map((r,i)=>`
+<article><header><span style="color:${colors[i]}">${['A · Sudden','B · Gradual','C · Sudden'][i]}</span><span>${fmt(r.capacity)} N limit</span></header>
+<svg viewBox="0 0 320 256" aria-label="Observed vertical motion">
+<rect width="320" height="256" fill="#e2eaed"/>
+<path d="M0 8H320" stroke="#98b1ba" stroke-width="12"/>
+<path d="M142 10h36v36h-36z" fill="#354f5b"/>
+<text x="192" y="32" fill="#354f5b">Fixed</text>
+<g class="prop"><rect x="142" y="82" width="36" height="36" fill="#b56c2e"/><text x="192" y="106" fill="#803e13">Prop</text></g>
+<path class="arrow" d="M160 117V84m-7 7l7 -7 7 7" stroke="#ffbf57" stroke-width="4" fill="none"/>
+<path d="M135 46V236M185 46V236" stroke="#aabfc6" stroke-dasharray="3 5"/>
+<g class="block"><rect x="142" y="46" width="36" height="36" fill="#17678d"/><path d="M142 47h36" stroke="#89e7dc" stroke-width="3"/>
+<text x="160" y="69" fill="white" text-anchor="middle">2 kg</text><text x="194" y="69" fill="#17445e" class="distance"></text></g>
+<path d="M80 62H133" stroke="#77959d"/><text x="12" y="55" class="state" font-weight="bold"></text>
+</svg><footer><span class="force"></span><span>Peak ${fmt(r.peak)} N</span></footer></article>`).join('');
+$('#compare').textContent=`An intact hanger should reach about ${fmt(first.prediction)} N after sudden removal. C reaches ${fmt(runs[2].peak)} N. A breaks at the first sample where C exceeds A’s limit, so the last measured peak on A is below that limit. B settles at the block’s weight of 19.62 N.`;
+let time=300,zoom=false,raf=0;
+function index(r){
+  let a=0,b=r.time.length;
+  while(a+1<b){const m=(a+b)>>1;if(r.time[m]*1000<=time+1e-8)a=m;else b=m}
+  return a;
+}
+function draw(){
+  const w=plot.clientWidth,h=plot.clientHeight,scale=devicePixelRatio;
+  plot.width=w*scale;plot.height=h*scale;
+  const c=plot.getContext('2d');c.scale(scale,scale);
+  const lo=+range.min,hi=+range.max,x=t=>36+(w-65)*(t-lo)/(hi-lo),y=f=>h-27-f*3.6;
+  c.font='13px system-ui';c.fillStyle='#bfd2d7';c.textAlign='right';
+  for(const f of [0,10,20,30]){
+    c.fillText(f,27,y(f)+4);c.fillRect(x(lo),y(f),w-65,.4);
+  }
+  c.textAlign='center';
+  for(let j=0;j<=4;j++){
+    const t=lo+(hi-lo)*j/4;c.fillText(+t.toFixed(2)+' ms',x(t),h-5);
+  }
+  c.beginPath();c.setLineDash([5,4]);c.strokeStyle='#e8edf0';
+  c.moveTo(x(lo),y(first.capacity));c.lineTo(x(hi),y(first.capacity));c.stroke();c.setLineDash([]);
+  c.fillRect(x(time),4,1,y(0));
+  for(const i of [2,1,0]){
+    const r=runs[i];c.strokeStyle=colors[i];c.lineWidth=2;c.beginPath();
+    for(let k=0;k<r.time.length;k++){
+      const t=r.time[k]*1000;if(t<lo)continue;if(t>hi)break;
+      c.lineTo(x(t),y(r.force[k]));
+    }
+    c.stroke();c.fillStyle=colors[i];c.beginPath();c.arc(x(time),y(r.force[index(r)]),4,0,2*Math.PI);c.fill();
+  }
+}
+function render(t){
+  time=t;range.value=t;$('output').value=t.toFixed(3)+' ms';
+  document.querySelectorAll('article').forEach((el,i)=>{
+    const r=runs[i],k=index(r),drop=(r.drop[k]-r.drop[0])*1000,force=r.force[k];
+    const get=s=>el.querySelector('.'+s);
+    get('block').setAttribute('transform',`translate(0 ${drop*.36})`);
+    get('distance').textContent=drop>=.1?'↓ '+drop.toFixed(1)+' mm':'';
+    get('prop').style.display=t<10?'':'none';
+    const share=t<10?1:r.duration?Math.max(0,1-(t-10)/(1000*r.duration)):0;
+    get('arrow').setAttribute('transform',`translate(0 84) scale(1 ${share}) translate(0 -84)`);
+    get('state').textContent=force===0?'Broken':'Held';
+    get('state').setAttribute('fill',force===0?'#a54113':'#08665e');
+    get('force').textContent=fmt(force)+' N';
+  });
+  $('#note').textContent=t<10?'Both supports carry 9.81 N each.':t<brokenAt?'A and C take the load together. B still has help from the fading prop force.':'A has lost its load path. B and C remain attached. Zoom in to see the force spike in the first millisecond.';
+  draw();
+}
+function pause(){cancelAnimationFrame(raf);raf=0;$('#play').textContent='▶ Play'}
+function view(detail,t){
+  pause();zoom=detail;range.min=zoom?9.5:0;range.max=zoom?11.5:300;
+  $('#zoom').textContent=zoom?'Full timeline':'Zoom into break';render(t);
+}
+$('#play').onclick=()=>{
+  if(raf)return pause();
+  const origin=performance.now(),start=time>=+range.max?+range.min:time;
+  $('#play').textContent='Ⅱ Pause';
+  function tick(now){
+    render(Math.min(+range.max,start+(now-origin)*(zoom?.0003:.04)));
+    if(time>=+range.max)return pause();
+    raf=requestAnimationFrame(tick);
+  }
+  raf=requestAnimationFrame(tick);
+};
+range.oninput=()=>{pause();render(+range.value)};
+$('#event').onclick=()=>view(true,brokenAt);
+$('#zoom').onclick=()=>view(!zoom,brokenAt);
+$('#start').onclick=()=>view(false,0);
+$('#finish').onclick=()=>view(false,300);
+window.onresize=draw;render(time);
+</script>
+</html>

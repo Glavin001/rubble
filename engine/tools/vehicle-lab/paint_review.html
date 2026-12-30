@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rubble · Frozen frame</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0c131c;color:#edf5ff;font:16px/1.5 system-ui,sans-serif}
+main{max-width:1500px;margin:auto;padding:clamp(12px,3vw,48px)}h1{letter-spacing:-.035em;margin:0 0 16px}
+small{font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#98b6d2}
+nav,label{display:flex;gap:10px;align-items:center;flex-wrap:wrap}nav{margin-bottom:22px;gap:16px}
+select,button{font:inherit;color:inherit;background:#192737;border:1px solid #42566f;border-radius:7px;padding:7px 12px}
+input{accent-color:#87ead5;max-width:120px}button{cursor:pointer}
+section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+figure{margin:0}figcaption{font-weight:700;color:#ffbe89;margin-bottom:6px}figure+figure figcaption{color:#87ead5}
+div{aspect-ratio:var(--ratio);overflow:hidden;position:relative;border-radius:10px;background:#233041;cursor:crosshair}
+img{position:absolute;width:100%;user-select:none}p{color:#c2d4e7;margin:10px 0}strong{color:#87ead5}
+@media(max-width:660px){section{grid-template-columns:1fr}nav{gap:8px}select,button{padding:6px}}
+</style>
+<main>
+<small>Rubble · Chrome WebGPU</small><h1>Frozen frame comparison</h1>
+<nav>
+<label>Frame <select id="frame"></select></label>
+<label>Compare <select id="variant"></select></label>
+<label>Zoom <input id="zoom" type="range" min="1" max="6" step=".25" value="1"><output id="scale"></output></label>
+<button type="button" id="reset">Reset</button>
+</nav>
+<section>
+<figure><figcaption id="left"></figcaption><div><img alt="Selected shader variant" draggable="false"></div></figure>
+<figure><figcaption>Current renderer</figcaption><div><img alt="Current renderer" draggable="false"></div></figure>
+</section>
+<p id="counts" aria-live="polite"></p>
+<p>Click the same detail in either view to center both. All times are measured from simulation start.</p>
+<p id="hint"></p>
+</main>
+<script>
+const report = __REPORT__;
+const el = id => document.getElementById(id);
+const frame = el('frame'), variant = el('variant'), zoom = el('zoom'), images = [...document.images];
+const names = {before:'Closed-panel rule off', closedBacks:'Hidden faces in pink', noScratch:'Paint wear off',
+  noInside:'Dark interiors off', cullBack:'All back faces hidden', faces:'Face direction', material:'Material IDs',
+  tear:'Tear field', noCut:'Tear cutout off', wear:'Wear fields'};
+report.frames.forEach(({t, view}, i) => frame.add(new Option(t.toFixed(3) + ' s · view ' + view, i)));
+for (const v of report.variants) if (v !== 'page') variant.add(new Option(names[v] || v, v));
+let x = .5, y = .5;
+function position() {
+  const z = Number(zoom.value);
+  el('scale').textContent = z + '×';
+  const offset = c => Math.max(1 - z, Math.min(0, .5 - z * c)) * 100 + '%';
+  for (const im of images) Object.assign(im.style, {width: (100*z)+'%', left: offset(x), top: offset(y)});
+}
+function show() {
+  const row = report.frames[frame.value], v = variant.value;
+  el('left').textContent = variant.selectedOptions[0].text;
+  images[0].src = row.files[v];
+  images[1].src = row.files.page;
+  const mask = row.outsideMarked == null ? '' : ' · ' + row.outsideMarked.toLocaleString() + ' changes outside the pink mask when the closed-panel rule is switched off';
+  el('counts').textContent = row.changedFromPage[v].toLocaleString() + ' pixels differ between the two views' + mask;
+  el('hint').textContent = v === 'closedBacks' ? 'Pink identifies the inner faces suppressed on sealed paint. It does not indicate physical contact.' : '';
+  position();
+}
+images[1].onload = () => document.documentElement.style.setProperty('--ratio', images[1].naturalWidth + '/' + images[1].naturalHeight);
+images.forEach(im => im.onclick = e => {
+  const rect = im.getBoundingClientRect();
+  x = (e.clientX - rect.left) / rect.width;
+  y = (e.clientY - rect.top) / rect.height;
+  if (zoom.value === '1') zoom.value = '2.5';
+  position();
+});
+el('reset').onclick = () => { x = y = .5; zoom.value = '1'; position(); };
+zoom.oninput = position;
+frame.onchange = () => { el('reset').click(); show(); };
+variant.onchange = show;
+show();
+</script>
+</html>

@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wall clearance · Rubble Physics Lab</title>
+<style>
+*{box-sizing:border-box}body{background:#f1f6f5;color:#102e36;font:16px/1.45 system-ui;margin:28px auto;padding:0 3vw;max-width:1160px}
+h1{font-size:clamp(24px,3vw,39px);letter-spacing:-.04em;margin:5px 0}
+small{font-weight:750;color:#45676e;letter-spacing:.13em}p{max-width:95ch;margin:6px 0 16px}
+main{background:#102931;border-radius:16px;color:#fff;padding:17px}
+nav,header,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+button{color:inherit;background:#203e48;border:1px solid #51727a;border-radius:8px;font:inherit;padding:6px 12px;cursor:pointer}
+#play,button:hover,button[aria-pressed=true]{background:#88eed5;color:#0e292c}
+output{margin-left:auto;font:bold 19px monospace;color:#88eed5}
+input{margin:12px 0;width:100%;accent-color:#88eed5}
+section{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+article{border-radius:10px;background:#193b43;overflow:hidden}
+header,footer{padding:9px 13px;justify-content:space-between;font-variant-numeric:tabular-nums}
+canvas{display:block;width:100%;height:clamp(215px,26vw,335px);touch-action:none;cursor:grab}
+footer,aside{color:#c1d9dc;font-size:14px}
+b{color:#8eefda}strong{color:#ffb28e}aside{margin:10px 0}
+#result{font-size:17px;font-weight:650}details{padding:14px 0}summary{cursor:pointer;font-weight:650}
+@media(max-width:760px){main{padding:10px}section{grid-template-columns:1fr}body{margin-top:10px}button{font-size:14px;padding:5px 10px}}
+</style>
+<small>RUBBLE &nbsp; / &nbsp; PHYSICS LAB &nbsp; / &nbsp; B2 &nbsp; · &nbsp; CPU REPLAY</small>
+<h1>Can a player get through the wall?</h1>
+<p>Choose a ram speed in m/s and a lane (L or R). Follow the orange ram. A breach needs room for a player, a blocked neighbouring lane and part of the wall still attached. The outlines show the entire space the player needs to cross.</p>
+<main>
+<nav id="choices" aria-label="Wall test"></nav>
+<nav id="crossings" aria-label="Measured passages"></nav>
+<section>
+<article><header>Wall face <b id="mass"></b></header><canvas aria-label="Orbit view of recorded wall"></canvas><footer id="support"></footer></article>
+<article><header><span id="camera">Overhead</span> <b id="rear"></b></header><canvas aria-label="Overhead view of both routes"></canvas><footer id="gaps"></footer></article>
+</section>
+<nav><button id="play">▶ Play</button><button id="start">Start</button><button id="break">First break</button><button id="end">End</button><button id="peakPair" hidden>Peak overlap</button><button id="overlap" hidden>Loose blocks</button><button id="reset">Reset views</button><label><input style="width:auto" id="paths" type="checkbox" checked> Player sweep</label><output></output></nav>
+<input type="range" min="0" max="80" value="80" aria-label="Frame">
+<div id="result"></div>
+<aside>Drag either view to orbit. Blue blocks still have a path to a support. Grey blocks are loose. The dark frame is fixed. A red outline means something obstructs the path. Green means clear.</aside>
+</main>
+<details><summary>How clearance and damage are measured</summary>
+<p>The wall is 2.4 m square and 200 mm thick. Each local hit uses a one-tonne ram. The wide overload hits the entire wall. The unbraced control removes both jambs. Gravity acts throughout.</p>
+<p>A 600 mm square, 1.8 m tall player box moves straight through each lane with 20 mm foot clearance. At each recorded pose we test the swept volume against all blocks and the ram. Rear clearance measures how far the ram’s trailing point has passed the back of the wall. Fixed supports are excluded from remaining wall mass.</p>
+<p id="energy"></p>
+</details>
+<script>
+const runs=__RUNS__;
+const $=s=>document.querySelector(s),range=$('input[type=range]'),views=[...document.querySelectorAll('canvas')];
+const walking=runs[0].frames.some(f=>f.transit!=null);
+const identity=[[1,0,0],[0,1,0],[0,0,1]];
+const diagnostic=walking && runs.length<=2;
+let selected=diagnostic?0:walking?2:6, angles, animation, inspect=false;
+const names=walking?runs.map(r=>(6*r.height).toFixed(2)+' m · '+(r.ties.length?'Tied':'Plain')+' '+(r.lane<0?'L':'R')):['0.1 · L','0.1 · R','12 · L','12 · R','Wide · 12','No jambs · 12','24 · L','24 · R'];
+if(walking){
+  range.max=runs[0].frames.length-1;
+  range.value=runs[0].frames.findIndex(f=>f.step===600);
+  $('h1').textContent='Can the player cross while debris falls?';
+  $('p').textContent='Compare Plain L and Tied L at 2.64 m. The same one-tonne ram hits at 24 m/s. The small outline moves through the opening at 2 m/s. A red block touches the player. The teal top row has steel ties to both jambs.';
+  if(diagnostic){
+    $('p').textContent='The 1,000 kg ram strikes at 24 m/s. The player crosses at 2 m/s. A red block touches the player. The full route must also stay clear ahead of the player. Select a crossing to inspect the obstruction.';
+    const r=runs[0].passages[0];
+    range.value=runs[0].frames.findIndex(f=>f.step===(r.step??r.obstructions?.[0]?.last_ms??600));
+  }
+  $('details p').textContent='The wall is 2.4 m wide and 200 mm thick. Six courses are 400, 440 or 460 mm high. A tied wall models four 20 mm steel bars across all seven top joints, with finite strength. The ram reaches 2.2 m. It hits the top row only in the 2.4 m wall. Both crossings use the same path without pushing debris. A late crossing does not prove that all debris has stopped. Peak overlap finds the largest sampled overlap between separate loose pieces from 400 ms onward. Compression can contribute to overlap. Centre inside flags a deeper failure. Scrub to follow the same two blocks, even before separation. A positive axis gap is a lower bound on their distance.';
+}
+const color=['#21424a','#307eac','#879aa2','#e77b36'];
+function render(el,frame,[yaw,pitch]){
+  const w=el.clientWidth,h=el.clientHeight,d=devicePixelRatio;
+  el.width=w*d;el.height=h*d;
+  const g=el.getContext('2d'); g.scale(d,d);
+  g.fillStyle='#e4edee';g.fillRect(0,0,w,h);
+  const c=Math.cos(yaw),s=Math.sin(yaw),u=Math.cos(pitch),v=Math.sin(pitch);
+  const hit=inspect && runs[selected][inspect];
+  const pair=hit?[hit.source,hit.target].map(id=>frame.boxes.find(b=>b.id[0]===0&&b.id[1]===id)):[];
+  const detail=hit && el===views[1];
+  const k=detail?Math.min(w,h)/(.8+Math.hypot(...pair[0].center.map((x,i)=>x-pair[1].center[i]))):Math.min(w/4.6,h/(3.8+2*v));
+  function project([x,y,z]){
+    if(detail){
+      const centre=pair[0].center.map((a,j)=>(a+pair[1].center[j])/2);
+      x-=centre[0];y-=centre[1];z-=centre[2];
+    }else{y-=.45+.75*v;z-=1.1;}
+    const depth=y*c+x*s;
+    return [w/2+k*(x*c-y*s),h/2-k*(z*u+depth*v),depth*u-z*v];
+  }
+  function line(a,b){g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke()}
+  g.strokeStyle='#ccdbde';
+  for(let x=-5;x<=5;x+=.5){
+    line(project([x,-5,0]),project([x,5,0]));line(project([-5,x,0]),project([5,x,0]));
+  }
+  function corners(center,half,rot){
+    return Array.from({length:8},(_,i)=>project(center.map((x,j)=>rot[j].reduce((z,a,b)=>z+a*half[b]*(i&(1<<b)?1:-1),x))));
+  }
+  if(detail){
+    for(const b of pair){
+      const p=corners(b.center,b.half,b.rotation);
+      g.strokeStyle=b===pair[0]?'#aa4300':'#0066af';g.lineWidth=2;
+      for(let i=0;i<8;i++)for(const bit of [1,2,4])if(!(i&bit))line(p[i],p[i|bit]);
+    }
+    const [x,y]=project(pair[0].center);
+    g.fillStyle='#aa4300';g.beginPath();g.arc(x,y,6,0,2*Math.PI);g.fill();
+    g.strokeStyle='white';g.stroke();
+    return;
+  }
+  const faces=[];
+  for(const b of frame.boxes){
+    if(!b.id[0]&&b.id[1]<6)continue;
+    const p=corners(b.center,b.half,b.rotation);
+    const hit=frame.occupied?.some(id=>id[0]===b.id[0]&&id[1]===b.id[1]);
+    const lintel=runs[selected].ties?.length&&b.anchored&&!b.id[0]&&b.id[1]>=36&&b.id[1]<42;
+    const paint=pair.includes(b)?(pair[0]===b?'#aa4300':'#0066af'):hit?'#d53942':lintel?'#0c9b87':color[b.id[0]?3:b.id[1]>=42?0:b.anchored?1:2];
+    for(const ids of [[0,1,3,2],[4,5,7,6],[0,1,5,4],[2,3,7,6],[0,2,6,4],[1,3,7,5]]){
+      const q=ids.map(i=>p[i]);faces.push([q.reduce((a,x)=>a+x[2],0),q,paint]);
+    }
+  }
+  g.lineWidth=.8;
+  for(const [,q,paint] of faces.sort((a,b)=>b[0]-a[0])){
+    g.beginPath();q.forEach(([x,y])=>g.lineTo(x,y));g.closePath();g.fillStyle=paint;g.fill();
+    g.strokeStyle='#193342';g.stroke();
+  }
+  if(walking && frame.transit!=null){
+    const y=-.4+.002*(frame.step-(frame.step<=800?400:2600));
+    const p=corners([.6*runs[selected].lane,y,.92],[.3,.3,.9],identity);
+    for(const [stroke,width] of [['#102931',5],[frame.occupied.length?'#ffb397':'#61ffdf',3]]){
+      g.strokeStyle=stroke;g.lineWidth=width;
+      for(let i=0;i<8;i++)for(const bit of [1,2,4])if(!(i&bit))line(p[i],p[i|bit]);
+    }
+  }
+  if($('#paths').checked)for(let j=0;j<2;j++){
+    const p=corners([j ? .6 : -.6,0,.92],[.3,.7,.9],[[1,0,0],[0,1,0],[0,0,1]]);
+    for(const [stroke,width] of [['#ffffffbb',3],[frame.observed[1+j]>0?'#007761':'#b32434',1.6]]){
+      g.strokeStyle=stroke;g.lineWidth=width;
+      for(let i=0;i<8;i++)for(const bit of [1,2,4])if(!(i&bit))line(p[i],p[i|bit]);
+    }
+  }
+}
+function show(){
+  const shot=runs[selected],f=shot.frames[+range.value];
+  const [rear,left,right,mass]=f.observed;
+  views.forEach((v,i)=>render(v,f,angles[i]));
+  $('output').textContent=f.step+' ms';
+  $('#break').disabled=!shot.frames.some(x=>x.breaks.length);
+  $('#mass').textContent=mass.toFixed(1)+' kg supported';
+  $('#support').textContent=f.breaks.length+' broken bonds · '+(shot.braced?'Fixed jambs':'Base support only');
+  $('#rear').textContent='Rear clearance '+(rear*1000).toFixed(0)+' mm';
+  $('#gaps').innerHTML=f.blocked.map((ids,i)=>{
+    const actor=[ids.some(x=>x[0])?'ram':'',ids.some(x=>!x[0])?'wall':''].filter(Boolean).join(' + ');
+    return '<span>'+(i?'Right':'Left')+' · '+(actor?'<strong>'+actor+'</strong>':'<b>clear</b>')+'</span>';
+  }).join('');
+  const cleared=left>0||right>0;
+  const msg=!mass?'All wall support lost':mass<shot.frames[0].observed[3]?'Partial support loss':'Wall supported';
+  $('#result').textContent=msg+' · '+(rear>0?'Ram through':'Ram has not cleared')+' · '+(cleared?left>0&&right>0?'Both paths open':'One path open':'Both paths blocked');
+  if(walking && f.transit!=null){
+    const state=f.occupied.length?'Blocked by '+f.occupied.map(id=>id[0]?'ram':'block '+id[1]).join(', '):f.certified?'Clear for this step':'Uncertain during this step';
+    $('#result').textContent=state+' · '+$('#result').textContent;
+  }
+  const hit=shot[inspect];
+  $('#peakPair').hidden=!shot.debrisPeak;
+  $('#peakPair').textContent=inspect==='debrisPeak'?'Return to wall':'Peak overlap · '+shot.debrisPeak?.step_ms+' ms';
+  $('#overlap').hidden=!shot.debrisHit;
+  $('#overlap').textContent=inspect==='debrisHit'?'Return to wall':'Centre inside · '+shot.debrisHit?.step_ms+' ms';
+  $('#camera').textContent=inspect?'Loose blocks · drag to orbit':'Overhead';
+  if(inspect){
+    const margin=hit.margin_mm[+range.value];
+    $('#rear').textContent=Math.abs(margin).toFixed(2)+' mm '+(margin<0?'overlap':'axis gap');
+    $('#gaps').textContent='Orange dot = centre of '+hit.source+' · blue box = '+hit.target;
+    if(inspect==='debrisPeak' && f.step===hit.step_ms)
+      $('#result').textContent='Largest sampled overlap between loose pieces · blocks '+hit.source+' and '+hit.target+' · '+hit.depth_mm.toFixed(2)+' mm at '+f.step+' ms';
+    if(inspect==='debrisHit' && f.step===hit.step_ms)$('#result').textContent='Block '+hit.source+' centre is '+hit.inside_mm.toFixed(2)+' mm inside loose block '+hit.target+' at '+f.step+' ms';
+  }
+  $('#energy').textContent='Cumulative contact dissipation '+(f.energy.contact_dissipation/1000).toFixed(3)+' kJ · Bond dissipation '+(f.energy.bond_dissipation/1000).toFixed(3)+' kJ';
+  [...$('#crossings').children].forEach((button,i)=>{
+    const r=shot.passages[i];
+    const span=r.obstructions?.[0];
+    const cause=span?.ids.map(([b,k])=>b?'ram':'block '+k).join(' + ');
+    const note=span?'Route occupied by '+cause+' at '+span.first_ms+'–'+span.last_ms+' ms':'Route failed';
+    button.textContent=(i?'Late crossing':'First crossing')+' · '+(r.state==='blocked'?'Blocked at '+r.step+' ms':
+      r.state==='uncertain'?'Uncertain at '+r.step+' ms':r.open&&r.localized?'Clear for 400 ms':note);
+    button.style.color=r.state==='clear'&&r.open&&r.localized?'#88eed5':'#ffb28e';
+  });
+  [...$('#choices').children].forEach((b,i)=>b.setAttribute('aria-pressed',selected===i));
+}
+function stop(){cancelAnimationFrame(animation);animation=0;$('#play').textContent='▶ Play'}
+function seek(j){stop();range.value=j;show()}
+if(walking)for(const i of [0,1]){
+  const b=document.createElement('button');
+  b.id='cross'+(i?2800:600);
+  b.onclick=()=>{
+    inspect=false;
+    const shot=runs[selected],r=shot.passages[i];
+    seek(shot.frames.findIndex(f=>f.step===(r.step??r.obstructions?.[0]?.last_ms??r.start+200)));
+  };
+  $('#crossings').append(b);
+}
+names.forEach((name,i)=>{
+  const b=document.createElement('button');
+  b.textContent=name;b.onclick=()=>{stop();inspect=false;selected=i;show()};$('#choices').append(b);
+});
+for(const [button,key] of [['#overlap','debrisHit'],['#peakPair','debrisPeak']])$(button).onclick=()=>{
+  inspect=inspect===key?false:key;
+  const shot=runs[selected];
+  seek(inspect?shot.frames.findIndex(f=>f.step===shot[inspect].step_ms):range.value);
+};
+$('#start').onclick=()=>seek(0);
+$('#end').onclick=()=>seek(range.max);
+$('#break').onclick=()=>seek(runs[selected].frames.findIndex(x=>x.breaks.length));
+$('#paths').onchange=show;range.oninput=()=>seek(range.value);
+$('#play').onclick=()=>{
+  if(animation)return stop();
+  if(range.value===range.max)range.value=0;
+  $('#play').textContent='Pause';
+  const frames=runs[selected].frames, scale=walking?4:10;
+  const epoch=performance.now()-scale*frames[+range.value].step;
+  function tick(t){
+    let j=+range.value;
+    while(j+1<frames.length&&frames[j+1].step*scale<=t-epoch)j++;
+    range.value=j;show();
+    if(range.value===range.max)stop();else animation=requestAnimationFrame(tick);
+  }
+  animation=requestAnimationFrame(tick);
+};
+views.forEach((el,i)=>{
+  el.onpointerdown=e=>el.setPointerCapture(e.pointerId);
+  el.onpointermove=e=>{
+    if(!el.hasPointerCapture(e.pointerId))return;
+    angles[i][0]+=e.movementX*.01;
+    angles[i][1]=Math.max(0,Math.min(Math.PI/2,angles[i][1]-e.movementY*.01));show();
+  };
+});
+$('#reset').onclick=()=>{inspect=false;angles=[[.36,.26],[0,Math.PI/2]];show()};
+window.onresize=show;$('#reset').click();
+</script>
+</html>

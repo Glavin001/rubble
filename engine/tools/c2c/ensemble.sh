@@ -6,10 +6,10 @@
 #   tools/c2c/ensemble.sh KMH SECONDS N "NAME:VAR=x VAR=y" ["NAME:..."] ...
 #
 # From engine/. Uses the release vehicle_c2c_overlap example (built here). Logs and the
-# summary go to out/c2c-fuse/ens/.
+# summary go to out/c2c-fuse/ens/kit_midsize/.
 set -euo pipefail
 kmh="$1"; secs="$2"; n="$3"; shift 3
-out=out/c2c-fuse/ens
+out=out/c2c-fuse/ens/kit_midsize
 mkdir -p "$out"
 cargo build --release -p engine-softbody-lab --example vehicle_c2c_overlap >/dev/null 2>&1
 bin="$out/probe"
@@ -20,7 +20,7 @@ for spec in "$@"; do
   for ((k = 0; k < n; k++)); do
     off=$(printf '0.%03d' "$k")
     # shellcheck disable=SC2086
-    env $vars LEDGER=1 OFFSET="$off" "$bin" sedan "$kmh" "$secs" > "$out/${name}_${kmh}_${k}.log" 2>&1 &
+    env $vars LEDGER=1 OFFSET="$off" "$bin" kit_midsize "$kmh" "$secs" > "$out/${name}_${kmh}_${k}.log" 2>&1 &
     pids+=($!)
   done
 done

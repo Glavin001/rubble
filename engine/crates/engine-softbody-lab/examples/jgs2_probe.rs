@@ -1,3 +1,4 @@
+//! Legacy solver experiment using CarParams. Exclude these numbers from stock kit results.
 //! JGS2 gate experiment (phase 7, `engine/docs/jgs2-notes.md`): does a
 //! JGS2-style local solve converge a node–beam car's implicit step far faster
 //! than the block Gauss–Seidel (VBD) solve Rubble runs today?
@@ -404,16 +405,21 @@ fn full_basis(step: &Step, h: &Dense, i: usize) -> Vec<DVec3> {
     out
 }
 
+fn legacy_vehicle(car: &str) -> SoftVehicleDesc {
+    match car {
+        "hires" => hires_car_desc(&HiresParams::default()).0,
+        "default" => car_desc(&CarParams::default()).0,
+        "sedan" => car_desc(&CarParams::sedan()).0,
+        _ => panic!("legacy implicit experiment requires default, sedan or hires"),
+    }
+}
+
 fn main() {
     let car = arg("car").unwrap_or_else(|| "sedan".into());
     let scene = arg("scene").unwrap_or_else(|| "gravity".into());
     let iters: usize = arg("iters").and_then(|v| v.parse().ok()).unwrap_or(40);
     let hz: f64 = arg("hz").and_then(|v| v.parse().ok()).unwrap_or(240.0);
-    let desc: SoftVehicleDesc = match car.as_str() {
-        "hires" => hires_car_desc(&HiresParams::default()).0,
-        "default" => car_desc(&CarParams::default()).0,
-        _ => car_desc(&CarParams::sedan()).0,
-    };
+    let desc = legacy_vehicle(&car);
     let p = pack_soft(
         &desc,
         Placement {

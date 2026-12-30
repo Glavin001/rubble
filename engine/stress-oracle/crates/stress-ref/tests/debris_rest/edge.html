@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Debris at a ledge · Rubble Physics Lab</title>
+<style>
+*{box-sizing:border-box}
+body{max-width:1100px;margin:auto;padding:clamp(12px,3vw,32px);background:#eff5f4;color:#102e36;font:16px/1.45 system-ui;font-variant-numeric:tabular-nums}
+header,nav,.row{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
+header{font-size:13px;font-weight:700;letter-spacing:.1em;color:#516e78}
+h1{font-size:clamp(24px,3.3vw,35px);letter-spacing:-.04em;line-height:1.15;margin:16px 0 8px}
+h2{font-size:19px;margin:0}p{margin:0 0 14px;max-width:96ch}
+main{background:#0d2830;color:#e4f2f3;border-radius:16px;padding:16px}
+section{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+article{background:#193942;border-radius:11px;padding:13px}
+svg{width:100%;display:block;font-size:15px;fill:currentColor}
+.rig{max-height:325px}
+.row{font-size:15px;gap:5px}
+.note{font-size:14px;color:#c4dade}
+b,output{color:#8ceacf}
+.gold{color:#ffcf82}
+nav{justify-content:flex-start;gap:7px}
+button{padding:7px 11px;font:inherit;border:1px solid #51727a;color:inherit;border-radius:8px;background:#1c3c44;cursor:pointer}
+button:hover,#play{background:#8defd7;color:#0b2930}
+#play{min-width:94px;font-weight:650}
+label{margin-left:auto;cursor:pointer}input{accent-color:#8ceacf;cursor:pointer}
+input[type=range]{width:100%;margin:16px 0}
+output{font:600 17px ui-monospace,monospace}a{color:#006956;font-weight:650;letter-spacing:normal}
+footer{margin:14px 0;font-size:15px}
+@media(max-width:700px){section{grid-template-columns:1fr}.rig{max-height:225px}main{padding:10px}article{padding:10px}button{font-size:14px}label{margin-left:0}}
+</style>
+<header>RUBBLE &nbsp; / &nbsp; PHYSICS LAB &nbsp; / &nbsp; CPU TEST <a href="edge.json" download>Save JSON ↓</a></header>
+<h1>When does loose concrete start to tip?</h1>
+<p>Release two identical 200 mm cubes under gravity. Each rests on a fixed block with no joint between them. Follow the yellow weight line through the centre of each loose cube.</p>
+<main>
+<section></section>
+<input id="time" type="range" min="0" value="0" aria-label="Recorded time">
+<nav>
+<button id="play">▶ Play</button><button id="start">Release</button><button id="check">36 ms</button><button id="end">End</button>
+<output></output>
+<label><input type="checkbox" id="mirror"> Opposite edge</label>
+</nav>
+</main>
+<footer>
+<p><strong>Why the edge matters</strong> &nbsp; The supported cube balances its weight by compressing one side slightly more. The overhanging cube rotates because its weight acts beyond the support. Each view shows actual motion at 1× scale over 40 ms. The charts use different angle units to reveal the small elastic tilt.</p>
+<p id="result"></p>
+</footer>
+<script>
+'use strict';
+const data=__TRACE__;
+const $=s=>document.querySelector(s),time=$('#time'),play=$('#play');
+const end=data.cases[0].frames.length-1;
+time.max=end;
+let panels,animation;
+function panel(run){
+  const stable=run.equilibriumRad!=null, direction=Math.sign(run.offsetM);
+  const factor=stable?1e6:1e3, unit=stable?'µrad':'mrad', limit=stable ? 0.3 : 24;
+  const view=document.createElement('article');
+  $('section').append(view);
+  const X=i=>46+346*i/end,Y=a=>90-76*a*factor/limit;
+  const curve=read=>run.frames.map((f,i)=>[X(i),Y(read(f))].join(',')).join(' ');
+  const predicted=f=>stable?run.equilibriumRad:run.releaseAcceleration*(f.ms/1000)**2/2;
+  const observed=f=>direction*f.angleRad;
+  // Draw in the x-z plane at 780 SVG units per metre, centred on both blocks.
+  const k=780,L=k*run.sideM,h=L/2;
+  const x0=210-k*run.offsetM/2, edge=x0+direction*h;
+  const normal=stable?'#8ceacf':'#ffac88';
+  view.innerHTML=`
+    <div class="row"><h2>${stable?'Supported':'Overhanging'}</h2><strong style="color:${normal}" class="lever"></strong></div>
+    <svg class="rig" viewBox="0 0 420 324" role="img" aria-label="True scale side view with the centre of gravity and support edge">
+      <rect x="${x0-h}" y="162" width="${L}" height="${L}" fill="#678088" stroke="#9db7bb"/>
+      <text x="${x0}" y="294" fill="white" font-weight="600" text-anchor="middle">Fixed</text>
+      <g class="loose">
+        <rect x="${-h}" y="${-h}" width="${L}" height="${L}" fill="#c8d5d4" stroke="#122f35" stroke-width="2"/>
+        <path d="M-70 -65H70 M-70 65H70" stroke="#a7baba" stroke-width="2"/>
+      </g>
+      <path d="M${edge} 12V281" stroke="${normal}" stroke-width="2" stroke-dasharray="5 5"/>
+      <circle cx="${edge}" cy="162" r="5" fill="${normal}" stroke="#081f27"/>
+      <g class="weight">
+        <path d="M0 0V128" stroke="#ffcf82" stroke-width="2" stroke-dasharray="6 4"/>
+        <path d="M-3 0H3V38H9L0 51L-9 38H-3Z" fill="#ffcf82" stroke="#392b18" stroke-width="1.5"/>
+        <circle r="7" fill="#ffcf82" stroke="#392b18" stroke-width="2"/>
+        <text y="-27" text-anchor="middle" font-weight="700" fill="#132f38">${run.weightN.toFixed(1)} N</text>
+      </g>
+      <text x="${edge+direction*10}" y="260" text-anchor="${direction>0?'start':'end'}" fill="${normal}">Edge</text>
+    </svg>
+    <div class="row"><b class="angle"></b><span class="gold">${stable?'Static balance':'Pivot estimate'}</span></div>
+    <svg viewBox="0 0 420 118" role="img" aria-label="Measured outward angle in ${unit} and independent prediction">
+      <path d="M46 14V90H392" stroke="#7f9da4" fill="none"/>
+      <text x="39" y="20" text-anchor="end">${limit}</text><text x="39" y="95" text-anchor="end">0</text>
+      <text x="46" y="111">0 ms</text><text x="392" y="111" text-anchor="end">40 ms</text>
+      <polyline points="${curve(observed)}" stroke="#8ceacf" stroke-width="3" fill="none"/>
+      <polyline points="${curve(predicted)}" stroke="#ffcf82" stroke-dasharray="5 4" stroke-width="2" fill="none"/>
+      <line class="cursor" y1="10" y2="90" stroke="#fff"/>
+      <circle class="dot" fill="#8ceacf" stroke="#0d2830" r="5"/>
+    </svg>
+    <div class="note"></div>`;
+  const q=s=>view.querySelector('.'+s);
+  return i=>{
+    const f=run.frames[i], x=x0+k*f.xM,y=162+h-k*f.zM;
+    q('loose').setAttribute('transform',`translate(${x} ${y}) rotate(${f.angleRad*180/Math.PI})`);
+    q('weight').setAttribute('transform',`translate(${x} ${y})`);
+    const offset=direction*f.xM-run.sideM/2;
+    q('lever').textContent=(Math.abs(offset)*1000).toFixed(1)+' mm '+(offset>0?'outside':'inside');
+    q('angle').textContent='Tilt '+(observed(f)*factor).toFixed(3)+' '+unit;
+    q('note').textContent='Contact dissipation '+(f.contactJ*1e6).toFixed(2)+' µJ';
+    for(const a of ['x1','x2'])q('cursor').setAttribute(a,X(i));
+    q('dot').setAttribute('cx',X(i));q('dot').setAttribute('cy',Y(observed(f)));
+  };
+}
+function show(i){
+  time.value=i;
+  $('output').textContent=data.cases[0].frames[i].ms.toFixed(1)+' ms';
+  panels.forEach(draw=>draw(i));
+}
+function layout(){
+  const cases=data.cases.filter(c=>(c.offsetM<0)===$('#mirror').checked);
+  $('section').replaceChildren();panels=cases.map(panel);
+  const t=cases[1];
+  $('#result').textContent='At 36 ms, angular acceleration measured over 32–40 ms is '+t.accelerationAt36ms.toFixed(2)+' rad/s². The weight moment divided by the inertia about the edge predicts '+t.rigidPivotAt36ms.toFixed(2)+' rad/s². The dashed curve uses the initial moment for a short-time estimate.';
+  show(+time.value);
+}
+function stop(){cancelAnimationFrame(animation);animation=null;play.textContent='▶ Play'}
+play.onclick=()=>{
+  if(animation)return stop();
+  const first=+time.value===end?0:+time.value,start=performance.now();play.textContent='Ⅱ Pause';
+  function tick(now){
+    const i=Math.min(end,first+Math.floor(Math.max(0,now-start)*end/5000));show(i);
+    if(i===end)stop();else animation=requestAnimationFrame(tick);
+  }
+  animation=requestAnimationFrame(tick);
+};
+$('#mirror').onchange=layout;
+$('#start').onclick=()=>{stop();show(0)};
+$('#check').onclick=()=>{stop();show(Math.round(.9*end))};
+$('#end').onclick=()=>{stop();show(end)};
+time.oninput=()=>{stop();show(+time.value)};
+layout();
+</script>
+</html>

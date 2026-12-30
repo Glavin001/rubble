@@ -789,7 +789,9 @@ pub fn physics_files(input: &VgInput, rig: &Rig) -> Vec<(String, Vec<u8>)> {
         .collect();
     let mut groups = gen3::deform_groups_with(&input.glb, &rig.car, axle_f, &VgInput::vg_part_of);
     groups.retain(|g| !own.contains(&g.0.as_str()));
-    super::export::jbeam_files(&rig.car, &flex, &groups)
+    // These rigs mark interior braces for ground contact. Their painted
+    // offset mesh defines the exterior for continuous position contact.
+    super::export::jbeam_files_with_contact(&rig.car, &flex, &groups, super::export::ContactProfile::ProjectedShell)
         .into_iter()
         .map(|(p, t)| (rename_path(&p, &name), rename(&t, &name).into_bytes()))
         .collect()

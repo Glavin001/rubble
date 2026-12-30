@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>What stayed attached? · Rubble / 7371</title>
+<style>
+:root{color-scheme:dark;--a:#ffc178;--b:#87eddb;--line:#304154}
+body{background:#0b1119;color:#ebf1fa;font:16px/1.5 system-ui;margin:0 auto;max-width:1320px;padding:2vw}
+header,nav,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:15px}
+header span,small{color:#a6bbce;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;font-weight:700}
+a,.sim{color:var(--b)}.real{color:var(--a)}
+h1,h2{letter-spacing:-.035em;margin:18px 0 6px;line-height:1.18}h1{font-size:clamp(28px,3.2vw,45px)}
+section{border-top:1px solid var(--line);margin-top:24px;padding-top:4px}
+p{color:#bfccdb;max-width:106ch;margin:8px 0 15px}
+button,select{cursor:pointer;border:1px solid #3b526c;padding:9px 14px;background:#182436;color:inherit;font:600 15px system-ui;border-radius:8px}
+button[aria-pressed=true],#play{background:var(--b);color:#0c2429}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px}
+figure{margin:0}figure a{display:block;position:relative}
+img,video{display:block;width:100%;border-radius:8px;background:#121d29}img{aspect-ratio:1.45;object-fit:cover}
+figcaption{margin:6px 0;font-weight:650}#notes{margin-left:auto}
+.pin{position:absolute;border:2px solid currentColor;box-shadow:0 0 0 1px #0008,0 0 0 4px #fff3;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
+.pin strong{position:absolute;left:50%;bottom:100%;background:#08121df0;padding:3px 8px;border-radius:5px;font-size:clamp(10px,1.1vw,16px);white-space:nowrap;transform:translate(-50%,-6px)}
+.strip{border-left:3px solid var(--a);background:#191e26;padding:10px 16px;border-radius:0 6px 6px 0;margin:14px 0}
+table{width:100%;border-collapse:collapse;font-size:.94rem;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:8px;border-bottom:1px solid #293746}th:first-child,td:first-child{text-align:left}
+th{color:#b8cadd;font-weight:550}td{font-weight:650}.scroll{overflow-x:auto}
+video{margin:12px 0;max-height:60vh}input{flex:1;accent-color:var(--b);min-width:90px}
+output{font:650 18px ui-monospace,monospace;min-width:80px;text-align:right}
+canvas{width:100%;height:225px;background:#101b29;border-radius:8px;cursor:crosshair}
+article{min-width:0}summary{cursor:pointer;font-weight:650;color:var(--b);margin:16px 0}
+#sources{padding-bottom:32px}#extra{max-width:850px;margin:12px auto}
+@media(max-width:780px){.pair{grid-template-columns:1fr}body{padding:14px}th,td{padding:6px;font-size:.83rem}#notes{margin-left:0}}
+</style>
+<header><span>Vehicle Lab &nbsp; / &nbsp; NHTSA 7371 &nbsp; / &nbsp; 15° offset</span>
+<nav><a href="../#both-42">Original tracks</a> · <a href="#movie">Re-timed film</a> · <a href="#links">Fasteners</a> · <a href="#sources">Sources</a></nav></header>
+<h1>What stayed attached?</h1>
+<p>Compare the bumper cover, the steel behind it and the hood separately. The lab marked the moving car “B” for bullet and the stationary car “T” for target. Here A is the striker and B is the target throughout.</p>
+<nav id="cars"><button data-i="1">B · Target</button><button data-i="0">A · Striker</button>
+<select id="angle" aria-label="Inspection angle"><option value="front">Front</option><option value="left">Struck corner</option><option value="side">Wheel &amp; pillar</option><option value="right">Other corner</option></select>
+<button id="notes" aria-pressed="true">Annotations</button></nav>
+<div class="pair" id="pictures"></div>
+<div id="verdict" class="strip"></div>
+<small>Reinforcement · rearward travel in mm</small>
+<div class="scroll"><table><thead><tr><th>Car</th><th class="real">NHTSA residual</th><th>Rubble peak</th><th class="sim">Rubble final</th><th>Omit one landmark</th><th>50 km/h control · final</th></tr></thead><tbody id="bars"></tbody></table></div>
+<p>NHTSA measured the reinforcement at six stations. Rubble uses the largest setback among eleven bar nodes after aligning eight cabin landmarks. Peak covers the impact window. Final uses the 5.5 s pose after driver inputs. The range shows the effect of dropping each landmark in turn. The cars and measurement stations differ, so the comparison is approximate.</p>
+<section id="movie"><h2>Follow the first bumper response</h2>
+<p id="clock"></p>
+<nav id="angles"><button data-cam="004">Side</button><button data-cam="009">Overhead</button><button data-cam="010">Contact</button>
+<a id="save" download>Save paired film ↓</a></nav>
+<div class="row" style="justify-content:space-between;margin-top:12px"><b class="real">NHTSA · 70 mph</b><b class="sim">Rubble · <span id="speed"></span> km/h at approach</b></div>
+<video muted playsinline id="film" preload="auto"></video>
+<div class="row"><button id="play">Play</button><input type="range" id="time" aria-label="Impact time in milliseconds" min="0" max="300" value="94"><output id="ms"></output></div>
+<nav id="times"></nav>
+<div class="pair">
+<article><h3>Hood span remaining · overhead</h3><table><thead><tr><th>Car</th><th class="real">Film</th><th class="sim">Paint</th><th>Live faces</th></tr></thead><tbody id="hood"></tbody></table>
+<p>Projected span along the measured line, relative to the initial span. Hand traces interpolate between visible keys. Overlap and folding out of view can shorten this span.</p></article>
+<article><h3>Target roof marker · time to travel</h3><table id="roof"></table><p>Elapsed milliseconds from each onset. The roof disk follows the moving cabin and can rotate. Camera scale is estimated from approach motion.</p></article>
+</div>
+<h3>Rubble · steel reinforcement setback</h3>
+<div class="row"><span class="real">━ A · Striker</span><span class="sim">━ B · Target</span><span id="now"></span></div>
+<canvas id="plot" aria-label="Setback in millimetres, both cars, first 300 ms"></canvas>
+<details open><summary>Where does the energy go?</summary><div class="scroll"><table id="energy"></table></div>
+<p>Changes since the step before the first paired kick. Kinetic includes loose parts. Elastic is stored beam energy. Continuous work is signed impulse work including self-contact and transfers between cars. Only the sum shows net removal by that pass. Ordinary contact, plasticity, damping, tyres and other work remain combined in the residual. Scripted braking follows the initial impact.</p></details>
+</section>
+<section id="links"><h2>What actually broke?</h2><p id="detail"></p>
+<div class="scroll"><table id="sites"></table></div>
+<p>Groups report complete release of their tensile links. Extension is the largest length increase from approach while each link was intact. A link spans reduced nodes, so its extension includes movement of the surrounding panel. Compression supports cannot hold a piece on.</p>
+<h3>How quickly did motion spread?</h3><div class="scroll"><table id="arrival"></table></div>
+<p>First 1 m/s longitudinal change in each mass-weighted sample, relative to approach. The web samples welded crash-can and rail nodes. Cabin uses eight landmarks. These thresholds measure motion. Measuring force at each joint requires a separate probe.</p>
+<a href="audit.json" download>Save both runs, link failures and 2 kHz traces ↓</a></section>
+<section id="sources"><h2>Additional NHTSA angles</h2>
+<nav id="more"><button data-cam="002">Target corner</button><button data-cam="016">Opposite side</button><button data-cam="006">Striker corner</button><button data-cam="008">Wide pan &amp; separation</button></nav>
+<video controls playsinline id="extra" muted preload="metadata"></video>
+<p>Original camera clocks and playback rates. These independent views help distinguish an opening seam from an occluded panel. The setup photos with exposed reinforcement precede the run. C016 shows both covers fitted on approach.</p>
+<nav><a href="https://nrd-static.nhtsa.dot.gov/reports/vehdb/v00000/v07300/v07371R001.pdf">Test report</a>
+<a href="https://nrd.api.nhtsa.dot.gov/nhtsa/vehicle/api/v1/vehicle-database-test-results/get-vehicle-detail-info/1/7371">Striker measurements</a>
+<a href="https://nrd.api.nhtsa.dot.gov/nhtsa/vehicle/api/v1/vehicle-database-test-results/get-vehicle-detail-info/2/7371">Target measurements</a>
+<a href="https://nrd.api.nhtsa.dot.gov/nhtsa/vehicle/api/v1/vehicle-database-test-results/get-multimedia-files/7371">Photo and film index</a></nav>
+<p id="setup"></p></section>
+<script type="module">
+const $=id=>document.getElementById(id), data=await fetch('audit.json').then(r=>r.json());
+const {fast,slow,tests}=data, cars=fast.cars, names=['A · Striker','B · Target'];
+$('speed').textContent=fast.approachKmh.toFixed(1);
+const tr=(cells,tag='td')=>'<tr>'+cells.map(s=>'<'+tag+'>'+s+'</'+tag+'>').join('')+'</tr>';
+const table=(cols,rows)=>tr(cols,'th')+rows.map(r=>tr(r)).join('');
+const fmt=v=>v==null?'—':Math.round(v)+'%';
+const buttons=(id,key,value)=>{for(const b of $(id).querySelectorAll('button[data-'+key+']'))b.setAttribute('aria-pressed',b.dataset[key]==value)};
+let car=1,notes=true;
+const refs=[{front:25,left:45,right:25,side:45},{front:27,left:29,right:27,side:32}];
+function inspect(){
+ const angle=$('angle').value, ref=refs[car][angle], label=car?'target':'striker';
+ buttons('cars','i',car);
+ const pins=car?[[19,71,24,24,'Peeled end'],[37,68,29,22,'Continuous cover']]:[[45,89,42,11,'Cover on ground'],[48,74,44,16,'Cover retained']];
+ $('pictures').innerHTML=['v07371P0'+ref+'.jpg',label+'-'+angle+'.jpg'].map((src,i)=>{
+  const [x,y,w,h,tag]=pins[i], cls=i?'sim':'real';
+  return '<figure><figcaption class="'+cls+'">'+(i?'Rubble · isolated at 5.5 s':'NHTSA · P0'+ref+' · closest view')+'</figcaption><a href="'+src+'" target="_blank"><img src="'+src+'" alt="'+label+' after impact">'+
+   (notes&&angle==='front'?'<span class="pin '+cls+'" style="left:'+x+'%;top:'+y+'%;width:'+w+'%;height:'+h+'%"><strong>'+tag+'</strong></span>':'')+'</a></figure>';
+ }).join('');
+ $('verdict').textContent=car?'Target • The cover projects outward at one end, the opposite corner collapses around the wheel and the hood folds back. Check the simulated grille and lower edge for the same release. See P032 for the wheel and door gap.':'Striker • The cover is down under the front wheels. The exposed steel is bent and the lamps are missing from their seats. Compare the exposed area with the simulated lower grille.';
+ const cover=Object.entries(cars[car].sites).filter(([n])=>n.startsWith('bumper_F_')).map(([,s])=>s);
+ const total=key=>cover.reduce((n,s)=>n+s[key],0);
+ $('detail').textContent=names[car]+' · '+total('lost')+' of '+total('links')+' primary bumper cover links broke. '+cars[car].internal.bumper_F.total+' internal cover links, '+cars[car].internal.bumper_F.finite+' with finite strength. The hood has a separate sheet failure mechanism. '+cars[car].breaks.filter(([a,b])=>a.startsWith('hd')&&b.startsWith('hd')).length+' internal hood records broke during the survey.';
+ const rows=Object.entries(cars[car].sites).map(([name,s])=>[name,s.lost+' / '+s.links,s.released==null?'Held':'+'+s.released+' ms',s.maxExtensionMm+' mm',s.maxSpanMm+' mm']);
+ $('sites').innerHTML=table(['Rubble group','Broken links','Released','Peak extension','Longest link'],rows);
+}
+$('cars').onclick=e=>{if(e.target.dataset.i!=null){car=+e.target.dataset.i;inspect()}};
+$('angle').onchange=inspect;$('notes').onclick=()=>{notes=!notes;$('notes').setAttribute('aria-pressed',notes);if(notes)$('angle').value='front';inspect()};
+inspect();
+$('bars').innerHTML=cars.map((c,i)=>tr([names[i],tests[i].maximumCrushDistance,Math.round(Math.max(...c.series.barMm)),Math.round(Math.max(...c.finalBarMm)),
+  Math.round(Math.min(...c.leaveOneOutMm))+'–'+Math.round(Math.max(...c.leaveOneOutMm)),Math.round(Math.max(...slow.cars[i].finalBarMm))])).join('');
+$('clock').textContent='The first opposed momentum change above 5 N·s per car occurs '+(-fast.kickMs)+' ms before the original continuous-contact marker. This film shifts Rubble by '+(-data.shift)+' whole frames. The plots use the exact half-millisecond sample.';
+$('setup').textContent='Both reference vehicles weighed '+tests[0].vehicleTestWeight+' kg. Both generated midsize cars weighed '+Math.round(fast.kg)+' kg. Nominal overlap was 50%. Projected cover-node overlap was '+(100*fast.coverOverlap).toFixed(1)+'% of the striking cover width. This is a geometry check with a different width convention.';
+$('roof').innerHTML=table(['Travel',...['5','10','25','50','100'].map(n=>n+' cm')],[['Film',...data.roof[0]],['Rubble',...data.roof[1]]]);
+$('arrival').innerHTML=table(['Run','Cover','Steel bar','Rail web','Cabin'],[fast,slow].flatMap(r=>r.cars.map(({series:s},k)=>[r.launchKmh+' · '+names[k],...Object.keys(r.groups).map(g=>{
+ const i=s[g].findIndex((v,i)=>s.sinceKickMs[i]>=0&&v>=1);return i<0?'—':s.sinceKickMs[i]+' ms';
+})])));
+const f=$('film'),time=$('time'),plot=$('plot'),ctx=plot.getContext('2d');
+function draw(ms){
+ const w=plot.clientWidth,h=plot.clientHeight;
+ if(plot.width!==2*w||plot.height!==2*h){plot.width=2*w;plot.height=2*h}
+ ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,w,h);
+ const x=t=>45+t/300*(w-70),y=v=>h-27-v/700*(h-44);
+ ctx.font='12px system-ui';ctx.fillStyle='#aac0d1';
+ for(let v=0;v<=600;v+=200){ctx.fillText(v,9,y(v)+4);ctx.fillRect(42,y(v),w-65,.3)}
+ for(let t=0;t<=300;t+=50)ctx.fillText(t,x(t)-8,h-7);
+ cars.forEach(({series:s},i)=>{ctx.beginPath();ctx.strokeStyle=i?'#87eddb':'#ffc178';ctx.lineWidth=2.4;
+ s.sinceKickMs.forEach((t,k)=>{if(t>=0&&t<=300)ctx.lineTo(x(t),y(s.barMm[k]))});ctx.stroke()});
+ ctx.fillStyle='white';ctx.fillRect(x(ms),10,1.5,h-34);
+}
+function update(t){
+ time.value=t;$('ms').value='+'+t+' ms';draw(t);
+ const j=cars[0].series.sinceKickMs.indexOf(t);
+ $('now').textContent=cars.map(c=>Math.round(c.series.barMm[j])+' mm').join('  /  ');
+ $('hood').innerHTML=data.hood.map((a,i)=>tr([names[i],...a[t].map(fmt)])).join('');
+ const rows=cars.map(({series:s})=>['kineticKj','elasticKj','gravityKj','workKj'].map(k=>s[k][j]));
+ rows.push(rows[0].map((v,k)=>v+rows[1][k]));
+ $('energy').innerHTML=table(['kJ at +'+t+' ms','Δ kinetic','Δ elastic','Δ gravity','Continuous work'],rows.map((r,i)=>[names[i]||'Pair',...r.map(v=>v.toFixed(2))]));
+}
+function seek(t){f.pause();f.currentTime=(t+.02)/30;update(t)}
+function camera(c){buttons('angles','cam',c);f.pause();f.src=c+'.mp4';$('save').href=f.src;f.onloadedmetadata=()=>seek(+time.value)}
+$('angles').onclick=e=>{if(e.target.dataset.cam)camera(e.target.dataset.cam)};
+$('play').onclick=()=>{if(f.paused){if(+time.value===300)seek(0);f.play()}else f.pause()};
+let pending;
+function schedule(){
+ if(f.paused)return;
+ if(f.requestVideoFrameCallback){
+  pending=f.requestVideoFrameCallback((_,info)=>{
+   if(!f.paused&&!f.seeking)update(Math.min(300,Math.round(info.mediaTime*30)));
+   schedule();
+  });
+ }else pending=requestAnimationFrame(()=>{
+   if(!f.paused&&!f.seeking)update(Math.min(300,Math.floor(f.currentTime*30)));
+   schedule();
+ });
+}
+f.onplay=()=>{$('play').textContent='Pause';schedule()};
+f.onpause=()=>{
+ $('play').textContent='Play';
+ if(f.cancelVideoFrameCallback)f.cancelVideoFrameCallback(pending);
+ else cancelAnimationFrame(pending);
+};
+f.onended=()=>update(300);
+time.oninput=()=>seek(+time.value);plot.onclick=e=>seek(Math.round(Math.max(0,Math.min(300,300*(e.offsetX-45)/(plot.clientWidth-70)))));
+for(const n of [0,20,42,70,94,134,145,200,300]){const b=document.createElement('button');b.textContent='+'+n+' ms';b.onclick=()=>seek(n);$('times').append(b)}
+window.onresize=()=>draw(+time.value);update(94);camera('004');
+function extra(c){$('extra').src='v07371C'+c+'.mp4';buttons('more','cam',c)}
+$('more').onclick=e=>{if(e.target.dataset.cam)extra(e.target.dataset.cam)};extra('002');
+</script>
+</html>

@@ -15,7 +15,7 @@
 #
 # From engine/. Writes <repo>/out/chrome-peak/TAG/{summary.json,table.md} (and one folder
 # per scenario run with the harness's summary.json, table.txt, peaklog.json). Default TAG:
-# the date and time. No SCENARIO: every real-time row (the late rows `*-late` only when
+# the date and time. No SCENARIO: every kit real-time row (the late rows `*-late` only when
 # named, or with LATE=1). --repeat N runs each scenario N times (folders NAME, NAME.r2, …)
 # and reports the spread of median and max. --warm-cache keeps one Chrome profile per tag
 # (out/chrome-peak/TAG/.chrome-profile) so later loads hit Chrome's shader cache; the first
@@ -25,27 +25,25 @@
 # Build the page wasm first (docs/profiling-webgpu.md): the numbers are only meaningful from
 # the normal release build.
 #
-# Scenarios (page, query, car; the generated sedan `car=gen` is the benchmark car,
+# Scenarios (page, query, car; the Vehicle Kit midsize sedan `car=kit_midsize` is the benchmark car,
 # AGENTS.md "The car for every vehicle benchmark"):
 #   ring-sedan   brick-ring-drive.html, ring 110k + one car (the authored
 #                sedan), sleep off.
-#   ring-sedan-sleep  the authored sedan with sleep on (the page default until 2026-12-02); the product row is ring-gen-sleep.
-#   ring-gen / ring-gen-sleep  the same two rows with the generated sedan (the page's car=gen)
+#   ring-sedan-sleep  the authored sedan with sleep on (the page default until 2026-12-02); the product row is ring-kit-sleep.
+#   ring-kit / ring-kit-sleep  the same two rows with the Vehicle Kit midsize sedan (the page's car=kit_midsize)
 #   ring-etk-sleep  the ring with the community ETK K-series (needs the local __mods/etkk_tex)
 #   lab8-sedan   vehicle-lab mountain, 8 cars, AUTHORED sedan: the 2026-11-30 baseline row
-#   lab8-gen / lab20-gen / lab32-gen   the mountain, 8 / 20 / 32 generated sedans
-#   derby8-gen / derby32-gen           the lab's demolition derby (head-on, piled up)
+#   lab8-kit / lab20-kit / lab32-kit   the mountain, 8 / 20 / 32 Vehicle Kit midsize sedans
+#   derby8-kit / derby32-kit           the lab's demolition derby (head-on, piled up)
 #   lab20-late / lab32-late  frame-locked (harness --locked FROM,TO): the 20-car mountain
 #                stepped to t = 25 s and recorded to 30 s, the 32-car one to 15 → 20 s; the
 #                moments a real-time window never reaches (a 28 s wall window reaches ~11 s
 #                of simulated time at 20 cars). Every step timed, no first-load window.
-#   ring-gen-lock  frame-locked: the ring with the generated sedan, sleep on, the scripted
-#                run (record=1 implies auto=1) stepped to t = 6.5 s unrecorded and recorded to
-#                12 s: the impact (step 408, t 6.8; measurements/dawn-rung.md) and the car among
-#                the bricks, every step, the same steps every run (wide-floor.md). A DEFAULT
-#                row: it is the ring's verdict on the impact. The unlocked ring rows count their
-#                first WARM (8) s as first-load, and the scripted impact is at 6.8 s, so they
-#                never judge it (they read 6.6-7.3 ms peak where the impact's steps are 8.2-10.6).
+#   lab8-late    frame-locked 8-car mountain, t = 12 to 21 s.
+#   ring-kit-approach-lock / ring-kit-lock  scripted ring, sleep on, recorded
+#                at 0.5 to 6.5 s and 6.5 to 12 s. Both run by default so the
+#                warm-up exclusion in unlocked runs cannot hide an early peak.
+#                Verify impact time for this export before interpreting the windows.
 # The `*-late` rows run only when named, or with LATE=1.
 #
 # Env: WARM (seconds counted as first-load, default 8), SECS (measured after it, 20),
@@ -84,42 +82,49 @@ if [[ -s "$HOME/.nvm/nvm.sh" ]]; then . "$HOME/.nvm/nvm.sh"; cd "$REPO" && nvm u
 LAB='mode=mountain&terrain=ledges'
 # name|page|query|car|note|locked (FROM,TO simulated seconds; empty: the page's real-time loop)
 ALL=(
-  "ring-sedan|brick-ring-drive.html|car=sedan&auto=1&sleep=0&timing=step|authored sedan|ring 110k, one car (the page's default car)|"
+  "ring-sedan|brick-ring-drive.html|car=sedan&auto=1&sleep=0&timing=step|authored sedan|authored regression only|"
   "ring-sedan-sleep|brick-ring-drive.html|car=sedan&auto=1&timing=step|authored sedan|ring 110k, the authored sedan, sleep ON (the page default until 2026-12-02; ring-sedan forces every brick awake)|"
-  "ring-gen|brick-ring-drive.html|car=gen&auto=1&sleep=0&timing=step|generated sedan|ring 110k, the generated sedan, every brick awake|"
-  "ring-gen-sleep|brick-ring-drive.html|car=gen&auto=1&timing=step|generated sedan|ring 110k, the generated sedan, sleep ON|"
+  "ring-kit|brick-ring-drive.html|car=kit_midsize&auto=1&sleep=0&timing=step|Vehicle Kit midsize sedan|ring 110k, the Vehicle Kit midsize sedan, every brick awake|"
+  "ring-kit-sleep|brick-ring-drive.html|car=kit_midsize&auto=1&timing=step|Vehicle Kit midsize sedan|ring 110k, the Vehicle Kit midsize sedan, sleep ON|"
   "ring-etk-sleep|brick-ring-drive.html|car=etk&auto=1&timing=step|ETK K-series|ring 110k, the community ETK K-series (local __mods/etkk_tex only), sleep ON|"
   "lab8-sedan|vehicle-lab.html|$LAB&car=sedan&res=low&cars=8&timing=step|authored sedan|2026-11-30 baseline row (14.8 ms median)|"
-  "lab8-gen|vehicle-lab.html|$LAB&car=gen&cars=8&timing=step|generated sedan||"
-  "lab20-gen|vehicle-lab.html|$LAB&car=gen&cars=20&timing=step|generated sedan||"
-  "lab32-gen|vehicle-lab.html|$LAB&car=gen&cars=32&timing=step|generated sedan|the page's maximum (32 cars)|"
-  "derby8-gen|vehicle-lab.html|mode=derby&car=gen&derbyCars=8&timing=step|generated sedan|demolition derby|"
-  "derby32-gen|vehicle-lab.html|mode=derby&car=gen&derbyCars=32&timing=step|generated sedan|demolition derby, the page's maximum|"
-  "lab20-late|vehicle-lab.html|$LAB&car=gen&cars=20&timing=step|generated sedan|frame-locked, t = 25 to 30 s (natively 270-300 ms steps from t = 25 s)|25,30"
-  "lab32-late|vehicle-lab.html|$LAB&car=gen&cars=32&timing=step|generated sedan|frame-locked, t = 15 to 20 s|15,20"
-  "lab8-late|vehicle-lab.html|$LAB&car=gen&cars=8&timing=step|generated sedan|frame-locked, t = 12 to 21 s (real time: +3 ms from t 16.5, +5.5 ms from 19.5)|12,21"
-  "ring-gen-lock|brick-ring-drive.html|car=gen&auto=1&timing=step|generated sedan|frame-locked ring, sleep ON, t = 6.5 to 12 s (impact at 6.8 s, then the car among the bricks)|6.5,12"
-  "ring-gen-approach-lock|brick-ring-drive.html|car=gen&auto=1&timing=step|generated sedan|frame-locked ring, sleep ON, t = 0.5 to 6.5 s (the drive up to the wall, which the unlocked rows count as first load)|0.5,6.5"
+  "lab8-kit|vehicle-lab.html|$LAB&car=kit_midsize&cars=8&timing=step|Vehicle Kit midsize sedan||"
+  "lab20-kit|vehicle-lab.html|$LAB&car=kit_midsize&cars=20&timing=step|Vehicle Kit midsize sedan||"
+  "lab32-kit|vehicle-lab.html|$LAB&car=kit_midsize&cars=32&timing=step|Vehicle Kit midsize sedan|the page's maximum (32 cars)|"
+  "derby8-kit|vehicle-lab.html|mode=derby&car=kit_midsize&derbyCars=8&timing=step|Vehicle Kit midsize sedan|demolition derby|"
+  "derby32-kit|vehicle-lab.html|mode=derby&car=kit_midsize&derbyCars=32&timing=step|Vehicle Kit midsize sedan|demolition derby, the page's maximum|"
+  "lab20-late|vehicle-lab.html|$LAB&car=kit_midsize&cars=20&timing=step|Vehicle Kit midsize sedan|frame-locked, t = 25 to 30 s|25,30"
+  "lab32-late|vehicle-lab.html|$LAB&car=kit_midsize&cars=32&timing=step|Vehicle Kit midsize sedan|frame-locked, t = 15 to 20 s|15,20"
+  "lab8-late|vehicle-lab.html|$LAB&car=kit_midsize&cars=8&timing=step|Vehicle Kit midsize sedan|frame-locked, t = 12 to 21 s|12,21"
+  "ring-kit-lock|brick-ring-drive.html|car=kit_midsize&auto=1&timing=step|Vehicle Kit midsize sedan|frame-locked ring, sleep ON, t = 6.5 to 12 s|6.5,12"
+  "ring-kit-approach-lock|brick-ring-drive.html|car=kit_midsize&auto=1&timing=step|Vehicle Kit midsize sedan|frame-locked ring, sleep ON, t = 0.5 to 6.5 s|0.5,6.5"
 )
 PICK=("$@")
 selected() {
   local n="$1"
-  if [[ ${#PICK[@]} -eq 0 ]]; then [[ "$n" != *-late || "${LATE:-0}" == 1 ]]; return; fi
+  if [[ ${#PICK[@]} -eq 0 ]]; then
+    # Authored and community models are only for explicit historical comparisons.
+    [[ "$n" == *-kit* || ( "$n" == *-late && "${LATE:-0}" == 1 ) ]]; return
+  fi
   for p in "${PICK[@]}"; do [[ "$p" == "$n" ]] && return 0; done; return 1
 }
 for p in ${PICK[@]+"${PICK[@]}"}; do ok=0; for e in "${ALL[@]}"; do [[ "${e%%|*}" == "$p" ]] && ok=1; done; [[ $ok == 1 ]] || { echo "unknown scenario $p" >&2; exit 2; }; done
 
-# The generated sedan, served at ./__mods/sedan_new by the harness's server (made outside
+# The Vehicle Kit midsize sedan, served at ./__mods/kit_midsize_new by the harness's server (made outside
 # the GPU lock: it needs no GPU).
-NEED_GEN=0; for e in "${ALL[@]}"; do if selected "${e%%|*}" && [[ "$e" == *car=gen* ]]; then NEED_GEN=1; fi; done
+NEED_GEN=0; for e in "${ALL[@]}"; do if selected "${e%%|*}" && [[ "$e" == *car=kit_midsize* ]]; then NEED_GEN=1; fi; done
 if [[ $NEED_GEN == 1 && -z "${RUBBLE_GATE_IN_LOCK:-}" ]]; then
-  GEN="$REPO/out/gen/sedan_new"
-  if [[ ! -e "$GEN/sedan/sedan.pc" ]]; then
-    echo "== generating the sedan ($GEN)"
-    (cd "$ENGINE" && perl -e 'alarm 1200; exec @ARGV' cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- sedan --out "$GEN" </dev/null) || { echo "could not generate the sedan" >&2; exit 1; }
+  GEN="$ENGINE/out/gen/kit_midsize_new"
+  SERVED="$SITE/__mods/kit_midsize_new"
+  if [[ ! -e "$SERVED" && ! -L "$SERVED" ]]; then
+    if [[ ! -s "$GEN/files.json" || ! -s "$GEN/kit_midsize/kit_midsize.pc" ]]; then
+      echo "== generating the Vehicle Kit midsize sedan ($GEN)"
+      (cd "$ENGINE" && perl -e 'alarm 1200; exec @ARGV' cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- kit_midsize --out "$GEN" </dev/null) || exit 1
+    fi
+    mkdir -p "$SITE/__mods" && ln -s "$GEN" "$SERVED" || exit 1
   fi
-  mkdir -p "$SITE/__mods"
-  [[ -e "$SITE/__mods/sedan_new" ]] || ln -s "$GEN" "$SITE/__mods/sedan_new"
+  [[ -s "$SERVED/files.json" && -s "$SERVED/kit_midsize/kit_midsize.pc" ]] || {
+    echo "Incomplete Vehicle Kit midsize export at $SERVED. Rebuild the site before measuring." >&2; exit 1; }
 fi
 
 # One GPU-lock hold per scenario (with its repeats): the script runs itself again inside

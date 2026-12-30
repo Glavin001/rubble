@@ -390,7 +390,7 @@ def insights(D):
                        "many dependent rounds with little work each, the vehicles' version of the colour tail.")
         one, drive = D["vehicles"].get("apart1"), D["vehicles"].get("drive")
         if one and drive:
-            top.append(f"The same generated sedan costs {one['ms']:.2f} ms a frame with surface contact on (apart1) "
+            top.append(f"The same Vehicle Kit midsize sedan costs {one['ms']:.2f} ms a frame with surface contact on (apart1) "
                        f"and {drive['ms']:.2f} ms with it off (the matrix row drive): surface contact is "
                        f"{(one['ms'] - drive['ms']) / one['ms']:.0%} of one car's frame, and the car without it is "
                        "still the per-car fixed cost every vehicle goal pays (bound it with a kernel replay). "

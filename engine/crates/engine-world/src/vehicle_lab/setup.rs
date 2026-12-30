@@ -72,6 +72,60 @@ impl Default for Start {
     }
 }
 
+/// Extra lift over `place_vehicle`'s node-based height for a rolling start.
+/// Raycast tyres have no tread nodes. At design load the suspension sag is
+/// already in the hardpoint (`pack::core_plan`), so the hub midpoint should
+/// be one radius above the road. Keep explicit rest poses and never lower
+/// a protruding chassis to put a wheel on the ground.
+pub(super) fn rolling_lift(template: &ExplicitBeams) -> f32 {
+    let Some(drive) = &template.drive else {
+        return 0.0;
+    };
+    if template.rest_pose.is_some() {
+        return 0.0;
+    }
+    let low = template
+        .nodes
+        .iter()
+        .map(|n| n.pos.y)
+        .fold(f32::INFINITY, f32::min);
+    let tread = drive
+        .config
+        .wheels
+        .iter()
+        .map(|w| {
+            let hub = |i: u32| template.nodes[i as usize].pos.y;
+            0.5 * (hub(w.node1) + hub(w.node2)) - w.radius
+        })
+        .fold(f32::INFINITY, f32::min);
+    (low - template.spawn_clearance() - tread).max(0.0)
+}
+
+/// Start with the selected ride height and preserve any additional sled lift.
+pub(super) fn crash_start(template: &ExplicitBeams, kind: &str, speed: f32, rolling: bool) -> anyhow::Result<Start> {
+    let mut launch = match kind {
+        "wall" | "offset" | "pole" => Start {
+            speed,
+            ..Start::default()
+        },
+        // On a sled: carried sideways with its wheels off the ground (0.5 m up,
+        // past the suspension's droop), so the tyres' grip takes nothing before
+        // the pole does; it starts 0.3 m from the pole and drops as it strikes.
+        "sidepole" => Start {
+            lateral: speed,
+            lift: 0.5,
+            ..Start::default()
+        },
+        other => anyhow::bail!(
+            "vehicle lab: unknown crash '{other}' (wall, offset, pole, sidepole)"
+        ),
+    };
+    if rolling {
+        launch.lift += rolling_lift(template);
+    }
+    Ok(launch)
+}
+
 /// The lab's car from `template` for `opts`, started as `start` (none: the scene's own
 /// start: standing on the flat arena, or just off the mountain's lip at its launch
 /// speed): placed, its ground and fixtures set, surface contact as asked. Every lab car
@@ -126,8 +180,11 @@ pub fn lab_car(template: &ExplicitBeams, opts: &LabOptions, start: Option<Start>
         .as_vec3();
     }
     car.ground = ground;
-    if start.speed != 0.0 && start.lateral == 0.0 {
-        if let Some(d) = car.drive.as_mut() {
+    if let Some(d) = car.drive.as_mut() {
+        if opts.hub_axles {
+            d.config.hub_axles = true;
+        }
+        if start.speed != 0.0 && start.lateral == 0.0 {
             d.roll(start.speed);
         }
     }
@@ -205,4 +262,101 @@ pub fn lab_world_def(opts: &LabOptions) -> WorldDef {
         def.solver.sleep_time = 0.5;
     }
     def
+}
+
+#[cfg(test)]
+mod ride_height_tests {
+    use super::*;
+
+    fn test_vehicle() -> ExplicitBeams {
+        let text =
+            engine_softbody::procedural::car_truck(&engine_softbody::procedural::CarParams {
+                minimass: 10.0,
+                ..engine_softbody::procedural::CarParams::sedan()
+            });
+        ExplicitBeams::from_truck_raycast(
+            &text,
+            None,
+            Vec3::ZERO,
+            0.0,
+            Vec3::ZERO,
+            engine_softbody::explicit_beams::ExplicitBeamsSettings::default(),
+        )
+        .unwrap()
+        .0
+    }
+
+    #[test]
+    fn deformed_hub_axes_are_opt_in_for_parked_and_moving_cars() {
+        let template = test_vehicle();
+        let ordinary = LabOptions::from_json(&serde_json::json!({}));
+        let aligned = LabOptions::from_json(&serde_json::json!({"hubAxles":true}));
+        for start in [None, Some(Start { speed: 14., ..Default::default() })] {
+            let a = lab_car(&template, &ordinary, start);
+            let b = lab_car(&template, &aligned, start);
+            let mut expected = a.drive.unwrap();
+            assert!(!expected.config.hub_axles);
+            expected.config.hub_axles = true;
+            assert_eq!(expected, b.drive.unwrap());
+        }
+    }
+
+    #[test]
+    fn raycast_start_respects_tread_clearance_and_explicit_poses() {
+        let mut template = test_vehicle();
+        // The lab fixture has no tread nodes. Give the wheels a known overhang
+        // even if the procedural car's design height changes.
+        let low = template
+            .nodes
+            .iter()
+            .map(|n| n.pos.y)
+            .fold(f32::INFINITY, f32::min);
+        template.rest_pose = None;
+        for w in &mut template.drive.as_mut().unwrap().config.wheels {
+            let hub = |i: u32| template.nodes[i as usize].pos.y;
+            w.radius = 0.5 * (hub(w.node1) + hub(w.node2)) - low + 0.15;
+        }
+        let lift = rolling_lift(&template);
+        assert!((lift - 0.13).abs() < 1e-5);
+        let opts = LabOptions::from_json(&serde_json::json!({}));
+        for extra in [0.0, 0.5] {
+            let kind = if extra == 0.0 { "wall" } else { "sidepole" };
+            let start = crash_start(&template, kind, 15.0, true).unwrap();
+            assert_eq!(crash_start(&template, kind, 15.0, false).unwrap().lift, extra);
+            let car = lab_car(&template, &opts, Some(start));
+            for w in &car.drive.as_ref().unwrap().config.wheels {
+                let hub = |i: u32| car.nodes[i as usize].pos.y;
+                let bottom = 0.5 * (hub(w.node1) + hub(w.node2)) - w.radius;
+                assert!((bottom - GROUND - extra).abs() < 1e-5);
+            }
+        }
+        // Offset pair. Each template has its own tread overhang. The
+        // target is stationary and yawed, with an explicit extra lift.
+        let mut other = template.clone();
+        for w in &mut other.drive.as_mut().unwrap().config.wheels {
+            w.radius += 0.04;
+        }
+        let opts = LabOptions::from_json(&serde_json::json!({
+            "cars": 2, "others": [{"angle":165, "lift":0.01}]
+        }));
+        let templates = [template.clone(), other];
+        let start = Some(Start { speed: 15., ..Start::default() });
+        for rolling in [true, false, true] {
+            let cars = Lab::cars(&templates, &opts, start, rolling).unwrap();
+            assert_eq!(cars.len(), 2);
+            for (i, car) in cars.iter().enumerate() {
+                let expected = if rolling { [0., 0.01] } else { [-0.13, -0.16] };
+                for w in &car.drive.as_ref().unwrap().config.wheels {
+                    let hub = |j: u32| car.nodes[j as usize].pos.y;
+                    let tread = 0.5 * (hub(w.node1) + hub(w.node2)) - w.radius;
+                    assert!((tread - GROUND - expected[i]).abs() < 1e-5);
+                }
+            }
+        }
+        template.rest_pose = Some(0.003);
+        assert_eq!(rolling_lift(&template), 0.0);
+        template.rest_pose = None;
+        template.drive = None;
+        assert_eq!(rolling_lift(&template), 0.0);
+    }
 }

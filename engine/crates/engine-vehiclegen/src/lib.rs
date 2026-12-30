@@ -30,6 +30,7 @@ pub mod front_rules;
 pub mod crush_law;
 pub mod crash;
 pub mod thin_wall;
+pub mod kit;
 
 pub use assemble::{build, build_with_body, AxleWheel, BuildOpts, Built, Design, Pose, RigSpec};
 
@@ -48,6 +49,27 @@ pub fn default_params_json(name: &str) -> Result<String, String> {
 /// Every registered design's name.
 pub fn design_names() -> Vec<&'static str> {
     designs::names()
+}
+
+/// A vehicle the project supports: what every page and tool lists ([`vehicles`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Vehicle {
+    pub name: &'static str,
+    pub title: &'static str,
+    /// Built by the vehicle kit from its committed design (`kit::wholes::SHIPPED`, through
+    /// `fe_import::kit_car`), not by a generated design's code.
+    pub kit: bool,
+}
+
+/// Every vehicle the project supports, the one list the pages and tools read: the generated
+/// designs in registry order, then the vehicle kit's shipped designs. The web build writes it as
+/// `__mods/designs.json` (`vehicle_gen_rig --list-json`), which the vehicle lab, the crash lab
+/// and the reference studio list their cars from; a vehicle added to either registry appears in
+/// all of them. (Not for the wasm crates: naming a kit design's title reaches its build.)
+pub fn vehicles() -> Vec<Vehicle> {
+    let generated = designs::REGISTRY.iter().map(|e| Vehicle { name: e.name, title: e.title, kit: false });
+    let kit = kit::wholes::SHIPPED.iter().filter_map(|n| kit::wholes::whole(n)).map(|w| Vehicle { name: w.name, title: w.title, kit: true });
+    generated.chain(kit).collect()
 }
 
 /// Every registered design's (name, one-line title), in registry order.

@@ -112,11 +112,12 @@ export async function createDraw(page) {
     };
     return xBinds;
   };
-  const labR = draw.labR = cfg.lab ? createCrashLabRenderer({ device, format, sampleCount: SAMPLES, frameBuf, shadowView, shadowSampler }) : null;
+  const facility = qs.get('facility') !== '0';
+  const labR = draw.labR = cfg.lab ? createCrashLabRenderer({ facility, device, format, sampleCount: SAMPLES, frameBuf, shadowView, shadowSampler }) : null;
   labR?.setSim(page.sim, page.layout);
-  createBody(page, { sampleCount: SAMPLES });
+  createBody(page, { sampleCount: SAMPLES, shadow: qs.get('carShadow') === '0' ? null : { view: shadowView, sampler: shadowSampler } });
   // The showcase body reflected in the lab's floor (?labReflect=0 off, =0.2 its reflectance).
-  const LAB_REFLECT = qs.has('labReflect') ? Number(qs.get('labReflect')) || 0 : 0.16;
+  const LAB_REFLECT = qs.has('labReflect') ? Number(qs.get('labReflect')) || 0 : facility ? 0 : 0.16;
   rebind();
   // The frame uniform and the render targets (after the camera moved: page.updateCamera).
   const frameF = new Float32Array(60);
@@ -133,7 +134,8 @@ export async function createDraw(page) {
     frameF.set([...eye, 0], 16);
     frameF.set([...LIGHT, 0], 20);
     frameF.set([page.beamView ? 1 : 0, cfg.lab && labR.opts.studio ? 1 : 0, page.manual ? 0 : page.lead, 0], 24);
-    frameF.set(lightViewProj(page.cam.target, LIGHT), 28);
+    const closeShadow = draw.bodyOn() && page.layout?.vehicles?.length === 1;
+    frameF.set(lightViewProj(page.cam.target, LIGHT, closeShadow ? 6 : 18), 28);
     frameF.set(mat4Inv(vp), 44);
     device.queue.writeBuffer(frameBuf, 0, frameF);
   };
@@ -142,19 +144,25 @@ export async function createDraw(page) {
     const sim = page.sim, layout = page.layout, lab = page.lab, LAB = cfg.lab;
     rebind();
     if (lab) lab.beforeDraw(enc, page.labDt, page.manual ? null : page.lead);
-    if (draw.bodyOn() && draw.syncBody()) {
+    const bodyVisible = draw.bodyOn() && draw.syncBody();
+    if (bodyVisible) {
       // The simulated time shown since the last frame (live or replayed; 0 when paused or
       // scrubbed back: no debris, no wear).
       const step = lab?.shownStep() ?? 0;
       const dt = bodyFor.step === null ? 0 : (step - bodyFor.step) / 2000;
       bodyFor.step = step;
-      bodyR.update(enc, { dt, floorY: labR.opts.floorY, boxes: layout.boxes });
+      bodyR.update(enc, { dt, step, replay: lab?.st.replay >= 0, floorY: labR.opts.floorY, boxes: layout.boxes });
     }
     // Sun shadow map.
     const sp = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: shadowView, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } });
     refreshColliders();
     if (colIdxN) { sp.setPipeline(colShadow); sp.setBindGroup(0, colShadowBind); sp.setVertexBuffer(0, cubeVbo); sp.draw(36, colIdxN); }
-    if (sim && LAB) labR.drawShadow(sp);
+    if (sim && LAB) {
+      // A coarse collision skin across a dent or a hole would shadow the
+      // visible panel below it. Use it only for bodies without a drawing.
+      if (bodyVisible) bodyR.drawDepth(sp, { viewProj: frameF.subarray(28, 44) });
+      labR.drawShadow(sp, bodyVisible);
+    }
     else if (sim) { sp.setPipeline(xSkinShadow); sp.setBindGroup(0, xBindings().shadow); sp.draw(layout.triangles * 3); }
     sp.end();
     const rp = enc.beginRenderPass({
@@ -164,10 +172,13 @@ export async function createDraw(page) {
     const view = page.labView;
     if (LAB && labR.opts.studio) {
       // The body reflected in the studio floor: the floor then leaves no depth behind.
-      const refl = sim && draw.bodyOn() && bodyFor.pos ? LAB_REFLECT : 0;
+      const body = sim && draw.bodyOn() && bodyFor.pos;
+      const refl = body ? LAB_REFLECT : 0;
       if (labR.opts.reflect !== refl > 0) labR.set({ reflect: refl > 0 });
       labR.drawBackground(rp);
-      if (refl > 0) bodyR.drawReflection(rp, { viewProj: view.vp, eye: view.eye, light: LIGHT, strength: refl, floorY: labR.opts.floorY });
+      // Matte concrete keeps the tyre contact pass without a mirror image.
+      if (body && (facility || refl > 0)) bodyR.drawReflection(rp, { viewProj: view.vp, eye: view.eye, light: LIGHT,
+        strength: Math.max(refl, 0), floorY: labR.opts.floorY, contact: facility ? 0.18 : 0.3 });
     } else {
       rp.setPipeline(skyPipe); rp.setBindGroup(0, skyBind); rp.draw(3);
       rp.setPipeline(groundPipe); rp.setBindGroup(0, groundBind); rp.setVertexBuffer(0, groundVbo); rp.draw(6);
@@ -176,7 +187,7 @@ export async function createDraw(page) {
     // The lab's skeleton, nodes, solid skin and grab line; the textured body (from
     // labR.positionsBuffer(): live and replayed alike), else the solver's skin and beams.
     if (sim && LAB) labR.drawOpaque(rp);
-    if (sim && draw.bodyOn() && bodyFor.pos) bodyR.draw(rp, { viewProj: view.vp, eye: view.eye, light: LIGHT, height: canvas.height });
+    if (sim && draw.bodyOn() && bodyFor.pos) bodyR.draw(rp, { facility: facility && labR.opts.studio, viewProj: view.vp, eye: view.eye, light: LIGHT, height: canvas.height });
     else if (sim) {
       const xb = xBindings();
       rp.setPipeline(xSkinPipe); rp.setBindGroup(0, xb.skin); rp.draw(layout.triangles * 3);

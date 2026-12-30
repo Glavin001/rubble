@@ -18,7 +18,7 @@ tools/perf-scaling/run.sh [--tag TAG] [--compare OLD_TAG] [rigid] [settle] [cars
 - **Time:** about 4 to 5 minutes for all four sweeps. Each GPU job takes the GPU lock itself
   and is killed after 150 to 300 s; do not wrap the script in `with-gpu-lock.py`.
 - **Order:** run it in the background and wait on its PID.
-- **Missing vehicle states** (`out/scenario-matrix/ROW.fx`) and the generated sedan are made
+- **Missing vehicle states** (`out/scenario-matrix/kit_midsize/ROW.fx`) and the Vehicle Kit midsize sedan are made
   on the first run.
 - **Re-render without the GPU:** `python3 tools/perf-scaling/analyze.py out/perf-scaling/TAG [--compare out/perf-scaling/OLD]`.
 
@@ -137,7 +137,7 @@ tools/webgpu-profile/peak-gate.sh [--tag TAG] [--compare OLD_TAG] [--repeat N] [
 ```
 
 - **Scenarios:** ring 110k with one car (sleep off, and as shipped with sleep on); the
-  mountain lab with 8, 20 and 32 generated sedans; the derby with 8 and 32; the
+  mountain lab with 8, 20 and 32 Vehicle Kit midsize sedans; the derby with 8 and 32; the
   authored-sedan 8-car row as the 2026-11-30 baseline; the late rows when named.
 - **Time:** about 1.5 minutes a scenario (a late row several). Each is a headless-Chrome
   job with its own kill timer (300 s, late rows 600 s), one GPU-lock hold per scenario; do

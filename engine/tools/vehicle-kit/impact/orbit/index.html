@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#101315">
+  <title>Rubble · 3D crash replay</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="model.js" defer></script>
+  <script src="renderer.js" defer></script>
+  <script src="viewer.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <div class="logo">
+      <svg width="31" height="26" viewBox="0 0 31 26" fill="currentColor" aria-hidden="true">
+        <path d="M0 23 10 3h6L6 23zm9 0L19 3h5L15 23zm9 0 7-14 5 10-2 4z"/>
+      </svg>
+      RUBBLE <small>3D crash replay</small>
+    </div>
+    <nav id="scenarios" aria-label="Recorded tests"></nav>
+    <button id="open" title="Open a local film folder">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM2 10h20"/></svg>Open folder
+    </button>
+    <input type="file" webkitdirectory multiple hidden id="folder">
+  </header>
+  <section id="viewer" hidden>
+    <div class="tools">
+      <select id="part" aria-label="Isolate a part"></select>
+      <div class="toggle">
+        <button id="barrier" aria-pressed="true">Barrier</button>
+        <button id="ground" aria-pressed="true">Ground</button>
+        <button id="clay" aria-pressed="false">Clay</button>
+      </div>
+      <div class="group">
+        <select id="view" aria-label="Viewpoint">
+          <option value="auto">Three-quarter</option>
+          <option value="front">Front</option>
+          <option value="left">Left side</option>
+          <option value="rear">Rear</option>
+          <option value="right">Right side</option>
+          <option value="top">Above</option>
+          <option value="custom" disabled>Free orbit</option>
+        </select>
+        <button id="reset" title="Reset camera (R)" aria-label="Reset camera">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 6M4 4v6h6"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="stage">
+      <canvas id="viewport" tabindex="0" aria-label="Drag to orbit the car, wheel to zoom, shift and drag to pan."></canvas>
+      <div class="hud">
+        <div>
+          <small id="code"></small>
+          <h1 id="title"></h1>
+        </div>
+        <div class="readout">
+          <output id="time"></output>
+          <small id="frame"></small>
+        </div>
+      </div>
+      <span id="pane" hidden></span>
+      <div id="status" role="status"></div>
+    </div>
+    <div id="cutLegend" hidden>Cutaway · <span style="color:#ff9370">Bumper beams, rails, crash boxes, door beams</span> · <span style="color:#ffc363">Powertrain, battery, steering and fuel</span> · <span style="color:#81d5d6">Remaining structure</span> · Cabin in grey</div>
+    <div class="transport">
+      <div class="group">
+        <button id="prev" title="Previous frame (←)" aria-label="Previous frame">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4v12m12 0L7 10l9-6z"/></svg>
+        </button>
+        <button id="play" title="Play or pause (Space)" aria-label="Play">
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path id="playIcon" d="M5 3v14l12-7z" fill="currentColor"/>
+          </svg>
+        </button>
+        <button id="next" title="Next frame (→)" aria-label="Next frame">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 4v12M4 16l9-6-9-6z"/></svg>
+        </button>
+      </div>
+      <div class="scrub">
+        <input type="range" min="0" max="1" value="0" id="seek" aria-label="Recorded frame">
+        <div class="labels"><span id="start"></span><button id="contact" title="Jump to nominal impact">0 ms</button><span id="end"></span></div>
+      </div>
+      <div class="group">
+        <select id="speed" aria-label="Playback speed">
+          <option value=".02">0.02×</option>
+          <option value=".05" selected>0.05×</option>
+          <option value=".1">0.1×</option>
+          <option value=".2">0.2×</option>
+        </select>
+        <button id="loop" aria-label="Loop" aria-pressed="true" title="Loop">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11V8a2 2 0 0 1 2-2h15m-4-4 4 4-4 4M21 13v3a2 2 0 0 1-2 2H4m4-4-4 4 4 4"/></svg>
+        </button>
+      </div>
+    </div>
+    <footer>
+      <span id="counts"></span>
+      <span>Drag to orbit · Shift-drag to pan · Scroll to zoom · ← → to step</span>
+    </footer>
+  </section>
+  <section id="empty">
+    <div class="intro">
+      <small>Vehicle kit / Flexbody inspection</small>
+      <h1>Inspect a recorded impact</h1>
+      <p id="message" role="status">Choose the <code>film</code> folder from a dense crash recording. Your browser reads the files locally.</p>
+      <button id="browse">Select film folder</button>
+    </div>
+  </section>
+  <details>
+    <summary>About the replay</summary>
+    <div>
+      <p>This viewer loads the recorded vertex positions and every triangle of each visible part. It recomputes surface normals and applies recorded wheel spin. The materials, light reflections and floor shadow are illustrative. The box geometry follows the recording.</p>
+      <p>Times are relative to nominal impact. Playback shows each included pose and can run slower than the selected rate. Tempered panes disappear when triggered. Laminated glass turns cloudy. A lamp trigger removes its lens and darkens its projector. Trim follows its host and has no independent fracture model.</p>
+      <p id="source">Open a single folder containing scene.json, mesh.bin, nodes.bin and the frame_*.bin files. Use a WebGL 2 browser.</p>
+    </div>
+  </details>
+</main>
+</body>
+</html>

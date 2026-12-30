@@ -5,7 +5,7 @@
 // requested same-state A/Bs (every state word compared), hashes the cars' state, and
 // reports the GPU time of every step from the World's own timestamps.
 //
-//   BUNDLE=<dir> CAR=<generated sedan dir> node --experimental-wasm-jspi \
+//   BUNDLE=<dir> CAR=<Vehicle Kit midsize sedan dir> node --experimental-wasm-jspi \
 //     --import ./loader.mjs world_ab.mjs [options]
 //
 // Scene:
@@ -13,7 +13,7 @@
 //                           ring drive (110,440 bricks, the page's scripted drive, ?auto=1)
 //   --scene mountain|flat   the lab's scene (default mountain); --terrain NAME (ledges)
 //   --cars N                lab cars, derby cars, or ring cars (1 or 2)
-//   --car gen|sedan         the generated sedan (CAR, default) or the authored sedan
+//   --car kit_midsize|sedan         the Vehicle Kit midsize sedan (CAR, default) or the authored sedan
 //   --bit-exact 0|1         the cars' bit-exact results (default 1; the pages ship 0)
 //   --gpu-timing step|phases (default step)
 // Moments (World steps of 1/60 s; each moment steps on from the last):
@@ -58,7 +58,7 @@ const arg = (name, def) => {
 const page = arg('--page', 'lab');
 const cars = Number(arg('--cars', page === 'ring' ? 1 : 8));
 const scene = arg('--scene', 'mountain');
-const carKind = arg('--car', 'gen');
+const carKind = arg('--car', 'kit_midsize');
 const bitExact = arg('--bit-exact', '1') !== '0';
 const frames = Number(arg('--frames', 20));
 const steps = Number(arg('--steps', 34));
@@ -82,7 +82,7 @@ const abSides = arg('--ab-sides', '') ? JSON.parse(arg('--ab-sides')) : null;
 const doHash = argv.includes('--hash');
 const B = process.env.BUNDLE;
 const CAR = process.env.CAR;
-if (!B || (!CAR && carKind === 'gen')) throw new Error('BUNDLE and CAR must be set');
+if (!B || (!CAR && carKind === 'kit_midsize')) throw new Error('BUNDLE and CAR must be set');
 
 // Dawn as the browser's WebGPU: wgpu's wasm backend checks for a Window (or worker) global,
 // then reads navigator.gpu.
@@ -130,18 +130,19 @@ const rw = await import(pathToFileURL(join(B, 'rubble-world.mjs')).href);
 // done, so more in flight is most of the wall time back.
 rw.setStepsInFlight?.(Number(arg('--in-flight', 4)));
 
-// The car as the pages load it: the generated sedan's every .jbeam text and its .pc
-// (beamng-mod.mjs loadMod), or the authored sedan's .truck (the ring page's default,
+// The car as the pages load it: the Vehicle Kit midsize sedan's every .jbeam text and its .pc
+// (beamng-mod.mjs loadMod), or the authored sedan's .truck (explicit regression,
 // showcaseCar style sedan, low resolution, raycast wheels).
 let vehicle;
-if (carKind === 'gen') {
+if (carKind === 'kit_midsize') {
   const list = JSON.parse(readFileSync(join(CAR, 'files.json'), 'utf8'));
   const files = list.filter((f) => f.endsWith('.jbeam')).map((f) => [f, readFileSync(join(CAR, f), 'utf8')]);
-  const pcName = list.find((f) => f.endsWith('.pc'));
-  vehicle = { jbeam: files, pc: pcName ? readFileSync(join(CAR, pcName), 'utf8') : undefined };
+  const pcName = 'kit_midsize/kit_midsize.pc';
+  if (!list.includes(pcName)) throw Error('Expected a kit_midsize export in CAR');
+  vehicle = { jbeam: files, pc: readFileSync(join(CAR, pcName), 'utf8') };
 } else if (carKind === 'sedan') {
   vehicle = { truck: glue.showcaseCarTruck({ style: 'sedan', resolution: 'low', wheels: 'raycast' }) };
-} else throw new Error(`--car gen|sedan, not ${carKind}`);
+} else throw new Error(`--car kit_midsize|sedan, not ${carKind}`);
 
 // Every progress line the World reports (each kernel's compile, as the page's loading card
 // shows them), with the time since the harness began.

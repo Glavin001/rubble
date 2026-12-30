@@ -1,5 +1,5 @@
 //! Frame times of explicit soft-body vehicles in the World (`explicit_scene::crash_town`):
-//! N repo sedans at 15-18 m/s into prefractured cuboid houses past crates, one World step
+//! N stock midsize cars at 15-18 m/s into prefractured cuboid houses past crates, one World step
 //! per 1/60 s (the houses' threshold solver), every step's GPU time from the step's own
 //! timestamps (RUBBLE_GPU_TIMING marks around the whole submission: emit, rigid step,
 //! plan, explicit frame, loads, fracture). Also the explicit frame alone (no World), with
@@ -9,115 +9,13 @@
 //! cargo run --release -p engine-world-lab --example explicit_vehicles_bench -- 1 16 64
 //! (one at a time on a quiet GPU; bounded: run it under `perl -e 'alarm 900; exec @ARGV'`).
 
-use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings};
+//! EV_CAR=kit_midsize (default) or sedan (.truck). Legacy alternatives are
+//! EV_PAGE=1, EV_RAYCAST=1 or EV_ETK=<folder>[:<pc>].
+use engine_world_lab::vehicle;
+use engine_softbody::explicit_beams::ExplicitBeams;
 use engine_webgpu::{CouplingCapacity, ExplicitBeamsGpu};
-use rubble::explicit_scene::{crash_town, place_vehicle, town_coupling};
+use rubble::explicit_scene::{place_vehicle, town_coupling};
 use rubble::*;
-
-/// The repo sedan on its beam tyres, or (EV_RAYCAST=1) on raycast wheels (the drive), or
-/// (EV_PAGE=1) the crash town page's car: the procedural sedan with its soft tyres
-/// (`explicitSedanTruck(true)`) and the page's settings (fast inverse square root, drag
-/// and turbulence), as `createVehicleTown` builds it.
-fn sedan() -> ExplicitBeams {
-    // EV_ETK=<folder>[:<pc>] (measurement): a BeamNG JBeam vehicle (the ETK K-series:
-    // __mods/etkk_tex, etkk/kc6.pc) in JBeam mode with its pressure wheels, turned to
-    // face +Z (showcase_scene::jbeam_vehicle's steps, on demo/one-world-etk).
-    if let Ok(spec) = std::env::var("EV_ETK") {
-        let (dir, pc) = spec
-            .split_once(':')
-            .unwrap_or((spec.as_str(), "etkk/kc6.pc"));
-        let dir = std::path::Path::new(dir);
-        let list = std::fs::read_to_string(dir.join("files.json")).unwrap();
-        let names: Vec<&str> = list.split('"').filter(|s| s.ends_with(".jbeam")).collect();
-        let files: Vec<(String, String)> = names
-            .iter()
-            .map(|f| (f.to_string(), std::fs::read_to_string(dir.join(f)).unwrap()))
-            .collect();
-        let refs: Vec<(&str, &str)> = files
-            .iter()
-            .map(|(n, t)| (n.as_str(), t.as_str()))
-            .collect();
-        let pc = std::fs::read_to_string(dir.join(pc)).ok();
-        let desc = engine_softbody::jbeam::load_jbeam(&refs, pc.as_deref()).unwrap();
-        let settings = ExplicitBeamsSettings {
-            fast_inv_sqrt: true,
-            drag: true,
-            turbulence: true,
-            ..Default::default()
-        };
-        let (mut sim, _) = ExplicitBeams::from_desc_jbeam_with(
-            &desc,
-            engine_softbody::explicit_beams::JbeamWheels::Pressure,
-            glam::Vec3::ZERO,
-            glam::Vec3::ZERO,
-            settings,
-        )
-        .unwrap();
-        let f = engine_softbody::pack::forward_axis(&desc);
-        let angle = -f.x.atan2(f.z);
-        let quarter = angle / std::f32::consts::FRAC_PI_2;
-        let k = quarter.round();
-        let rot = |p: glam::Vec3| -> glam::Vec3 {
-            if (quarter - k).abs() > 1e-6 {
-                return glam::Quat::from_rotation_y(angle) * p;
-            }
-            match (k as i32).rem_euclid(4) {
-                0 => p,
-                1 => glam::Vec3::new(p.z, p.y, -p.x),
-                2 => glam::Vec3::new(-p.x, p.y, -p.z),
-                _ => glam::Vec3::new(-p.z, p.y, p.x),
-            }
-        };
-        for n in &mut sim.nodes {
-            n.pos = rot(n.pos);
-            n.vel = rot(n.vel);
-        }
-        eprintln!(
-            "EV_ETK: {} nodes, {} beams, {} triangles",
-            sim.nodes.len(),
-            sim.beams.len(),
-            sim.triangles.len()
-        );
-        return sim;
-    }
-    if std::env::var("EV_PAGE").as_deref() == Ok("1") {
-        let text = engine_softbody::procedural::car_truck(&engine_softbody::procedural::CarParams {
-            minimass: 10.0,
-            ..engine_softbody::procedural::CarParams::sedan()
-        });
-        let settings = ExplicitBeamsSettings {
-            fast_inv_sqrt: true,
-            drag: true,
-            turbulence: true,
-            ..Default::default()
-        };
-        return ExplicitBeams::from_truck(&text, glam::Vec3::ZERO, glam::Vec3::ZERO, settings).unwrap();
-    }
-    let text = std::fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../docs/explicit-beams-acceptance/vehicles/rubble_sedan_ror.truck"
-    ))
-    .expect("sedan");
-    if std::env::var("EV_RAYCAST").as_deref() == Ok("1") {
-        // (The repo sedan has no wheels section: the procedural sedan, as the drive's
-        // tests.)
-        let text = engine_softbody::procedural::car_truck(&engine_softbody::procedural::CarParams {
-            minimass: 10.0,
-            ..engine_softbody::procedural::CarParams::sedan()
-        });
-        return ExplicitBeams::from_truck_raycast(
-            &text,
-            None,
-            glam::Vec3::ZERO,
-            0.0,
-            glam::Vec3::ZERO,
-            ExplicitBeamsSettings::default(),
-        )
-        .unwrap()
-        .0;
-    }
-    ExplicitBeams::from_truck(&text, glam::Vec3::ZERO, glam::Vec3::ZERO, ExplicitBeamsSettings::default()).unwrap()
-}
 
 fn stats(mut v: Vec<f64>) -> String {
     if v.is_empty() {
@@ -131,7 +29,7 @@ fn stats(mut v: Vec<f64>) -> String {
 /// The explicit frame alone: `n` sedans side by side, 34-step frames (1/60 s), GPU ms.
 fn alone(n: usize, wide: bool, coupled: bool) -> String {
     let (_, device, queue) = engine_webgpu::default_device().unwrap();
-    let t = sedan();
+    let t = vehicle::crash_town_vehicle().expect("crash-town car");
     let fleet: Vec<ExplicitBeams> = (0..n)
         .map(|i| place_vehicle(&t, glam::Vec3::new(i as f32 * 4.0, 0.0, 0.0), 0, 15.0, 0.0))
         .collect();
@@ -190,7 +88,7 @@ fn main() -> anyhow::Result<()> {
         let hz: Option<f32> = std::env::var("EV_HZ").ok().and_then(|v| v.parse().ok());
         let mut town = rubble::explicit_scene::crash_town_at(
             GpuContext::Default,
-            &sedan(),
+            &vehicle::crash_town_vehicle()?,
             houses,
             vehicles,
             15.0,

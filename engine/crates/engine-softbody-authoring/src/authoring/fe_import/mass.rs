@@ -343,12 +343,19 @@ pub fn lump_frame(s: &Summary, cls: &Classification, g: usize) -> Option<LumpFra
     let c = pts.iter().map(|(p, w)| *p * *w).sum::<DVec3>() / m;
     let mut sig2 = [0.0; 3];
     let mut a = [0.0; 3];
+    let floor = super::kit_car::contact_skin::fit::half_floor(s, &cls.groups[g]);
     for k in 0..3 {
         sig2[k] = pts.iter().map(|(p, w)| w * (p[k] - c[k]).powi(2)).sum::<f64>() / m;
         let mut v: Vec<(f64, f64)> = pts.iter().map(|(p, w)| (p[k], *w)).collect();
         let (lo, hi) = (quantile(&mut v, EXTENT_Q[0]), quantile(&mut v, EXTENT_Q[1]));
-        a[k] = (0.5 * (hi - lo)).max(super::nodes::LUMP_HALF).max(sig2[k].sqrt());
+        a[k] = (0.5 * (hi - lo)).max(floor).max(sig2[k].sqrt());
     }
+    super::kit_car::contact_skin::fit::battery_bay(s, cls, g, c, sig2, &mut a);
+    let seat = super::kit_car::contact_skin::fit::seat_limit(s, &cls.groups[g], c.y, sig2[1].sqrt());
+    let runner = super::kit_car::contact_skin::fit::runner_limit(s, &cls.groups[g], c, a, sig2[2].sqrt());
+    let limit = [f64::INFINITY, seat, runner];
+    a[1] = a[1].min(seat);
+    a[2] = a[2].min(runner);
     loop {
         let rho: Vec<f64> = (0..3).map(|k| sig2[k] / (a[k] * a[k])).collect();
         let rs = rho.iter().copied().fold(f64::MAX, f64::min);
@@ -357,7 +364,7 @@ pub fn lump_frame(s: &Summary, cls: &Classification, g: usize) -> Option<LumpFra
         for k in 0..3 {
             if rho[k] > rs {
                 let at = sig2[k].sqrt() / rs.sqrt();
-                if at <= (1.0 + AXIS_TOL) * a[k] {
+                if at <= (1.0 + AXIS_TOL) * a[k] && at <= limit[k] {
                     ax[k] = at;
                 } else {
                     u[k] = 0.5 * m * (rho[k] - rs);
@@ -460,22 +467,28 @@ fn n5_floor(d: &mut Draft, rep: &mut MassReport) {
         }
         let mean = ns.iter().map(|&i| d.nodes[i].mass).sum::<f64>() / ns.len() as f64;
         let floor = kg[0].min(0.8 * mean).max(MIN_NODE_KG);
-        let mut light: Vec<usize> = ns.iter().copied().filter(|&i| d.nodes[i].mass < floor).collect();
-        light.sort_by(|&a, &b| d.nodes[a].mass.total_cmp(&d.nodes[b].mass).then(a.cmp(&b)));
-        for i in light {
-            let mut need = floor - d.nodes[i].mass;
-            while need > 1e-12 {
-                let donors: Vec<usize> = ns.iter().copied().filter(|&j| j != i && d.nodes[j].mass > floor + 1e-9).collect();
-                if donors.is_empty() {
-                    break;
-                }
-                let j = nearest(d, &donors, d.nodes[i].pos);
-                let take = need.min(d.nodes[j].mass - floor);
-                d.nodes[j].mass -= take;
-                d.nodes[i].mass += take;
-                need -= take;
-                rep.topped_up.push((d.nodes[i].name.clone(), take));
+        floor_in_group(d, rep, &ns, floor);
+    }
+}
+
+/// A thin assembly may have enough mass to floor every node, yet no single
+/// donor above twice the floor. Split the withdrawal among its nearest donors.
+fn floor_in_group(d: &mut Draft, rep: &mut MassReport, ns: &[usize], floor: f64) {
+    let mut light: Vec<usize> = ns.iter().copied().filter(|&i| d.nodes[i].mass < floor).collect();
+    light.sort_by(|&a, &b| d.nodes[a].mass.total_cmp(&d.nodes[b].mass).then(a.cmp(&b)));
+    for i in light {
+        let mut need = floor - d.nodes[i].mass;
+        while need > 1e-12 {
+            let donors: Vec<usize> = ns.iter().copied().filter(|&j| j != i && d.nodes[j].mass > floor + 1e-9).collect();
+            if donors.is_empty() {
+                break;
             }
+            let j = nearest(d, &donors, d.nodes[i].pos);
+            let take = need.min(d.nodes[j].mass - floor);
+            d.nodes[j].mass -= take;
+            d.nodes[i].mass += take;
+            need -= take;
+            rep.topped_up.push((d.nodes[i].name.clone(), take));
         }
     }
 }
@@ -584,13 +597,40 @@ pub fn assign(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<MassRe
     if std::env::var("FE_NODE_FLOOR").is_ok_and(|v| v == "n5") {
         n5_floor(d, &mut rep);
     }
+    for g in 0..ng {
+        if d.groups[g].kind == Kind::Panel {
+            let ns = d.of(g);
+            if cls.groups[g].mass_kg < MIN_NODE_KG * ns.len() as f64 {
+                return Err(format!("{} too light for {} panel nodes", d.groups[g].name, ns.len()));
+            }
+            floor_in_group(d, &mut rep, &ns, MIN_NODE_KG);
+        }
+    }
+    // A panel's bolts still bear on the frame when its own mass leaves the
+    // body's pool. Use N5's lower body mass for the mounting points only.
+    for g in 0..ng {
+        if d.groups[g].kind == Kind::Body && d.groups.iter().any(|gr| gr.kind == Kind::Panel) {
+            let anchors: std::collections::BTreeSet<_> = d.beams.iter()
+                .filter(|b| d.groups[b.group].kind == Kind::Panel && d.nodes[b.b].group == g)
+                .map(|b| b.b).collect();
+            let floor = super::budget::bands(Kind::Body).unwrap().1[0];
+            let ns: Vec<_> = d.of(g).into_iter().filter(|i| anchors.contains(i) || d.nodes[*i].mass > floor).collect();
+            floor_in_group(d, &mut rep, &ns, floor);
+        }
+    }
     // a floor under each node, from its group's nearest node
     for i in 0..d.nodes.len() {
         if d.nodes[i].mass >= MIN_NODE_KG {
             continue;
         }
         let g = d.nodes[i].group;
-        let others: Vec<usize> = d.of(g).into_iter().filter(|&j| j != i && d.nodes[j].mass > 2.0 * MIN_NODE_KG).collect();
+        let mut others: Vec<usize> = d.of(g).into_iter().filter(|&j| j != i && d.nodes[j].mass > 2.0 * MIN_NODE_KG).collect();
+        if others.is_empty() {
+            // a group too light to floor its own nodes (a small bolted beam whose rigidifiers
+            // took its share) takes from the nearest node of any group that has it; this ended
+            // the conversion before, so no car that converted changes
+            others = (0..d.nodes.len()).filter(|&j| j != i && d.nodes[j].mass > 2.0 * MIN_NODE_KG).collect();
+        }
         if others.is_empty() {
             return Err(format!("node {}: no mass in its group to take", d.nodes[i].name));
         }
@@ -646,6 +686,21 @@ pub fn assign(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<MassRe
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn light_panel_floors_from_multiple_own_donors() {
+        let mut d = Draft::default();
+        for (i, m) in [0.06, 0.27, 0.30, 2.0].into_iter().enumerate() {
+            let j = d.node(usize::from(i == 3), format!("n{i}"), DVec3::X * i as f64, true);
+            d.nodes[j].mass = m;
+        }
+        let mut report = MassReport::default();
+        floor_in_group(&mut d, &mut report, &[0, 1, 2], MIN_NODE_KG);
+        assert_eq!(report.topped_up.len(), 2);
+        assert!(d.nodes[..3].iter().all(|n| n.mass >= MIN_NODE_KG));
+        assert!((d.nodes[..3].iter().map(|n| n.mass).sum::<f64>() - 0.63).abs() < 1e-12);
+        assert_eq!(d.nodes[3].mass, 2.0);
+    }
 
     /// A riding lump's weights (rulebook P17): mass and centre of mass exact, every weight
     /// non-negative, on a cube's corners and a node off it, for centres inside the span; none

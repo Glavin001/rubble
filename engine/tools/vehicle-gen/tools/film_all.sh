@@ -5,7 +5,7 @@
 # Frames go to out/film/<design>/<scene> (gitignored); the mp4s and stills to
 # the artifacts dir (default ~/Development/rubble-artifacts/vehicle-gen-physics).
 set -e
-D=${1:-sedan}
+D=${1:-kit_midsize}
 ART=${2:-$HOME/Development/rubble-artifacts/vehicle-gen-physics}
 ROOT=$(pwd)
 B=${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}

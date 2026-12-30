@@ -1,5 +1,7 @@
 # Intersection-free contact for node-beam bodies (design, 2026-11-26; revised from the literature)
 
+See the [CPU elastic impact results](lab-impact.md) for the updated bar tests and the limits of that response.
+
 > **Revision (after `contact-literature.md`):** the guarantee comes from Planar Divide and Truncate
 > (Chen, Hsu, Ayman, Macklin, SIGGRAPH 2026, arXiv:2604.15513; in NVIDIA's open-source Newton engine),
 > not from CCD rounds and impact zones. Per step:
@@ -52,9 +54,34 @@ more is.
 Edge against face reduces to these two. Face against face does too: it is a set of point-face
 and edge-edge contacts.
 
-The surface is the **contact surface**: the collision triangles pushed out to the paint
-(`contact_offset`), so what you see is what touches. The same machinery serves a car against
-another car and a car against itself. Self pairs that share a node are excluded; nothing else is.
+The two-car point list includes every vertex of a live collision triangle
+and every non-retired intervehicle contact point (`ExplicitBeams::finish_contact`).
+A JBeam node with collision enabled can hit the other vehicle even if it has no
+triangle of its own, or its last triangle has already torn. Both the vehicle
+bounds and the motion used to select nearby pairs cover this union. Missing
+a point from either test can let it cross a face before the solver sees it.
+
+Self CCD still uses the live triangle vertices and edges. It requires clearance
+at spawn for pairs with no shared node. Interior mass and brace points can lie
+next to their own panel without that clearance. Give a component that must
+stop its own cover a real collision skin, even if it already has intervehicle
+contact points. Contact offsets can improve the fit to the drawing. Check the
+drawing separately because it can still extend beyond these primitives.
+
+Regression tests are `engine-softbody --test continuous_points` and
+`engine-webgpu --test explicit_contact_gpu continuous_intervehicle_point_without_a_face`.
+The point in these tests supplies both the overlap of the two vehicle bounds and
+the motion that brings the pair together.
+
+Set `DAT_ENERGY=1` before creating the CPU world to record impulse work for
+both response modes. In a `crash_ref` run, `all.dat_impulse_work_j` uses the
+same sign and velocities as the paired WebGPU trace's `workJ`. Negative work
+means energy removed. Older position-mode runs omitted the starting velocities
+and reported zero work even on an impact. Keep `all.dat_mechanical_change_j`
+beside it. Impulse work alone misses work from changing positions independently
+of velocity, while the raw mechanical change includes changes in elastic
+energy when a pressed contact stops a beam from unloading. Neither quantity
+alone certifies energy conservation.
 
 ## Each step (explicit, 2 kHz)
 
@@ -706,9 +733,7 @@ Open:
   The default mode's speculative pass held the half the CCD's half-gap left. Velocity contact
   has no speculative pass, so with the half gap the paint stood 107 mm into the other car at
   head 100. With the full gap it is 0.8 mm.
-- **Spheres as bodies.** A rigid proxy's sphere joins the solve as a body of its own: its centre
-  against the car's collision triangles, the gap grown by its radius. The node pass's and
-  surface contact's rules for it are off. Ball 100: paint 139 → 44 mm during the hit, 0 after.
+- **Spheres as bodies.** On CPU a centred moving sphere enters velocity contact as an extra point body. List each triangle first and its sphere centre last (three vertices against one). The reverse order used to run the segment–segment query and miss a direct face hit. Keep the search allowance in candidate selection only. The physical distance is the sphere radius. Enforce normal velocity to rounding because a fraction of the radius can exceed a slow tap’s entire travel. For a fresh closing hit, solve compression to zero relative speed before restitution. The ordinary node and surface passes skip the sphere. After relisting, accumulate the resolved momentum change on its source shape, including its moment about the window start. The body already received the velocity change. No second force is due. See [X1-2](v1-acceptance.md#rail-and-support) for the CPU controls. The measurements below predate this correction.
 
 **Acceptance suite** (8 runs a scene, generated sedan, e = 1). Every scene has 0 crossings.
 

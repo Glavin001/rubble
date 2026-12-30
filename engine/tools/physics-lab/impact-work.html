@@ -1,0 +1,123 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Contact energy · Rubble Physics Lab</title>
+<style>
+*{box-sizing:border-box}body{margin:3vh auto;padding:0 16px;max-width:1110px;background:#f2f6f4;color:#102d36;font:16px/1.45 system-ui}
+small{font-weight:750;letter-spacing:.1em;color:#506f76}h1{font-size:clamp(24px,4vw,37px);margin:.15em 0}p{margin:.6em 0 1em}
+main{background:#0b252e;color:#e4f3f6;border-radius:16px;overflow:hidden;font-variant-numeric:tabular-nums}
+header,nav,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 18px}header,footer{justify-content:space-between}
+header,nav{background:#113640}canvas{width:100%;display:block;touch-action:none}#cars{cursor:grab;background:linear-gradient(#112f3a,#153d48)}#chart{cursor:crosshair}
+button{background:#204753;border:1px solid #6a8e96;color:white;border-radius:7px;font:600 14px system-ui;padding:8px 11px;cursor:pointer}
+#play{background:#8de4cf;color:#0c2a2e;min-width:76px}input{flex:1;min-width:100px;accent-color:#7ee6c9}
+#step{color:#abf4e3;font-weight:700}#delta{font-size:1.3rem}.hot{color:#ffb178}#note{color:#c5d9df}
+#keys{font-weight:600;color:#8ad5ff}#keys span{color:#ffc28c}footer{font-size:14px}
+@media(max-width:680px){header,nav,footer{padding:10px;gap:6px}input{flex-basis:100%}body{padding:0 6px}}
+</style>
+<small>RUBBLE &nbsp; / &nbsp; V1 &nbsp; / &nbsp; GENERATED SEDANS &nbsp; / &nbsp; CPU · 2,000 STEPS/S</small>
+<h1>Where does contact change the energy?</h1>
+<p id="case"></p>
+<main id="impact-work">
+<header><div id="keys">A · Blue &nbsp; <span>B · Orange</span></div><output id="step"></output><b id="delta"></b></header>
+<canvas id="cars" width="1800" height="510" aria-label="Two live collision meshes after the selected step. Drag to orbit."></canvas>
+<nav><button id="play">Play ⅒×</button><button id="back">−1</button><button id="next">+1</button>
+<button id="loss">Largest loss</button><button id="gain">Largest gain</button><button id="zone">First rigid zone</button>
+<button id="reset">Reset view</button><input type="range" aria-label="Physics step" id="seek" min="1" max="1200"></nav>
+<canvas id="chart" width="1800" height="235" aria-label="Step gains and losses over 600 milliseconds. Each sign has its own linear scale."></canvas>
+<footer><span id="parts"></span><span id="sum"></span><div id="note"></div></footer>
+</main>
+<p>Drag to orbit, scroll over the cars to zoom, or click the graph to inspect a step. The two scales differ so small energy gains stay visible. The mesh shows active collision faces after each step. White dots mark nodes in the single most dissipative constraint, when recorded. They do not identify the cause of a gain.</p>
+<details><summary>How to read this measurement</summary><p>The step value is the change in cumulative contact work, including self-contact. Positive steps above 0.0001 J fail the regression screen. Loss requires an independent work balance. Rows are individual contact constraints. Rigid zones group remaining conflicts. Their estimates can differ slightly from the ledger because of floating-point rounding. Beam deformation is measured separately.</p></details>
+<script>
+const run=__RUN__, report=__REPORT__;
+const bytes=Uint8Array.from(atob('__GEOMETRY__'),ch=>ch.charCodeAt(0)),view=new DataView(bytes.buffer);
+const el=id=>document.getElementById(id),frames=run.steps,seek=el('seek'),cars=el('cars'),chart=el('chart');
+const stride=run.topology.reduce((sum,t)=>sum+t.nodes*12+t.faces.length,0);
+const work=frames.map((f,i)=>f.contact-(frames[i-1]?.contact??0)),peak=report.largestGain,trough=report.largestLoss;
+const joules=x=>(x>0?'+':'')+x.toFixed(Math.abs(x)<.01?6:2)+' J';
+const pct=-100*frames.at(-1).contact/run.incident;
+el('case').textContent=run.kmh+' km/h per car · '+(run.offset?run.offset.toFixed(1)+' m offset':'Head-on')+' · '+pct.toFixed(2)+'% net contact loss over 600 ms · loss unverified';
+let yaw=.23,pitch=.62,zoom=1,timer=0,drag;
+function drawCars(i){
+ const c=cars.getContext('2d'),w=cars.width,h=cars.height;
+ c.clearRect(0,0,w,h);
+ const sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
+ function point(x,y,z){
+   x-=run.offset/2;y-=.72;
+   const depth=sy*z+cy*x;
+   return [cy*z-sy*x,sp*depth-cp*y,depth*cp+y*sp];
+ }
+ let offset=stride*i;
+ const poly=[],nodes=[];
+ for(const [k,t] of run.topology.entries()){
+   const p=Array.from({length:t.nodes},()=>{
+     const b=offset;offset+=12;
+     return point(view.getFloat32(b,true),view.getFloat32(b+4,true),view.getFloat32(b+8,true));
+   });
+   nodes.push(p);
+   for(const f of t.faces)if(bytes[offset++]){
+     const a=p[f[0]],b=p[f[1]],d=p[f[2]];
+     poly.push([(a[2]+b[2]+d[2])/3,k,a,b,d]);
+   }
+ }
+ // Fit the actual live geometry as the cars turn and fall. Keep
+ // detached fragments visible without letting a retired node set scale.
+ let l=Infinity,rgt=-Infinity,top=Infinity,bottom=-Infinity;
+ for(const [,k,...pts] of poly)for(const [x,y] of pts){
+   l=Math.min(l,x);rgt=Math.max(rgt,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
+ }
+ const scale=zoom*Math.min((w-90)/(rgt-l),(h-50)/(bottom-top));
+ for(const car of nodes)for(const p of car){
+   p[0]=w/2+scale*(p[0]-(l+rgt)/2);p[1]=h/2+scale*(p[1]-(top+bottom)/2);
+ }
+ c.lineWidth=1.4;
+ for(const [,k,a,b,d] of poly.sort((a,b)=>a[0]-b[0])){
+   c.beginPath();c.moveTo(a[0],a[1]);c.lineTo(b[0],b[1]);c.lineTo(d[0],d[1]);c.closePath();
+   c.fillStyle=k?'#bf632f':'#176ba5';c.strokeStyle=k?'#ffba7d':'#87d2fc';c.fill();c.stroke();
+ }
+ const r=frames[i].largest;
+ if(r)for(const [j,[k,n]] of r.nodes.entries()){
+   if(!r.weights[j])continue;
+   const [x,y]=nodes[k][n];c.beginPath();c.arc(x,y,6,0,Math.PI*2);c.fillStyle='white';c.strokeStyle='#071c25';c.lineWidth=2;c.fill();c.stroke();
+ }
+}
+function drawChart(i){
+ const c=chart.getContext('2d'),x=j=>138+j*1.25;
+ c.clearRect(0,0,1800,235);c.font='24px system-ui';c.fillStyle='#cedfe2';
+ c.fillRect(138,101,1500,1);
+ for(const [k,d] of work.entries()){
+   c.fillStyle=d>0?'#ffac78':'#79dfd0';
+   c.fillRect(x(k),101,1.6,-85*d/(d>0?peak[0]:-trough[0]));
+ }
+ c.fillStyle='#ffac78';c.fillText('Gain',24,36);c.fillText('+'+peak[0].toPrecision(3)+' J',1654,36);
+ c.fillStyle='#79dfd0';c.fillText('Loss',24,182);c.fillText((trough[0]/1000).toFixed(2)+' kJ',1654,182);
+ c.fillStyle='#bed3dc';for(let k=0;k<=6;k++)c.fillText(k*100+' ms',138+k*250-29,220);
+ c.fillStyle='white';c.fillRect(x(i),9,2.5,186);
+}
+function show(step){
+ const n=Math.max(1,Math.min(frames.length,step)),i=n-1,f=frames[i],r=f.largest;
+ seek.value=n;el('step').textContent='Step '+n+' · '+(n/2).toFixed(1)+' ms';
+ el('delta').textContent=joules(work[i])+' this step';el('delta').className=work[i]>.0001?'hot':'';
+ el('parts').textContent='Rows '+joules(f.rows)+'  ·  '+f.zone_count+' rigid zones '+joules(f.zones)+(f.zone_spin?' · '+f.zone_spin+' skipped rotations':'');
+ el('sum').textContent='Net contact work so far '+(f.contact/1000).toFixed(3)+' kJ';
+ el('note').textContent=r?'Largest losing row  ·  '+joules(r.work)+'  ·  '+r.impulse.toFixed(3)+' N·s  ·  '+r.nodes.map(([k,n])=>'AB'[k]+n).join(' / '):'No losing constraint recorded for this step.';
+ drawCars(i);drawChart(i);
+}
+function jump(n){cancelAnimationFrame(timer);timer=0;el('play').textContent='Play ⅒×';show(n)}
+for(const [id,n] of [['gain',peak[1]],['loss',trough[1]],['zone',frames.findIndex(f=>f.zone_count>0)+1]]){
+ el(id).disabled=!n;el(id).onclick=()=>jump(n);
+}
+el('next').onclick=()=>jump(+seek.value+1);el('back').onclick=()=>jump(+seek.value-1);
+seek.oninput=()=>jump(+seek.value);
+chart.onclick=e=>jump(1+Math.floor((e.offsetX/chart.clientWidth*1800-138)/1.25));
+el('reset').onclick=()=>{yaw=.23;pitch=.62;zoom=1;show(+seek.value)};
+cars.onwheel=e=>{e.preventDefault();zoom=Math.min(5,Math.max(.5,zoom*Math.exp(-e.deltaY*.001)));drawCars(+seek.value-1)};
+cars.onpointerdown=e=>{drag=[e.clientX,e.clientY,yaw,pitch];cars.setPointerCapture(e.pointerId)};
+cars.onlostpointercapture=()=>drag=null;
+cars.onpointermove=e=>{if(drag){yaw=drag[2]+(e.clientX-drag[0])*.008;pitch=drag[3]+(e.clientY-drag[1])*.008;drawCars(+seek.value-1)}};
+el('play').onclick=()=>{
+ if(timer)return jump(+seek.value);
+ const start=performance.now(),from=+seek.value%1200;
+ function tick(now){const n=from+Math.floor((now-start)/5);if(n>=1200)return jump(1200);show(n);timer=requestAnimationFrame(tick)}
+ timer=requestAnimationFrame(tick);el('play').textContent='Pause';
+};
+jump(peak[1]||trough[1]);
+</script></html>

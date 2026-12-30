@@ -2,7 +2,7 @@
 //! host's switch. The split group path's members then run each step in two halves (the node
 //! update, the rest) with the continuous passes between (`engine_exec::explicit_plan::continuous`).
 
-use super::{plan, split_pipe, ExplicitBeamsGpu, GroupSplit};
+use super::{frame_module, module_wgsl, plan, split_pipe, Contact, ExplicitBeamsGpu, GroupSplit, Kernel};
 
 impl GroupSplit {
     /// The edges' module, or with velocity contact the response's own (`ccvel`), created at
@@ -14,6 +14,44 @@ impl GroupSplit {
 }
 
 impl ExplicitBeamsGpu {
+    /// The same per-frame choice that emits the contact passes in member_ops.
+    /// Scheduling a dispatch does not mean any pair actually needed an impulse.
+    pub(super) fn note_continuous_steps(&mut self, steps: u32, kind: &plan::schedule::FrameKind) {
+        if self.planner.continuous.on {
+            self.continuous_steps[0] += u64::from(steps);
+            if plan::continuous::on(&self.planner, kind) {
+                self.continuous_steps[1] += u64::from(steps);
+            }
+        }
+    }
+
+    /// Current request and cumulative requested / scheduled substeps since reset.
+    pub fn continuous_schedule(&self) -> (bool, [u64; 2]) {
+        (self.planner.continuous.on, self.continuous_steps)
+    }
+
+    /// Begin a fresh measurement without changing the simulation.
+    pub fn reset_continuous_schedule(&mut self) {
+        self.continuous_steps = [0; 2];
+    }
+
+    pub(super) fn build_contact_pipes(&mut self) {
+        let (aero, _, lanes) = self.module_kind;
+        let (surface, coupled) = (self.layout.surface, self.layout.coupling.is_some());
+        let big = self.contact.pipes.as_ref().is_some_and(|p| p.big.is_some());
+        self.contact.pipes = Some(Contact::pipes(
+            &self.device,
+            (&self.contact.plan_layout, &self.contact.contact_layout),
+            (
+                module_wgsl(frame_module(Kernel::Contact, aero, lanes, surface, coupled)),
+                module_wgsl(frame_module(Kernel::Solo, aero, lanes, surface, coupled)),
+                module_wgsl(frame_module(Kernel::ContactBig, aero, lanes, surface, coupled)),
+            ),
+            big,
+            self.bit_exact,
+        ));
+    }
+
     /// Continuous contact on or off (off, the default). It runs on the split group path
     /// ([`ExplicitBeamsGpu::set_group_split`]); without it, frames are as before. Refused for
     /// a fleet with a vehicle whose own surfaces are closer than the own clearance at spawn
@@ -22,7 +60,20 @@ impl ExplicitBeamsGpu {
         if let (true, Some(e)) = (on, &self.layout.cc_refused) {
             return Err(e.clone());
         }
-        self.planner.continuous.on = on;
+        if on && self.retired_bits.iter().any(|&bits| bits != 0) {
+            return Err("restart before enabling continuous contact after debris retirement".into());
+        }
+        if on && crate::pipeline_gated() {
+            let (aero, _, lanes) = self.module_kind;
+            let ready = |m| crate::pipeline_ready(super::split_module(m, aero, lanes));
+            if !["edges", "member", "tests", "group"].into_iter().all(ready) {
+                return Err("rebuild with continuous contact enabled to compile the required pipelines".into());
+            }
+        }
+        self.planner.set_continuous(on)?;
+        if on && self.contact.pipes.is_none() {
+            self.build_contact_pipes();
+        }
         self.write_cc_mode();
         Ok(())
     }

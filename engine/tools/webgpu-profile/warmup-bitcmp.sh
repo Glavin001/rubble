@@ -7,7 +7,7 @@
 #
 #   tools/webgpu-profile/warmup-bitcmp.sh [OUT_DIR] [QUERY]
 #
-# From engine/. Default QUERY: the 8-car mountain with the generated sedan, the pages'
+# From engine/. Default QUERY: the 8-car mountain with the Vehicle Kit midsize sedan, the pages'
 # default arithmetic (bitExact=0), states at t = 2, 4, 6 s. SITE (default
 # crates/engine-webgpu) picks the page folder. One GPU-lock acquisition for all three
 # runs, each with a 300 s kill timer.
@@ -15,7 +15,7 @@ set -uo pipefail
 ENGINE="$(cd "$(dirname "$0")/../.." && pwd)"
 REPO="$(cd "$ENGINE/.." && pwd)"
 OUT="${1:-$REPO/out/warmup-bitcmp}"
-QUERY="${2:-mode=mountain&terrain=ledges&car=gen&cars=8&bitExact=0}"
+QUERY="${2:-mode=mountain&terrain=ledges&car=kit_midsize&cars=8&bitExact=0}"
 SITE="${SITE:-$ENGINE/crates/engine-webgpu}"
 EVERY="${EVERY:-2}"; UNTIL="${UNTIL:-6}"
 if [[ -z "${RUBBLE_BITCMP_IN_LOCK:-}" ]]; then

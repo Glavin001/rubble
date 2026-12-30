@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>When the rim reaches the floor · CPU comparison</title>
+<style>
+*{box-sizing:border-box}body{background:#09121b;color:#edf5fc;font:16px/1.4 system-ui,sans-serif;max-width:1340px;margin:auto;padding:22px}
+header,footer{color:#a6bed3;font-size:14px}header{letter-spacing:1px}a{float:right;color:#7de4d6}
+h1{margin:5px 0;font-size:clamp(24px,3vw,36px);letter-spacing:-.03em}
+p{color:#b7cadd;margin:4px 0 10px}h2{margin:0;font-size:23px}h3{font-size:17px;margin:14px 0 3px}
+main,.charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+article{background:#121f2c;border:1px solid #27394c;border-radius:12px;padding:15px}
+article p{font-size:14px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;text-align:right}
+th,td{padding:4px 0;border-bottom:1px solid #26394c}th{font-weight:500;color:#a6bed3;font-size:14px}
+th:first-child,td:first-child{text-align:left}b{color:#ffb567}strong{color:#7de4d6}
+.charts>div{border-radius:8px;padding:6px 8px 4px;background:#0b1621;font-size:14px}
+svg,small{display:block;width:100%}small{color:#9eb8cf;font-size:12px;text-align:right}.charts footer{text-align:center}
+footer{margin-top:8px}summary{cursor:pointer}details{margin-top:12px}
+@media(max-width:800px){main{grid-template-columns:1fr}body{font-size:14px;padding:12px}article{padding:10px}th{font-size:12px}}
+</style>
+<header><a href="rim-review.json" download>Download traces ↓</a>COMPACT SEDAN　/　CPU ONLY　/　2,000 STEPS PER SECOND</header>
+<h1>What changes when the rim stops at the floor?</h1>
+<p><b>┄ Guard off</b> → <strong>━ Guard on</strong>　A negative gap puts metal below the floor. Stops and rim losses count only the guarded run.</p>
+<main><!--CASES--></main>
+<footer>The vertical line marks +94 ms. Each curve uses its own vertical scale. Minimum rim gaps span the entire run and may occur at different times. A displayed zero rounds to the nearest 0.01 mm.</footer>
+<details open><summary>Measurement and limits</summary>
+<p>Only the CPU test enables RUBBLE_RIM_GROUND=1. It stops a rigid metal rim from crossing a flat floor on a raycast wheel. It does not measure tyre compression. The same recorded launch and driving inputs feed both tests. Logs verify the launch query, source rig digest, energy, initial sample and kick timing. They cannot verify that the executable and any trial override were identical.</p>
+<p>Motion is relative to the cabin and starts at the first opposed 5 N·s impulse. Shortening is front travel minus rear travel, measured aft. Centre uses hd1c and hd2c. Outer uses hd3l and hd0l on the loaded side. Rise follows each front node. The source rounds motion to whole millimetres. These are physical point differences, separate from the filmed hood outline.</p>
+<p>Negative contact work indicates energy removed by the continuous contact pass. Rim loss measures kinetic energy removed at the hub by the floor stop. Beam dissipation and peak mechanical gain come from the vehicle energy ledger. These measures do not sum to a complete energy balance.</p></details>
+</html>

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rigid sphere into a deformable panel · X1-2</title>
+<style>
+*{box-sizing:border-box}
+body{max-width:960px;margin:4vh auto;padding:0 20px;background:#f3f7f6;color:#163534;font:16px/1.5 system-ui}
+h1{font-size:clamp(24px,4vw,36px);line-height:1.1;margin:.4em 0}
+small{font-weight:750;letter-spacing:.12em;color:#147466}
+main{background:#0e2930;color:#eaf7f6;padding:20px;border-radius:16px;font-variant-numeric:tabular-nums}
+nav,footer,.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button{font:inherit;font-weight:650;color:inherit;border:1px solid #588084;background:#193a42;padding:8px 14px;border-radius:8px;cursor:pointer}
+button[aria-pressed=true]{background:#8cead5;color:#0e2930;border-color:transparent}
+svg{width:100%;display:block;fill:#eaf7f6;font:600 15px system-ui}
+output{color:#8cead5;font-weight:700;margin-left:auto}
+.row{margin:18px 0;align-items:stretch}
+.row div{background:#193c44;flex:1;padding:12px;border-radius:10px;min-width:150px;font-size:14px}
+b{display:block;color:#8cead5;font-size:22px}
+a{color:#126a62}
+#explain{color:#c0dcde;margin-bottom:0}
+@media(max-width:580px){main{padding:12px}button{padding:6px 8px;font-size:14px}.row div{min-width:120px}}
+</style>
+<small>PHYSICS LAB · X1-2 · CPU · 2,000 STEPS/S</small>
+<h1>Can a loose piece leave a permanent dent?</h1>
+<p>A smooth sphere strikes the centre of a 16 kg triangular panel. Three identical springs behind it yield after 1.5 mm of compression. Compare a lighter sphere, a slow tap and a flight past the edge.</p>
+<main>
+<nav id="trials" aria-label="Impact case"></nav>
+<svg viewBox="0 0 840 270" role="img" aria-label="Plan view of the sphere and panel beside a magnified trace of axial compression.">
+<defs>
+<radialGradient id="gold" cx=".3" cy=".25" r=".78"><stop stop-color="#ffeaab"/><stop offset="1" stop-color="#df8a42"/></radialGradient>
+</defs>
+<text x="12" y="38">Plan view · true scale</text>
+<g id="rig"></g>
+<text x="12" y="248" id="speed" fill="#ffce84"></text>
+<text x="450" y="38">Compression · mm</text>
+<g id="chart"></g>
+</svg>
+<footer id="steps" aria-label="Recorded sample"><output id="clock"></output></footer>
+<div class="row">
+<div>Panel momentum<b id="gain"></b></div>
+<div>Piece 14 impulse<b id="reaction"></b></div>
+<div>Permanent set<b id="dent"></b></div>
+<div>Contact work<b id="work"></b></div>
+</div>
+<p id="explain"></p>
+</main>
+<p>Teal marks the panel. Gold springs have yielded. The graph and permanent set reading follow the lower spring. Compression measures the change in length. Permanent set measures the part that remains in the springs’ rest lengths. The elastic collision transfers energy to the panel. Its springs can then yield.</p>
+<p>Only three recorded samples are shown. The second step checks for a duplicate impulse. This isolated impact does not simulate the release or fall of a floor. <a href="strike.json" download>Save measurements</a></p>
+<script>
+const runs=__STRIKE__, el=id=>document.getElementById(id)
+let run=runs[0],step=1
+function buttons(id,labels,choose){
+  labels.forEach((label,i)=>{
+    const b=document.createElement('button')
+    b.textContent=label
+    b.onclick=()=>{choose(i);draw()}
+    el(id).insertBefore(b,el(id).querySelector('output'))
+  })
+}
+buttons('trials',runs.map(r=>r.name),i=>{run=runs[i];step=1})
+buttons('steps',['Approach','Impact step','Next step'],i=>step=i)
+function draw(){
+  for(const [id,i] of [['trials',runs.indexOf(run)],['steps',step]])
+    el(id).querySelectorAll('button').forEach((b,k)=>b.setAttribute('aria-pressed',k===i))
+  const f=run.frames[step],fmt=v=>v.toFixed(2),sphereY=180-320*f.x
+  el('clock').textContent=(step*.5).toFixed(1)+' ms'
+  el('speed').textContent=run.mass+' kg sphere · '+fmt(f.speed)+' m/s'
+  el('rig').innerHTML=
+    '<path d="M73 180H382" stroke="#668991" stroke-dasharray="5 6"/>'+
+    [-.1,.1,0].map((x,i)=>{
+      const y=180-320*x, a=218+320*f.face[i], b=218+320*f.face[i+3]
+      return '<path d="M'+a+' '+y+'H'+b+'" stroke="'+(f.set[i]>0?'#ffc36e':'#9ab9bd')+'" stroke-width="6"/><circle cx="'+b+'" cy="'+y+'" r="5" fill="#e7f5f0"/>'
+    }).join('')+
+    '<path d="M'+(218+320*f.face[0])+' 212L'+(218+320*f.face[2])+' 180L'+(218+320*f.face[1])+' 148" stroke="#80eddb" stroke-width="5"/>'+
+    '<circle cx="'+(218+320*f.z)+'" cy="'+sphereY+'" r="16" fill="url(#gold)"/>'+
+    '<text x="231" y="127">Panel</text>'+
+    (f.speed?'<path d="M125 '+sphereY+'h52m-9 -7l9 7 -9 7" fill="none" stroke="#ffce84" stroke-width="3" transform="rotate('+(f.speed<0?180:0)+' 151 '+sphereY+')"/>':'')
+  const x=i=>480+147*i, y=v=>214-16*v
+  const compression=frame=>1000*(.25-frame.face[3]+frame.face[0])
+  el('chart').innerHTML=[0,4,8].map(v=>'<path d="M480 '+y(v)+'H790" stroke="#43616a"/><text x="450" y="'+(y(v)+5)+'">'+v+'</text>').join('')+
+    '<path d="M480 190H790" stroke="#ffcb75" stroke-dasharray="5 4"/><text x="490" y="182" fill="#ffcb75">Yield</text>'+
+    '<polyline fill="none" stroke="#80eddb" stroke-width="3" points="'+run.frames.map((t,i)=>x(i)+','+y(compression(t))).join(' ')+'"/>'+
+    run.frames.map((t,i)=>'<circle cx="'+x(i)+'" cy="'+y(compression(t))+'" r="'+(step===i?7:4)+'" fill="'+(step===i?'#ffce84':'#80eddb')+'"/><text x="'+x(i)+'" y="246" text-anchor="middle">'+(i*.5)+' ms</text>').join('')
+  for(const [id,v,unit] of [['gain',f.momentum,'N·s'],['reaction',f.reaction,'N·s'],['dent',f.set[0],'mm'],['work',f.work,'J']])
+    el(id).textContent=fmt(v)+' '+unit
+  el('explain').textContent=[
+    'The panel starts at rest. The sphere approaches at '+run.frames[0].speed+' m/s.',
+    'Predicted first step · '+fmt(run.j)+' N·s to the panel and '+fmt(run.dent)+' mm of permanent set per spring.',
+    (run.name==='Delayed yield'?'The panel continued moving and crossed the yield threshold after impact. ':'The springs have had a step to respond. ')+'The sphere receives no further impulse.'
+  ][step]
+}
+draw()
+</script>
+</html>

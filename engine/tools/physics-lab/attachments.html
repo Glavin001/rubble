@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V3 · Cover release</title>
+<style>
+body{margin:3vh auto;padding:0 16px;max-width:900px;font:17px/1.45 system-ui;background:#f1f6f5;color:#183438}
+header,footer,nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+small{font-weight:700;letter-spacing:.08em;color:#326661;margin-right:auto}
+h1{font-size:clamp(25px,4vw,40px);letter-spacing:-.04em;margin:.2em 0}p{margin:8px 0 18px}
+main{background:#103039;color:#ebffff;border-radius:16px;padding:16px}
+button,select{font:inherit;background:#fff;border:1px solid #acc6c6;color:#152e33;padding:6px 11px;border-radius:8px;cursor:pointer}
+button:hover,#play{background:#77efce}svg{display:block;width:100%;font-size:20px;fill:#ebffff}
+input{width:100%;accent-color:#65e9c4}output{color:#81ffda;font:700 19px monospace;margin-left:auto}
+footer{margin:14px 0 24px}a{color:#00675a}strong{color:#81ffda}
+</style>
+<header><small>V3 · VEHICLE ATTACHMENTS / CPU</small><label>Pull <select id="direction"><option>Right →</option><option>Left ←</option></select></label></header>
+<h1>What holds the cover after its clips break?</h1>
+<p>Pull a 1 kg cover at four corners. Each clip connects directly to the fixed body. Each bolt takes a longer path through a moving backing plate. The two paths are equally stiff.</p>
+<main>
+<nav><button id="play">Play ¼×</button><button id="prev" aria-label="Previous sample">−</button><button id="next" aria-label="Next sample">+</button><output id="ms"></output></nav>
+<svg viewBox="0 0 870 306" role="img" aria-label="Section through a corner. The upper link is the direct clip path, the lower path runs through a bolt and backing plate.">
+<defs><marker id="arrow" viewBox="0 0 10 10" markerWidth="5" markerHeight="5" refX="9" refY="5" orient="auto"><path fill="#ffd16f" d="M0 0L10 5L0 10Z"/></marker></defs>
+<g id="drawing" stroke-linecap="round"></g>
+<text x="12" y="288" id="zoom"></text><text x="856" y="288" text-anchor="end" id="load" fill="#ffd16f"></text>
+</svg>
+<strong id="phase"></strong> · <span id="movement"></span>
+<input id="step" type="range" min="0" max="4712" value="1200" aria-label="Physics step">
+<nav id="stages"></nav>
+</main>
+<footer><b>4 / 4 faces retained</b> · 400 cm² of original sheet across both panels · 2,000 steps/s <a href="attachments.json">Raw data</a></footer>
+<p>Forces are totals across four identical corners. Each path has 100 kN/m stiffness. At 400 N each takes 200 N and the cover moves 2 mm. Near 600 N the clips fail. At 800 N the bolts alone stretch the assembly 8 mm. Unloading leaves the clips broken.</p>
+<p>Reload to about 1,200 N to break the bolts. The pull continues briefly, then stops. The detached cover coasts at constant speed. This isolated test uses synthetic ratings and omits gravity and air drag.</p>
+<script>
+const runs=__RUNS__;
+const el=id=>document.getElementById(id), step=el('step'), play=el('play');
+let frame=0, frames, clip, bolt, side;
+function show(j){
+ step.value=j;
+ const f=frames[j];
+ const motion=x=>240*(x+35*Math.min(.012,x));
+ const X=x=>side>0?x:870-x;
+ const a=X(64), b=X(172+motion(f.z[1]*side+.125)), c=X(365+motion(f.z[2]*side));
+ const line=(x,y,end,color,w=6)=>'<path d="M'+x+' '+y+' H'+end+'" stroke="'+color+'" stroke-width="'+w+'"/>';
+ const text=(x,y,label,fill='#ebffff')=>'<text x="'+x+'" y="'+y+'" text-anchor="middle" fill="'+fill+'">'+label+'</text>';
+ function mount(x,y,i,name,color){
+   const released=f.broken.includes(i), total=4*f.reaction[i];
+   return (released?line(x,y,x+side*19,'#ff836c')+line(c,y,c-side*19,'#ff836c'):line(x,y,c,color))+
+      text((x+c)/2,y-18,name+' · '+(released?'released':total.toFixed(1)+' N'),released?'#ffac96':color);
+ }
+ const slab=(x,y,h,w,name,color)=>'<rect x="'+(x-w/2)+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="5" fill="'+color+'"/>'+text(x,241,name);
+ el('drawing').innerHTML=mount(a,83,0,'Clips','#76edc8')+line(a,178,b,'#b4c8ca')+mount(b,178,1,'Bolts','#92cdff')+
+   slab(a,42,166,26,'Fixed','#b4c8ca')+slab(b,138,70,17,'Backup','#b4c8ca')+slab(c,42,166,14,'Cover','#66aedc')+
+   (f.load?'<path d="M'+(c+side*18)+' 115 h'+side*(11+Math.abs(f.load)/10)+'" stroke="#ffd16f" stroke-width="6" marker-end="url(#arrow)"/>':'');
+ el('load').textContent='Applied '+Math.abs(f.load).toFixed(1)+' N';
+ el('zoom').textContent='Section · motion ×36 to 12 mm, then ×1';
+ el('ms').textContent=(j/2).toFixed(1)+' ms';
+ el('phase').textContent=j>4472?'Free flight':j>=bolt?'Bolts released · still pulling':j>3600?'Reload':j>3400?'Relaxed':j>2400?'Unload':j>2200?'Hold on bolts':j>=clip?'Clips released':j>1200?'Increase pull':j>1000?'Shared hold':'Pull';
+ el('movement').textContent='Cover '+(1000*f.z[2]).toFixed(2)+' mm · '+f.vz[2].toFixed(3)+' m/s';
+}
+function pause(){cancelAnimationFrame(frame);frame=0;play.textContent='Play ¼×'}
+function jump(j){pause();show(Math.min(4712,Math.max(0,j)))}
+function setup(){
+ const trial=runs[el('direction').selectedIndex];frames=trial.frames;side=trial.side;
+ clip=frames.findIndex(f=>f.broken.includes(0));bolt=frames.findIndex(f=>f.broken.includes(1));
+ el('stages').replaceChildren();
+ for(const [label,j] of [['Start',0],['400 N',1200],['Clip break',clip],['800 N',2400],['Unloaded',3600],['Bolt break',bolt],['Coast',4473],['End',4712]]){
+  const button=document.createElement('button');button.textContent=label;button.onclick=()=>jump(j);el('stages').append(button);
+ }
+ jump(+step.value);
+}
+play.onclick=()=>{
+ if(frame)return pause();
+ const start=performance.now(), j=+step.value%4712;
+ function tick(t){const n=Math.min(4712,j+Math.max(0,Math.floor((t-start)/2)));show(n);if(n===4712)pause();else frame=requestAnimationFrame(tick)}
+ frame=requestAnimationFrame(tick);
+};
+step.oninput=()=>jump(+step.value);
+el('prev').onclick=()=>jump(+step.value-1);el('next').onclick=()=>jump(+step.value+1);
+el('direction').onchange=setup;setup();
+</script></html>

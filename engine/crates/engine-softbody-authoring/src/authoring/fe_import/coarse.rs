@@ -151,6 +151,10 @@ pub struct CoarseBeam {
     /// crush force). Absent: it never yields (a lump's own beams).
     #[serde(default)]
     pub yield_n: Option<f64>,
+    /// Independent tensile yield for a plain link (N). If absent both
+    /// directions continue to use yield_n.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tension_yield_n: Option<f64>,
     /// Break force (N). Absent: it never breaks on its own (it may break with its group).
     #[serde(default)]
     pub break_n: Option<f64>,
@@ -165,6 +169,12 @@ pub struct CoarseBeam {
     /// JBeam `deformLimitExpansion` (absent: `deform_limit`).
     #[serde(default)]
     pub deform_limit_expansion: Option<f64>,
+    /// Tension-only fracture at a plastic extension limit. Independent of force failure.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub break_at_expansion: bool,
+    /// Optional local sheet failure sites, independent of mount break groups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sheet_sites: Option<SheetSites>,
     /// JBeam `breakGroup`: when one beam of the group breaks, all of them do (a hinge, a
     /// latch, a mount).
     #[serde(default)]
@@ -177,6 +187,15 @@ pub struct CoarseBeam {
     /// stop's is 1 - gap / L: it pushes only once it has closed the gap (rulebook P8).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub precompression: Option<f64>,
+}
+
+/// A surface edge initiates a failure. An embedded tie follows the
+/// independent sites, but cannot break any of them when it fails on its own.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SheetSites {
+    Edge(String),
+    Follows(Vec<String>),
 }
 
 /// A deform group trigger.

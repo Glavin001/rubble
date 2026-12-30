@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aftermath · Rubble Physics Lab</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f7f6;color:#122f36;font:16px/1.45 system-ui;margin:0 auto;padding:24px 3vw;max-width:1300px}
+h1{font-size:clamp(24px,3vw,38px);letter-spacing:-.04em;margin:6px 0}p{margin:6px 0 16px}small{letter-spacing:.12em;font-weight:700;color:#43646c}
+main{background:#102931;color:#eefafa;border-radius:18px;padding:18px}
+nav,header,footer,aside{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button,select{background:#203e48;border:1px solid #55747b;border-radius:8px;color:inherit;font:inherit;padding:6px 12px;cursor:pointer}
+#play,button:hover{background:#87ebd2;color:#0d2930}
+output{margin-left:auto;font:bold 18px monospace;color:#87ebd2}
+input{width:100%;margin:16px 0;accent-color:#87ebd2}
+section{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+article{background:#1b3842;border-radius:10px;overflow:hidden}
+header,footer{padding:9px 14px;justify-content:space-between;font-weight:600}
+footer{font:14px monospace;color:#c5d9dc}
+svg{display:block;width:100%;font:14px system-ui}
+aside{gap:6px 24px;color:#c1d3d8;margin:14px 0 0;font-size:14px}
+#note{margin:12px 0 0}#plot{overflow:auto}#plot svg{min-width:650px}
+@media(max-width:760px){body{padding:12px}section{grid-template-columns:1fr}article svg{max-height:315px}}
+</style>
+<small>RUBBLE &nbsp; / &nbsp; PHYSICS LAB &nbsp; / &nbsp; B5 &nbsp; · &nbsp; CPU REPLAY</small>
+<h1>Does the fallen block stay still until it is hit?</h1>
+<p>Removing the hanger drops a 128 kg block. A nearby walkway takes a 900 N load. After five quiet seconds, a short pulse sends the ram forward. In the control its path is offset by one metre.</p>
+<main>
+<nav>
+<button id="play">▶ Play</button><button id="start">Before</button><button id="land">First rest</button>
+<button id="load">Load on</button><button id="event">Ram hit</button><button id="finish">Second rest</button>
+<output></output></nav>
+<input type="range" aria-label="Frame" min="0">
+<section></section>
+<aside><span style="color:#87ebd2">■ Released block</span><span style="color:#ffb36c">■ Ram</span>
+<span>Dashed outline · Swept path over walkway</span></aside>
+<p id="note"></p>
+</main>
+<p>The dashed volume fits a 600 mm square, 1.8 m tall probe travelling one metre along the deck. The test checks clearance before the drop, at rest, under load and after the strike.</p>
+<p>Wake means measured motion after rest. The explicit CPU solver keeps integrating the block. Playback skips ahead during the quiet interval. Scrub to inspect every recorded 60 Hz sample.</p>
+<script>
+const runs=__AFTERMATH__, $=s=>document.querySelector(s), slider=$('input');
+const hit=runs[0].frames.findIndex((f,i)=>i>=60&&Math.abs(f.impulse)>1e-6);
+let timer;
+const text=(x,y,t,c='#c3d7df')=>`<text x="${x}" y="${y}" text-anchor="middle" fill="${c}">${t}</text>`;
+const rect=(x,y,w,h,c)=>`<rect x="${x-w/2}" y="${y-h/2}" width="${w}" height="${h}" fill="${c}" stroke="#142833"/>`;
+function card(run,n){
+  const f=run.frames[n], x=a=>191+115*a, z=a=>296-115*a;
+  const a=f.boxes[0], ram=f.boxes.find(b=>b.id[0]===1);
+  const delta=f.reaction-run.frames[60].reaction;
+  const um=1e6*(run.frames[60].boxes.at(-2).center[2]-f.boxes.at(-2).center[2]);
+  let svg=text(53,25,'Side view')+rect(192,300,380,8,'#768b91');
+  for(const box of f.boxes){
+    const [i,k]=box.id,[px,py,pz]=box.center,[hx,hy,hz]=box.half;
+    const fill=i===0&&k===0?'#87ebd2':i===1?'#ffb36c':i===2&&k===1?'#619bcd':'#718c96';
+    const angle=-Math.atan2(box.rotation[2][0],box.rotation[0][0])*180/Math.PI;
+    svg+=`<g transform="rotate(${angle} ${x(px)} ${z(pz)})">`+rect(x(px),z(pz),230*hx,230*hz,fill)+'</g>';
+    svg+=rect(x(px),443-100*py,230*hx,200*hy,fill);
+  }
+  svg+=text(45,331,'Plan');
+  svg+=`<path d="M${x(.6)} ${z(2.22)}h69v207h-69Z M${x(.6)} 363h69v160h-69Z" stroke="#b9d2ed" stroke-width="1.5" fill="#c7edff0c" stroke-dasharray="5 4"/>`;
+  svg+=text(x(.9),20,(Math.abs(delta)<.05?0:delta).toFixed(1)+' N extra');
+  if(delta>1){
+    const top=z(.4)-10-delta*.11;
+    svg+=`<path d="M${x(.9)} ${top}V${z(.4)-4}m-6 -6l6 6l6 -6" fill="none" stroke="#f6d676" stroke-width="3"/>`;
+  }
+  if(n>372&&n<=hit)svg+=`<path d="M${x(ram.center[0])-24} ${443-100*ram.center[1]}h-45m39 -6l6 6l-6 6" fill="none" stroke="#ffb36c" stroke-width="3"/>`;
+  const moved=(a.center[0]-run.frames[60].boxes[0].center[0])*1000;
+  return `<article><header>${run.offset?'Offset ram':'Aligned ram'}<span>${Math.abs(moved).toFixed(2)} mm right</span></header>
+    <svg viewBox="0 0 384 545">${svg}</svg>
+    <footer>Block · ${Math.abs(f.v[0][0]).toFixed(3)} m/s <b>Deck sag · ${Math.abs(um).toFixed(3)} μm</b></footer></article>`;
+}
+function draw(n){
+  slider.value=n;
+  $('output').textContent=(n/60).toFixed(3)+' s';
+  $('section').innerHTML=runs.map(r=>card(r,n)).join('');
+  $('#note').textContent=n<2?'Both blocks start held by a hanger.':
+    n<60?'The blocks fall, rebound and settle on the ground.':
+    n<72?'The five-second rest check has started.':
+    n<180?'The service load ramps up. Watch the support reaction above each deck.':
+    n<=372?'Both decks carry the service load. The blocks stay at rest.':
+    n<hit?'The two identical rams slide forward. Only one path meets a block.':
+    n===hit?'The aligned ram hit the block. The net horizontal impulse on the block was '+runs[0].frames[n].impulse.toFixed(2)+' N·s.':
+    'Only the struck block moved. The walkway still carries the full service load.';
+}
+function stop(){clearInterval(timer);timer=null;$('#play').textContent='▶ Play'}
+function last(){return runs[0].frames.length-1}
+$('#play').onclick=()=>{
+  if(timer)return stop();
+  if(+slider.value===last())draw(0);
+  $('#play').textContent='Pause';
+  timer=setInterval(()=>{
+    const n=+slider.value;
+    draw(n>110&&n<365?n+7:n+1);
+    if(+slider.value===last())stop();
+  },36);
+};
+slider.max=last();
+slider.oninput=()=>{stop();draw(+slider.value)};
+for(const [id,n] of Object.entries({start:0,land:60,load:180,event:hit,finish:last()}))
+  $('#'+id).onclick=()=>{stop();draw(n)};
+draw(last());
+</script>
+</html>

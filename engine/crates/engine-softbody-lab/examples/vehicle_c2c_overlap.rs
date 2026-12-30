@@ -23,7 +23,7 @@
 //! ```bash
 //! cargo run --release -p engine-softbody-lab --example vehicle_c2c_overlap -- [design] [km/h] [seconds]
 //! ```
-use engine_softbody_authoring::authoring::rig;
+
 use engine_softbody_authoring::authoring::skin::{deform, mat, ShowcaseVisual};
 use engine_softbody::desc::SoftVehicleDesc;
 use engine_softbody::explicit_beams::ExplicitBeams;
@@ -32,65 +32,8 @@ use engine_softbody_authoring::vehicle_compare::settings;
 use glam::Vec3;
 use std::collections::HashMap;
 
-struct Loaded {
-    desc: SoftVehicleDesc,
-    refs: Vec<(String, String)>,
-    pc: Option<String>,
-    built: rig::RiggedVehicle,
-}
-
-fn load(design: &str) -> Result<Loaded, String> {
-    let built = rig::rig_vehicle(design, None, None)?;
-    let files = rig::mod_files(&built);
-    let refs: Vec<(String, String)> = files
-        .iter()
-        .filter(|(p, _)| p.ends_with(".jbeam"))
-        .map(|(p, b)| (p.clone(), String::from_utf8_lossy(b).into_owned()))
-        .collect();
-    let pc = files
-        .iter()
-        .find(|(p, _)| p.ends_with(".pc"))
-        .map(|(_, b)| String::from_utf8_lossy(b).into_owned());
-    let r: Vec<(&str, &str)> = refs.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
-    let desc = engine_softbody::jbeam::load_jbeam(&r, pc.as_deref())?;
-    Ok(Loaded {
-        desc,
-        refs,
-        pc,
-        built,
-    })
-}
-
-fn visual(
-    l: &Loaded,
-    desc: &SoftVehicleDesc,
-    sim: &ExplicitBeams,
-) -> Result<ShowcaseVisual, String> {
-    let r: Vec<(&str, &str)> = l
-        .refs
-        .iter()
-        .map(|(a, b)| (a.as_str(), b.as_str()))
-        .collect();
-    let flex = engine_softbody::jbeam::assembled_rows(&r, l.pc.as_deref(), "flexbodies")?;
-    let g = &l.built.input.glb;
-    let meshes: Vec<_> = g
-        .meshes
-        .iter()
-        .map(|m| engine_softbody_authoring::flexskin::glb_mesh(g, m))
-        .collect();
-    let paint = engine_softbody_authoring::glb::paint_of(g).unwrap_or([0.5, 0.05, 0.04]);
-    let (v, _) = engine_softbody_authoring::flexmesh::jbeam_visual_skinned(
-        &flex,
-        &[],
-        desc,
-        sim,
-        &meshes,
-        &Default::default(),
-        paint,
-        Some(&l.built.skin),
-    )?;
-    Ok(v)
-}
+mod stock;
+use stock::{load,visual};
 
 fn spawn(desc: &SoftVehicleDesc, at: Vec3, vel: Vec3) -> Result<ExplicitBeams, String> {
     let lift = 0.02
@@ -99,6 +42,10 @@ fn spawn(desc: &SoftVehicleDesc, at: Vec3, vel: Vec3) -> Result<ExplicitBeams, S
             .iter()
             .map(|n| n.position[1])
             .fold(f32::MAX, f32::min);
+    let lift = desc.wheels.iter().fold(lift, |h,w| {
+        let y = |i:u32| desc.nodes[i as usize].position[1];
+        h.max(0.02+w.radius-0.5*(y(w.node1)+y(w.node2)))
+    });
     let (mut s, _) =
         ExplicitBeams::from_desc_jbeam_raycast(desc, at + Vec3::Y * lift, vel, settings())?;
     s.surface_contact = std::env::var("SURFACE_CONTACT").map_or(true, |v| v != "0");
@@ -299,7 +246,7 @@ use reports::*;
 
 fn main() -> Result<(), String> {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    let design = a.first().cloned().unwrap_or_else(|| "sedan".into());
+    let design = a.first().cloned().unwrap_or_else(|| "kit_midsize".into());
     let kmh: f32 = a.get(1).and_then(|s| s.parse().ok()).unwrap_or(50.0);
     let secs: f32 = a.get(2).and_then(|s| s.parse().ok()).unwrap_or(0.6);
     let l = load(&design)?;
@@ -318,28 +265,20 @@ fn main() -> Result<(), String> {
     // OFFSET=m: car B moved sideways (an offset hit; 0 full overlap).
     let offset: f32 = std::env::var("OFFSET").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
     let sb = spawn(&tb, Vec3::new(offset, 0.0, 0.025 + zmax), -Vec3::Z * v)?;
-    let vis: Vec<ShowcaseVisual> = [d, &tb]
-        .iter()
-        .map(|dd| {
-            let (probe, _) =
-                ExplicitBeams::from_desc_jbeam_raycast(dd, Vec3::ZERO, Vec3::ZERO, settings())?;
-            visual(&l, dd, &probe)
-        })
-        .collect::<Result<_, String>>()?;
-
+    // Packed weights are keyed by unrotated model coordinates. All spawns
+    // preserve node order, including the opposing and sideways cars.
+    let (probe, _) = ExplicitBeams::from_desc_jbeam_raycast(d, Vec3::ZERO, Vec3::ZERO, settings())?;
+    let vis = vec![visual(&l, d, &probe)?; 2];
     near_report(d, &sa)?;
     // ---- Spawn diagnostics (car A) ----
     if std::env::var("MESHES").is_ok() {
         // The render meshes at the front (glTF: +Y up, +Z forward): each mesh's
         // vertex count and extent in the front 0.4 m.
-        let m = &l.built.input.model;
-        let zf = m
-            .parts
-            .iter()
-            .flat_map(|p| p.pos.iter().map(|q| q.z))
-            .fold(f32::MIN, f32::max);
-        for p in &m.parts {
-            let v: Vec<&Vec3> = p.pos.iter().filter(|q| q.z > zf - 0.4).collect();
+        let parts: Vec<_> = l.glb.meshes.iter().map(|m| (&m.name, m.prims.iter()
+            .flat_map(|p| p.pos.iter().copied().map(Vec3::from_array)).collect::<Vec<_>>())).collect();
+        let zf = parts.iter().flat_map(|(_,p)|p.iter().map(|q|q.z)).fold(f32::MIN, f32::max);
+        for (name,positions) in &parts {
+            let v: Vec<&Vec3> = positions.iter().filter(|q| q.z > zf - 0.4).collect();
             if v.is_empty() {
                 continue;
             }
@@ -347,7 +286,7 @@ fn main() -> Result<(), String> {
             let hi = v.iter().fold(Vec3::splat(f32::MIN), |a, q| a.max(**q));
             println!(
                 "  mesh {:<22} {:6} vertices in the front 0.4 m: x {:.2}..{:.2} y {:.2}..{:.2} z {:.2}..{:.2} (nose {:.2})",
-                p.name, v.len(), lo.x, hi.x, lo.y, hi.y, lo.z - zf, hi.z - zf, zf
+                name, v.len(), lo.x, hi.x, lo.y, hi.y, lo.z - zf, hi.z - zf, zf
             );
         }
     }
@@ -430,14 +369,10 @@ fn main() -> Result<(), String> {
     if forces || std::env::var("LEDGER").is_ok() || trace_face {
         w.enable_ledger();
     }
-    let part_of: HashMap<String, String> = l
-        .built
-        .rig
-        .car
-        .nodes
-        .iter()
-        .map(|n| (n.name.clone(), n.part.name().trim_start_matches("gen2_").to_string()))
-        .collect();
+    let part_of: HashMap<String,String> = d.nodes.iter().map(|n| {
+        let group = n.self_group.checked_sub(1).and_then(|i| d.node_groups.get(i as usize));
+        (n.name.clone(), group.map_or("ungrouped", |g| g.trim_start_matches("gen2_")).to_string())
+    }).collect();
     const BANDS: [f32; 5] = [0.30, 0.45, 0.60, 0.80, 9.0];
     let band = |y: f32| BANDS.iter().position(|&b| y < b).unwrap_or(4);
     // [car][band] (push, up), [car] part → (push, up), [car] nose-up moment.

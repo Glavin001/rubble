@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V8 · Opening pair</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f6f5;color:#102e36;font:17px/1.5 system-ui,sans-serif}
+main{max-width:1240px;margin:auto;padding:30px 20px}small{letter-spacing:.12em;font-weight:700;color:#476971}
+h1{font-size:clamp(28px,4vw,42px);letter-spacing:-.035em;line-height:1.1;margin:10px 0}p{color:#435f65;margin:6px 0 16px}
+section{background:#0d2630;color:#d9ecee;border-radius:15px;overflow:hidden}
+header,nav,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer{padding:10px 20px;background:#173742;justify-content:space-between}
+nav{margin:16px 0}button{cursor:pointer;font:inherit;color:inherit;padding:7px 14px;border:1px solid #b5c8c9;border-radius:8px;background:white}
+#play{background:#036457;color:white;width:85px}input{flex:1;min-width:140px;accent-color:#036457}
+output{font-weight:700;font-variant-numeric:tabular-nums}canvas{width:100%;display:block}
+aside{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(186px,1fr));margin:14px 0}
+article{background:white;border-radius:10px;padding:12px 16px;font-size:15px}
+strong{display:block;font-size:21px;font-variant-numeric:tabular-nums}b{color:#ffbd68}em{font-style:normal;color:#ff7469}
+</style>
+<main>
+<small>PHYSICS LAB &nbsp; / &nbsp; V8-0 &nbsp; / &nbsp; <span id="design"></span></small>
+<h1>Can the first pair feel the other six?</h1>
+<p>Two lines of cars approach at 50 km/h each. The front cars should crumple exactly as they do alone while the others are out of reach. Scrub the first 12 ms to check when and where the beams yield.</p>
+<nav><button id="play">Play</button><button id="start">Start</button><button id="hit">First contact</button><input type="range" id="tick" min="0" max="24" value="24" aria-label="Step"><output id="time"></output><button id="end">End</button></nav>
+<section>
+<header><span>Longitudinal extent of each car · metres</span><output id="clear"></output></header>
+<canvas id="map" width="2400" height="158" aria-label="Longitudinal positions of all eight vehicles"></canvas>
+<header><span>Leading cars · top view of the front ends</span><span>Intact &nbsp; <b>Plastic set</b> &nbsp; <em>Broken ends</em></span></header>
+<canvas id="scene" width="2400" height="740" aria-label="Top view of the measured beam networks"></canvas>
+<footer><span id="left"></span><span>↦ &nbsp; 50 km/h each &nbsp; ↤</span><span id="right"></span></footer>
+</section>
+<aside>
+<article>Changed records vs pair<strong id="diff"></strong></article>
+<article>Retained impulse · peak row<strong id="load"></strong></article>
+<article>Contact work to date<strong id="work"></strong></article>
+<article>Mesh crossings at sample<strong id="cross"></strong></article>
+</aside>
+<p>Each step compares the leading cars’ nodes, beams, origins and retired faces with a separate two-car run. The plan view flattens height, so a crossing in this drawing alone cannot establish penetration. The six followers have yet to strike. <a href="opening.json">Recorded data</a></p>
+</main>
+<script>
+const data=__DATA__, $=id=>document.getElementById(id);
+$('design').textContent=data.design==='kit_midsize'?'KIT MIDSIZE':'LEGACY GENERATED SEDANS';
+function canvas(name){
+  const c=$(name).getContext('2d');
+  c.setTransform(2,0,0,2,0,0);
+  c.clearRect(0,0,1200,400);
+  return c;
+}
+function show(){
+  const i=+$('tick').value,f=data.frames[i], map=canvas('map'), ctx=canvas('scene');
+  const extent=Math.max(...data.frames[0].spans.flat().map(Math.abs));
+  const colour=k=>k%2?'#89b9ff':'#65e6cf';
+  map.font='bold 17px system-ui';map.textAlign='center';
+  f.spans.forEach(([a,b],k)=>{
+    const x=v=>600+575*v/extent;
+    map.fillStyle=colour(k); map.globalAlpha=k<2?1:0.45;
+    map.fillRect(x(a),15,x(b)-x(a),39);map.globalAlpha=1;
+    map.fillStyle='#08222a';map.fillText(k%2?'←  '+(k+1):(k+1)+'  →',x((a+b)*.5),41);
+  });
+  ctx.strokeStyle='#38515b';ctx.lineWidth=1;
+  for(let x=0;x<=1200;x+=100){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,370);ctx.stroke()}
+  ctx.setLineDash([5,6]);ctx.strokeStyle='#93b3bc';ctx.beginPath();ctx.moveTo(600,0);ctx.lineTo(600,370);ctx.stroke();ctx.setLineDash([]);
+  for(const [k,car] of f.profile.entries()){
+    const plastic=new Set(car.plastic),broken=new Set(car.broken);
+    const point=j=>[600+car.nodes[j][0]*180,185+car.nodes[j][1]*180];
+    for(let layer=0;layer<3;layer++){
+      ctx.strokeStyle=layer===0?colour(k):layer===1?'#ffbd68':'#ff7469';
+      ctx.globalAlpha=layer===0?.33:.95;ctx.lineWidth=layer?2:1;
+      ctx.beginPath();
+      data.edges[k].forEach(([a,b],j)=>{
+        if(layer!==(broken.has(j)?2:plastic.has(j)?1:0))return;
+        const p=point(a),q=point(b);
+        if(layer===2){
+          for(const [x,y] of [p,q]){ctx.moveTo(x+2,y);ctx.arc(x,y,2,0,2*Math.PI)}
+        }else{ctx.moveTo(...p);ctx.lineTo(...q)}
+      });
+      ctx.stroke();
+    }
+    $(k?'right':'left').textContent='Car '+(k+1)+' · '+plastic.size+' yielded · '+broken.size+' broken';
+  }
+  $('time').textContent=(f.step*.5).toFixed(1)+' ms';
+  $('clear').textContent='Other pairs ≥ '+f.clearance.toFixed(3)+' m apart';
+  $('diff').textContent=f.diff[0]+f.diff[1];
+  $('load').textContent=f.load.toFixed(3)+' N·s';
+  $('work').textContent=(f.work/1000).toFixed(3)+' kJ';
+  $('cross').textContent=f.crossings;
+}
+let timer;
+function stop(){clearInterval(timer);timer=null;$('play').textContent='Play'}
+function seek(n){stop();$('tick').value=n;show()}
+$('tick').oninput=()=>seek($('tick').value);
+$('start').onclick=()=>seek(0);$('end').onclick=()=>seek(24);
+$('hit').onclick=()=>seek(data.frames.findIndex(f=>f.load>0));
+$('play').onclick=()=>{
+  if(timer)return stop();
+  if(+$('tick').value===24)seek(0);
+  $('play').textContent='Pause';
+  timer=setInterval(()=>{$('tick').stepUp();show();if(+$('tick').value===24)stop()},140);
+};
+show();
+</script></html>

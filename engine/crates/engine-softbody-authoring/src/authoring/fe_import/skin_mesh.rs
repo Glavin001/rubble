@@ -132,6 +132,14 @@ pub fn patch(pos: &[DVec3], samples: &[Sample]) -> Patch {
 /// plane has no separate image (a quad across the plane has no symmetric diagonal) and is taken
 /// alone. The caller gives mirror-symmetric `pos` and `samples` for a symmetric part.
 pub fn patch_mirrored(pos: &[DVec3], samples: &[Sample], mirror: Option<&[Option<usize>]>) -> Patch {
+    patch_surface(pos, samples, mirror, false)
+}
+
+pub(super) fn fender_patch(pos: &[DVec3], samples: &[Sample]) -> Patch {
+    patch_surface(pos, samples, None, true)
+}
+
+fn patch_surface(pos: &[DVec3], samples: &[Sample], mirror: Option<&[Option<usize>]>, fender: bool) -> Patch {
     let n = pos.len();
     let surf = Surface { s: samples, grid: Grid::new(samples.iter().map(|s| s.p).collect(), 0.05) };
     let adj = neighbours(pos, samples, &surf);
@@ -195,7 +203,9 @@ pub fn patch_mirrored(pos: &[DVec3], samples: &[Sample], mirror: Option<&[Option
             eprintln!("    sliver {k} ({}): {:.2} {:.2} {:.2}", if k >= n_front_end { "fill" } else { "front" }, pos[t[0]], pos[t[1]], pos[t[2]]);
         }
     }
-    drop_islands(pos, &mut tris);
+    if !fender || !whole_sheet(n, &tris) {
+        drop_islands(pos, &mut tris);
+    }
     if std::env::var("FE_SKIN_DEBUG").is_ok() {
         eprintln!("  patch: {n} nodes, {} samples, {n_cand} candidates, {n_kept} on the surface, {n_man} manifold, {n_front} on the front, {n_fill} filled, {} kept", samples.len(), tris.len());
     }
@@ -518,4 +528,62 @@ fn drop_islands(pos: &[DVec3], tris: &mut Vec<[usize; 3]>) {
             keep[&comp[k - 1]]
         });
     }
+}
+
+/// One edge-connected oriented disk, using every contact node with one
+/// simple perimeter. A second loop is a hole regardless of its length.
+pub(crate) fn whole_sheet(count: usize, tris: &[[usize; 3]]) -> bool {
+    let mut directed = BTreeSet::new();
+    for &[a, b, c] in tris {
+        if [(a, b), (b, c), (c, a)]
+            .into_iter()
+            .any(|(i, j)| i == j || !directed.insert((i, j)))
+        {
+            return false;
+        }
+    }
+    let (components, edges) = pieces(tris);
+    if count < 4
+        || components.iter().any(|&k| k != 0)
+        || count + tris.len() != edges.len() + 1
+        || edges.values().any(|e| e.len() > 2)
+        || tris
+            .iter()
+            .flatten()
+            .copied()
+            .collect::<BTreeSet<_>>()
+            .len()
+            != count
+    {
+        return false;
+    }
+    let loops = holes(tris);
+    loops.len() == 1
+        && loops[0].len() == edges.values().filter(|e| e.len() == 1).count()
+        && loops[0].iter().collect::<BTreeSet<_>>().len() == loops[0].len()
+}
+
+#[test]
+fn a_missing_inner_or_disconnected_patch_is_not_a_panel_outline() {
+    let mut faces = vec![
+        [0, 1, 4],
+        [4, 3, 0],
+        [1, 2, 5],
+        [5, 4, 1],
+        [2, 0, 3],
+        [3, 5, 2],
+    ];
+    assert!(!whole_sheet(6, &faces));
+    faces.push([3, 4, 5]);
+    assert!(whole_sheet(6, &faces));
+    assert!(!whole_sheet(7, &faces));
+    faces[6].reverse();
+    assert!(!whole_sheet(6, &faces));
+    faces[6].reverse();
+    faces.push([6, 7, 8]);
+    assert!(!whole_sheet(9, &faces));
+    // A third sheet reaches the same edge, or two disks meet at just one vertex.
+    assert!(!whole_sheet(5, &[[0, 1, 2], [2, 1, 3], [1, 2, 4]]));
+    assert!(!whole_sheet(5, &[[0, 1, 2], [2, 3, 4]]));
+    assert!(!whole_sheet(4, &[[0, 1, 2], [0, 3, 2]]));
 }

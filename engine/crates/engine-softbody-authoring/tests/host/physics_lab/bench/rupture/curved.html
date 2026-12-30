@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Windshield · first impact</title>
+<style>
+body{font:16px/1.45 system-ui;color:#15353b;background:#edf4f3;margin:0 auto;padding:24px;max-width:1150px}
+header{font-weight:650;letter-spacing:.09em;text-transform:uppercase;font-size:.8em;color:#04715f}
+h1{line-height:1.12;font-size:clamp(24px,4vw,40px);margin:8px 0}
+p{max-width:88ch}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:14px}
+article{border:1px solid #cbdcda;border-radius:14px;overflow:hidden;background:#fff}
+h2,footer{margin:0;padding:14px 18px;font-size:1em}svg{width:100%;display:block;background:#102730;color:#ddf4f2}
+text{font:14px system-ui;fill:currentColor;font-variant-numeric:tabular-nums}
+a,b{color:#066a5c}.stock{color:#a84221}
+select{font:inherit;border:1px solid #a3bfbe;border-radius:8px;padding:6px;margin-right:12px}input{width:min(500px,70%);vertical-align:middle;accent-color:#00695d}output{font-variant-numeric:tabular-nums}
+</style>
+<header>V6 · Midsize windshield · Experimental CPU contact</header>
+<h1>Can a free point pass through intact glass?</h1>
+<div id="single"><p>A 5 g point travels 1 mm at 5 m/s toward the windshield’s predicted position at 0.2 ms. Both runs use the same three support nodes. The trial transfers the impulse at the first facet struck on the curved outer surface.</p>
+<p>The line at zero follows the outer surface. Positive distance means the point is outside. The shaded band spans the glass along the frame-only path. Each dot is a recorded physics step. The diamond marks the calculated instant of impact.</p>
+<p>Try changing the pane motion. The moving car starts with a lateral stretch rate of 0.25 per second. Pitch adds rotation at 1 rad/s. Watch how changing the approach speed changes the impulse.</p></div>
+<p id="sequence" hidden>Both 5 g probes launch at 5 m/s at the same time. One starts 1 mm from the glass and the other 4.5 mm away on the opposite side of the centreline. The pane is already moving when the second probe arrives. The diamonds mark both impacts, with zero distance at the moving outer surface.</p>
+<p id="joint" hidden>Two triangles support the same sheet of glass. Projecting each triangle independently leaves some points on the glass unsupported. The top row checks that geometry. The bottom row shows the measured impacts when both triangles share one projection direction. Each column is a fresh 5 g launch at 5 m/s. Zero is the midpoint of the shared edge.</p>
+<label>Experiment <select><option value="">At rest</option><option value="stretch">Stretch only</option><option value="away">Stretch and tilt away</option><option value="toward">Stretch and tilt toward probe</option><option value="sequence">Two successive impacts</option><option value="joint">Shared support edge</option></select></label>
+<label id="timeline">Inspect step <input type="range" min="0" step="1"><output></output></label>
+<main></main>
+<p>These trials cover successive impacts on one deforming support triangle and single strikes across two adjoining triangles. Each edge is tested separately. Persistent contact, simultaneous impacts and fracture need separate tests. The control disables the complete pane to isolate the three-node patch.</p>
+<a href="curved.json" download>Download measured trajectories</a>
+<script>
+const records=__DATA__;
+const slider=document.querySelector('input'),out=document.querySelector('output'),motion=document.querySelector('select');
+function pair(record,step){
+ const r=record.sequence,sample=r.path[step],x=t=>58+380*t/r.path.at(-1).ms,y=d=>288-42000*d;
+ const line=(key,ms,color)=>{
+  const points=r.path.map(p=>[x(p.ms),y(p.gaps[key])]);
+  points.splice(r.path.findIndex(p=>p.ms>ms),0,[x(ms),y(0)]);
+  return `<polyline points="${points.join(' ')}" fill="none" stroke="${color}" stroke-width="2"/>
+   ${r.path.map((p,i)=>`<circle cx="${x(p.ms)}" cy="${y(p.gaps[key])}" r="${i===step?6:3}" fill="${color}"/>`).join('')}
+   <path d="M${x(ms)} 281l7 7-7 7-7-7z" fill="${color}"/>`;
+ };
+ const lane=Math.round(record.lane*1000);
+ return `<article><h2>${lane} mm first · ${-lane} mm second</h2>
+ <svg viewBox="0 0 520 330" role="img" aria-label="Two probes approaching and leaving the moving windshield">
+  ${[0,1,2,3,4,5,6].map(v=>`<path d="M58 ${y(v/1000)}H438" stroke="${v===0?'#cee6ea':'#39606b'}"/><text x="44" y="${y(v/1000)+5}" text-anchor="end">${v}</text>`).join('')}
+  <text x="19" y="19">mm</text><text x="453" y="292">Glass</text>
+  <path d="M${x(sample.ms)} 36V288" stroke="white" opacity=".65"/>
+  ${line(0,r.firstMs,'#59e4c6')}${line(1,r.secondMs,'#ffae71')}
+  ${r.path.map(p=>`<text x="${x(p.ms)}" y="310" text-anchor="middle">${p.ms.toFixed(1)}</text>`).join('')}
+  <text x="454" y="310">ms</text>
+ </svg>
+ <footer><b>First ${(1000*sample.gaps[0]).toFixed(3)} mm</b> · <b class="stock">Second ${(1000*sample.gaps[1]).toFixed(3)} mm</b><br>
+ First hit at ${r.firstMs.toFixed(4)} ms · ${(r.first*1000).toFixed(4)} mN s<br>
+ Second hit at ${r.secondMs.toFixed(4)} ms · ${(r.second*1000).toFixed(4)} mN s<br>
+ Predicted second impulse ${(r.expected*1000).toFixed(4)} mN s</footer></article>`;
+}
+
+function edge({joint:{ids,strikes}}){
+ const centre=strikes.find(s=>s.offset===0);
+ return `<article><h2>Windshield · edge ${ids[0]}–${ids[1]}</h2>
+ <svg viewBox="0 0 520 206" role="img" aria-label="Independent geometric coverage and measured impacts along a cross section">
+  <text x="16" y="37">Offset (mm)</text>
+  <text x="16" y="98">Separate</text><text x="16" y="161">Joined</text>
+  ${strikes.map((s,i)=>`<g transform="translate(${144+82*i} 0)" text-anchor="middle">
+   <text y="37">${s.offset*1000}</text>
+   <rect x="-37" y="59" width="74" height="139" fill="${s.offset===0?'#265464':'#183a44'}" rx="8"/>
+   <text y="98" style="fill:${s.oldOwners?'#ddf4f2':'#ffae71'}">${s.oldOwners?'Covered':'Gap'}</text>
+   <text y="161" style="fill:#59e4c6">${s.impulse>0?'Hit':'Miss'}</text></g>`).join('')}
+ </svg>
+ <footer><b>Centre hit at ${(1000*centre.time).toFixed(4)} ms</b><br>
+ Impulse ${(centre.impulse*1000).toFixed(5)} mN s · Predicted ${(centre.expected*1000).toFixed(5)} mN s<br>
+ Largest impulse error ${(1e9*Math.max(...strikes.map(s=>s.error))).toFixed(2)} nN s<br>Support nodes ${ids.join(', ')}</footer></article>`;
+}
+function draw(){
+ const sequence=motion.value==='sequence',joint=motion.value==='joint';
+ document.querySelector('#single').hidden=sequence||joint;
+ document.querySelector('#joint').hidden=!joint;
+ document.querySelector('#timeline').hidden=joint;
+ document.querySelector('#sequence').hidden=!sequence;
+ const step=+slider.value;
+ out.textContent=records[0].path[step].ms.toFixed(1)+' ms';
+ document.querySelector('main').innerHTML=records.map(record=>{
+  if(sequence)return pair(record,step);
+  if(joint)return edge(record);
+  const r=motion.value?record[motion.value]:record;
+  const sample=r.path[step],x=t=>58+380*t/r.path.at(-1).ms,y=d=>162-15750*d;
+  const dots=(key,color)=>r.path.map((p,i)=>`<circle cx="${x(p.ms)}" cy="${y(p[key][0])}" r="${i===step?6:3}" fill="${color}"/>`).join('');
+  const poly=key=>r.path.map(p=>[x(p.ms),y(p[key][0])]);
+  const strike=[x(r.impactMs),y(0)], band=r.path.map(p=>[x(p.ms),y(p.stock[0]-p.stock[1])]);
+  const path=poly('skin');path.splice(1,0,strike);
+  return `<article><h2>${Math.round(r.lane*1000)} mm from centre · ${r.impactMs.toFixed(3)} ms to impact</h2>
+   <svg viewBox="0 0 520 330" role="img" aria-label="Distance from outer pane in millimetres over time">
+    <polygon points="58,162 ${band.join(' ')} 438,162" fill="#274f60"/>
+    ${[-8,-6,-4,-2,0,2,4,6,8].map(v=>`<path d="M58 ${y(v/1000)}H438" stroke="${v===0?'#cee6ea':'#39606b'}"/><text x="44" y="${y(v/1000)+5}" text-anchor="end">${v}</text>`).join('')}
+    <text x="19" y="19">mm</text><text x="453" y="167">Outer</text><text x="453" y="230">Inner</text>
+    <path d="M${x(sample.ms)} 36V288" stroke="white" opacity=".65"/>
+    <polyline points="${poly('stock').join(' ')}" fill="none" stroke="#ffae71" stroke-width="2" stroke-dasharray="6 4"/>
+    <polyline points="${path.join(' ')}" fill="none" stroke="#59e4c6" stroke-width="2"/>
+    ${dots('stock','#ffae71')}${dots('skin','#59e4c6')}
+    <path d="M${strike[0]} 155l7 7-7 7-7-7z" fill="white"/>
+    ${r.path.map(p=>`<text x="${x(p.ms)}" y="310" text-anchor="middle">${p.ms.toFixed(1)}</text>`).join('')}
+    <text x="454" y="310">ms</text>
+   </svg>
+   <footer><b>Curved ${(1000*sample.skin[0]).toFixed(3)} mm</b> · <b class="stock">Frame only ${(1000*sample.stock[0]).toFixed(3)} mm</b><br>
+   Closing ${r.closing.toFixed(4)} m/s · Leaving ${r.leaving.toFixed(4)} m/s<br>
+   Impulse ${(r.impulse*1000).toFixed(4)} mN s · Predicted ${(r.expected*1000).toFixed(4)} mN s<br>
+   Contact work ${(r.work*1e9).toFixed(2)} nJ<br>Support nodes ${r.ids.join(', ')}</footer></article>`;
+ }).join('');
+}
+slider.max=records[0].path.length-1; slider.value=slider.max;
+motion.onchange=slider.oninput=draw;draw();
+</script>

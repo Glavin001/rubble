@@ -148,6 +148,7 @@ pub(super) fn offset_tables(
 /// Edge vehicle contact runs only as the split group path's pass: a frame with contact
 /// off that path would drop its edge hits.
 pub(super) fn edge_frame_check(planner: &FramePlanner, sw: &Switches, group: bool, steps: u32) {
+    assert!(!planner.continuous.on || !planner.contact_active() || group || steps == 0, "continuous contact requires the split group path");
     // (A browser host whose split path's modules still compile runs the groups' workgroup,
     // without edge hits, until they are.)
     let waiting = ["member", "tests", "group", "groupbegin", "grouplevels", "grouplv"]

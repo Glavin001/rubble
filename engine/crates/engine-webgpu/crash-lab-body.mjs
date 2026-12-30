@@ -9,7 +9,7 @@ import { modVisual, modTextures } from './beamng-mod.mjs';
 import { createShowcaseCarRenderer } from './showcase-car-render.mjs';
 
 /** page.draw.bodyR (or null), bodyOn(), syncBody(), ownWheels(), bodyFor. */
-export function createBody(page, { sampleCount }) {
+export function createBody(page, { sampleCount, shadow }) {
   const { device, format, qs, cfg, draw } = page;
   const veh = page.vehicle;
   const { importSrc, carKind } = veh;
@@ -24,7 +24,7 @@ export function createBody(page, { sampleCount }) {
     if (vis.textures?.length) modTextures(importSrc, vis.textures).then((layers) => bodyR.setTextures(layers, 1024));
     if (vis.dataTextures?.length) modTextures(importSrc, vis.dataTextures).then((layers) => bodyR.setDataTextures(layers, 1024));
   };
-  const bodyR = draw.bodyR = cfg.lab && (carKind === 'showcase' || importSrc?.meshes?.length || importSrc?.skin) ? createShowcaseCarRenderer(device, { format, depthFormat: 'depth24plus', sampleCount }) : null;
+  const bodyR = draw.bodyR = cfg.lab && (carKind === 'showcase' || importSrc?.meshes?.length || importSrc?.skin) ? createShowcaseCarRenderer(device, { format, depthFormat: 'depth24plus', sampleCount, shadow, facility: qs.get('facility') !== '0' }) : null;
   // A reference run's other generated designs (S09's 4x4 beside the wagon): each vehicle's
   // design is Rust's (crashInfo().bodies, in vehicle order), its visual that design's mod
   // folder's, built once (the first design's is bodyVisual()).

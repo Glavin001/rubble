@@ -12,7 +12,7 @@
 //!
 //! ```bash
 //! cargo run --release -p engine-softbody-lab --example crush_probe -- jbeam <mods-dir> <name> <config.pc> [kmh=56] [t=1.0]
-//! cargo run --release -p engine-softbody-lab --example crush_probe -- sedan [res=low] [kmh=56]
+//! cargo run --release -p engine-softbody-lab --example crush_probe -- kit_midsize [kmh=56]
 //! ```
 use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings, StaticBox, STEP};
 use glam::{DMat3, DQuat, DVec3, Vec3};
@@ -120,6 +120,22 @@ fn elastic_report(
     }
 }
 
+fn position_for_settle(s: &mut ExplicitBeams, raycast_kit: bool) {
+    let low = s
+        .nodes
+        .iter()
+        .map(|n| n.pos.y)
+        .fold(f32::INFINITY, f32::min);
+    let low = if raycast_kit {
+        s.drive.as_ref().unwrap().config.wheels.iter().fold(low, |min, w| {
+            min.min((s.nodes[w.node1 as usize].pos.y + s.nodes[w.node2 as usize].pos.y) * 0.5 - w.radius)
+        })
+    } else { low };
+    for n in &mut s.nodes {
+        n.pos.y -= low - 0.02;
+    }
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let opt = |k: &str| a.iter().find_map(|x| x.strip_prefix(k)).map(str::to_string);
@@ -131,7 +147,13 @@ fn main() {
         ..Default::default()
     };
     let mut names_of: Vec<String> = Vec::new();
-    let mut s = match a[0].as_str() {
+    let model = a.first().filter(|x| !x.contains('=')).map(String::as_str).unwrap_or("kit_midsize");
+    let mut s = match model {
+        "kit_midsize" => {
+            let t = engine_softbody_authoring::crash_templates::template(model).expect("stock midsize");
+            names_of = t.desc.nodes.iter().map(|n| n.name.clone()).collect();
+            ExplicitBeams::from_desc_jbeam_raycast(&t.desc, Vec3::ZERO, Vec3::ZERO, settings).unwrap().0
+        }
         "jbeam" => {
             let dir = std::path::Path::new(&a[1]);
             let texts = engine_softbody::jbeam::read_vehicle_dir(dir, &a[2]).unwrap();
@@ -202,14 +224,7 @@ fn main() {
         }
         other => panic!("unknown car kind {other}"),
     };
-    let low = s
-        .nodes
-        .iter()
-        .map(|n| n.pos.y)
-        .fold(f32::INFINITY, f32::min);
-    for n in &mut s.nodes {
-        n.pos.y -= low - 0.02;
-    }
+    position_for_settle(&mut s, model == "kit_midsize");
     // Measurements only (never a default): `deformscale=` multiplies every
     // deformable plain beam's yield threshold (as a part-level `scalebeamDeform`
     // would); `nohardening=1` caps each threshold at its spawn value.
@@ -267,7 +282,7 @@ fn main() {
     };
     println!(
         "{}: {n} nodes, {} beams, {mass:.0} kg, length {len0:.3} m; rear third {} nodes {rear_mass:.0} kg; nose {} nodes",
-        a[0],
+        model,
         s.beams.len(),
         rear.len(),
         nose.len()

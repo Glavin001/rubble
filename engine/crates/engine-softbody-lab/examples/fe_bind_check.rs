@@ -6,6 +6,33 @@
 //! ```bash
 //! cargo run --release -p engine-softbody-lab --example fe_bind_check -- CAR_DIR [--crash] [--film DIR] [--json FILE]
 //! ```
+//! For moving footage and a synchronized node-beam recording, e.g. from engine/:
+//! ```bash
+//! RUBBLE_SERIES_BAR=1 FE_FILM_SCENARIO=S01 FE_FILM_SET=speed=64 \
+//! target/release/examples/fe_bind_check out/midsize/rig --continuous \
+//!     --every-ms 4 --start-ms -100 --end-ms 400 --film out/film --json out/film/report.json
+//! ```
+//! `--run 0..7` selects a standard speed, lateral and yaw variation (default 0).
+//! `--scenario S13` selects the scenario (or `FE_FILM_SCENARIO`, default S11).
+//! `--continuous` selects continuous contact and reports the contact energy ledger.
+//! `--every-ms` is a positive multiple of the 4 ms recorder interval. Start/end are
+//! inclusive, relative to nominal impact (default −20 to +200 ms). `--film` keeps the
+//! actual barrier boxes. `--skin-film DIR` writes the same moments on the collision skin.
+//! Dense films add `nodes.bin` (frame-major little-endian f32 XYZ) and `beam_flags.bin`
+//! (frame-major u8 per solver record, 1 broken or 2 bent). The frame stride is
+//! `scene.beams.length`. Draw and count only entries with `beam_is_length[i]` set, since
+//! aerodynamic and pressure records share the solver's array. `scene.json` carries topology, sampled
+//! damage times and the authoritative timestamps (`times_ms` relative to impact, `times_s`
+//! from the start). `wheel_spin_rad_s` is the sampled angular velocity in drive order.
+//! The report's scenario key follows the preset (`s01`, `s11`, etc.). It includes the resolved
+//! parameters and full-run metrics even for a shorter film window. Moving films also include
+//! the standard crash time histories (`series`), synchronized by `series.t_ms`.
+//! The default three stills preserve all panes for geometry inspection. In a moving
+//! film, broken tempered panes drop out and broken laminated panes stay attached.
+//! The film and live renderer each hold their first observed damage trigger, even
+//! if later strain falls back under the threshold. Their sample times can differ.
+//! Neither updates the solver.
+//!
 //! `CAR_DIR` is `fe_convert --out`'s folder (its `files.json`). Prints:
 //! - **rest**: the skinned mesh on the rest nodes against the `.glb` (worst vertex, p99);
 //!   vertices the loader left unbound; entries on a node outside the piece's own JBeam part;
@@ -31,14 +58,12 @@ use engine_softbody::crash_reference::{self as cr, Contact, CpuRunner, Jitter};
 use engine_softbody::explicit_beams::ExplicitBeams;
 use engine_softbody_authoring::authoring::skin::{self, deform, mat, ShowcaseVisual};
 use engine_softbody_authoring::{flexmesh, flexskin, glb};
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
-/// The film's frames when `FE_FILM_EVERY_MS` asks for a moving picture (node positions).
-static MOVIE: std::sync::Mutex<Vec<Vec<Vec3>>> = std::sync::Mutex::new(Vec::new());
-/// Per film frame the damage units' states (glass shattered, lamps out), as the page judges them.
-static UNITS: std::sync::Mutex<Vec<Vec<skin::UnitState>>> = std::sync::Mutex::new(Vec::new());
+#[path = "fe_bind_check/record.rs"]
+mod record;
 
 /// The rulebook's V9 stretch p99 bound after a 56 km/h wall.
 const V9: f32 = 1.6;
@@ -284,19 +309,29 @@ fn stretch(v: &ShowcaseVisual, p: &[Vec3], label: &str) -> serde_json::Value {
         "pieces_past_v9": top.iter().map(|(n, (c, s))| json!({"piece": n, "triangles": c, "worst": s})).collect::<Vec<_>>()})
 }
 
+/// The same box, yaw and frame used by the physical obstacle.
+struct Barrier {
+    centre: Vec3,
+    half: Vec3,
+    yaw: f32,
+    world_to_local: Quat,
+}
+
+impl Barrier {
+    fn new(centre: Vec3, half: Vec3, yaw: f32) -> Self {
+        Self { centre, half, yaw, world_to_local: Quat::from_rotation_y(-yaw) }
+    }
+
+    fn signed_depth(&self, world: Vec3) -> f32 {
+        let local = self.world_to_local * (world - self.centre);
+        (self.half - local.abs()).min_element()
+    }
+}
+
 /// The deepest point of `p` inside any of the boxes (its distance to the nearest face; 0
 /// outside them all).
-fn depth_in(boxes: &[(Vec3, Vec3)], p: &[Vec3]) -> f32 {
-    let mut d = 0f32;
-    for q in p.iter().filter(|q| q.is_finite()) {
-        for (c, h) in boxes {
-            let r = (*q - *c).abs();
-            if r.x < h.x && r.y < h.y && r.z < h.z {
-                d = d.max((*h - r).min_element());
-            }
-        }
-    }
-    d
+fn depth_in(boxes: &[Barrier], p: &[Vec3]) -> f32 {
+    p.iter().filter(|q| q.is_finite()).map(|&q| signed_depth(boxes, q)).fold(0., f32::max)
 }
 
 /// How deep the skinned mesh `q` and the nodes `p` are in the wall, by class ([`Class`]): the
@@ -304,7 +339,7 @@ fn depth_in(boxes: &[(Vec3, Vec3)], p: &[Vec3]) -> f32 {
 /// `paint_m` is the panels' (the paint limit is judged on painted panels and trim); the wheels'
 /// pieces ride their hub's frame and the raycast wheel has no wall contact (a substitution of
 /// the wheel model, not a pass), the frames' their part's one frame.
-fn depth_rows(car: &Car, boxes: &[(Vec3, Vec3)], p: &[Vec3], q: &[Vec3], label: &str) -> serde_json::Value {
+fn depth_rows(car: &Car, boxes: &[Barrier], p: &[Vec3], q: &[Vec3], label: &str) -> serde_json::Value {
     let dn = depth_in(boxes, p);
     let pieces = piece_of(&car.vis);
     let ci = |c: Class| Class::ALL.iter().position(|&x| x == c).unwrap();
@@ -375,15 +410,15 @@ const FRAME_FAR: f32 = 0.30;
 
 /// How far `q` is inside the boxes along the nearest face (negative: outside, the distance
 /// to the nearest face's plane where only that axis is outside).
-fn signed_depth(boxes: &[(Vec3, Vec3)], q: Vec3) -> f32 {
-    boxes.iter().map(|(c, h)| (*h - (q - *c).abs()).min_element()).fold(f32::MIN, f32::max)
+fn signed_depth(boxes: &[Barrier], q: Vec3) -> f32 {
+    boxes.iter().map(|b| b.signed_depth(q)).fold(f32::MIN, f32::max)
 }
 
 /// `--probe N`: for the N deepest pieces, their deepest vertex's skin: each entry's node, its
 /// weight, where the node is at rest and now (and how deep in the wall), what the weights put
 /// together (Σ A q) and what the frame's offset adds, and the piece's nearest nodes of any
 /// part. This is how a paint vertex is carried past where its nodes go.
-fn probe(car: &Car, boxes: &[(Vec3, Vec3)], now: &[Vec3], q: &[Vec3], n: usize) {
+fn probe(car: &Car, boxes: &[Barrier], now: &[Vec3], q: &[Vec3], n: usize) {
     let v = &car.vis;
     let rest: Vec<Vec3> = v.node_rest.iter().map(|r| Vec3::from_array(*r)).collect();
     let pieces = piece_of(v);
@@ -397,9 +432,23 @@ fn probe(car: &Car, boxes: &[(Vec3, Vec3)], now: &[Vec3], q: &[Vec3], n: usize) 
     }
     let mut by: Vec<(usize, (f32, usize))> = deep.into_iter().collect();
     by.sort_by(|a, b| b.1 .0.total_cmp(&a.1 .0));
+    let mut picks: Vec<(usize, f32, usize)> = by.into_iter().take(n).map(|(pc, (d, i))| (pc, d, i)).collect();
+    // FE_PROBE_AT="x,y,z;x,y,z": also the vertex nearest each rest point (a place to compare
+    // between two cars, deep in the wall or not).
+    if let Ok(at) = std::env::var("FE_PROBE_AT") {
+        for t in at.split(';') {
+            let c: Vec<f32> = t.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+            if c.len() != 3 {
+                continue;
+            }
+            let x = Vec3::new(c[0], c[1], c[2]);
+            let i = (0..q.len()).min_by(|&a, &b| Vec3::from_array(v.positions[a]).distance(x).total_cmp(&Vec3::from_array(v.positions[b]).distance(x))).unwrap_or(0);
+            picks.push((pieces[i], signed_depth(boxes, q[i]), i));
+        }
+    }
     let name = |j: u32| car.desc.nodes.get(j as usize).map_or("?".to_string(), |d| d.name.clone());
     let f = |p: Vec3| format!("({:.3}, {:.3}, {:.3})", p.x, p.y, p.z);
-    for (pc, (d, i)) in by.into_iter().take(n) {
+    for (pc, d, i) in picks {
         let (s, e) = (v.wt_start[i] as usize, v.wt_start[i + 1] as usize);
         let x0 = Vec3::from_array(v.positions[i]);
         println!("PROBE {} vertex {i}: {:.0} mm in the wall, rest {}, now {}", v.pieces[pc].0, d * 1e3, f(x0), f(q[i]));
@@ -448,19 +497,47 @@ fn skin_stretch(tris: &[[u32; 3]], rest: &[Vec3], now: &[Vec3], label: &str) -> 
     json!({"label": label, "p99": p99, "max": max, "past_v9": n_v9, "past_long": n_long})
 }
 
-/// S11 on the car (CPU reference, edge contact): its node positions at rest, 60 ms after
-/// impact and at the end, and the wall's boxes.
-fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(Vec3, Vec3)>, Vec<[u32; 3]>, serde_json::Value), String> {
+struct Crash {
+    frames: Vec<(String, f32, Vec<Vec3>)>,
+    boxes: Vec<Barrier>,
+    tris: Vec<[u32; 3]>,
+    metrics: serde_json::Value,
+    movie: record::Movie,
+    id: String,
+}
+
+/// Run the CPU reference once. Keep the three checked moments plus any requested movie.
+/// Backend injection keeps GPU dependencies out of the CPU authoring tools.
+pub type Backend = fn(&cr::Built) -> Result<(Box<dyn cr::Runner>, serde_json::Value), String>;
+
+fn crash(backend: Backend, dir: &Path, car: &Car, id: &str, contact: Contact, run: usize, window: Option<record::Window>) -> Result<Crash, String> {
     let abs = std::fs::canonicalize(dir).map_err(|e| e.to_string())?;
     let parent = abs.parent().ok_or("CAR_DIR has no parent")?;
     let folder = abs.file_name().and_then(|f| f.to_str()).ok_or("CAR_DIR name")?;
     std::env::set_var("RUBBLE_LOCAL_MODS", parent);
-    let s = cr::get("S11").ok_or("no S11")?;
-    let (f, base) = s.family().ok_or("S11 has no family")?;
-    let v = f.parse_onto(base, &[("car".into(), format!("local:{folder}/{}", car.pc_path))])?;
+    // `FE_FILM_SCENARIO=S01` (or any scenario of one car against fixed boxes): that crash in
+    // place of S11, for a film of it.
+    let s = cr::get(id).ok_or_else(|| format!("no scenario {id}"))?;
+    let (f, base) = s.family().ok_or_else(|| format!("{id} has no family"))?;
+    // `FE_FILM_SET=speed=80,overlap=0.4`: the scenario's own parameters (crash_ref's --set).
+    let mut set = vec![("car".to_string(), format!("local:{folder}/{}", car.pc_path))];
+    if let Ok(more) = std::env::var("FE_FILM_SET") {
+        for pair in more.split(',').filter(|kv| !kv.is_empty()) {
+            let (k, v) = pair.split_once('=').ok_or_else(|| format!("FE_FILM_SET: expected key=value, got {pair}"))?;
+            if k == "car" {
+                return Err("FE_FILM_SET: the car must come from CAR_DIR".into());
+            }
+            set.push((k.to_owned(), v.to_owned()));
+        }
+    }
+    let v = f.parse_onto(base, &set)?;
     let s = s.with_values(&v)?;
     let templates = engine_softbody_authoring::crash_templates::templates_for(&s)?;
-    let built = s.build(&templates, Jitter::run(0), Contact::Edge)?;
+    let built = s.build(&templates, Jitter::run(run), contact)?;
+    if built.fleet.len() != 1 {
+        return Err("film requires a one-car scenario".into());
+    }
+    let mut movie = record::Movie::new(window, &built);
     if built.fleet[0].nodes.len() != car.vis.node_count as usize {
         return Err(format!("the crash's car has {} nodes, the visual {}", built.fleet[0].nodes.len(), car.vis.node_count));
     }
@@ -469,19 +546,16 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
     let mut frames: Vec<(String, f32, Vec<Vec3>)> = Vec::new();
     let mut best: Option<(f32, Vec<Vec3>)> = None;
     let mut last: Option<(f32, Vec<Vec3>)> = None;
-    // `FE_FILM_EVERY_MS=N`: the film is a frame every N ms from 20 ms before impact to 200 ms
-    // after it (a moving picture) instead of the three checked moments.
-    let every = std::env::var("FE_FILM_EVERY_MS").ok().and_then(|v| v.parse::<f32>().ok()).map(|ms| ms * 1e-3);
-    let mut next = impact - 0.020;
     // the damage units (deform groups: panes, lamps) as the loader judges them, when the
     // crash's solver has the probe's beams
     let same_beams = built.fleet[0].beams.len() == car.vis.beam_rest0.len();
     let mut first: Vec<Option<(f32, String)>> = vec![None; car.vis.units.len()];
-    let report = cr::run(&s, &templates, &built, 0, &mut CpuRunner::new(&built), &mut |x| {
+    let (mut runner, mut provenance) = backend(&built)?;
+    let report = cr::run(&s, &templates, &built, run, runner.as_mut(), &mut |x| {
         let p = x.pos[0].clone();
         let units = same_beams.then(|| {
             let bs: Vec<skin::BeamState> = x.beams[0].iter().map(|b| skin::BeamState { broken: b.broken, rest: b.rest }).collect();
-            skin::unit_states(&car.vis, &bs)
+            record::film_units(&car.vis, &bs, &first)
         });
         if let Some(u) = &units {
             for (k, st) in u.iter().enumerate() {
@@ -497,13 +571,18 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
                 }
             }
         }
-        if let Some(e) = every {
-            if x.t >= next && x.t <= impact + 0.200 {
-                MOVIE.lock().unwrap().push(p.clone());
-                UNITS.lock().unwrap().push(units.clone().unwrap_or_default());
-                next += e;
+        // `FE_TRACE_NODES=i,j,...` (off): those nodes' positions every 4 ms from 20 ms before
+        // impact to 200 ms after it, one `TRACE` line each
+        if let Ok(ids) = std::env::var("FE_TRACE_NODES") {
+            let k = ((x.t - impact) * 1e3).round();
+            if (-20.0..=200.0).contains(&k) && k as i32 % 4 == 0 && ((x.t - impact) * 1e3 - k).abs() < 0.26 {
+                for i in ids.split(',').filter_map(|s| s.parse::<usize>().ok()) {
+                    let q = p[i];
+                    println!("TRACE {k:.0} {i} {:.4} {:.4} {:.4}", q.x, q.y, q.z);
+                }
             }
         }
+        movie.sample(x, &built, units);
         if x.t == 0.0 {
             frames.push(("rest".into(), 0.0, p.clone()));
         }
@@ -513,7 +592,7 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
         last = Some((x.t, p));
         if (x.t - want).abs() < 0.002 || x.t >= built.layout.impact_s + s.secs_after_impact - 0.002 {
             let mut parts: std::collections::BTreeMap<String, usize> = Default::default();
-            for (j, b) in x.beams[0].iter().enumerate().filter(|(_, b)| b.broken) {
+            for (j, _) in x.beams[0].iter().enumerate().filter(|(_, b)| b.broken) {
                 let bm = &built.fleet[0].beams[j];
                 let name = |i: u32| car.desc.nodes.get(i as usize).map_or("?".to_string(), |n| n.name.clone());
                 *parts.entry(format!("{}-{}", name(bm.a), name(bm.b))).or_default() += 1;
@@ -524,8 +603,12 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
     if !same_beams {
         println!("UNITS: the crash's car has {} beams, the visual's {}: damage units not judged", built.fleet[0].beams.len(), car.vis.beam_rest0.len());
     }
+    let mut damage = Vec::new();
     for (k, u) in car.vis.units.iter().enumerate() {
         let kind = ["tempered", "laminated", "lamp", "mirror"].get(u.kind as usize).unwrap_or(&"?");
+        damage.push(json!({"name": u.name, "kind": kind, "judged": same_beams,
+            "broken_ms": first[k].as_ref().map(|(t, _)| record::ms(t - impact)),
+            "cause": first[k].as_ref().map(|(_, by)| by)}));
         match &first[k] {
             Some((t, by)) => println!("UNIT {} ({kind}, {} beams, trigger {}): broken at {:.1} ms after impact ({by})", u.name, u.beams.len(), u.strain, (t - impact) * 1e3),
             None => println!("UNIT {} ({kind}, {} beams, trigger {}): intact", u.name, u.beams.len(), u.strain),
@@ -537,13 +620,42 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
     frames.push((format!("end, {:.0} ms after impact", (tend - impact) * 1e3), tend, pend));
     let m = |k: &str| report.metrics.get(k).copied();
     let fails: Vec<String> = report.failures().iter().map(|r| r.name.clone()).collect();
+    let (axis, peak, residual) = if id == "S13" {
+        ("left side crush", m("car.side_crush_left_peak"), m("car.side_crush_left_residual"))
+    } else {
+        ("length loss", m("car.crush_peak"), m("car.crush_residual"))
+    };
     println!(
-        "S11 on {folder}: impact at {impact:.3} s; crush peak {:?} m, residual {:?} m, COM restitution {:?}, energy created {:?} J at the 4 ms samples (per step, which they can hide: energy_probe, fleet_accept.py s11); failing {fails:?}",
-        m("car.crush_peak"), m("car.crush_residual"), m("car.com.restitution"), m("all.energy_gain_j")
+        "{id} on {folder}: impact at {impact:.3} s; {axis} peak {peak:?} m, residual {residual:?} m, COM restitution {:?}, energy rise {:?} J at the 4 ms samples (check each step with energy_probe --match-recorder); failing {fails:?}",
+        m("car.com.restitution"), m("all.energy_gain_j")
     );
-    let metrics = json!({"impact_s": impact, "failures": fails, "metrics": report.metrics});
+    println!("contact {}: removed {:?} J, continuous engaged {:?}", contact.name(), m("all.contact_removed_j"), m("all.continuous_engaged"));
+    let sim = &built.fleet[0];
+    let design = Path::new(&car.pc_path).file_stem().and_then(|s| s.to_str()).unwrap_or(folder);
+    provenance.as_object_mut().ok_or("expected executor metadata")?.extend(json!({
+        "run": report.run, "design": design, "contact": contact,
+        "dt_s": record::ms(cr::DT)/1000., "sample_ms": record::ms(cr::DT * cr::SAMPLE_STEPS as f32),
+        "series_bar": sim.series_bar, "self_collision_nodes": sim.candidates.len(),
+        "surface_contact": sim.surface_contact, "edge_contact": sim.edge_contact,
+        "static_guard": sim.static_guard, "weighted_split": sim.weighted_split,
+        "budgeted_shift": sim.budgeted_shift,
+    }).as_object().unwrap().clone());
+    let mut metrics = json!({
+        "scenario": s.id, "speed_kmh": v.get("speed"), "design": design, "parameters": v, "provenance": provenance,
+        "impact_s": record::ms(impact)/1000., "contact": report.contact, "units": damage,
+        "continuous": m("all.continuous_engaged") == Some(1.0),
+    });
+    movie.finish(&built, metrics.clone(), &frames)?;
+    movie.members(&built, &car.desc);
+    metrics["failures"] = json!(fails);
+    metrics["metrics"] = json!(report.metrics);
+    metrics["notes"] = json!(report.notes());
+    if !movie.frames.is_empty() {
+        metrics["series"] = json!(report.series);
+    }
     let tris = built.fleet[0].triangles.iter().map(|t| t.nodes).collect();
-    Ok((frames, built.layout.boxes.clone(), tris, metrics))
+    let boxes = built.layout.boxes.iter().enumerate().map(|(i, &(c, h))| Barrier::new(c, h, built.layout.yaw_of(i))).collect();
+    Ok(Crash { frames, boxes, tris, metrics, movie, id: s.id })
 }
 
 /// A film for `render_film.py`: the visual's colours and triangles, one frame per entry.
@@ -552,7 +664,7 @@ fn crash(dir: &Path, car: &Car) -> Result<(Vec<(String, f32, Vec<Vec3>)>, Vec<(V
 /// scene, 6 m ahead and 6 m to the left of the car's start, which would be behind the wall), the
 /// wall drawn as a 2 cm slab on the ground over its footprint, so its face is marked and the
 /// car's front is seen against it.
-fn film(out: &Path, v: &ShowcaseVisual, frames: &[Vec<Vec3>], boxes: &[(Vec3, Vec3)], front: bool) -> Result<(), String> {
+fn film(out: &Path, v: &ShowcaseVisual, stills: &[Vec<Vec3>], crash: &Crash, front: bool, collision: bool) -> Result<(), String> {
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let mut b: Vec<u8> = Vec::new();
     b.extend_from_slice(&(v.positions.len() as u32).to_le_bytes());
@@ -566,22 +678,38 @@ fn film(out: &Path, v: &ShowcaseVisual, frames: &[Vec<Vec3>], boxes: &[(Vec3, Ve
         b.extend_from_slice(&i.to_le_bytes());
     }
     std::fs::write(out.join("mesh.bin"), b).map_err(|e| e.to_string())?;
-    for (k, p) in frames.iter().enumerate() {
+    // Skin one sample at a time. Only the three checked stills need to stay resident.
+    let n = if crash.movie.frames.is_empty() { stills.len() } else { crash.movie.frames.len() };
+    for k in 0..n {
+        let drawn;
+        let p = match crash.movie.frames.get(k) {
+            None => &stills[k],
+            Some(frame) if collision => &frame.pos,
+            Some(frame) => {
+                drawn = skin::deform_beams(v, &frame.pos, frame.units.as_deref(), Some(&frame.beams)).0;
+                &drawn
+            }
+        };
+        // The page drops shattered tempered glass. Collapse its NaN vertices to degenerate triangles.
         let buf: Vec<u8> = p.iter().flat_map(|q| q.to_array()).flat_map(|x| if x.is_finite() { x } else { 0.0 }.to_le_bytes()).collect();
         std::fs::write(out.join(format!("frame_{k:04}.bin")), buf).map_err(|e| e.to_string())?;
     }
-    let obstacles: Vec<serde_json::Value> = boxes
+    crash.movie.write_physics(out)?;
+    let obstacles: Vec<serde_json::Value> = crash.boxes
         .iter()
-        .map(|(c, h)| {
-            if front {
-                json!({"box": {"centre": [c.x, 0.01, c.z], "half": [h.x, 0.01, h.z]}})
-            } else {
-                json!({"box": {"centre": c.to_array(), "half": h.to_array()}})
+        .map(|b| {
+            let (mut c, mut h) = (b.centre, b.half);
+            if front && h.x.max(h.z) > 0.3 {
+                c.y = 0.01;
+                h.y = 0.01;
             }
+            json!({"box": {"centre": c.to_array(), "half": h.to_array(), "yaw_rad": b.yaw}})
         })
         .collect();
-    let (sc, note) = if front { ("pole", "a wall crash seen from the front-left three-quarter (render_film.py's pole camera); the wall drawn as its footprint, 2 cm tall") } else { ("wall", "") };
-    let scene = json!({"scene": sc, "note": note, "design": "fe", "continuous": false, "dt": 0.0, "frames": frames.len(), "camera": "side", "obstacles": obstacles});
+    let sc = if front || crash.id == "S13" { "pole" } else { "wall" };
+    let note = if front && crash.id != "S13" { "wall drawn as its footprint, 2 cm tall" } else { "" };
+    let mut scene = json!({"scene": sc, "note": note, "frames": n, "camera": "side", "obstacles": obstacles, "pieces": v.pieces});
+    scene.as_object_mut().unwrap().extend(crash.movie.metadata.as_object().unwrap().clone());
     std::fs::write(out.join("scene.json"), serde_json::to_string_pretty(&scene).unwrap()).map_err(|e| e.to_string())
 }
 
@@ -593,6 +721,10 @@ fn run() -> Result<(), String> {
 /// The whole check on the arguments as the command line gives them (`CAR_DIR [--crash] ...`):
 /// what `--json` writes.
 pub fn check(a: &[String]) -> Result<serde_json::Value, String> {
+    check_with(a, |built| Ok((Box::new(CpuRunner::new(built)), json!({"executor": "cpu-reference"}))))
+}
+
+pub fn check_with(a: &[String], backend: Backend) -> Result<serde_json::Value, String> {
     let opt = |k: &str| a.iter().position(|x| x == k).and_then(|i| a.get(i + 1)).cloned();
     let dir = PathBuf::from(a.first().filter(|x| !x.starts_with("--")).ok_or("usage: fe_bind_check CAR_DIR [--crash] [--film DIR] [--film-front DIR] [--visual DIR] [--json FILE]")?);
     let t0 = std::time::Instant::now();
@@ -600,18 +732,25 @@ pub fn check(a: &[String]) -> Result<serde_json::Value, String> {
     println!("loaded {} in {:.1} s: {} flexbodies", dir.display(), t0.elapsed().as_secs_f32(), car.report.flexbodies);
     let mut out = json!({"rest": rest(&car), "frames": frame_reach(&car)});
     if a.iter().any(|x| x == "--crash") || opt("--film").is_some() || opt("--film-front").is_some() || opt("--skin-film").is_some() {
-        let (frames, boxes, tris, metrics) = crash(&dir, &car)?;
-        out["s11"] = metrics;
+        let contact = if a.iter().any(|x| x == "--continuous") { Contact::Continuous } else { Contact::Edge };
+        let id = opt("--scenario").or_else(|| std::env::var("FE_FILM_SCENARIO").ok()).unwrap_or_else(|| "S11".into());
+        let run = match a.iter().position(|v| v == "--run") {
+            Some(i) => a.get(i + 1).and_then(|v| v.parse::<usize>().ok()).filter(|&k| k < 8)
+                .ok_or("--run needs a jitter index from 0 through 7")?,
+            None => 0,
+        };
+        let crash = crash(backend, &dir, &car, &id, contact, run, record::Window::parse(a)?)?;
+        let Crash { frames, boxes, tris, .. } = &crash;
         let mut drawn = Vec::new();
         let mut st = Vec::new();
-        for (label, t, p) in &frames {
+        for (label, t, p) in frames {
             let (q, _) = deform(&car.vis, p);
             if label != "rest" {
                 st.push(stretch(&car.vis, &q, &format!("{label} (t {t:.3} s)")));
-                st.push(skin_stretch(&tris, &frames[0].2, p, &format!("collision skin, {label}")));
-                st.push(depth_rows(&car, &boxes, p, &q, label));
+                st.push(skin_stretch(tris, &frames[0].2, p, &format!("collision skin, {label}")));
+                st.push(depth_rows(&car, boxes, p, &q, label));
                 if let Some(n) = opt("--probe").and_then(|x| x.parse::<usize>().ok()) {
-                    probe(&car, &boxes, p, &q, n);
+                    probe(&car, boxes, p, &q, n);
                 }
             }
             drawn.push(q);
@@ -626,21 +765,16 @@ pub fn check(a: &[String]) -> Result<serde_json::Value, String> {
                 indices: tris.iter().flatten().copied().collect(),
                 ..Default::default()
             };
-            film(Path::new(&f), &sk, &frames.iter().map(|x| x.2.clone()).collect::<Vec<_>>(), &boxes, false)?;
+            film(Path::new(&f), &sk, &frames.iter().map(|x| x.2.clone()).collect::<Vec<_>>(), &crash, false, true)?;
         }
-        // a shattered pane's vertices are dropped (NaN, written 0: degenerate), as the page drops them
-        let units = UNITS.lock().unwrap();
-        let movie: Vec<Vec<Vec3>> = if opt("--film").is_some() || opt("--film-front").is_some() {
-            MOVIE.lock().unwrap().iter().enumerate().map(|(k, p)| skin::deform_with(&car.vis, p, units.get(k).filter(|u| !u.is_empty()).map(|u| &u[..])).0).collect()
-        } else {
-            Vec::new()
-        };
         for (flag, front) in [("--film", false), ("--film-front", true)] {
             if let Some(f) = opt(flag) {
-                film(Path::new(&f), &car.vis, if movie.is_empty() { &drawn } else { &movie }, &boxes, front)?;
-                println!("film: {f} ({} frames{})", if movie.is_empty() { drawn.len() } else { movie.len() }, if front { ", front-left three-quarter" } else { "" });
+                film(Path::new(&f), &car.vis, &drawn, &crash, front, false)?;
+                let n = if crash.movie.frames.is_empty() { drawn.len() } else { crash.movie.frames.len() };
+                println!("film: {f} ({n} frames{})", if front { ", front-left three-quarter" } else { "" });
             }
         }
+        out[crash.id.to_ascii_lowercase()] = crash.metrics;
     }
     if let Some(f) = opt("--json") {
         std::fs::write(&f, serde_json::to_string_pretty(&out).unwrap()).map_err(|e| format!("{f}: {e}"))?;

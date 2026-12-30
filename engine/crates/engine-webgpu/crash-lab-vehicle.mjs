@@ -8,12 +8,10 @@
 // (#jbeamDir) and #truckInfo. Result: page.vehicle (crash-lab-state.mjs).
 
 import { hiresCarJbeam, explicitSedanTruck, showcaseCar } from './rubble-world.mjs';
-import { loadMod, LOCAL_MODS } from './beamng-mod.mjs';
+import { KIT } from './vehicle-default.mjs';
+import { loadMod } from './beamng-mod.mjs';
 
 const IMPORT_KEY = 'rubble-softbody-import';
-// Rubble's generated sedan (the vehicle lab's default car, at __mods/sedan_new: build-web.sh
-// makes it by running the generator): listed when it is there.
-const GEN = { mod: '/__mods/sedan_new', pc: 'sedan/sedan.pc' };
 
 const make = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
 
@@ -33,19 +31,15 @@ export async function loadVehicle(page) {
     // ?mod=<folder url>: a BeamNG vehicle folder served with a files.json (its files' paths):
     // its .jbeam parts, a .pc (?pc= its name, else the first) and its .dae meshes, or a glTF
     // render model with weighted skins (beamng-mod.mjs).
-    try { importSrc = await loadMod(qs.get('mod'), { pc: qs.get('pc') }); } catch (e) {
-      console.warn(`${e.message} The sedan instead.`);
-      const note = make('<div class="panel" style="bottom: 80px; left: 10px; max-width: 60ch; font: 12px system-ui, sans-serif"></div>');
-      note.textContent = `?mod=${qs.get('mod')} not found: the sedan instead. ${LOCAL_MODS}`;
-      document.getElementById('err').before(note);
-    }
+    importSrc = await loadMod(qs.get('mod'), { pc: qs.get('pc') });
   } else if (qs.get('car') === 'import') {
     try { importSrc = JSON.parse(sessionStorage.getItem(IMPORT_KEY) || 'null'); } catch { importSrc = null; }
   }
-  // (The dune buggy has rigid parts: ?car=buggy runs the sedan here.)
   const cars = { sedan: 'Car: procedural sedan (soft body)', hires: 'Car: hi-res JBeam test car (1,110 nodes)', showcase: 'Car: Rubble showcase sedan (authored)' };
   if (importSrc) cars.import = `Car: ${importSrc.label} (imported)`;
-  const carKind = importSrc ? 'import' : cars[qs.get('car')] || qs.get('car') === 'buggy' ? qs.get('car') : 'sedan';
+  // A reference with no folder names its own procedural fleet in Rust.
+  const carKind = importSrc ? 'import' : crash ? 'sedan' : qs.get('car');
+  if (!Object.hasOwn(cars, carKind)) throw new Error(`Vehicle unavailable in this solver: ${carKind}`);
   // The authored showcase sedan (engine_softbody::authoring): its textured body skinned to
   // the nodes; ?bind=, ?alt=0 are measurement switches (a visual A/B on the same physics).
   let showcaseCache = null;
@@ -85,16 +79,16 @@ export function vehicleControls(page) {
   el.truckInfo = make('<div class="muted" id="truckInfo"></div>');
   const { carSel, modSel, truckInfo } = el;
   for (const [id, t] of Object.entries(cars)) carSel.add(new Option(t, id, false, id === carKind));
-  fetch(`${GEN.mod}/files.json`, { method: 'HEAD' }).then((r) => {
+  fetch(`${KIT.mod}/files.json`, { method: 'HEAD' }).then((r) => {
     if (!r.ok) return;
-    carSel.add(new Option('Car: Rubble generated sedan', 'gen', false, qs.get('mod') === GEN.mod));
-    if (qs.get('mod') === GEN.mod) for (const o of [...carSel.options]) if (o.value === 'import') o.remove();
+    carSel.add(new Option('Car: ' + KIT.name, KIT.id, false, qs.get('mod') === KIT.mod));
+    if (qs.get('mod') === KIT.mod) for (const o of [...carSel.options]) if (o.value === 'import') o.remove();
   }).catch(() => {});
   carSel.onchange = () => {
     const u = new URL(location.href);
-    if (carSel.value === 'gen') {
+    if (carSel.value === KIT.id) {
       for (const k of ['car', 'truck', 'jbeamMode']) u.searchParams.delete(k);
-      u.searchParams.set('mod', GEN.mod); u.searchParams.set('pc', GEN.pc); u.searchParams.set('wheels', 'raycast');
+      u.searchParams.set('mod', KIT.mod); u.searchParams.set('pc', KIT.pc); u.searchParams.set('wheels', 'raycast');
       location.href = u.href; return;
     }
     u.searchParams.set('car', carSel.value); if (carSel.value !== 'import') for (const k of ['truck', 'mod', 'pc', 'wheels']) u.searchParams.delete(k); location.href = u.href;

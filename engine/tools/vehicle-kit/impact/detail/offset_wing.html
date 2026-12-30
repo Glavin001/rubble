@@ -1,0 +1,49 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>7371 · Outer bumper mounts</title>
+<style>
+body{margin:auto;padding:2vw;max-width:1900px;background:#09111a;color:#e8f2ff;font:16px/1.46 system-ui}
+h1,p,h2{margin:0 0 10px}h1{font-size:clamp(23px,3vw,32px)}h2{font-size:20px}
+p,small,li{color:#bdd0df}nav{display:inline-flex;gap:8px;flex-wrap:wrap;margin:12px 10px 12px 0}
+button,label{font:600 16px system-ui;cursor:pointer;color:inherit}
+button{background:#162538;border:1px solid #38485b;border-radius:8px;padding:8px 12px}
+button[aria-pressed=true]{color:#071e26;background:#87ecdc}
+article{border-radius:10px;overflow:hidden;background:#122132;min-width:0}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap;padding:9px 12px}
+footer{flex-direction:column;align-items:start;font-size:15px}strong{color:#ffbb73}a{color:#87ecdc}
+section{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:8px 0 14px}
+svg{display:block;width:100%}g{stroke:currentColor;stroke-width:1.5;fill:none;filter:drop-shadow(0 1px 1px #000)}
+#hide:checked~section g,section[hidden]{display:none}
+div{overflow-x:auto}table{border-collapse:collapse;width:100%;text-align:left;font-variant-numeric:tabular-nums}
+th,td{white-space:nowrap;border-bottom:1px solid #2a3d51;padding:5px 12px}
+thead{background:#172738}small{display:block;margin:10px 0}
+@media(max-width:1200px){section{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:820px){section{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:520px){section{grid-template-columns:1fr}}
+</style>
+<h1>Which mounts keep the cover under the lamp?</h1>
+<p><strong>Diagnostic only</strong> · The last three cars start with links missing on both sides. A real mount must hold until the load releases it.</p>
+<p>Target B · Right front corner · C004 · 115 km/h launch. Compare the paint below the lamp at +64, +94 and +134 ms.</p>
+<nav aria-label="Time from first impact"><!--times--></nav>
+<input type="checkbox" id="hide"><label for="hide"> Hide guides</label>
+<!--views-->
+<p>White tick = original paint edge relative to the lamp. Coloured tick = current edge. Pink line = cover to fender. A positive shift points toward the nose.</p>
+<h2>What else failed?</h2>
+<div><table><thead><tr><th>Starting condition</th><th>Links removed per side</th><th>Pull checks</th><th>First hood pivot flag</th><th>Pair contact work</th><th>Rig</th></tr></thead>
+<tbody><!--checks--></tbody></table></div>
+<small>Each arch bolt site has three links. Two more links attach the cover to the outer lamp. All remaining vehicle data was checked against the original export.
+The hood check flags an attached pin crossing a support plane. Work sums ordinary and continuous contact across both cars through +300 ms.</small>
+<details><summary>Pull failures and measurement limits</summary><ul><!--failures--></ul>
+<p>The box measures the share of red or blue pixels below a lamp landmark. The film uses a bright lens centroid and Rubble uses a projected node.
+The edge range varies row and colour threshold. Perspective and occlusion can change these readings. A similar edge position cannot identify a failed fastener or prove material tearing.</p>
+<p>Seven recorded views · 2 kHz contact traces · <!--render--></p></details>
+<a href="results.json" download>Download measurements, link identities and checks ↓</a>
+<script>
+const buttons=Array.from(document.querySelectorAll('button'));
+for(const button of buttons)button.onclick=()=>{
+  for(const b of buttons)b.setAttribute('aria-pressed',b===button);
+  for(const s of document.querySelectorAll('section'))s.hidden=s.id!=='t'+button.dataset.ms;
+};
+const key=new URLSearchParams(location.search).get('ms');
+buttons.find(b=>b.dataset.ms===key)?.click();
+</script></html>

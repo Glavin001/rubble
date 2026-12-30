@@ -790,7 +790,9 @@ beams read their index. Fields:
 
 * E0: feature mask, deform groups 1 and 2 (slot + 1, 0 none), `deformationTriggerRatio`;
 * E1, E2: the kind's parameters (§19–§22);
-* E3: the precompression ramp (§23) and the extra break groups 2 and 3 (§17).
+* E3 holds the precompression ramp (§23) and two inline group IDs. For
+  longer passive lists flag 64 replaces EXT_GROUPS on upload and E3.zw
+  holds a half-open range relative to extIndex, past all beam indices.
 
 ## 17. Several break groups per element [B], [T]
 
@@ -809,8 +811,13 @@ breaks, and it triggers breaking in all of them."
   group (a member broken by g₁ does not set off g₂) does **not** propagate: the
   docs give a beam's own break as the trigger.
 * A passive member (type 1) is broken by any of its groups and sets off none.
-* At most three groups per beam (the first three; a warning names more). Neither the
-  BX nor the legocar uses tables; the Astral R uses 75.
+* Active beams still use the first three groups and warn on additional
+  names. A passive JBeam link follows all distinct supporting groups.
+  A virtual brace can span multiple tear paths on the same physical
+  panel. Store its first group on the beam and consult every remaining
+  membership for the earliest active break in beam order. Offsets are
+  global in the upload and group IDs remain vehicle-local. The trigger
+  releases a brace even if its own length is still within limits.
 * Triangles with several groups: §18 lists up to one group per triangle (the first;
   warning).
 

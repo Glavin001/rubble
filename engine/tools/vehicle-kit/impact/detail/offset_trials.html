@@ -1,0 +1,844 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>7371 · Paired impact trials</title>
+<style>
+*{box-sizing:border-box}body{background:#0c121b;color:#f1f5fa;margin:0 auto;max-width:1880px;padding:2.4vw;font:16px/1.45 system-ui;font-variant-numeric:tabular-nums}
+header,nav,section{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}header{justify-content:space-between}
+h1{font-size:clamp(23px,2.5vw,45px);letter-spacing:-.04em;margin:.2em 0}a,strong{color:#8ce6d8}
+nav{margin:12px 0}button,select{font:inherit;font-weight:600;padding:.5em .8em;color:#dae8f9;background:#152231;border:1px solid #33465b;border-radius:9px;cursor:pointer}
+button[aria-pressed=true]{background:#8ce6d8;color:#0f2231;border-color:#8ce6d8}
+p{margin:.5em 0;color:#b6c8da}#views{display:grid;align-items:start;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:20px}
+figure{margin:0;min-width:0}figcaption{display:flex;justify-content:space-between;margin-bottom:8px;font-weight:650}
+.frame{position:relative;overflow:hidden;border-radius:10px;background:#202c3e;aspect-ratio:1.5}
+.square .frame{aspect-ratio:1}
+.frame{cursor:zoom-in}.frame.focused{cursor:zoom-out}
+.frame.focused img,.frame.focused svg{transform-origin:0 0;transform:translate(var(--tx),var(--ty)) scale(3)}
+.frame:focus-visible{outline:3px solid #8ce6d8}
+img,svg{width:100%;height:100%;position:absolute;inset:0}.zoom img,.zoom svg{transform:scale(1.85);transform-origin:var(--origin)}
+path{fill:none;stroke-width:2.4;filter:drop-shadow(0 1px 1px black)}.hide svg{display:none}
+#times{justify-content:center}#metrics{overflow:auto;border-radius:10px;border:1px solid #25384b}
+#pulses,#paths{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:12px}
+#pulses svg,#paths svg{position:static;height:auto;background:#101d2a;border-radius:8px;margin:8px 0}
+#paths article{min-width:0}
+#timing{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:12px}
+#timing article{background:#111c29;border:1px solid #25384b;padding:14px;border-radius:12px}
+#timing h3{margin:0 0 8px;font-size:16px}
+#after section{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+#after img{position:static;aspect-ratio:3/2;height:auto;object-fit:contain;background:#131e2b;border-radius:8px}
+@media(max-width:850px){#after section{grid-template-columns:1fr}}
+.scale{display:flex;align-items:center;gap:8px;font-size:14px;margin:6px 0}
+.scale span{width:75px;overflow:hidden;text-overflow:ellipsis}.scale b{width:64px;text-align:right}
+.scale i{background:#27394a;height:7px;flex:1;border-radius:4px;overflow:hidden}
+.scale em{display:block;height:100%;background:#8ce6d8}.scale:first-of-type em{background:#ffb360}
+table{width:100%;border-collapse:collapse;background:#111c29;text-align:right;font-size:15px}td,th{padding:10px 14px;white-space:nowrap}
+th{font-weight:500;color:#b6c8da}td:first-child,th:first-child{text-align:left}tr+tr{border-top:1px solid #23334a}
+tr.selected{background:#193b41;color:#a2f9ef}td.warn{color:#ffbb79}
+small{color:#b6c8da}h2{font-size:20px;margin-bottom:8px}#error{color:#ffbb79}#trial{margin-right:auto}
+@media(max-width:850px){#views{grid-template-columns:1fr}body{font-size:14px}}
+.readings{padding:10px 12px;background:#132233;border-radius:0 0 10px 10px;font-size:14px}
+.readings div{display:flex;gap:4px;align-items:center;justify-content:space-between}
+.readings div+div{margin-top:5px}
+.readings b,.readings span{flex:1;text-align:right}
+.readings b:first-child{flex:.85;text-align:left}
+.readings .check{color:#ffc387;text-decoration:underline dotted;text-underline-offset:4px}
+#sectionHint{color:#b7cbe0;font-size:14px;margin:8px 0}
+#review{color:#ffd4aa;background:#30231f;padding:10px 16px;border-radius:9px;border-left:3px solid #ffb360}
+#fixtures{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(335px,100%),1fr));gap:12px}
+#fixtures details{padding:10px 14px;border-radius:9px;background:#111c29}
+#fixtures summary{cursor:pointer}
+#fixtures .failed{color:#ffd4aa;background:#30231f}
+#fixtures li{font-size:14px;margin:.45em 0}
+#times [data-flag]{border-color:#ffb360}
+#times [data-key-gap]:not([data-flag]){box-shadow:inset 0 -3px #ffb360}
+header nav{gap:16px}
+#loads table{min-width:680px}#loads{overflow-x:auto}#loads td{padding-block:5px}
+#loads td[data-val]{background:linear-gradient(to right,var(--ink) var(--fill),transparent var(--fill))}
+#stations{margin:1.5em 0;background:#131e2b;border-radius:14px;padding:1.1em}
+#stations h2{margin:.2em 0}
+#stations .row{display:grid;grid-template-columns:minmax(120px,1fr) 3fr;gap:12px;padding:.65em 0;border-bottom:1px solid #293848}
+#stations .chart{display:grid;gap:3px}
+#stations .lane{position:relative;height:21px;background:linear-gradient(to right,transparent calc(var(--zero) - 1px),#8096ac var(--zero),transparent calc(var(--zero) + 1px))}
+#stations .lane i{position:absolute;height:8px;top:7px;border-radius:2px;background:currentColor}
+#stations .lane b{position:absolute;white-space:nowrap;font-size:14px;top:0}
+#stations .film{color:#ffc079}#stations .skin{color:#8ce6d8}#stations .steel{color:#c6abff}
+#stations small{display:block}
+#spread{margin:.9em 0 1.6em}
+#spread .lane{margin:.7em 0;height:26px;background-color:#0e1721;border-radius:5px}
+#spread .lane i{height:3px;top:12px}
+#spread .lane span{position:absolute;top:7px;width:12px;height:12px;transform:translateX(-50%);border-radius:50%;background:currentColor;border:1px solid #0e1721}
+#spread .lane b{top:3px}
+#connections{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,365px),1fr));gap:14px}
+#connections article{padding:16px;border-radius:12px;background:#111c29}
+#connections strong{display:block;margin-bottom:12px}
+#connections .event{display:grid;grid-template-columns:105px 1fr 76px;align-items:center;font-size:14px;gap:10px;line-height:1.85}
+.event b{font-variant-numeric:tabular-nums;text-align:right}
+.event i{position:relative;background:#344859;height:4px}
+.event em{position:absolute;top:-4px;width:12px;height:12px;background:currentColor;border-radius:100%;transform:translateX(-50%)}
+.event i:after{content:"";position:absolute;left:var(--now);height:24px;top:-10px;border-left:1px solid #fff9}
+.event.later{color:#a9b8c8}.event.later em{background:#111c29;border:2px solid currentColor;box-sizing:border-box}
+#pivots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,395px),1fr));gap:10px}
+#pivots article{padding:12px 16px;background:#122132;border-radius:10px}
+#pivots svg{position:static;display:block;height:auto}
+#pivots strong{float:right}
+#mounts,#metrics{overflow-x:auto}
+#mounts td{text-align:left}
+#mounts th{text-align:left}
+#mounts .grip{display:inline-grid;place-items:center;margin:0 2px;width:14px;height:20px;font:bold 14px system-ui;border-radius:3px;background:#344859;color:#c2d2e5}
+#mounts .grip.partial{background:#f2d47b;color:#272121}
+#mounts .grip.released{background:#ffab78;color:#3f160a}
+.grip.demo{margin:0 3px 0 12px;font-size:18px;font-weight:bold}.grip.demo.partial{color:#f2d47b}.grip.demo.released{color:#ffab78}
+</style>
+<header><div><strong>RUBBLE &nbsp; / &nbsp; NHTSA 7371</strong><h1>Where does the front end give way?</h1></div>
+<nav><a hidden id="replay" href="../road/#both-94">Matched replay ↗</a>
+<a href="../damage/">Original film and aftermath ↗</a>
+<a id="grille" hidden href="../grille/">Grille tear ↗</a>
+<a id="wheels" hidden href="../wheels.html">Wheel angle ↗</a></nav></header>
+<p>15° offset · A strikes a stationary B. Red is A and blue is B in Rubble. Both real cars are red. The side camera reverses their order.</p>
+<nav id="cams"><label>Base <select id="base"></select></label>
+<label>Trial <select aria-label="Candidate" id="trial"></select></label></nav>
+<div id="renderControls" role="status"></div>
+<small>Sheet fracture draws separated patches. Rim tear and Hood tear open local cracks at failed bumper and hood edges. These drawing settings leave the physics unchanged.</small>
+<div><small>Click a detail for 3× magnification. Both Rubble views move together. The film can be centered separately. Click again to reset.</small></div>
+<section id="views"></section>
+<p id="sectionHint" hidden></p>
+<nav id="times"></nav>
+<div id="review" hidden></div>
+<div id="fixtures"></div>
+<div id="pins" hidden>
+<div id="pivots"></div>
+<small>Left hood pin to nearby body point · 0 to +300 ms. Pink dots mark the pins. Pink shading flags an intact pin crossing the original support plane, or crossing another plane while overstretching the opposite link. The status checks both sides. Lines end at the first broken support.</small>
+</div>
+
+<p id="detail"></p>
+<div id="loadingCheck" hidden></div>
+<div id="timing"></div>
+<p><small>Roof disk travel along the track since impact, estimated from the overhead images. A dash means the disk was lost or outside the frame. These markers move with the roof and can rotate relative to the centre of mass.</small></p>
+<div id="sensors" hidden>
+<h2>When does each cabin start moving?</h2>
+<p><span style="color:#feb866">● Test sills</span> &nbsp; <span style="color:#6be8cd">● Rubble sills</span> &nbsp; <span style="color:#ffa1c8">● Lower hinge pillars</span> &nbsp; <span style="color:#bdabff">● Test CG sensor</span> &nbsp; <span style="color:#69baff">● Rubble cabin at initial CG</span></p>
+<div id="pulses"></div>
+<p><small>Travel along the track since contact. Sills use the mean of both sides. The sill points and the lower hinge pillars are separate measurements. Older midsize runs only tracked the pillars. Exact test sensor locations are unknown. The blue line follows a virtual point fixed to the roof at the initial centre of mass. The grey dashed line follows all simulated mass, including debris. A’s longitudinal CG sensor failed. Accelerometer integration assumes the initial axes, so rotation increases uncertainty over time. The 113 km/h test header and the film’s 112.7 km/h differ slightly. <a href="instruments.json" download>Sensor traces and sources ↓</a></small></p>
+</div>
+<div id="structure" hidden>
+<h2>How the front moves relative to the cabin</h2>
+<p><span style="color:#6be8cd">● Hood centre</span> &nbsp; <span style="color:#feb866">● Struck shoulder</span> &nbsp; <span style="color:#bdabff">● Rail and bumper</span> &nbsp; <span style="color:#ff809a">● Latch receiver</span></p>
+<div id="paths"></div>
+<small>Both cars face right here. Dashed lines show the starting shape. Solid lines join the same landmarks in side projection, even after a break. They do not represent surviving beams. The latch distance includes sideways motion. Fit error is the RMS movement of eight cabin landmarks after alignment.</small>
+</div>
+<div id="joints">
+<h2 id="jointTitle"></h2>
+<div id="connections"></div>
+<small>Counts cover the surveyed joints only. Earlier exports omit rear and right panel joints. Rear measurements compare each cover tip to a nearby body point. These distances differ from the painted gap. The rating is an upper bound across the links at one site.</small>
+<p><small>Each dot marks the loss of the last normal link at one simulated attachment. Open dots occur after the selected frame. The white line follows the frame. A damaged site with surviving links remains attached. A released site alone cannot establish that a part came free. Film does not resolve individual fasteners.</small></p>
+</div>
+<div id="regional" hidden>
+<h2>Where does each car take the hit?</h2>
+<nav><select id="axis" aria-label="Impulse direction"><option value="2">Along track</option><option value="1">Vertical</option><option value="0">Across track</option></select>
+<span id="phase"></span></nav>
+<div id="loads"></div>
+<small>Net impulse in N·s since impact, on selected parts. Positive is along the approach, up or across the track toward A’s left. Ordinary contact is between cars. Continuous response includes self-contact. Shading shows magnitude on one scale. Opposing contributions can cancel. Beam loads are separate.</small>
+</div>
+<h2>Both hoods and front structures</h2>
+<div id="metrics"></div>
+<h2>What is still attached?</h2>
+<div id="mounts"></div>
+<p><small>On the fitted assembly, side tabs can hold the bumper cover after the main clips release. Each tab connects the cover to a fender. ¹ The left fender total includes its tab. A dash means no separate measurement.</small></p>
+<small><span class="grip demo">·</span> Intact <span class="grip demo partial">/</span> Partly broken <span class="grip demo released">×</span> Released. Each block is one simulated attachment site. Internal links include braces, so several may fail along one tear. These are simulated events. Film alone cannot establish a fastener count.</small>
+<p id="ledger"></p>
+<small>Each pair is A / B. Hood width is the overhead projected span remaining at the engaged shoulder. Orange flags a difference of 20 percentage points or more at a hand-traced key. Interpolated outlines are guides. Cover links include braces. A torn link does not establish full separation. The bar reading is maximum rearward movement relative to the cabin, not permanent crush.</small>
+<p id="setup"></p><p id="error"></p>
+<div id="after" hidden>
+<h2>After powered withdrawal</h2>
+<p id="gap"></p>
+<p id="bars"></p>
+<nav><select id="angle" aria-label="Inspection angle"><option value="front">Front</option><option value="left">Left</option><option value="right">Right</option><option value="side">Side</option></select></nav>
+<div id="photos"></div>
+<small>The available test photos show the closest views. The cameras and vehicles differ. Select any photo to enlarge it.</small>
+</div>
+<div id="stations" hidden>
+<header><h2>Which parts moved back?</h2><nav><select id="stationRole" aria-label="Vehicle for station comparison"><option value="B">B · Target</option><option value="A">A · Striker</option></select><a href="stations.json" download>Save measurements ↓</a></nav></header>
+<h3 id="steelTitle"></h3>
+<div id="spread"></div>
+<small>All values in mm. Positive means rearward. Each dot is one reading. The line spans the smallest to largest reading. Rubble uses attached steel nodes relative to the cabin. The six NHTSA survey locations have no verified point matches on the midsize. The spread cancels a common shift in the length datum.</small>
+<h3>Distances from the rear of the car</h3>
+<p id="stationNote"></p>
+<nav><span class="film">● NHTSA post-test</span> · <span class="skin" id="stationKey"></span> · <span class="steel">● Reinforcement</span></nav>
+<div id="stationRows"></div>
+<p>Signed change in distance from the rear in mm. Negative means forward. The fit removes cabin travel and rotation.</p>
+<small>Different vehicle lengths and measurement locations. Rubble tracks fixed points through withdrawal, excluding detached pieces from the bars. The front cover can move independently of the steel behind it. The sill approximates the A-post base. Hover a value for the original and final lengths.</small>
+</div>
+<script type="module">
+const $ = id=>document.getElementById(id);
+const cams=['009','004','010'];
+const titles=['Overhead','Side','Contact close-up'];
+let cam='009', i=4, zoom=true, outlines=true, follow=true;
+// In image coordinates. Do not change the measured camera or the span
+// when magnifying. The film and the renders have different calibration.
+const detail={film:null,sim:null};
+function detailOffset(x){
+  return Math.max(-200,Math.min(0,50-300*x))+'%';
+}
+function detailPoint(value){
+  const xy=value?.split(',');
+  if(xy?.length!==2||xy.some(t=>!t.trim()||!(+t>=0&&+t<=1)))return null;
+  return xy.map(Number);
+}
+function magnify(frame,ref){
+  const key=ref?'film':'sim', point=detail[key];
+  frame.tabIndex=0;
+  frame.setAttribute('role','button');
+  frame.setAttribute('aria-label',(point?'Reset magnification of ':'Magnify ')+(ref?'film':'both simulations'));
+  if(point){
+    frame.classList.add('focused');
+    frame.style.setProperty('--tx',detailOffset(point[0]));
+    frame.style.setProperty('--ty',detailOffset(point[1]));
+  }
+  frame.onclick=e=>{
+    const rect=frame.querySelector('img').getBoundingClientRect();
+    detail[key]=point?null:e.detail===0?[.5,.5]:[(e.clientX-rect.x)/rect.width,(e.clientY-rect.y)/rect.height];
+    const j=[...$('views').querySelectorAll('.frame')].indexOf(frame);
+    draw();
+    $('views').querySelectorAll('.frame')[j]?.focus({preventScroll:true});
+  };
+  frame.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();frame.click()}};
+}
+function resetDetail(){detail.film=detail.sim=null}
+let faces=new URLSearchParams(location.search).get('faces')==='1';
+const pair=xs=>xs.map(n=>n??'—').join(' / ');
+function path(pts,color,close,dashed) {
+  if(!pts?.length)return '';
+  return '<path stroke="'+color+'" stroke-dasharray="'+(dashed?'8 5':'none')+'" d="M'+pts.map(([x,y])=>[x*1152,y*768].join(',')).join(' L')+(close?'Z':'')+'"/>';
+}
+function button(id,title,action) {
+  const b=document.createElement('button');b.textContent=title;b.onclick=()=>{action();draw()};$(id).append(b);return b;
+}
+let data;
+function spread(steel){
+  const panel=$('spread');
+  panel.replaceChildren();
+  $('steelTitle').textContent='How unevenly did the steel reinforcement crush?';
+  const live=steel.nodes.filter(p=>p.setback_mm!=null);
+  const min=Math.min(-100,...steel.survey_mm,...live.map(p=>p.setback_mm));
+  const max=Math.max(700,...steel.survey_mm,...live.map(p=>p.setback_mm));
+  const place=n=>12+76*(n-min)/(max-min);
+  panel.style.setProperty('--zero',place(0)+'%');
+  function strip(title,klass,points,width){
+    const row=document.createElement('div');
+    row.className='row '+klass;
+    row.innerHTML='<div><b></b><small></small></div><div class="lane"></div>';
+    row.querySelector('b').textContent=title;
+    row.querySelector('small').textContent=width==null?'Too few attached nodes':width+' mm spread';
+    panel.append(row);
+    if(!points.length)return;
+    const lane=row.lastChild, values=points.map(p=>p.setback_mm);
+    const lo=Math.min(...values), hi=Math.max(...values);
+    const line=document.createElement('i');
+    line.style.left=place(lo)+'%';
+    line.style.width=place(hi)-place(lo)+'%';
+    lane.append(line);
+    for(const {node,setback_mm:v} of points){
+      const dot=document.createElement('span');
+      dot.title=node+' · '+v+' mm';
+      dot.style.left=place(v)+'%';
+      lane.append(dot);
+    }
+    for(const [side,pos,v] of [['right',100-place(lo),lo],['left',place(hi),hi]]){
+      const label=document.createElement('b');
+      label.style[side]='calc('+pos+'% + 9px)';
+      label.textContent=v;
+      lane.append(label);
+    }
+  }
+  strip('NHTSA · post-test','film',steel.survey_mm.map((v,i)=>({node:'DPD '+(i+1),setback_mm:v})),steel.survey_range_mm);
+  strip(data.runs.at(-1).label+' · '+live.length+'/'+steel.nodes.length+' attached','steel',live,steel.attached_range_mm);
+}
+function stations(){
+  const study=data.after?.stations;
+  if(!study)return;
+  $('stations').hidden=false;
+  const role=$('stationRole').value, c=study.cars[role], rows=$('stationRows');
+  spread(c.steel);
+  const names={bumper_left:'Left shoulder',bumper_right:'Right shoulder',centerline:'Centreline',engine:'Engine front',apost_left:'Left sill',apost_right:'Right sill'};
+  $('stationKey').textContent='● '+data.runs.at(-1).label+' cover, engine or sill · '+study.time.toFixed(1)+' s';
+  $('stationNote').textContent=role==='A'?'NHTSA has no paired lengths for these striker stations. Only Rubble is shown.':'Left and right follow the seated driver. Comparisons use the target’s own measurements.';
+  const items=Object.entries(names).map(([key,title])=>[title,[c.test.landmarks[key],...c.points[key]]]);
+  const values=items.flatMap(([,points])=>points.map(p=>p?.setback_mm??0));
+  const lo=Math.min(-100,...values),hi=Math.max(100,...values);
+  const x=v=>12+76*(v-lo)/(hi-lo);
+  rows.style.setProperty('--zero',x(0)+'%');
+  rows.replaceChildren();
+  for(const [title,points] of items){
+    const row=document.createElement('div');
+    row.className='row';
+    row.innerHTML='<div></div><div class="chart"></div>';
+    row.firstChild.textContent=title;
+    points.forEach((p,i)=>{
+      if(p?.detached_kg){
+        const release=document.createElement('b');
+        release.className=i===2?'steel':'skin';
+        release.textContent='Detached · '+p.detached_kg.toFixed(2)+' kg fragment';
+        release.title=c.fragments.find(f=>f.nodes.includes(p.node)).nodes.join(', ');
+        row.lastChild.append(release);
+        return;
+      }
+      if(p?.setback_mm==null)return;
+      const lane=document.createElement('div'),v=p.setback_mm;
+      lane.className='lane '+['film','skin','steel'][i];
+      lane.title=(p.node||'NHTSA')+' · '+p.pre_mm+' → '+p.post_mm+' mm';
+      const bar=document.createElement('i'),value=document.createElement('b');
+      bar.style.left=x(Math.min(0,v))+'%';
+      bar.style.width=Math.abs(x(v)-x(0))+'%';
+      value.style[v<0?'right':'left']='calc('+(v<0?100-x(v):x(v))+'% + 5px)';
+      value.textContent=v>0?'+'+v:v;
+      lane.append(bar,value);
+      row.lastChild.append(lane);
+    });
+    rows.append(row);
+  }
+}
+function aftermath(){
+  const a=data.after, latest=data.runs.at(-1);
+  if(!a)return;
+  $('after').hidden=false;
+  $('gap').textContent=latest.label+' vs original · isolated at '+a.t.toFixed(1)+' s. Powered withdrawal '+(a.power?'passed':'failed')+
+    '. Sampled crossing check '+(a.clear?'passed':'failed')+'. Gap at throttle start and end '+a.start.toFixed(2)+' → '+a.end.toFixed(2)+' m.';
+  $('bars').textContent='Maximum reinforcement setback in mm, A / B. NHTSA post-test '+pair(a.measured)+
+    '. Original at inspection '+pair(a.original)+'. '+latest.label+' peaked at '+pair(a.bars.map(b=>b.peak))+
+    ' during the first 300 ms and retained '+pair(a.bars.map(b=>b.final))+
+    ' at inspection. Different cars and measurement stations limit this comparison.';
+  $('photos').replaceChildren();
+  const angle=$('angle').value;
+  ['striker','target'].forEach((role,j)=>{
+    const photo=[{front:25,left:45,right:25,side:45},{front:27,left:29,right:27,side:32}][j][angle];
+    const name=role+'-'+angle+'.jpg';
+    const row=document.createElement('section');
+    ['../damage/v07371P0'+photo+'.jpg','../damage/'+name,a.photos?a.photos[name]:name].forEach((src,n)=>{
+      const fig=document.createElement('figure');
+      fig.innerHTML='<figcaption></figcaption><a target="_blank" rel="noopener"><img></a>';
+      const label=(j?'B · Target':'A · Striker')+' / '+['NHTSA P0'+photo,data.runs[0].label,latest.label][n];
+      fig.firstChild.textContent=label;
+      fig.querySelector('a').href=src;
+      const img=fig.querySelector('img');img.alt=label;img.src=src;
+      row.append(fig);
+    });
+    $('photos').append(row);
+  });
+}
+function sensors(run,ms) {
+  const pulse=data.pulse, root=$('pulses');
+  $('sensors').hidden=!(pulse&&run.motion);
+  root.replaceChildren();
+  if(!pulse||!run.motion)return;
+  const index=ms+20, end=Math.max(100,ms);
+  const cm=n=>Math.round(100*n)+' cm';
+  run.motion.forEach((car,k)=>{
+    const source=pulse.cars[k], measured=source.sillMean.m;
+    const series=[[car.massM,'#93a3b5'],[measured,'#feb866']];
+    if(car.sillM)series.push([car.sillM,'#6be8cd']);
+    if(car.hingeFootM)series.push([car.hingeFootM,'#ffa1c8']);
+    if(source.cg)series.push([source.cg.m,'#bdabff'],[car.mountedM,'#69baff']);
+    const top=Math.ceil(10*Math.max(...series.flatMap(([v])=>v.slice(20,end+21))))/10;
+    const x=t=>48+470*t/end, y=m=>165-142*m/top;
+    const curves=series.map(([values,color],n)=>{
+      const pts=values.slice(20,21+end).map((m,t)=>[x(t).toFixed(1),y(m).toFixed(1)]);
+      return '<path stroke="'+color+'" d="M'+pts.join(' L')+'" '+(n?'':'stroke-dasharray="3 6"')+'/>'+
+        '<circle r="4" fill="'+color+'" stroke="#111" cx="'+x(ms)+'" cy="'+y(values[index])+'"/>';
+    }).join('');
+    const card=document.createElement('article'), title=document.createElement('strong');
+    title.textContent=(k?'B · Target':'A · Striker')+' · +'+ms+' ms';
+    card.append(title);
+    card.insertAdjacentHTML('beforeend','<svg viewBox="0 0 535 198" role="img" aria-label="Travel in metres since contact"><g font-size="13" fill="#bbc8d7">'+
+      '<path stroke="#32465e" d="M48 23H518 M48 94H518 M48 165H518"/>'+
+      '<text x="4" y="27">'+top.toFixed(1)+' m</text><text x="4" y="99">'+(top/2).toFixed(2)+'</text><text x="42" y="188">0</text>'+
+      '<text x="280" y="188" text-anchor="middle">'+end/2+' ms</text><text x="518" y="188" text-anchor="end">'+end+' ms</text></g>'+
+      '<path stroke="#ced7e1" opacity=".65" d="M'+x(ms)+' 15v152"/>'+curves+'</svg>');
+    const row=document.createElement('div');
+    row.textContent='Test sill '+cm(measured[index])+
+      (car.sillM?' · Kit sill '+cm(car.sillM[index]):' · Kit sill unavailable')+
+      (car.hingeFootM?' · Hinge foot '+cm(car.hingeFootM[index]):'');
+    const small=document.createElement('small');
+    small.textContent=(source.cg?'CG sensor '+cm(source.cg.m[index])+' · mounted '+cm(car.mountedM[index])+' · ':'')+
+      'Rubble mass centre '+cm(car.massM[index]);
+    card.append(row,small);
+    root.append(card);
+  });
+}
+function structure(run,stats) {
+  const show=stats.cars.every(c=>c.profile);
+  $('structure').hidden=!show;
+  $('paths').replaceChildren();
+  if(!show)return;
+  const xy=([,up,z])=>[455+z*.37,126-up*.37];
+  const all=stats.cars.flatMap(({profile:p})=>[...p.rest,...p.points]).map(xy);
+  const x=Math.min(0,...all.map(([x])=>x-12)), y=Math.min(0,...all.map(([,y])=>y-12));
+  const w=Math.max(565,...all.map(([x])=>x+12))-x, h=Math.max(355,...all.map(([,y])=>y+12))-y;
+  stats.cars.forEach(({profile:p,hood},j)=>{
+    const card=document.createElement('article');
+    const get=(pts,n)=>pts[p.names.indexOf(n)];
+    const lines=[['#6be8cd','hd3c hd8c hd1c'],['#feb866','hd0l hd4l hd5l'],
+      ['#bdabff','b22l b10l bpbeam_f0l'],['#ff809a','b7c']];
+    const layer=(pts,start)=>lines.map(([color,names])=>{
+      const dots=names.split(' ').map(n=>xy(get(pts,n)));
+      const d=dots.length>1?'<path stroke="'+color+'" d="M'+dots.join(' L')+'" '+(start?'stroke-dasharray="6 5"':'')+'/>':'';
+      return d+dots.map(([cx,cy],idx)=>'<circle cx="'+cx+'" cy="'+cy+'" r="5" stroke="'+color+'" fill="'+(start?'#101d2a':color)+'"><title>'+names.split(' ')[idx]+'</title></circle>').join('');
+    }).join('');
+    const diff=n=>get(p.rest,n)[2]-get(p.points,n)[2];
+    const label=document.createElement('strong');
+    label.textContent=run.label+(j?' · B target':' · A striker');
+    card.append(label);
+    card.insertAdjacentHTML('beforeend','<svg role="img" aria-label="Side projection of physical nodes" viewBox="'+[x,y,w,h].join(' ')+'"><g opacity=".55">'+layer(p.rest,true)+'</g>'+layer(p.points,false)+
+      '<path stroke="#aac1d4" d="M385 26h74"/><text fill="#aac1d4" x="468" y="31">200 mm</text></svg>');
+    const row=document.createElement('div');
+    row.textContent='Setback · corner '+diff('hd5l')+' mm · latch '+diff('hd1c')+' mm · receiver '+diff('b7c')+' mm';
+    const small=document.createElement('small');
+    small.textContent='Latch '+(hood.includes('hood_latch')?'released':'retained')+' · '+p.restGauge+' → '+p.gauge+' mm between nodes · fit error '+p.fitRms+' mm';
+    card.append(row,small);
+    $('paths').append(card);
+  });
+}
+function impulses(stats,ms){
+  const regions=stats.cars.map(c=>c.impulses);
+  const show=regions.every(r=>r?.latch);
+  $('regional').hidden=!show;
+  if(!show)return;
+  $('phase').textContent='Through +'+ms+' ms';
+  const names={bumper_F:'Bumper cover',bumper_beam_F:'Steel reinforcement',headlamp_l:'Left lamp',
+    fender_L:'Left fender',latch:'Hood · latch node',shoulder:'Hood · shoulder node',hood:'Hood · other nodes',
+    body:'Body',engine:'Engine',lump_subframe:'Front cradle'};
+  const axis=+$('axis').value;
+  const rows=Object.entries(names).filter(([key])=>regions.every(r=>r[key])).map(([key,name])=>
+    [name,regions.flatMap(r=>[r[key].pair[axis],r[key].continuous[axis]])]);
+  const max=Math.max(1,...rows.flatMap(([,v])=>v.map(Math.abs)));
+  const table=document.createElement('table');
+  table.innerHTML='<tr><th>Part</th><th>A · Ordinary</th><th>A · Continuous</th><th>B · Ordinary</th><th>B · Continuous</th></tr>';
+  for(const [name,values] of rows){
+    const row=table.insertRow();row.insertCell().textContent=name;
+    values.forEach((v,n)=>{
+      const c=row.insertCell();c.dataset.val=v;
+      c.style.setProperty('--fill',100*Math.abs(v)/max+'%');
+      c.style.setProperty('--ink',n<2?'#6b472c':'#175955');
+      c.textContent=(v>=.5?'+':'')+Math.round(v);
+    });
+  }
+  $('loads').replaceChildren(table);
+}
+function connections(run,ms) {
+  const panel=$('connections');
+  panel.replaceChildren();
+  $('jointTitle').textContent=run.label+' · Attachment release through +300 ms';
+  panel.style.setProperty('--now',ms/3+'%');
+  run.fasteners.forEach((sites,j)=>{
+    const card=document.createElement('article'),title=document.createElement('strong');
+    const events=sites.filter(v=>v.release!==null).sort((a,b)=>a.release-b.release);
+    const partial=sites.filter(v=>v.first!==null&&v.first<=ms&&(v.release===null||v.release>ms)).length;
+    title.textContent=(j?'B · Target':'A · Striker')+' at +'+ms+' ms · '+events.filter(v=>v.release<=ms).length+
+      ' of '+sites.length+' released'+(partial?' · '+partial+' partial':'');
+    card.append(title);
+    const rear=run.rear?.[j];
+    if(rear){
+      const note=document.createElement('p');
+      const lost=events.filter(v=>v.release<=ms&&v.site.startsWith('bumper_R_bolt_')).length;
+      const mm=a=>a.map(v=>v.toFixed(1)).join(' / ')+' mm';
+      note.textContent='Rear cover · '+lost+' of '+rear.sites+' sites released · left / right change '+
+        mm(rear.gaps[ms])+' · peak through +300 ms '+mm(rear.peaks)+
+        ' · site ratings '+(rear.low/1000).toFixed(2)+'–'+(rear.high/1000).toFixed(2)+' kN';
+      card.append(note);
+    }
+    for(const e of events){
+      const row=document.createElement('div');
+      row.className='event'+(e.release>ms?' later':'');
+      if(e.release<=ms)row.style.color=j?'#72e9d5':'#ffbb79';
+      row.title=e.site+' · First link lost at '+e.first+' ms';
+      row.innerHTML='<span></span><i><em></em></i><b></b>';
+      row.firstChild.textContent=e.site.replace('bumper_F_bolt_','Cover ').replace('bumper_beam_F_bolt_','Steel ')
+        .replace('bumper_R_bolt_','Rear ').replace('headlamp_l_bolt_','L lamp bolt ').replace('headlamp_l_bond_','L lamp tie ')
+        .replace('headlamp_r_bolt_','R lamp bolt ').replace('headlamp_r_bond_','R lamp tie ')
+        .replace('fender_L_bolt_','L fender ').replace('fender_R_bolt_','R fender ')
+        .replace('_mirror',' R').replaceAll('_',' ');
+      row.querySelector('em').style.left=Math.max(0,e.release)/3+'%';
+      row.lastChild.textContent=(e.release>=0?'+':'')+e.release+' ms';
+      card.append(row);
+    }
+    if(!events.length)card.append('No complete site releases recorded.');
+    panel.append(card);
+  });
+}
+function pivots(runs,ms){
+  const panel=$('pivots');
+  panel.replaceChildren();
+  const maximum=Math.max(100,...runs.flatMap(r=>r.pivots?.map(p=>p?.peakMm||0)||[]));
+  const top=100*Math.ceil(maximum/100);
+  const x=j=>j*0.96, y=v=>88-v/top*80;
+  for(const run of runs){
+    if(!run.pivots?.every(Boolean))continue;
+    const card=document.createElement('article'), title=document.createElement('b');
+    title.textContent=run.label+' · hood pin gap at +'+ms+' ms';
+    const status=document.createElement('strong');
+    const checks=run.pivots.concat(run.farPivots||[]);
+    const bad=checks.filter(p=>p?.count);
+    const complete=checks.length===4&&checks.every(p=>p&&(p.links===3||p.alternate?.length===3));
+    const released=checks.some(p=>p&&p.untilMs!=null);
+    status.textContent=bad.length?'Flag at +'+Math.min(...bad.map(p=>p.firstMs))+' ms':
+      !complete?'Partial check':released?'Support lost':'No inversion flagged';
+    if(bad.length)status.style.color='#ff92b6';
+    const parts=[],legend=[];
+    run.pivots.forEach((p,n)=>{
+      const colour=n?'#5cf4e4':'#ffb360',j=2*ms+60;
+      const gap=p.gapMm.slice(60);
+      for(const i of p.inverted)if(i>=60)parts.unshift('<rect width="1" height="88" x="'+x(i-60)+'" fill="#ff6196" opacity=".2"/>');
+      const trace=gap.map((v,k)=>x(k)+','+y(v)).join(' ');
+      parts.push('<polyline points="'+trace+'" stroke="'+colour+'" stroke-width="2.4" fill="none"/>');
+      legend.push('<span style="color:'+colour+'">'+(n?'B':'A')+' · '+(p.gapMm[j]==null?'released':Math.round(p.gapMm[j])+' mm')+' · peak '+Math.round(p.peakMm)+' mm</span>');
+    });
+    card.append(status,title);
+    const t=x(2*ms);
+    card.insertAdjacentHTML('beforeend','<svg viewBox="0 0 600 94" aria-hidden="true">'+parts.join('')+
+      '<path stroke="white" d="M'+t+',0V88"/></svg>'+legend.join(' &nbsp; / &nbsp; '));
+    const brief=checks.reduce((sum,p)=>sum+(p?.alternate||[]).reduce((a,face)=>a+face.count-face.critical.length,0),0);
+    if(brief){
+      const note=document.createElement('small');
+      note.textContent='Other planes crossed below the link threshold in '+brief+' face samples.';
+      card.append(document.createElement('br'),note);
+    }
+    if(run.hoodRim?.every(r=>r?.shoulder)){
+      const note=document.createElement('p');
+      note.style.marginBottom='0';
+      const rim=run.hoodRim[0];
+      const info=document.createElement('small');
+      info.textContent=(rim.count-rim.unsupported.length)+' of '+rim.count+
+        ' hood perimeter edges have direct beams at rest. Distance between two points on the left front edge in 3D.';
+      note.append(info,document.createElement('br'));
+      run.hoodRim.forEach(({shoulder:s},j)=>{
+        const label=document.createElement('span');
+        label.style.color=j?'#5cf4e4':'#ffb360';
+        const state=!s.supported?'unbraced':s.lostMs!=null&&s.lostMs<=ms?'broken':'linked';
+        label.textContent=(j?'B':'A')+' · '+Math.round(s.chordMm[0])+' → '+Math.round(s.chordMm[2*ms])+' mm · '+state;
+        if(j)note.append('  /  ');
+        note.append(label);
+      });
+      card.append(note);
+    }
+    panel.append(card);
+  }
+  $('pins').hidden=!panel.childElementCount;
+}
+function fixtures(runs){
+  const root=$('fixtures');
+  if(root.dataset.key===JSON.stringify(runs.map(r=>r.label)))return;
+  root.dataset.key=JSON.stringify(runs.map(r=>r.label));
+  root.replaceChildren();
+  if(!runs.some(r=>r.pulls))return;
+  for(const {label,pulls:p} of runs){
+    const card=document.createElement('details'), title=document.createElement('summary');
+    const failed=p&&(p.failed.length||!p.progressive);
+    title.textContent=label+' · CPU pull tests · '+(!p?'No matched report':
+      p.failed.length+' of '+p.total+' failed'+(p.progressive?'':' · no staged release'));
+    card.classList.toggle('failed',!!failed);
+    card.append(title);
+    const note=document.createElement('small');
+    note.textContent=p?'Bumper, lamp and fender pulls on this export. Strokes are fixture controls. Real fastener strengths remain unverified.':
+      'Run pull_check.py --paired on this export.';
+    card.append(note);
+    if(p?.failed.length){
+      const list=document.createElement('ul');
+      for(const c of p.failed){
+        const item=document.createElement('li');
+        item.textContent=c.node+' · '+c.stroke+' m · '+c.peakN+' N peak · '+c.lost+' links lost · '+c.error;
+        list.append(item);
+      }
+      card.append(list);
+    }
+    root.append(card);
+  }
+}
+// Keep the same denominator as the envelope so the difference is the
+// missing projected interval, even if the initial row already has gaps.
+function coveredSpan(tr,i){
+  const first=tr[0].section.live;
+  const row=tr[i];
+  if(!row.occupied || !first || !row.section.live)return null;
+  return 100*row.occupied.reduce((n,[a,b])=>n+b[0]-a[0],0)/(first[1][0]-first[0][0]);
+}
+// The publication gate covers the entire archive. Only the two visible
+// recordings matter here, even when an unrelated legacy trial lacks a flag.
+function renderStatus(base,trial){
+  const flag=v=>v===true?'on':v===false?'off':'unknown';
+  const same=[],changed=[],missing=[];
+  for(const [key,name] of [['sheetFracture','Sheet fracture'],['rimTear','Rim tear'],['hoodRim','Hood tear']]){
+    const a=flag(base?.[key]),b=flag(trial?.[key]);
+    const pair=name+' · base '+a+' → trial '+b;
+    if(a==='unknown'||b==='unknown')missing.push(pair);
+    else if(a!==b)changed.push(pair);
+    else same.push(name+' '+a);
+  }
+  const warn=!!(changed.length||missing.length);
+  const heading=changed.length?'Diagnostic only · Drawing settings differ':
+    missing.length?'Diagnostic only · Drawing settings unverified':'Drawing settings match';
+  const legacy=[base?.legacy&&'base',trial?.legacy&&'trial'].filter(Boolean);
+  const text=[heading,...changed,...missing,...same].join('   /   ')+
+    (legacy.length?'   /   Legacy recording · '+legacy.join(' and '):'');
+  return {warn,text};
+}
+function draw(){
+  const {runs,times}=data, k=+$('trial').value, base=+$('base').value, ms=times[i];
+  const status=$('renderControls'), {warn,text}=renderStatus(runs[base].render,runs[k].render);
+  status.style.color=warn?'#feb866':'#aac2d8';
+  status.textContent=text;
+  const s=runs[k].stats[i];
+  fixtures([runs[base],runs[k]]);
+  pivots([runs[base],runs[k]],ms);
+  structure(runs[k],s);
+  sensors(runs[k],ms);
+  connections(runs[k],ms);
+  impulses(s,ms);
+  const real=runs[0].tracks.map(tr=>tr[i].percent.real);
+  const keys=runs[0].tracks.map(tr=>tr[i].views['009'].ref?.key);
+  document.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.active()));
+  const issues=[];
+  document.querySelectorAll('#times button').forEach((b,n)=>{
+    const roles=runs[k].tracks.flatMap((tr,j)=>tr[n].review?[j?'B':'A']:[]);
+    b.toggleAttribute('data-flag',roles.length>0);
+    const gaps=runs[k].tracks.flatMap((tr,j)=>tr[n].keyGap!=null?[j?'B':'A']:[]);
+    b.toggleAttribute('data-key-gap',gaps.length>0);
+    b.title=roles.length?'Persistent hood gap on '+roles.join(' and '):gaps.length?'Single checkpoint gap on '+gaps.join(' and '):'';
+  });
+  runs[k].tracks.forEach((tr,j)=>{
+    if(!tr[i].review && tr[i].keyGap==null)return;
+    const {real,visible,live}=tr[i].percent;
+    const gap=tr[i].keyGap??visible-real;
+    const kind=tr[i].review?'Persistent':'Single checkpoint';
+    issues.push(kind+' · '+(j?'B · Target':'A · Striker')+' · '+(gap>0?'+':'')+Math.round(gap)+' pp. The hood retains '+Math.round(visible)+'% of its overhead span against '+Math.round(real)+'% in the film.'+
+      (live==null?' No live section.':' Live faces span '+Math.round(live)+'%.'+
+        (coveredSpan(tr,i)==null||live-coveredSpan(tr,i)<1?'':' Excluding gaps, they cover '+Math.round(coveredSpan(tr,i))+'%.')));
+  });
+  $('review').hidden=!issues.length;
+  $('review').textContent=issues.join(' ')+' Underline = one traced gap of at least 20 percentage points. Border = three consecutive gaps in the same direction before braking.';
+  $('views').className=(outlines?'':'hide ')+(zoom?'zoom ':'')+(cam==='010'?'square':'');
+  const trace=cam==='009'&&follow&&outlines;
+  $('sectionHint').hidden=!trace;
+  $('sectionHint').textContent='Overhead span remaining · Paint is the visible strip. Edges span the outermost live faces. Filled excludes gaps and counts overlapping faces once. Points follow the same two locations as the hood turns. Underlines mark a difference of 20 points or more from Edges.';
+  const pct=n=>n==null?'—':Math.round(n)+'%';
+  $('views').innerHTML='';
+  for(const id of ['real',base,k]){
+    const ref=id==='real',run=runs[ref?0:id];
+    const fig=document.createElement('figure');
+    const origin=cam==='004'?(ms>=134?'14% 62%':'32% 62%'):cam==='009'?'58% 50%':'50% 50%';
+    const marker=cam==='004'&&outlines&&!ref&&run.stats[i].cars[1].wing;
+    let lines=run.tracks.map((tr,j)=>{
+      const v=tr[i].views[cam];
+      const dot=ref?tr[i].filmDisk:tr[i].disk, color=j?'#5cf4e4':'#ffb360';
+      const ring=cam==='009'&&dot?'<circle cx="'+dot.x+'" cy="'+dot.y+'" r="29" fill="none" stroke="'+color+'" stroke-width="2"/>':'';
+      let chord='';
+      if(!ref && faces && v.nodes && tr[i].triangles){
+        chord='<g opacity=".68">'+tr[i].triangles.map(t=>
+          path(t.map(n=>v.nodes[n]),color,true,false)).join('')+'</g>';
+      }
+      if(trace){
+        const line=ref?tr[i].section.real:tr[i].section.live;
+        if(!ref && tr[i].occupied){
+          const cuts=tr[i].occupied;
+          chord+=cuts.map((seg,n)=>(n?path([cuts[n-1][1],seg[0]],'#ff478b',false,true):'')+path(seg,color,false,false)).join('');
+        }
+        else if(line)chord+=path(line,color,false,true);
+        const points=tr[i].fixed?.line;
+        if(!ref&&points)chord+=path(points,'white',false,false)+points.map(([x,y])=>
+          '<circle cx="'+1152*x+'" cy="'+768*y+'" r="4" stroke="#051824" stroke-width="2" fill="#fff"/>').join('');
+      }
+      if(!ref&&run.pivots?.[j]&&v.pivot){
+        const [x,y]=v.pivot;
+        chord+='<circle cx="'+1152*x+'" cy="'+768*y+'" r="7" fill="#ff92b6" stroke="#071427" stroke-width="2"/>';
+      }
+      return ring+chord+path(ref?v.ref?.pts:v.outline,color,!ref||cam!=='004',ref&&!v.ref?.key);
+    }).join('');
+    let wingReadout;
+    if(marker){
+      const [a,b]=marker.points, lost=marker.release!=null&&marker.release<=ms;
+      const color=lost?'#ffac6a':'#90f8e9';
+      const outside=([x,y])=>x<0||x>=1152||y<0||y>=768;
+      if(!marker.points.some(outside)){
+        lines+='<path stroke="'+color+'" stroke-width="3" '+(lost?'stroke-dasharray="5 4"':'')+' d="M'+a.join(' ')+' L'+b.join(' ')+'"/>'+
+          '<circle cx="'+a[0]+'" cy="'+a[1]+'" r="6" stroke="#071325" stroke-width="2" fill="'+color+'"/>'+
+          '<rect x="'+(b[0]-5)+'" y="'+(b[1]-5)+'" width="10" height="10" fill="white" stroke="#071325" stroke-width="2"/>';
+      }
+      const box=document.createElement('div');
+      box.className='readings';
+      box.title=marker.names.join(' to ')+' · '+marker.start+' mm at impact';
+      const status=lost?'Released at +'+marker.release+' ms':'Attached';
+      box.innerHTML='<div><strong style="color:'+color+'">B · Right tab · '+status+'</strong>'+
+        '<span>'+(marker.change>0?'+':'')+marker.change+' mm</span></div>'+
+        '<small>● Cover to ■ fender · 3D distance change since impact. '+
+        (marker.points.some(outside)?'Outside frame.':'X-ray through bodywork.')+'</small>';
+      wingReadout=box;
+    }
+    fig.innerHTML='<figcaption><span></span><strong>+'+ms+' ms</strong></figcaption><div class="frame" style="--origin:'+origin+'"><img alt=""><svg preserveAspectRatio="none" viewBox="0 0 1152 768">'+lines+'</svg></div>';
+    magnify(fig.querySelector('.frame'),ref);
+    if(wingReadout)fig.append(wingReadout);
+    if(ref&&cam==='004'&&outlines&&[base,k].some(idx=>runs[idx].stats[i].cars[1].wing)){
+      const tip=document.createElement('div');
+      tip.className='readings';
+      tip.innerHTML='<strong>B · Watch below the headlamp on the left</strong><br><small>The film shows the cover edge. Individual clips are hidden.</small>';
+      fig.append(tip);
+    }
+    const title=ref?'NHTSA 7371':run.label;
+    fig.querySelector('span').textContent=title;
+    const img=fig.querySelector('img');img.alt=title+' at '+ms+' ms';
+    img.src=ref||!run.photos?id+'-'+cam+'-'+i+'.jpg':run.photos[i][cam];
+    if(trace){
+      const box=document.createElement('div');
+      box.className='readings';
+      box.innerHTML=(ref?'<div><small>Film · original horizontal section</small></div>':
+        '<div><b>Hood</b><span>Paint</span><span>Edges</span><span>Filled</span><span>Points</span></div>')+
+        run.tracks.map((tr,j)=>{
+          const r=tr[i], check=r.sectionReview||{};
+          const label='<b style="color:'+(j?'#5cf4e4':'#ffb360')+'">'+(j?'B · Target':'A · Striker')+'</b>';
+          const cell=(v,flag)=>'<span class="'+(flag!=null?'check':'')+'">'+v+'</span>';
+          const value=ref?cell(r.percent.real==null?'—':(r.views['009'].ref?.key?'Traced':'Interpolated'))+cell(pct(r.percent.real)):
+              cell(pct(r.percent.visible),check.paint)+cell(pct(r.percent.live))+cell(pct(coveredSpan(tr,i)))+cell(pct(r.fixed?.pct),check.points);
+          return '<div>'+label+value+'</div>';
+        }).join('');
+      if(!ref && faces && run.tracks.every(t=>t[i].triangles)){
+        const note=document.createElement('small');
+        note.textContent=run.tracks.map((tr,j)=>{
+          const r=tr[i];
+          const gaps=Math.max(0,r.occupied.length-1);
+          return (j?'B':'A')+' · '+r.triangles.length+'/'+tr[0].triangles.length+' faces · '+(r.occupied.length ? gaps+(gaps===1?' gap':' gaps') : 'no section');
+        }).join('     /     ');
+        box.append(note);
+      }
+      fig.append(box);
+    }
+    $('views').append(fig);
+  }
+  const cfg=runs[k];
+  const loading=$('loadingCheck');
+  loading.replaceChildren();
+  loading.hidden=!cfg.loading;
+  if(cfg.loading){
+    const note=document.createElement('small');
+    note.textContent=cfg.loading.loadMatch?'Mass and longitudinal balance match the test records.':
+      'Different test loads · Rubble minus NHTSA. Positive means heavier or farther behind the front axle. '+
+      Object.entries(cfg.loading.cars).map(([role,report])=>{
+        const d=report.simulationMinusTest;
+        const signed=v=>(v>0?'+':'')+Math.round(v);
+        return role+' '+signed(d.mass_kg)+' kg, centre of mass '+signed(d.cg_aft_mm)+' mm';
+      }).join(' · ');
+    if(!cfg.loading.loadMatch)note.style.color='#ffbf87';
+    loading.append(note);
+  }
+  $('detail').textContent=cfg.kg+' kg each · '+cfg.approach+' km/h · '+cfg.overlap+'% projected cover overlap'+
+    (cfg.targetX!=null?' · Lateral control, target X '+cfg.targetX+' m':'')+
+    (cfg.rolling?' · Tyres on road':' · Node clearance')+
+    (cfg.compact?' · Fitted compact, '+(cfg.render?.sheetFracture===true?'fracturing hood':
+      cfg.render?.sheetFracture===false?'intact hood control':'hood drawing setting unknown'):'')+
+    '. A in amber · B in mint. '+(outlines?'Dashed lines interpolate film traces. Missing film outlines indicate an untraced view. ':'')+
+    'Overhead film span '+pair(real.map(n=>n==null?null:Math.round(n)+'%'))+'.';
+  if(cfg.rims?.every(Boolean)) {
+    const warning=cfg.rims.some(r=>r.spawn<0||r.low<0);
+    const line=document.createElement('div');
+    line.style.color=warning?'#ffbb79':'#83e6d7';
+    line.textContent=(warning?'⚠ Below road · ':'')+'Launch tread clearance A / B '+cfg.rims.map(r=>r.spawn).join(' / ')+
+      ' mm · Minimum metal rim clearance during impact A / B '+cfg.rims.map(r=>r.low).join(' / ')+' mm';
+    $('detail').append(line);
+  }
+  $('timing').replaceChildren();
+  runs[k].tracks.forEach((tr,j)=>{
+    const card=document.createElement('article'), title=document.createElement('h3');
+    const diff=tr[i].disk&&tr[i].filmDisk?Math.round((tr[i].disk.m-tr[i].filmDisk.m)*100):null;
+    title.textContent=(j?'B · Target':'A · Striker')+' roof travel'+(diff==null?'':'  ·  '+(diff>0?'+':'')+diff+' cm vs film');
+    card.append(title);
+    const values=[tr[i].filmDisk?.m,runs[base].tracks[j][i].disk?.m,tr[i].disk?.m];
+    const scale=Math.max(.1,...values.filter(Number.isFinite));
+    values.forEach((v,n)=>{
+      const row=document.createElement('div');row.className='scale';
+      row.innerHTML='<span></span><i><em></em></i><b></b>';
+      row.firstChild.textContent=['NHTSA',runs[base].label,runs[k].label][n];
+      row.querySelector('em').style.width=Math.max(0,(v??0)/scale*100)+'%';
+      row.lastChild.textContent=v==null?'—':Math.round(v*100)+' cm';
+      card.append(row);
+    });
+    $('timing').append(card);
+  });
+  const table=document.createElement('table');
+  table.innerHTML='<tr><th>Trial</th><th>Hood span %</th><th>Live faces %</th><th>Bar travel mm</th><th>Clips released</th><th>Cover links lost</th><th>Speed along track m/s</th></tr>';
+  runs.forEach((run,index)=>{
+    const row=table.insertRow(),cars=run.stats[i].cars;
+    if(index===k)row.className='selected';
+    row.insertCell().textContent=run.label;
+    for(const field of ['visible','live']){
+      const cell=row.insertCell(), vals=run.tracks.map(tr=>tr[i].percent[field]);
+      cell.textContent=pair(vals.map(v=>v==null?null:Math.round(v)));
+      if(vals.some((v,j)=>keys[j]&&v!=null&&real[j]!=null&&Math.abs(v-real[j])>=20))cell.className='warn';
+    }
+    for(const f of [c=>c.bar,c=>c.clips.length,c=>c.strips,c=>c.vz])row.insertCell().textContent=pair(cars.map(f));
+  });
+  $('metrics').replaceChildren(table);
+  const mounts=document.createElement('table');
+  mounts.innerHTML='<tr><th>At '+ms+' ms</th><th>Main clips</th><th>Left tab</th><th>Right tab</th><th>Bar</th><th>Latch</th><th>Hinges</th><th>Left fender¹</th><th>Left lamp</th><th>Lamp ties</th><th>Broken cover / hood links</th></tr>';
+  for(const n of [base,k]){
+    runs[n].stats[i].cars.forEach((c,j)=>{
+      const row=mounts.insertRow();
+      row.insertCell().textContent=runs[n].label+' · '+(j?'B':'A');
+      const tab=carrier=>{
+        const sites=runs[n].fasteners[j].filter(x=>x.carrier===carrier);
+        const count=key=>sites.filter(x=>x[key]!=null&&x[key]<=ms).length;
+        return sites.length?{total:sites.length,started:count('first'),released:count('release')}:null;
+      };
+      for(const m of [c.mounts.cover,tab('fender_L'),tab('fender_R'),c.mounts.bar,c.mounts.latch,
+                      c.mounts.hinges,c.mounts.fender,c.mounts.lamp,c.mounts.ties]){
+        const cell=row.insertCell();
+        if(!m){cell.textContent='—';continue}
+        cell.title=(m.total-m.started)+' intact · '+(m.started-m.released)+' partly broken · '+m.released+' released';
+        cell.setAttribute('aria-label',cell.title);
+        for(let q=0;q<m.total;q++){
+          const grip=document.createElement('span');
+          grip.className='grip'+(q<m.released?' released':q<m.started?' partial':'');
+          grip.textContent=q<m.released?'×':q<m.started?'/':'·';
+          cell.append(grip);
+        }
+      }
+      row.insertCell().textContent=pair([c.strips,c.hoodLinks]);
+    });
+    if(base===k)break;
+  }
+  $('mounts').replaceChildren(mounts);
+  $('ledger').textContent='Pair energy change '+s.totalChangeKj+' kJ. Ordinary contact '+s.pairWorkKj+' kJ, continuous response '+s.workKj+' kJ. Rest-length changes released '+s.restReleaseKj+' kJ, breaks '+s.breakReleaseKj+' kJ. Unassigned balance '+s.residualKj+' kJ.';
+  if(s.positionKj!=null)$('ledger').textContent+=' Of that balance, displacement beyond velocity integration accounts for '+s.positionKj+' kJ of potential change, including ground lift. Other terms total '+s.otherKj+' kJ.';
+  const t=runs[k];
+  $('setup').textContent='Chrome WebGPU · '+t.approach+' km/h measured approach · '+t.kg+' kg each · '+t.overlap+'% projected cover overlap · '+t.rig.slice(0,12)+'. NHTSA measured 112.7 km/h with different cars. Rubble starts the clock at the first opposed longitudinal impulse over 5 N·s. Braking can affect late frames.';
+}
+try{
+  data=await (await fetch('results.json',{cache:'no-store'})).json();
+  for(const id of ['grille','wheels','replay'])$(id).hidden=!data[id];
+  if(data.replay){
+    $('replay').textContent=data.runs.at(-1).label+' replay ↗';
+    if(!['rim','brace','road'].includes(data.replay))throw Error('Unknown matched movie');
+    $('replay').href='../'+data.replay+'/#both-94';
+  }
+  $('axis').onchange=draw;
+  $('angle').onchange=aftermath;aftermath();$('stationRole').onchange=stations;stations();
+  data.runs.forEach((r,j)=>{$('base').add(new Option(r.label,j));if(j)$('trial').add(new Option(r.label,j))});
+  const requested=new URLSearchParams(location.search).get('run');
+  const selected=data.runs.findIndex(r=>r.label===requested);
+  $('trial').value=selected>0?selected:data.runs.length-1;
+  const query=new URLSearchParams(location.search);
+  $('base').value=Math.max(0,data.runs.findIndex(r=>r.label===query.get('base')));
+  detail.sim=detailPoint(query.get('detail'));
+  detail.film=detailPoint(query.get('filmDetail'));
+  if(query.get('clean')==='1')outlines=false;
+  if(cams.includes(query.get('view')))cam=query.get('view');
+  if(query.has('ms')&&data.times.includes(+query.get('ms')))i=data.times.indexOf(+query.get('ms'));
+  if(cam==='010')zoom=false;
+  $('trial').onchange=$('base').onchange=draw;
+  cams.forEach((id,j)=>button('cams',titles[j],()=>{resetDetail();cam=id;if(cam==='010')zoom=false}).active=()=>cam===id);
+  button('cams','Outlines & disks',()=>outlines=!outlines).active=()=>outlines;
+  button('cams','Hood points',()=>{if(cam!=='009')resetDetail();follow=!(follow&&outlines&&cam==='009');cam='009';outlines=true}).active=()=>follow&&outlines&&cam==='009';
+  button('cams','Live triangles',()=>{faces=!(faces&&outlines);outlines=true}).active=()=>faces&&outlines;
+  button('cams','Zoom',()=>{resetDetail();zoom=!zoom}).active=()=>zoom;
+  data.times.forEach((t,j)=>button('times',t?'+'+t+' ms':'Impact',()=>i=j).active=()=>i===j);
+  draw();
+  if(location.hash==="#stations" && data.after?.stations)requestAnimationFrame(()=>$("stations").scrollIntoView());
+}catch(e){$('error').textContent=e.message;throw e}
+</script>
+</html>

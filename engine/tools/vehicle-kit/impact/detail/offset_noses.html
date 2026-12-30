@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rubble · Front grille fracture</title>
+<style>
+*{box-sizing:border-box}body{background:#0c121b;color:#edf4fb;max-width:1640px;margin:auto;padding:2vw;font:16px/1.4 system-ui;font-variant-numeric:tabular-nums}
+header,nav,footer{display:flex;gap:8px;align-items:center;flex-wrap:wrap}header,footer{justify-content:space-between}
+h1{font-size:clamp(24px,3vw,40px);margin:.15em 0;letter-spacing:-.04em}
+strong,a{color:#8ce6d8}p,footer{color:#b6c8da;margin:.4em 0 1em}nav{margin:0 0 16px}
+button{font:inherit;font-weight:600;padding:.45em .75em;color:#dae8f9;background:#152231;border:1px solid #33465b;border-radius:9px;cursor:pointer}
+button[aria-pressed=true]{background:#8ce6d8;color:#0f2231;border-color:#8ce6d8}
+section{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+article{min-width:0;overflow:hidden;border-radius:10px;position:relative;background:#1c2b3a;aspect-ratio:1.5}
+img{width:100%;display:block;transform-origin:50% 43%}
+b{position:absolute;left:12px;top:12px;background:#09131be0;padding:6px 12px;border-radius:6px;color:#ffbb79}
+article+article b{color:#8ce6d8;left:auto;right:12px}
+.zoom img{transform:scale(2)}
+.wipe{display:block;position:relative;width:min(100%,106vh);margin:auto}
+.wipe article+article{position:absolute;inset:0;clip-path:inset(0 0 0 var(--split))}
+.wipe:after{content:'';position:absolute;left:var(--split);top:0;bottom:0;border-left:2px solid white}
+input{display:block;width:min(100%,106vh);margin:14px auto;accent-color:#8ce6d8}input[hidden]{display:none}
+footer{margin-top:1em}#time{margin-right:auto}
+@media(max-width:760px){section{display:block}article{margin-bottom:6px}.wipe article{margin:0}}
+</style>
+<header><div><strong>RUBBLE &nbsp; / &nbsp; 15° OFFSET</strong><h1>Where the grille tears</h1></div><a href="proof.json">Recording hashes ↓</a></header>
+<p>Follow the top chrome strip above the badge. Both views use the same crash. The other car is hidden to reveal the contact area.</p>
+<nav><span id="cars"></span><span id="time"></span><span id="options"></span></nav>
+<section id="views" style="--split:50%">
+<article><img alt="Connected sheet rendering"><b>Connected sheet</b></article>
+<article><img alt="Rendering with local rim tears"><b>Local tear</b></article>
+</section>
+<input aria-label="Comparison boundary" type="range" min="0" max="100" value="50" hidden>
+<footer><strong id="where"></strong><span>115 km/h launch · Chrome WebGPU · 2,000 steps/s</span></footer>
+<p>The lower panel still links both sides. A broken upper edge lets each lip follow its own surviving support face. The shape of the cut is an estimate. This comparison tests the drawing only.</p>
+<script>
+const get=id=>document.getElementById(id), views=get('views'), slider=document.querySelector('input');
+let car=1, ms=42;
+const states=[];
+function add(group,name,active,change){
+  const b=document.createElement('button');
+  b.textContent=name;
+  get(group).append(b,' ');
+  b.onclick=()=>{change(); draw()};
+  states.push(()=>b.setAttribute('aria-pressed',active()));
+}
+['A · Striker','B · Target'].forEach((s,i)=>add('cars',s,()=>car===i,()=>car=i));
+[0,42,94,134,170].forEach(t=>add('time',t?'+'+t+' ms':'Impact',()=>t===ms,()=>ms=t));
+for (const mode of ['Wipe','Zoom']) {
+  const name=mode.toLowerCase();
+  add('options',mode,()=>views.classList.contains(name),()=>views.classList.toggle(name));
+}
+slider.oninput=()=>views.style.setProperty('--split',slider.value+'%');
+function draw(){
+  states.forEach(fn=>fn());
+  slider.hidden=!views.classList.contains('wipe');
+  views.querySelectorAll('img').forEach((img,i)=>img.src=i+'-nose-'+car+'-'+ms+'.jpg');
+  get('where').textContent=(car?'B · Target':'A · Striker')+' / +'+ms+' ms · Identical recorded physics';
+}
+draw();
+</script></html>

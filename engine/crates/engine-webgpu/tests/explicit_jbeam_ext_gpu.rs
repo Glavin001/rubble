@@ -397,3 +397,41 @@ fn node_couplers_step_bit_for_bit() {
         gb.iter().filter(|&&b| b).count()
     );
 }
+
+#[test]
+fn distant_passive_sites_release_only_their_own_car() {
+    let Ok((_, device, queue)) = default_device() else {
+        eprintln!("no GPU adapter: skipped");
+        return;
+    };
+    // Both vehicles use the same group numbers. Group g1 only appears
+    // in the eighth slot on the passive member and is its sole trigger
+    // in this pull. Put a second, unloaded car first in the packed lists.
+    let text = PART2_GROUPS.replace(
+        r#"{"breakGroup": ["g1", "g2"]}, ["b0", "b1"]"#,
+        r#"{"breakGroup": ["g2","p2","p3","p4","p5","p6","p7","g1"], "breakGroupType": 1},
+           ["b0", "b1"], {"breakGroupType": 0}"#,
+    );
+    let base = spawn(&text, None, Vec3::ZERO);
+    assert_eq!(base.passive_groups[&1].len(), 5);
+    let mut cars = [base.clone(), base];
+    for n in &mut cars[0].nodes {
+        n.pos.x += 10.;
+    }
+    let pulled = cars[1].beams[0].b as usize;
+    cars[1].nodes[pulled].vel.x = 40.;
+    let mut gpu = ExplicitBeamsGpu::new(&device, &queue, &cars);
+    let mut clock = FrameClock::default();
+    gpu.frame(clock.next());
+    gpu.wait();
+    let actual = gpu.beams();
+    for (i, car) in cars.iter_mut().enumerate() {
+        car.frame();
+        assert_eq!(car.beams[1].broken, i == 1);
+        assert!(!car.beams[2].broken);
+        assert_eq!(
+            actual[i].iter().map(|b| b.broken).collect::<Vec<_>>(),
+            car.beams.iter().map(|b| b.broken).collect::<Vec<_>>()
+        );
+    }
+}

@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Concrete under compression · Rubble Physics Lab</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:clamp(12px,3vw,36px);max-width:1130px;background:#eff5f4;color:#102e36;font:16px/1.45 system-ui;font-variant-numeric:tabular-nums}
+header,nav,.line{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+header{font-size:13px;font-weight:750;letter-spacing:.12em;color:#516e78}
+h1{font-size:clamp(24px,3vw,36px);letter-spacing:-.045em;line-height:1.13;margin:16px 0 8px}
+p{margin:0 0 16px;max-width:96ch}
+main{padding:16px;background:#0d2830;color:#e6f5f5;border-radius:16px}
+section{display:grid;grid-template-columns:2fr 3fr;gap:16px}
+figure{margin:0;background:#193942;border-radius:11px;overflow:hidden;display:grid;align-items:center}
+svg{width:100%;display:block;font-size:15px;fill:currentColor}
+#rig{max-height:430px}
+article{display:grid;align-content:space-around;gap:14px}
+.line{gap:6px;font-size:15px}
+#status{border-left:3px solid #8ceacf;padding:3px 12px;color:#cee4e6;min-height:80px}
+#phase{display:block;color:white;font-weight:700;margin-bottom:4px}
+#status p{margin:0;font-size:15px}
+nav{justify-content:flex-start;gap:7px}
+button{padding:7px 11px;border-radius:8px;border:1px solid #51727a;background:#1c3c44;color:#e2f5f5;font:inherit;cursor:pointer}
+button:hover,#play{background:#8defd7;color:#0c2930}
+#play{min-width:92px;font-weight:650}
+output{margin-left:auto;font:600 17px ui-monospace,monospace;color:#8ceacf}
+input{width:100%;margin:16px 0;accent-color:#8ceacf;cursor:pointer}
+.applied{color:#ffd083}.reaction{color:#75efcf}.damage{color:#ffad96}
+a{color:#006956;font-weight:650;letter-spacing:normal}
+footer{margin:16px 0;font-size:15px}
+footer p{margin:6px 0 10px}
+@media(max-width:730px){section{grid-template-columns:1fr}#rig{max-height:315px}main{padding:11px}button{font-size:14px}#status{min-height:72px}}
+</style>
+<header>RUBBLE &nbsp; / &nbsp; PHYSICS LAB &nbsp; / &nbsp; CPU TEST <a href="press.json" download>Save JSON ↓</a></header>
+<h1>Can a crushed joint still carry a load?</h1>
+<p>A press pushes one 200 mm concrete cube against another fixed in place. Watch the support force drop at failure and spike as the faces take the load. Then the press eases off and pushes again.</p>
+<main>
+<section>
+<figure>
+<svg id="rig" viewBox="0 0 380 430" role="img" aria-label="Section of two concrete cubes under a downward load. The fixed footing pushes up. Vertical travel is magnified fifty times.">
+<defs>
+<linearGradient id="concrete"><stop stop-color="#d7dcda"/><stop offset="1" stop-color="#aab9bd"/></linearGradient>
+<pattern id="grain" width="31" height="29" patternUnits="userSpaceOnUse"><path d="M4 4l3 2M18 8h2m-9 15l2 -2m13 -1h2" stroke="#364b55" stroke-opacity=".26" stroke-width="2"/></pattern>
+<pattern id="base" width="9" height="9" patternUnits="userSpaceOnUse"><path d="M0 9L9 0" stroke="#75969d" stroke-width="2"/></pattern>
+<g id="block"><rect width="120" height="120" fill="url(#concrete)"/><rect width="120" height="120" fill="url(#grain)"/></g>
+</defs>
+<text x="190" y="24" text-anchor="middle" fill="#d0e1e5">Side section · vertical travel ×50</text>
+<path d="M33 92H263" stroke="#b5ced3" stroke-dasharray="4 4"/>
+<text x="22" y="85" font-size="13">Start</text>
+<g id="moving">
+<use href="#block" x="128" y="92"/>
+<rect x="116" y="82" width="144" height="10" rx="2" fill="#7d9aa7"/>
+<text x="188" y="120" font-weight="700" text-anchor="middle" fill="#203743">Top cube</text>
+<path id="loadArrow" fill="#ffd083"/>
+</g>
+<use href="#block" x="128" y="212"/>
+<text x="188" y="310" font-weight="700" text-anchor="middle" fill="#203743">Fixed cube</text>
+<rect x="107" y="332" width="162" height="18" fill="url(#base)"/>
+<path d="M107 332H269" stroke="#a4c4cd" stroke-width="5"/>
+<path id="supportArrow" fill="#75efcf"/>
+<text x="270" y="60" fill="#ffd083" font-weight="650">↓ Press</text>
+<text x="265" y="392" fill="#75efcf" font-weight="650">↑ Support</text>
+<path id="stroke" stroke="#ffad96" stroke-width="2" stroke-dasharray="3 3"/>
+<text x="14" y="155" fill="#ffad96" font-size="13">Crush travel</text>
+<text x="14" y="172" fill="#ffad96" id="limit"></text>
+<path id="depth" stroke="#fff" stroke-width="2" fill="none"/>
+<text id="travel" x="278" y="110" font-weight="650"></text>
+<rect id="joint" x="126" y="210" width="124" height="5"/>
+<path d="M250 212H268" stroke="#d0e3e6"/>
+<text id="state" x="274" y="217" font-weight="650"></text>
+<text x="274" y="239" font-size="13" fill="#c7dadc">Joint work</text>
+<text x="274" y="259" id="work" font-weight="650"></text>
+</svg>
+</figure>
+<article>
+<div id="status"><span id="phase"></span><p id="detail"></p></div>
+<div>
+<div class="line"><b class="applied" id="load"></b><b class="reaction" id="support"></b></div>
+<svg id="forces" viewBox="0 0 550 128" aria-label="Force history in kilonewtons"></svg>
+</div>
+<div>
+<div class="line"><b id="closure"></b><span class="damage" id="reference"></span></div>
+<svg id="motion" viewBox="0 0 550 128" aria-label="Total closure and material crush travel in millimetres"></svg>
+</div>
+</article>
+</section>
+<input id="time" type="range" aria-label="Replay frame" min="0" step="1">
+<nav><button id="play">▶ Play</button><button id="start">Start</button><button id="break">Joint fails</button><button id="peak">Peak reaction</button><button id="hold">Hold</button><button id="release">Ease off</button><button id="again">Reload</button><button id="end">End</button><output id="stamp"></output></nav>
+</main>
+<footer>
+<b>What passes this test?</b>
+<p id="checks"></p>
+<p>Only the joint fails. The faces stay pressed together. The horizontal dashed line marks the material’s crush travel. Extra closure comes from elastic compression. The diagram magnifies the top cube’s travel, with the lower cube covering the overlap. Arrow lengths indicate force on a shared scale.</p>
+<details><summary>Measurement details</summary>
+<p id="method"></p>
+<p>The press acts at the top cube’s centre. Its force for each recorded step comes from the prescribed load. The green line measures the support reaction. A brief difference between them accelerates or slows the cube. The joint work gauge excludes damping and later contact dissipation.</p>
+</details>
+</footer>
+<script>
+const data=__TRACE__, f=data.frames, $=id=>document.getElementById(id);
+const broken=f.findIndex(r=>r.broken);
+const peak=f.reduce((a,b)=>a.reactionN>b.reactionN?a:b);
+const time=$('time'), last=f.at(-1).ms;
+time.max=f.length-1;
+const target=t=>f.findIndex(r=>r.ms>=t-1e-8);
+const holds=[4,8,12].map(t=>f[target(t)].closureMm.toFixed(3));
+const limit=data.strokeMm.toFixed(3)+' mm';
+$('checks').textContent='The joint dissipates '+data.fractureJ.toFixed(0)+' J by failure. The support must carry the applied force within 0.1% in the final 0.5 ms of each hold. Closure went from '+holds[0]+' to '+holds[1]+' mm and returned to '+holds[2]+' mm at the original load.';
+$('method').textContent=data.method+' · '+(data.stepSeconds*1e6).toFixed(1)+' µs steps. Replay samples every 10 µs plus the failure step. Playback advances 1 ms of simulated time each second. Peak reaction marks the highest recorded sample.';
+$('limit').textContent=limit;
+$('reference').textContent='Crush travel '+limit;
+const pixelsPerMm=120*50/data.sideMm;
+const topY=92+pixelsPerMm*data.strokeMm;
+$('stroke').setAttribute('d','M18 '+topY+'H127');
+function chart(id,series,hi,step,ref){
+  const x=t=>52+t/last*470,y=v=>103-94*v/hi;
+  let svg='';
+  for(let v=0;v<=hi;v+=step){
+    svg+='<path d="M52 '+y(v)+'H535" stroke="#34535b"/><text x="44" y="'+(y(v)+4)+'" text-anchor="end" fill="#b9d1d4" font-size="13">'+v+'</text>';
+  }
+  for(const t of [0,2,4,6,8,10,12])svg+='<text x="'+x(t)+'" y="122" text-anchor="middle" fill="#b9d1d4" font-size="13">'+t+(t===12?' ms':'')+'</text>';
+  if(ref)svg+='<path d="M52 '+y(ref)+'H535" stroke="#ffad96" stroke-width="2" stroke-dasharray="4 4"/>';
+  svg+='<path d="M'+x(f[broken].ms)+' 6V103" stroke="#ffad96" stroke-dasharray="2 3"/>';
+  for(const [key,k,color,dash] of series){
+    const points=f.map(r=>x(r.ms).toFixed(2)+','+y(r[key]/k).toFixed(2)).join(' ');
+    svg+='<polyline points="'+points+'" fill="none" stroke="'+color+'" stroke-width="2.3" stroke-dasharray="'+dash+'"/>';
+  }
+  $(id).innerHTML=svg+'<g id="'+id+'cursor"><path d="M0 5V104" stroke="#c7dce2"/>'+series.map(([key,k,color])=>'<circle id="'+key+'" r="4" fill="'+color+'" stroke="#193942"/>').join('')+'</g>';
+  return r=>{
+    $(id+'cursor').setAttribute('transform','translate('+x(r.ms)+' 0)');
+    for(const [key,k] of series)$(key).setAttribute('cy',y(r[key]/k));
+  };
+}
+const forcePlot=chart('forces',[['reactionN',1000,'#75efcf','none'],['loadN',1000,'#ffd083','6 5']],Math.ceil(peak.reactionN/1e6)*1000,1000);
+const depthPlot=chart('motion',[['closureMm',1,'#e6f5f5','none']],Math.ceil(Math.max(...f.map(r=>r.closureMm))),.5,data.strokeMm);
+function arrow(id,force,sign,tip){
+  const len=force/peak.reactionN*66;
+  $(id).setAttribute('d',len<.001?'':'M188 '+tip+' l-12 '+(-sign*len*.28)+' h8 v'+(-sign*len*.72)+' h8 v'+(sign*len*.72)+' h8Z');
+}
+function show(i){
+  time.value=i;
+  const r=f[i], t=r.ms+1e-8, dy=r.closureMm*pixelsPerMm, low=t>=4&&t<8;
+  const state=r.broken?'Broken':r.crushDamage>0?'Crushing':'Intact';
+  $('state').textContent=state;
+  const color=r.broken?'#ffad96':r.crushDamage>0?'#ffd083':'#75efcf';
+  $('state').setAttribute('fill',color);
+  $('joint').setAttribute('fill',color);
+  $('joint').setAttribute('stroke',r.broken?'#9a4538':'#385864');
+  $('joint').setAttribute('stroke-dasharray',r.broken?'5 3':'none');
+  $('moving').setAttribute('transform','translate(0 '+dy+')');
+  $('depth').setAttribute('d','M261 92h10m-5 0v'+dy+'m-5 0h10');
+  $('travel').textContent=r.closureMm.toFixed(3)+' mm';
+  $('work').textContent=r.bondJ.toFixed(1)+' J';
+  $('load').textContent='↓ Press '+(r.loadN/1000).toFixed(1)+' kN';
+  $('support').textContent='↑ Support '+(r.reactionN/1000).toFixed(1)+' kN';
+  $('closure').textContent='Closure '+r.closureMm.toFixed(3)+' mm';
+  $('stamp').textContent=r.ms.toFixed(4)+' ms';
+  arrow('loadArrow',r.loadN,1,80);
+  arrow('supportArrow',r.reactionN,-1,352);
+  forcePlot(r);depthPlot(r);
+  const [phase,detail]=!r.broken?
+    [r.crushDamage?'Crushing':'Applying load',r.crushDamage?'The joint is losing strength while the press keeps pushing.':'The joint resists compression between the two cubes.']:
+    i===broken?['Joint failure','The bond has spent its fracture energy. The cubes still touch and the top one is moving down.']:
+    t<1.6?['Contact takes over','The cube slows against the concrete beneath it. The support briefly pushes harder than the press.']:
+    low&&t<5?['Partial unloading','The press reduces its force over 1 ms. Elastic compression recovers.']:
+    low?['Reduced hold','The press still applies 300 kN. The permanent crush remains.']:
+    t>=8&&t<9?['Reloading','The force rises to its original value. Watch the joint work stay constant.']:
+    [t<4?'Holding pressure':'Holding after reload','The broken joint still transmits compression through the touching faces.'];
+  $('phase').textContent=phase;
+  $('detail').textContent=detail;
+}
+let animation;
+function stop(){cancelAnimationFrame(animation);animation=0;$('play').textContent='▶ Play'}
+function seek(i){stop();show(i)}
+time.oninput=()=>seek(+time.value);
+for(const [id,i] of Object.entries({start:0,break:broken,peak:f.indexOf(peak),hold:target(3.9),release:target(4.5),again:target(8.5),end:f.length-1}))$(id).onclick=()=>seek(i);
+$('play').onclick=()=>{
+  if(animation)return stop();
+  if(+time.value===f.length-1)show(0);
+  $('play').textContent='Pause';
+  const epoch=performance.now()-1000*f[+time.value].ms;
+  const step=now=>{
+    let i=+time.value;
+    while(i+1<f.length && 1000*f[i+1].ms<=now-epoch)i++;
+    show(i);
+    if(i===f.length-1)stop();else animation=requestAnimationFrame(step);
+  };
+  animation=requestAnimationFrame(step);
+};
+show(f.indexOf(peak));
+</script>
+</html>

@@ -53,7 +53,7 @@ crates/engine-softbody/tests/host/explicit_beams.rs 1057
 crates/engine-terrain/src/material.rs 1938
 crates/engine-terrain/src/plan.rs 2313
 crates/engine-vehicle-wasm/src/lib.rs 1106
-crates/engine-vehiclegen/src/designs/sedan.rs 1126
+crates/engine-vehiclegen/src/designs/sedan.rs 1071
 crates/engine-vehiclegen/src/parts.rs 1381
 crates/engine-vehiclegen/src/solid.rs 1707
 crates/engine-webgpu/src/bin/explicit_beams_scaling.rs 2193

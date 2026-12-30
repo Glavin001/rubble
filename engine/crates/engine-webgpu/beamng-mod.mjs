@@ -1,3 +1,4 @@
+import { KIT, checkKitFiles, modModelNames, verifyKitSelection } from './vehicle-default.mjs';
 // A converted BeamNG vehicle folder (engine-softbody's community_cache writes them to
 // engine-webgpu/__mods/<folder>, each with a files.json of its files' paths): fetched
 // for the wasm, which parses and builds everything (the JBeam vehicle, its flexbody
@@ -5,6 +6,7 @@
 // one-world.html). Community content is data: only its .jbeam, .pc, .dae,
 // .materials.json, .glb/.rskin and image files are read, and nothing in it runs.
 import { jbeamVisual, jbeamVisualSkinned, decodeTexture } from './rubble-world.mjs';
+import { markClosedPaint } from './closed-paint.mjs';
 
 /**
  * The vehicle folder at `base` (a URL): `{ kind: 'jbeam', files: [[name, text]] (its
@@ -34,33 +36,17 @@ export async function fetchFile(url) {
   }
 }
 
-/**
- * A vehicle folder's render model files for a detail: `'full'` its art (`<x>.glb`,
- * `<x>.rskin`), `'lite'` the lighter render beside it (`<x>.lite.glb`, `.lite.rskin`:
- * the vehicle generator's same design meshed coarser and bound to the same lattice; the
- * physics files are the same), or the art when the folder has no lighter one.
- * `{ glbName, skinName, detail (the one found), hasLite }`.
- */
-export function modModelNames(list, detail = 'full') {
-  const lite = (f) => /\.lite\.(glb|rskin)$/.test(f);
-  const pick = (want) => {
-    const skinName = list.find((f) => f.endsWith('.rskin') && lite(f) === want);
-    const glbName = skinName && list.find((f) => f.endsWith('.glb') && f.includes('/') && lite(f) === want);
-    return { glbName, skinName };
-  };
-  const hasLite = !!pick(true).skinName;
-  const useLite = detail === 'lite' && hasLite;
-  return { ...pick(useLite), detail: useLite ? 'lite' : 'full', hasLite };
-}
+export { modModelNames };
 
 export async function loadMod(base, { pc = null, detail = 'full' } = {}) {
   base = base.replace(/\/$/, '');
   const r = await fetch(`${base}/files.json`);
-  if (!r.ok) throw new Error(`${base}/files.json: ${r.status} ${r.statusText}. ${LOCAL_MODS}`);
+  if (!r.ok) throw new Error(`${base}/files.json: ${r.status} ${r.statusText}. ${base.endsWith(KIT.mod) ? KIT.missing : LOCAL_MODS}`);
   const list = await r.json();
   const text = async (f) => [f, new TextDecoder().decode(await fetchFile(`${base}/${f}`))];
   const bin = async (f) => (f ? await fetchFile(`${base}/${f}`) : null);
-  const pcName = pc ?? list.find((f) => f.endsWith('.pc'));
+  const pcName = pc ?? (base.endsWith(KIT.mod) ? KIT.pc : list.find((f) => f.endsWith('.pc')));
+  checkKitFiles(base, list, pcName);
   const names = modModelNames(list, detail);
   const { skinName, glbName } = names;
   const [files, pcText, meshes, materials, glb, skin] = await Promise.all([
@@ -71,6 +57,7 @@ export async function loadMod(base, { pc = null, detail = 'full' } = {}) {
     bin(glbName),
     bin(skinName),
   ]);
+  verifyKitSelection(base, pcName, pcText, names, list);
   return { kind: 'jbeam', files, pc: pcText, pcName, meshes, materials, base, list, label: base.split('/').pop(), glb, skin, glbName, skinName, detail: names.detail, hasLite: names.hasLite,
     modelBytes: (glb?.length ?? 0) + (skin?.length ?? 0) };
 }
@@ -155,7 +142,7 @@ export function footprintCheck(fp, { deviceMemory, limits, name }) {
 export async function modModelSizes(base, detail = 'full') {
   base = base.replace(/\/$/, '');
   const r = await fetch(`${base}/files.json`);
-  if (!r.ok) throw new Error(`${base}/files.json: ${r.status} ${r.statusText}. ${LOCAL_MODS}`);
+  if (!r.ok) throw new Error(`${base}/files.json: ${r.status} ${r.statusText}. ${base.endsWith(KIT.mod) ? KIT.missing : LOCAL_MODS}`);
   const names = modModelNames(await r.json(), detail);
   const size = async (f) => (f ? Number((await fetch(`${base}/${f}`, { method: 'HEAD' })).headers.get('Content-Length')) || 0 : 0);
   const [glb, skin] = await Promise.all([size(names.glbName), size(names.skinName)]);
@@ -196,6 +183,7 @@ export function modVisual(mod, { native = true, raycast = false, paint = null } 
   const r = mod.skin ? jbeamVisualSkinned(spec, mod.meshes, mod.glb, mod.skin) : jbeamVisual(spec, mod.meshes);
   r.visual.lod = r.visualLod ? [r.visualLod, r.visualFar] : [];
   r.visual.closedPanels = closedSolids(mod.glb);
+  if (mod.skin && !r.visual.closedPanels) markClosedPaint(r);
   return r;
 }
 
@@ -220,7 +208,7 @@ export async function modVisualApart(mod, { native = true, raycast = false, pain
     const answer = await new Promise((resolve, reject) => {
       worker.onmessage = (e) => resolve(e.data);
       worker.onerror = (e) => reject(new Error(`the visual's worker failed: ${e.message || 'no message'}`));
-      worker.postMessage({ wasm: here('./generated/world-wasm/engine_world_wasm_bg.wasm'), glue: here('./generated/world-wasm/engine_world_wasm.js'), gpuWait: here('./fracture/gpu-wait.mjs'), spec, glb, skin }, [glb.buffer, skin.buffer]);
+      worker.postMessage({ wasm: here('./generated/world-wasm/engine_world_wasm_bg.wasm'), glue: here('./generated/world-wasm/engine_world_wasm.js'), gpuWait: here('./fracture/gpu-wait.mjs'), spec, glb, skin, closed }, [glb.buffer, skin.buffer]);
     });
     if (answer.error) throw new Error(answer.error);
     const r = answer.result;
