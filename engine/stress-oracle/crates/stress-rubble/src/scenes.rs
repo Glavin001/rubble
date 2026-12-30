@@ -447,6 +447,49 @@ pub fn impacts(seconds: f64) -> Vec<(&'static str, Scene)> {
     out
 }
 
+/// The hits rubble's own `World` is held to end to end (engine-world tests/strike_through.rs;
+/// `examples/world_hits.rs` writes the reference's side): a steel sphere and one or two concrete
+/// walls, each hit one the reference agrees with itself on as its step is halved.
+/// - `through_free`: `wall_ball_ram` (200 kg at 40 m/s into a free wall, no gravity: a closed
+///   system, its momentum is the ball's);
+/// - `through_standing`: `b5_ball_v20` (1000 kg at 20 m/s into a standing wall, gravity);
+/// - `two_in_a_step`: `wall_row2_ball` (two free walls 0.1 m apart: the ball reaches both within
+///   a step, 0.67 m of travel);
+/// - `two_apart`: the same two walls 1.5 m apart, reached some steps apart;
+/// - `held_tap`: 30 kg at 1 m/s into the standing wall, which stops it;
+/// - `held_lean`: 1000 kg at 0.2 m/s against the standing wall, slower than any hit that can
+///   break it by itself (a load).
+pub fn world_hits(seconds: f64) -> Vec<(&'static str, Scene)> {
+    let impact = |name: &str| impacts(seconds).into_iter().find(|(n, _)| *n == name).expect("an impact scene").1;
+    let standing = |radius: f64, mass: f64, speed: f64| {
+        let mut s = anchored_wall(20, "standing");
+        s.materials.insert("projectile".into(), stress_ref::builders::elastic_steel());
+        let mut shot = aimed_ball(&s, radius, mass, [0.0, 0.0, 1.0], [0.0, speed, 0.0]);
+        // A slow ball falls on its way: it starts almost touching, half a step off.
+        shot.position[1] = -(radius + 0.5 * speed * s.sim.frame_dt);
+        s.impactors.push(shot);
+        realtime(s, seconds)
+    };
+    let mut apart = impact("wall_row2_ball");
+    apart.bodies[1].position[1] += 1.4;
+    // `aimed_ball` starts 1.5 steps and 0.15 m off: nearer, so that it touches as its second
+    // step begins and has 0.63 m of it left.
+    let mut both = impact("wall_row2_ball");
+    both.impactors[0].position[1] += 0.45 * 40.0 / 60.0 + 0.15;
+    let mut out = vec![
+        ("through_free", impact("wall_ball_ram")),
+        ("through_standing", impact("b5_ball_v20")),
+        ("two_in_a_step", both),
+        ("two_apart", apart),
+        ("held_tap", standing(0.0977, steel_ball_mass(0.0977), 1.0)),
+        ("held_lean", standing(0.2, 1000.0, 0.2)),
+    ];
+    for (label, s) in &mut out {
+        s.name = label.to_string();
+    }
+    out
+}
+
 /// The held-out hits of the load-based destruction work (`stress_bench --set holdouts` and the
 /// oracle on it): other speeds, masses, angles and walls than the scorecard's shots and impacts
 /// sets. Chosen on 2026-12-30, before the impact model they judge was written: score a finished
