@@ -20922,7 +20922,7 @@ SwMotion_0 sw_carry_0(uint mover_2, uint from_6, uint acc_0, float h_16, KernelC
     return m_17;
 }
 
-bool sw_over_0(uint to_4, float t_23, KernelContext_0 thread* kernelContext_342)
+bool sw_over_0(uint to_4, float at_49, float t_23, KernelContext_0 thread* kernelContext_342)
 {
     bool _S2914;
     if(t_23 > ((float4(*(kernelContext_342->sw_0+int(0))) ).z + 0.5f * (float4(*(kernelContext_342->sw_0+int(0))) ).x))
@@ -20931,12 +20931,12 @@ bool sw_over_0(uint to_4, float t_23, KernelContext_0 thread* kernelContext_342)
     }
     else
     {
-        _S2914 = ((float4(*(kernelContext_342->sw_0+to_4)) ).w) >= (t_23 - 0.5f * (float4(*(kernelContext_342->sw_0+int(0))) ).x);
+        _S2914 = ((float4(*(kernelContext_342->sw_0+to_4)) ).w) >= (at_49 - 0.5f * (float4(*(kernelContext_342->sw_0+int(0))) ).x);
     }
     return _S2914;
 }
 
-void sw_pass_0(uint at_49, const SwMotion_0 thread* m_18, float before_1, KernelContext_0 thread* kernelContext_343)
+void sw_pass_0(uint at_50, const SwMotion_0 thread* m_18, float before_1, KernelContext_0 thread* kernelContext_343)
 {
     bool _S2915;
     if(before_1 >= ((float4(*(kernelContext_343->sw_0+int(0))) ).w))
@@ -20951,8 +20951,8 @@ void sw_pass_0(uint at_49, const SwMotion_0 thread* m_18, float before_1, Kernel
     {
         return;
     }
-    *(kernelContext_343->sw_0+at_49) = packed_float4(float4(m_18->u_19, (float4(*(kernelContext_343->sw_0+at_49)) ).w)) ;
-    packed_float4 device* _S2916 = kernelContext_343->sw_0+(at_49 + 1U);
+    *(kernelContext_343->sw_0+at_50) = packed_float4(float4(m_18->u_19, (float4(*(kernelContext_343->sw_0+at_50)) ).w)) ;
+    packed_float4 device* _S2916 = kernelContext_343->sw_0+(at_50 + 1U);
     float4 _S2917 = quat_vec_0(&m_18->q_45);
     *_S2916 = packed_float4(_S2917) ;
     return;
@@ -21037,16 +21037,16 @@ float3 sw_sample_0(float3 half_9, uint i_55)
     return float3(_S2921, _S2922, s_56);
 }
 
-float sw_light_0(uint at_50, const Quat_0 thread* q_51, float3 arm_1, float3 n_18, KernelContext_0 thread* kernelContext_344)
+float sw_light_0(uint at_51, const Quat_0 thread* q_51, float3 arm_1, float3 n_18, KernelContext_0 thread* kernelContext_344)
 {
-    thread Quat_0 _S2924 = quat_of_0(float4(*(kernelContext_344->sw_0+(at_50 + 3U))) );
+    thread Quat_0 _S2924 = quat_of_0(float4(*(kernelContext_344->sw_0+(at_51 + 3U))) );
     Quat_0 _S2925 = quat_mul_0(q_51, &_S2924);
     thread Quat_0 _S2926 = _S2925;
     Quat_0 _S2927 = conj_0(&_S2926);
     float3 _S2928 = cross(arm_1, n_18);
     thread Quat_0 _S2929 = _S2927;
     float3 _S2930 = rotate_0(&_S2929, _S2928);
-    return (float4(*(kernelContext_344->sw_0+at_50)) ).w + dot(_S2930 * (float4(*(kernelContext_344->sw_0+(at_50 + 2U))) ).xyz, _S2930);
+    return (float4(*(kernelContext_344->sw_0+at_51)) ).w + dot(_S2930 * (float4(*(kernelContext_344->sw_0+(at_51 + 2U))) ).xyz, _S2930);
 }
 
 float sw_spring_0(float k_113, float c_36, float x_20, float v_35, float light_0, float h_17)
@@ -21400,9 +21400,9 @@ float3 sw_turn_less_1(const Quat_0 thread* q_54, float3 v_37)
     return float3(q_54->w_0)  * t_25 + cross(u_23, t_25);
 }
 
-uint sw_touch_count_0(uint at_51, KernelContext_0 thread* kernelContext_346)
+uint sw_touch_count_0(uint at_52, KernelContext_0 thread* kernelContext_346)
 {
-    return (as_type<uint>(((float4(*(kernelContext_346->sw_0+(at_51 + 4U))) ).w))) >> 16U;
+    return (as_type<uint>(((float4(*(kernelContext_346->sw_0+(at_52 + 4U))) ).w))) >> 16U;
 }
 
 void sw_meet_0(uint o_19, uint pa_3, uint pb_4, const SwMotion_0 thread* ma_2, const SwMotion_0 thread* mb_3, float h_19, float3 thread* force_5, float3 thread* from_a_0, float3 thread* from_b_0, KernelContext_0 thread* kernelContext_347)
@@ -21876,14 +21876,14 @@ float3 sw_spin_0(uint mover_3, const Quat_0 thread* q_56, float3 x_21, KernelCon
     return _S3087;
 }
 
-bool sw_press_box_0(uint at_52, const SwMotion_0 thread* m_20, uint mover_4, const SwMotion_0 thread* s_58, const Quat_0 thread* qp_0, const Quat_0 thread* qk_0, float3 hk_0, float modulus_3, float3 r_46, float3 off_4, float3 arm0_0, float mu_0, float h_21, float slack_0, float3 thread* force_7, float3 thread* couple_p_0, float3 thread* couple_m_0, float thread* depth_8, KernelContext_0 thread* kernelContext_350)
+bool sw_press_box_0(uint at_53, const SwMotion_0 thread* m_20, uint mover_4, const SwMotion_0 thread* s_58, const Quat_0 thread* qp_0, const Quat_0 thread* qk_0, float3 hk_0, float modulus_3, float3 r_46, float3 off_4, float3 arm0_0, float mu_0, float h_21, float slack_0, float3 thread* force_7, float3 thread* couple_p_0, float3 thread* couple_m_0, float thread* depth_8, KernelContext_0 thread* kernelContext_350)
 {
     float3 _S3088 = float3(0.0f) ;
     *force_7 = _S3088;
     *couple_p_0 = _S3088;
     *couple_m_0 = _S3088;
     *depth_8 = 0.0f;
-    float4 _S3089 = float4(*(kernelContext_350->sw_0+(at_52 + 1U))) ;
+    float4 _S3089 = float4(*(kernelContext_350->sw_0+(at_53 + 1U))) ;
     float3 hp_0 = _S3089.xyz;
     float reach_2 = length(hp_0) + length(hk_0);
     if((dot(r_46, r_46)) >= (reach_2 * reach_2))
@@ -22051,7 +22051,7 @@ bool sw_press_box_0(uint at_52, const SwMotion_0 thread* m_20, uint mover_4, con
         thread Quat_0 _S3116 = _S3114;
         float3 _S3117 = rotate_0(&_S3116, _S3115);
         float3 c2_2 = cross(at_m_0, normal_0);
-        float _S3118 = (float4(*(kernelContext_350->sw_0+at_52)) ).w + (float4(*(kernelContext_350->sw_0+sw_mover_0(mover_4))) ).w + dot(_S3117 * (float4(*(kernelContext_350->sw_0+(at_52 + 2U))) ).xyz, _S3117);
+        float _S3118 = (float4(*(kernelContext_350->sw_0+at_53)) ).w + (float4(*(kernelContext_350->sw_0+sw_mover_0(mover_4))) ).w + dot(_S3117 * (float4(*(kernelContext_350->sw_0+(at_53 + 2U))) ).xyz, _S3117);
         float3 _S3119 = sw_spin_0(mover_4, &s_58->q_45, c2_2, kernelContext_350);
         float light_3 = _S3118 + dot(c2_2, _S3119);
         float _S3120 = float(engaged_2);
@@ -22083,7 +22083,7 @@ bool sw_press_box_0(uint at_52, const SwMotion_0 thread* m_20, uint mover_4, con
     return inside_2 != 0U;
 }
 
-bool sw_press_0(uint at_53, const SwMotion_0 thread* m_21, uint shape_3, uint from_7, uint acc_1, float h_22, float slack_1, float3 thread* force_8, float3 thread* couple_p_1, float3 thread* couple_m_1, uint thread* mover_5, SwMotion_0 thread* s_59, float thread* depth_9, KernelContext_0 thread* kernelContext_351)
+bool sw_press_0(uint at_54, const SwMotion_0 thread* m_21, uint shape_3, uint from_7, uint acc_1, float h_22, float slack_1, float3 thread* force_8, float3 thread* couple_p_1, float3 thread* couple_m_1, uint thread* mover_5, SwMotion_0 thread* s_59, float thread* depth_9, KernelContext_0 thread* kernelContext_351)
 {
     *depth_9 = 0.0f;
     float3 _S3125 = float3(0.0f) ;
@@ -22121,13 +22121,13 @@ bool sw_press_0(uint at_53, const SwMotion_0 thread* m_21, uint shape_3, uint fr
     {
         radius_5 = length(_S3131.xyz);
     }
-    float4 _S3133 = float4(*(kernelContext_351->sw_0+at_53)) ;
-    float4 _S3134 = float4(*(kernelContext_351->sw_0+(at_53 + 1U))) ;
+    float4 _S3133 = float4(*(kernelContext_351->sw_0+at_54)) ;
+    float4 _S3134 = float4(*(kernelContext_351->sw_0+(at_54 + 1U))) ;
     float3 half_11 = _S3134.xyz;
     float4 _S3135 = float4(*(kernelContext_351->sw_0+sw_mover_0(*mover_5))) ;
     float3 apart_0 = _S3135.xyz - _S3133.xyz;
     float3 _S3136 = _S3127.xyz;
-    uint _S3137 = at_53 + 4U;
+    uint _S3137 = at_54 + 4U;
     float3 _S3138 = m_21->u_19;
     float3 _S3139 = m_21->v_27;
     if((length(apart_0 + (s_59->u_19 - m_21->u_19))) > (radius_5 + length(half_11) + length(_S3136) + length((float4(*(kernelContext_351->sw_0+_S3137)) ).xyz) + 2.0f * h_22 * (length(s_59->v_27) + length(m_21->v_27)) + 0.00100000004749745f))
@@ -22142,7 +22142,7 @@ bool sw_press_0(uint at_53, const SwMotion_0 thread* m_21, uint shape_3, uint fr
     float3 _S3144 = sw_turn_0(&_S3143, _S3142);
     float3 _S3145 = sw_turn_0(&m_21->q_45, (float4(*(kernelContext_351->sw_0+_S3137)) ).xyz);
     float3 r_47 = apart_0 + (s_59->u_19 - _S3138) + _S3144 - _S3145;
-    thread Quat_0 _S3146 = quat_of_0(float4(*(kernelContext_351->sw_0+(at_53 + 3U))) );
+    thread Quat_0 _S3146 = quat_of_0(float4(*(kernelContext_351->sw_0+(at_54 + 3U))) );
     Quat_0 _S3147 = quat_mul_0(&m_21->q_45, &_S3146);
     if(kind_0 == 2U)
     {
@@ -22163,7 +22163,7 @@ bool sw_press_0(uint at_53, const SwMotion_0 thread* m_21, uint shape_3, uint fr
         thread SwMotion_0 _S3162 = _S3156;
         thread Quat_0 _S3163 = _S3147;
         thread Quat_0 _S3164 = _S3154;
-        bool _S3165 = sw_press_box_0(at_53, m_21, _S3155, &_S3162, &_S3163, &_S3164, _S3157, _S3158, r_47, _S3145, _S3144, _S3161, h_22, slack_1, force_8, couple_p_1, couple_m_1, depth_9, kernelContext_351);
+        bool _S3165 = sw_press_box_0(at_54, m_21, _S3155, &_S3162, &_S3163, &_S3164, _S3157, _S3158, r_47, _S3145, _S3144, _S3161, h_22, slack_1, force_8, couple_p_1, couple_m_1, depth_9, kernelContext_351);
         return _S3165;
     }
     thread Quat_0 _S3166 = _S3147;
@@ -22246,7 +22246,7 @@ bool sw_press_0(uint at_53, const SwMotion_0 thread* m_21, uint shape_3, uint fr
     thread Quat_0 _S3179 = _S3167;
     float3 _S3180 = rotate_0(&_S3179, _S3178);
     float3 c2_3 = cross(at_m_1, normal_1);
-    float _S3181 = light0_0 + dot(_S3180 * (float4(*(kernelContext_351->sw_0+(at_53 + 2U))) ).xyz, _S3180);
+    float _S3181 = light0_0 + dot(_S3180 * (float4(*(kernelContext_351->sw_0+(at_54 + 2U))) ).xyz, _S3180);
     thread Quat_0 _S3182 = s_59->q_45;
     float3 _S3183 = sw_spin_0(*mover_5, &_S3182, c2_3, kernelContext_351);
     float light_4 = _S3181 + dot(c2_3, _S3183);
@@ -22363,7 +22363,7 @@ void sw_react_0(uint a_23, float3 x_22, float scale_17, KernelContext_0 thread* 
         SwMotion_0 _S3195 = sw_carry_0(mover_6, 1U - from_8, last_1, h_23, &kernelContext_353);
         uint _S3196 = sw_mover_0(mover_6);
         uint _S3197 = _S3196 + 4U + 4U * from_8;
-        bool _S3198 = sw_over_0(_S3197, _S3195.t_22 + h_23, &kernelContext_353);
+        bool _S3198 = sw_over_0(_S3197, _S3195.t_22, _S3195.t_22 + h_23, &kernelContext_353);
         if(_S3198)
         {
             return;
@@ -22390,16 +22390,16 @@ void sw_react_0(uint a_23, float3 x_22, float scale_17, KernelContext_0 thread* 
         }
         return;
     }
-    uint at_54 = sw_piece_0(_S3193);
-    float inv_mass_16 = (float4(*((&kernelContext_353)->sw_0+at_54)) ).w;
-    float4 _S3204 = float4(*((&kernelContext_353)->sw_0+(at_54 + 5U))) ;
-    uint _S3205 = at_54 + 6U;
+    uint at_55 = sw_piece_0(_S3193);
+    float inv_mass_16 = (float4(*((&kernelContext_353)->sw_0+at_55)) ).w;
+    float4 _S3204 = float4(*((&kernelContext_353)->sw_0+(at_55 + 5U))) ;
+    uint _S3205 = at_55 + 6U;
     uint _S3206 = 4U * from_8;
     SwMotion_0 _S3207 = sw_motion_0(_S3205 + _S3206, &kernelContext_353);
     thread SwMotion_0 m_22 = _S3207;
     uint _S3208 = 1U - from_8;
     uint _S3209 = _S3205 + 4U * _S3208;
-    bool _S3210 = sw_over_0(_S3209, (&m_22)->t_22 + h_23, &kernelContext_353);
+    bool _S3210 = sw_over_0(_S3209, (&m_22)->t_22 + h_23, (&m_22)->t_22 + h_23, &kernelContext_353);
     if(_S3210)
     {
         return;
@@ -22412,8 +22412,8 @@ void sw_react_0(uint a_23, float3 x_22, float scale_17, KernelContext_0 thread* 
     float3 couple_2;
     if(inv_mass_16 > 0.0f)
     {
-        uint first_9 = (as_type<uint>(((float4(*((&kernelContext_353)->sw_0+(at_54 + 2U))) ).w)));
-        uint _S3212 = sw_sides_1(at_54, &kernelContext_353);
+        uint first_9 = (as_type<uint>(((float4(*((&kernelContext_353)->sw_0+(at_55 + 2U))) ).w)));
+        uint _S3212 = sw_sides_1(at_55, &kernelContext_353);
         w_28 = first_9;
         force_9 = _S3211;
         couple_1 = _S3211;
@@ -22453,7 +22453,7 @@ void sw_react_0(uint a_23, float3 x_22, float scale_17, KernelContext_0 thread* 
             {
                 if(is_a_1)
                 {
-                    bits_1 = at_54;
+                    bits_1 = at_55;
                 }
                 else
                 {
@@ -22465,7 +22465,7 @@ void sw_react_0(uint a_23, float3 x_22, float scale_17, KernelContext_0 thread* 
                 }
                 else
                 {
-                    _S3217 = at_54;
+                    _S3217 = at_55;
                 }
                 thread SwMotion_0 _S3218 = ma_4;
                 thread SwMotion_0 _S3219 = mb_5;
@@ -22497,7 +22497,7 @@ void sw_react_0(uint a_23, float3 x_22, float scale_17, KernelContext_0 thread* 
             {
                 if(is_a_1)
                 {
-                    bits_1 = at_54;
+                    bits_1 = at_55;
                 }
                 else
                 {
@@ -22509,7 +22509,7 @@ void sw_react_0(uint a_23, float3 x_22, float scale_17, KernelContext_0 thread* 
                 }
                 else
                 {
-                    _S3217 = at_54;
+                    _S3217 = at_55;
                 }
                 thread SwMotion_0 _S3220 = ma_4;
                 thread SwMotion_0 _S3221 = mb_5;
@@ -22547,7 +22547,7 @@ void sw_react_0(uint a_23, float3 x_22, float scale_17, KernelContext_0 thread* 
     float slack_2;
     if(((&m_22)->t_22) > ((float4(*((&kernelContext_353)->sw_0+int(0))) ).y))
     {
-        slack_2 = (float4(*((&kernelContext_353)->sw_0+(at_54 + 14U))) ).w;
+        slack_2 = (float4(*((&kernelContext_353)->sw_0+(at_55 + 14U))) ).w;
     }
     else
     {
@@ -22587,7 +22587,7 @@ void sw_react_0(uint a_23, float3 x_22, float scale_17, KernelContext_0 thread* 
             thread uint mover_7;
             thread SwMotion_0 s_60;
             thread float depth_10;
-            bool _S3227 = sw_press_0(at_54, &_S3226, shape_4, _S3208, last_1, h_23, slack_2, &f_27, &on_p_0, &on_m_0, &mover_7, &s_60, &depth_10, &kernelContext_353);
+            bool _S3227 = sw_press_0(at_55, &_S3226, shape_4, _S3208, last_1, h_23, slack_2, &f_27, &on_p_0, &on_m_0, &mover_7, &s_60, &depth_10, &kernelContext_353);
             float _S3228 = max(deepest_0, depth_10);
             if(!_S3227)
             {
@@ -22614,7 +22614,7 @@ void sw_react_0(uint a_23, float3 x_22, float scale_17, KernelContext_0 thread* 
     }
     if(slack_2 > 0.0f)
     {
-        (*((&kernelContext_353)->sw_0+(at_54 + 14U)))[int(3)] = min(slack_2, deepest_0);
+        (*((&kernelContext_353)->sw_0+(at_55 + 14U)))[int(3)] = min(slack_2, deepest_0);
     }
     if(inv_mass_16 == 0.0f)
     {
@@ -22626,11 +22626,11 @@ void sw_react_0(uint a_23, float3 x_22, float scale_17, KernelContext_0 thread* 
     float3 _S3234 = float3(h_23) ;
     float3 _S3235 = (&m_22)->v_27 + (force_9 * float3(inv_mass_16)  + float3(_S3204.x)  * float3((&kernelContext_353)->params_0->gx_0, (&kernelContext_353)->params_0->gy_0, (&kernelContext_353)->params_0->gz_0)) * _S3234;
     (&m_22)->v_27 = _S3235;
-    Quat_0 _S3236 = quat_of_0(float4(*((&kernelContext_353)->sw_0+(at_54 + 3U))) );
+    Quat_0 _S3236 = quat_of_0(float4(*((&kernelContext_353)->sw_0+(at_55 + 3U))) );
     thread Quat_0 _S3237 = (&m_22)->q_45;
     thread Quat_0 _S3238 = _S3236;
     Quat_0 _S3239 = quat_mul_0(&_S3237, &_S3238);
-    float3 _S3240 = (float4(*((&kernelContext_353)->sw_0+(at_54 + 2U))) ).xyz;
+    float3 _S3240 = (float4(*((&kernelContext_353)->sw_0+(at_55 + 2U))) ).xyz;
     thread Quat_0 _S3241 = _S3239;
     Quat_0 _S3242 = conj_0(&_S3241);
     thread Quat_0 _S3243 = _S3242;
@@ -22651,7 +22651,7 @@ void sw_react_0(uint a_23, float3 x_22, float scale_17, KernelContext_0 thread* 
     (&m_22)->t_22 = _S3254;
     thread SwMotion_0 _S3255 = m_22;
     sw_store_0(_S3209, &_S3255, &kernelContext_353);
-    uint _S3256 = at_54 + 14U;
+    uint _S3256 = at_55 + 14U;
     float _S3257 = _S3254 - h_23;
     thread SwMotion_0 _S3258 = m_22;
     sw_pass_0(_S3256, &_S3258, _S3257, &kernelContext_353);
@@ -22710,14 +22710,14 @@ void sw_react_0(uint a_23, float3 x_22, float scale_17, KernelContext_0 thread* 
     {
         return;
     }
-    uint at_55 = sw_piece_0(j_39);
-    if(((float4(*((&kernelContext_354)->sw_0+at_55)) ).w) == 0.0f)
+    uint at_56 = sw_piece_0(j_39);
+    if(((float4(*((&kernelContext_354)->sw_0+at_56)) ).w) == 0.0f)
     {
         return;
     }
-    uint _S3260 = (as_type<uint>(((float4(*((&kernelContext_354)->sw_0+(at_55 + 5U))) ).z)));
-    uint first_10 = (as_type<uint>(((float4(*((&kernelContext_354)->sw_0+(at_55 + 2U))) ).w)));
-    uint _S3261 = sw_sides_1(at_55, &kernelContext_354);
+    uint _S3260 = (as_type<uint>(((float4(*((&kernelContext_354)->sw_0+(at_56 + 5U))) ).z)));
+    uint first_10 = (as_type<uint>(((float4(*((&kernelContext_354)->sw_0+(at_56 + 2U))) ).w)));
+    uint _S3261 = sw_sides_1(at_56, &kernelContext_354);
     uint e_21 = first_10;
     for(;;)
     {
@@ -23123,11 +23123,11 @@ uint sw_first_0(uint slot_13, KernelContext_0 thread* kernelContext_362)
     return ~_S3313;
 }
 
-void sw_add3_0(uint at_56, float3 x_23, float scale_18, KernelContext_0 thread* kernelContext_363)
+void sw_add3_0(uint at_57, float3 x_23, float scale_18, KernelContext_0 thread* kernelContext_363)
 {
-    add64w_1(at_56, x_23.x, scale_18, kernelContext_363);
-    add64w_1(at_56 + 2U, x_23.y, scale_18, kernelContext_363);
-    add64w_1(at_56 + 4U, x_23.z, scale_18, kernelContext_363);
+    add64w_1(at_57, x_23.x, scale_18, kernelContext_363);
+    add64w_1(at_57 + 2U, x_23.y, scale_18, kernelContext_363);
+    add64w_1(at_57 + 4U, x_23.z, scale_18, kernelContext_363);
     return;
 }
 
@@ -23183,8 +23183,8 @@ void sw_add3_0(uint at_56, float3 x_23, float scale_18, KernelContext_0 thread* 
     {
         return;
     }
-    uint at_57 = sw_piece_0(j_41);
-    uint _S3315 = body_of_0((as_type<uint>(((float4(*((&kernelContext_364)->sw_0+(at_57 + 5U))) ).w))), &kernelContext_364);
+    uint at_58 = sw_piece_0(j_41);
+    uint _S3315 = body_of_0((as_type<uint>(((float4(*((&kernelContext_364)->sw_0+(at_58 + 5U))) ).w))), &kernelContext_364);
     uint b_80 = 7U * _S3315;
     bool _S3316;
     if(((float4(*((&kernelContext_364)->bodies_0+b_80)) ).w) == 0.0f)
@@ -23193,22 +23193,22 @@ void sw_add3_0(uint at_56, float3 x_23, float scale_18, KernelContext_0 thread* 
     }
     else
     {
-        _S3316 = ((float4(*((&kernelContext_364)->sw_0+at_57)) ).w) == 0.0f;
+        _S3316 = ((float4(*((&kernelContext_364)->sw_0+at_58)) ).w) == 0.0f;
     }
     if(_S3316)
     {
         return;
     }
-    SwMotion_0 _S3317 = sw_motion_0(at_57 + 6U, &kernelContext_364);
-    float mass_2 = 1.0f / (float4(*((&kernelContext_364)->sw_0+at_57)) ).w;
-    float3 d_44 = (float4(*((&kernelContext_364)->sw_0+at_57)) ).xyz - from_rubble_0((float4(*((&kernelContext_364)->bodies_0+b_80)) ).xyz);
-    uint _S3318 = at_57 + 3U;
+    SwMotion_0 _S3317 = sw_motion_0(at_58 + 6U, &kernelContext_364);
+    float mass_2 = 1.0f / (float4(*((&kernelContext_364)->sw_0+at_58)) ).w;
+    float3 d_44 = (float4(*((&kernelContext_364)->sw_0+at_58)) ).xyz - from_rubble_0((float4(*((&kernelContext_364)->bodies_0+b_80)) ).xyz);
+    uint _S3318 = at_58 + 3U;
     Quat_0 _S3319 = quat_of_0(float4(*((&kernelContext_364)->sw_0+_S3318)) );
     thread Quat_0 _S3320 = _S3317.q_45;
     thread Quat_0 _S3321 = _S3319;
     Quat_0 _S3322 = quat_mul_0(&_S3320, &_S3321);
     Quat_0 rest_1 = quat_of_0(float4(*((&kernelContext_364)->sw_0+_S3318)) );
-    float3 inertia_4 = float3(1.0f)  / (float4(*((&kernelContext_364)->sw_0+(at_57 + 2U))) ).xyz;
+    float3 inertia_4 = float3(1.0f)  / (float4(*((&kernelContext_364)->sw_0+(at_58 + 2U))) ).xyz;
     thread Quat_0 _S3323 = _S3322;
     Quat_0 _S3324 = conj_0(&_S3323);
     thread Quat_0 _S3325 = _S3324;
@@ -23218,14 +23218,14 @@ void sw_add3_0(uint at_56, float3 x_23, float scale_18, KernelContext_0 thread* 
     float3 _S3329 = rotate_0(&_S3328, _S3327);
     thread Quat_0 _S3330 = rest_1;
     Quat_0 _S3331 = conj_0(&_S3330);
-    thread Quat_0 _S3332 = quat_of_0(float4(*((&kernelContext_364)->sw_0+(at_57 + 15U))) );
+    thread Quat_0 _S3332 = quat_of_0(float4(*((&kernelContext_364)->sw_0+(at_58 + 15U))) );
     float3 _S3333 = sw_angle_0(&_S3332);
     thread Quat_0 _S3334 = _S3331;
     float3 _S3335 = rotate_0(&_S3334, _S3333);
     float3 _S3336 = inertia_4 * _S3335;
     thread Quat_0 _S3337 = rest_1;
     float3 _S3338 = rotate_0(&_S3337, _S3336);
-    float3 place_0 = (float4(*((&kernelContext_364)->sw_0+(at_57 + 14U))) ).xyz;
+    float3 place_0 = (float4(*((&kernelContext_364)->sw_0+(at_58 + 14U))) ).xyz;
     uint _S3339 = sw_first_0(_S3315, &kernelContext_364);
     uint _S3340 = a_sw_sum_0(_S3339, &kernelContext_364);
     add64w_0(_S3340, mass_2, (&kernelContext_364)->params_0->scale_m_0, &kernelContext_364);
@@ -23240,16 +23240,16 @@ void sw_add3_0(uint at_56, float3 x_23, float scale_18, KernelContext_0 thread* 
 
 void sw_mark_0(uint slot_14, KernelContext_0 thread* kernelContext_365)
 {
-    uint at_58 = 7U * slot_14 + 2U;
-    (*(kernelContext_365->bodies_0+at_58))[int(3)] = (as_type<float>(((as_type<uint>(((float4(*(kernelContext_365->bodies_0+at_58)) ).w))) | 65536U)));
+    uint at_59 = 7U * slot_14 + 2U;
+    (*(kernelContext_365->bodies_0+at_59))[int(3)] = (as_type<float>(((as_type<uint>(((float4(*(kernelContext_365->bodies_0+at_59)) ).w))) | 65536U)));
     return;
 }
 
-float3 sw_read3_0(uint at_59, float scale_19, KernelContext_0 thread* kernelContext_366)
+float3 sw_read3_0(uint at_60, float scale_19, KernelContext_0 thread* kernelContext_366)
 {
-    float _S3342 = read64_1(at_59, scale_19, kernelContext_366);
-    float _S3343 = read64_1(at_59 + 2U, scale_19, kernelContext_366);
-    float _S3344 = read64_1(at_59 + 4U, scale_19, kernelContext_366);
+    float _S3342 = read64_1(at_60, scale_19, kernelContext_366);
+    float _S3343 = read64_1(at_60 + 2U, scale_19, kernelContext_366);
+    float _S3344 = read64_1(at_60 + 4U, scale_19, kernelContext_366);
     return float3(_S3342, _S3343, _S3344);
 }
 
@@ -23497,17 +23497,17 @@ void sw_leave_0(uint slot_15, float3 u_26, float3 angle_0, float3 v_39, float3 w
         return;
     }
     SwMotion_0 _S3404 = sw_carry_0(mover_8, 1U, 2U, (float4(*((&kernelContext_370)->sw_0+int(0))) ).x, &kernelContext_370);
-    uint at_60 = sw_mover_0(mover_8);
-    uint _S3405 = at_60 + 12U;
+    uint at_61 = sw_mover_0(mover_8);
+    uint _S3405 = at_61 + 12U;
     float _S3406 = _S3404.t_22 - (float4(*((&kernelContext_370)->sw_0+int(0))) ).x;
     thread SwMotion_0 _S3407 = _S3404;
     sw_pass_0(_S3405, &_S3407, _S3406, &kernelContext_370);
-    uint _S3408 = at_60 + 4U;
+    uint _S3408 = at_61 + 4U;
     thread SwMotion_0 _S3409 = _S3404;
     sw_store_0(_S3408, &_S3409, &kernelContext_370);
-    uint _S3410 = (as_type<uint>(((float4(*((&kernelContext_370)->sw_0+(at_60 + 1U))) ).w)));
+    uint _S3410 = (as_type<uint>(((float4(*((&kernelContext_370)->sw_0+(at_61 + 1U))) ).w)));
     float3 _S3411 = (float4(*((&kernelContext_370)->sw_0+_S3405)) ).xyz;
-    thread Quat_0 _S3412 = quat_of_0(float4(*((&kernelContext_370)->sw_0+(at_60 + 13U))) );
+    thread Quat_0 _S3412 = quat_of_0(float4(*((&kernelContext_370)->sw_0+(at_61 + 13U))) );
     float3 _S3413 = sw_angle_0(&_S3412);
     sw_leave_0(_S3410, _S3411, _S3413, _S3404.v_27, _S3404.w_22, _S3404.v_27, &kernelContext_370);
     return;

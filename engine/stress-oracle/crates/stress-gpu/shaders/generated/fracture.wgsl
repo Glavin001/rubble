@@ -14811,7 +14811,7 @@ fn sw_carry_0( mover_3 : u32,  from_9 : u32,  acc_0 : u32,  h_15 : f32) -> SwMot
     return m_20;
 }
 
-fn sw_over_0( to_4 : u32,  t_28 : f32) -> bool
+fn sw_over_0( to_4 : u32,  at_54 : f32,  t_28 : f32) -> bool
 {
     var _S1437 : bool;
     if(t_28 > (sw_0[i32(0)].z + 0.5f * sw_0[i32(0)].x))
@@ -14820,12 +14820,12 @@ fn sw_over_0( to_4 : u32,  t_28 : f32) -> bool
     }
     else
     {
-        _S1437 = (sw_0[to_4].w) >= (t_28 - 0.5f * sw_0[i32(0)].x);
+        _S1437 = (sw_0[to_4].w) >= (at_54 - 0.5f * sw_0[i32(0)].x);
     }
     return _S1437;
 }
 
-fn sw_pass_0( at_54 : u32,  m_21 : SwMotion_0,  before_1 : f32)
+fn sw_pass_0( at_55 : u32,  m_21 : SwMotion_0,  before_1 : f32)
 {
     var _S1438 : bool;
     if(before_1 >= (sw_0[i32(0)].w))
@@ -14840,8 +14840,8 @@ fn sw_pass_0( at_54 : u32,  m_21 : SwMotion_0,  before_1 : f32)
     {
         return;
     }
-    sw_0[at_54] = vec4<f32>(m_21.u_21, sw_0[at_54].w);
-    sw_0[at_54 + u32(1)] = quat_vec_0(m_21.q_53);
+    sw_0[at_55] = vec4<f32>(m_21.u_21, sw_0[at_55].w);
+    sw_0[at_55 + u32(1)] = quat_vec_0(m_21.q_53);
     return;
 }
 
@@ -14921,10 +14921,10 @@ fn sw_sample_0( half_9 : vec3<f32>,  i_63 : u32) -> vec3<f32>
     return vec3<f32>(_S1439, _S1440, s_64);
 }
 
-fn sw_light_0( at_55 : u32,  q_59 : Quat_0,  arm_1 : vec3<f32>,  n_19 : vec3<f32>) -> f32
+fn sw_light_0( at_56 : u32,  q_59 : Quat_0,  arm_1 : vec3<f32>,  n_19 : vec3<f32>) -> f32
 {
-    var c_46 : vec3<f32> = rotate_0(conj_0(quat_mul_0(q_59, quat_of_0(sw_0[at_55 + u32(3)]))), cross(arm_1, n_19));
-    return sw_0[at_55].w + dot(c_46 * sw_0[at_55 + u32(2)].xyz, c_46);
+    var c_46 : vec3<f32> = rotate_0(conj_0(quat_mul_0(q_59, quat_of_0(sw_0[at_56 + u32(3)]))), cross(arm_1, n_19));
+    return sw_0[at_56].w + dot(c_46 * sw_0[at_56 + u32(2)].xyz, c_46);
 }
 
 fn sw_spring_0( k_119 : f32,  c_47 : f32,  x_22 : f32,  v_36 : f32,  light_0 : f32,  h_16 : f32) -> f32
@@ -15252,9 +15252,9 @@ fn sw_turn_less_0( q_61 : Quat_0,  v_37 : vec3<f32>) -> vec3<f32>
     return vec3<f32>(q_61.w_0) * t_29 + cross(u_24, t_29);
 }
 
-fn sw_touch_count_0( at_56 : u32) -> u32
+fn sw_touch_count_0( at_57 : u32) -> u32
 {
-    return ((bitcast<u32>((sw_0[at_56 + u32(4)].w))) >> (u32(16)));
+    return ((bitcast<u32>((sw_0[at_57 + u32(4)].w))) >> (u32(16)));
 }
 
 fn sw_meet_0( o_21 : u32,  pa_8 : u32,  pb_9 : u32,  ma_2 : SwMotion_0,  mb_3 : SwMotion_0,  h_18 : f32,  force_7 : ptr<function, vec3<f32>>,  from_a_0 : ptr<function, vec3<f32>>,  from_b_0 : ptr<function, vec3<f32>>)
@@ -15711,15 +15711,15 @@ fn sw_spin_0( mover_4 : u32,  q_64 : Quat_0,  x_23 : vec3<f32>) -> vec3<f32>
     return rotate_0(r_48, sw_0[_S1533 + u32(1)].xyz * rotate_0(conj_0(r_48), x_23));
 }
 
-fn sw_press_box_0( at_57 : u32,  m_23 : SwMotion_0,  mover_5 : u32,  s_66 : SwMotion_0,  qp_0 : Quat_0,  qk_0 : Quat_0,  hk_0 : vec3<f32>,  modulus_3 : f32,  r_49 : vec3<f32>,  off_3 : vec3<f32>,  arm0_0 : vec3<f32>,  mu_0 : f32,  h_20 : f32,  slack_0 : f32,  force_9 : ptr<function, vec3<f32>>,  couple_p_0 : ptr<function, vec3<f32>>,  couple_m_0 : ptr<function, vec3<f32>>,  depth_8 : ptr<function, f32>) -> bool
+fn sw_press_box_0( at_58 : u32,  m_23 : SwMotion_0,  mover_5 : u32,  s_66 : SwMotion_0,  qp_0 : Quat_0,  qk_0 : Quat_0,  hk_0 : vec3<f32>,  modulus_3 : f32,  r_49 : vec3<f32>,  off_3 : vec3<f32>,  arm0_0 : vec3<f32>,  mu_0 : f32,  h_20 : f32,  slack_0 : f32,  force_9 : ptr<function, vec3<f32>>,  couple_p_0 : ptr<function, vec3<f32>>,  couple_m_0 : ptr<function, vec3<f32>>,  depth_8 : ptr<function, f32>) -> bool
 {
     var _S1534 : vec3<f32> = vec3<f32>(0.0f);
     (*force_9) = _S1534;
     (*couple_p_0) = _S1534;
     (*couple_m_0) = _S1534;
     (*depth_8) = 0.0f;
-    var p1_3 : vec4<f32> = sw_0[at_57 + u32(1)];
-    var hp_0 : vec3<f32> = sw_0[at_57 + u32(1)].xyz;
+    var p1_3 : vec4<f32> = sw_0[at_58 + u32(1)];
+    var hp_0 : vec3<f32> = sw_0[at_58 + u32(1)].xyz;
     var reach_2 : f32 = length(hp_0) + length(hk_0);
     if((dot(r_49, r_49)) >= (reach_2 * reach_2))
     {
@@ -15877,7 +15877,7 @@ fn sw_press_box_0( at_57 : u32,  m_23 : SwMotion_0,  mover_5 : u32,  s_66 : SwMo
         var at_m_0 : vec3<f32> = arm0_0 + p_39 - r_49;
         var c1_8 : vec3<f32> = rotate_0(conj_0(qp_0), cross(at_p_0, normal_0));
         var c2_9 : vec3<f32> = cross(at_m_0, normal_0);
-        var light_3 : f32 = sw_0[at_57].w + sw_0[sw_mover_0(mover_5)].w + dot(c1_8 * sw_0[at_57 + u32(2)].xyz, c1_8) + dot(c2_9, sw_spin_0(mover_5, s_66.q_53, c2_9));
+        var light_3 : f32 = sw_0[at_58].w + sw_0[sw_mover_0(mover_5)].w + dot(c1_8 * sw_0[at_58 + u32(2)].xyz, c1_8) + dot(c2_9, sw_spin_0(mover_5, s_66.q_53, c2_9));
         var _S1550 : f32 = f32(engaged_2);
         var k_124 : f32 = _S1535 / max(_S1550, 10.0f);
         var split_2 : f32 = _S1550 * light_3;
@@ -15907,7 +15907,7 @@ fn sw_press_box_0( at_57 : u32,  m_23 : SwMotion_0,  mover_5 : u32,  s_66 : SwMo
     return inside_2 != u32(0);
 }
 
-fn sw_press_0( at_58 : u32,  m_24 : SwMotion_0,  shape_3 : u32,  from_10 : u32,  acc_1 : u32,  h_21 : f32,  slack_1 : f32,  force_10 : ptr<function, vec3<f32>>,  couple_p_1 : ptr<function, vec3<f32>>,  couple_m_1 : ptr<function, vec3<f32>>,  mover_6 : ptr<function, u32>,  s_67 : ptr<function, SwMotion_0>,  depth_9 : ptr<function, f32>) -> bool
+fn sw_press_0( at_59 : u32,  m_24 : SwMotion_0,  shape_3 : u32,  from_10 : u32,  acc_1 : u32,  h_21 : f32,  slack_1 : f32,  force_10 : ptr<function, vec3<f32>>,  couple_p_1 : ptr<function, vec3<f32>>,  couple_m_1 : ptr<function, vec3<f32>>,  mover_6 : ptr<function, u32>,  s_67 : ptr<function, SwMotion_0>,  depth_9 : ptr<function, f32>) -> bool
 {
     (*depth_9) = 0.0f;
     var _S1555 : vec3<f32> = vec3<f32>(0.0f);
@@ -15944,13 +15944,13 @@ fn sw_press_0( at_58 : u32,  m_24 : SwMotion_0,  shape_3 : u32,  from_10 : u32, 
     {
         radius_6 = length(s2_4.xyz);
     }
-    var p0_2 : vec4<f32> = sw_0[at_58];
-    var p1_4 : vec4<f32> = sw_0[at_58 + u32(1)];
-    var half_11 : vec3<f32> = sw_0[at_58 + u32(1)].xyz;
+    var p0_2 : vec4<f32> = sw_0[at_59];
+    var p1_4 : vec4<f32> = sw_0[at_59 + u32(1)];
+    var half_11 : vec3<f32> = sw_0[at_59 + u32(1)].xyz;
     var m0_2 : vec4<f32> = sw_0[sw_mover_0((*mover_6))];
-    var apart_0 : vec3<f32> = sw_0[sw_mover_0((*mover_6))].xyz - sw_0[at_58].xyz;
+    var apart_0 : vec3<f32> = sw_0[sw_mover_0((*mover_6))].xyz - sw_0[at_59].xyz;
     var _S1559 : vec3<f32> = s0_6.xyz;
-    var _S1560 : u32 = at_58 + u32(4);
+    var _S1560 : u32 = at_59 + u32(4);
     if((length(apart_0 + ((*s_67).u_21 - m_24.u_21))) > (radius_6 + length(half_11) + length(_S1559) + length(sw_0[_S1560].xyz) + 2.0f * h_21 * (length((*s_67).v_29) + length(m_24.v_29)) + 0.00100000004749745f))
     {
         return false;
@@ -15960,7 +15960,7 @@ fn sw_press_0( at_58 : u32,  m_24 : SwMotion_0,  shape_3 : u32,  from_10 : u32, 
     var arm0_1 : vec3<f32> = sw_turn_0((*s_67).q_53, rotate_0(quat_of_0(sw_0[sw_mover_0((*mover_6)) + u32(2)]), _S1559));
     var off_4 : vec3<f32> = sw_turn_0(m_24.q_53, sw_0[_S1560].xyz);
     var r_50 : vec3<f32> = apart_0 + ((*s_67).u_21 - m_24.u_21) + arm0_1 - off_4;
-    var box_5 : Quat_0 = quat_mul_0(m_24.q_53, quat_of_0(sw_0[at_58 + u32(3)]));
+    var box_5 : Quat_0 = quat_mul_0(m_24.q_53, quat_of_0(sw_0[at_59 + u32(3)]));
     if(kind_0 == u32(2))
     {
         var own_1 : Quat_0 = quat_mul_0((*s_67).q_53, quat_mul_0(quat_of_0(sw_0[sw_mover_0((*mover_6)) + u32(2)]), quat_of_0(sw_0[_S1556 + u32(1)])));
@@ -15969,7 +15969,7 @@ fn sw_press_0( at_58 : u32,  m_24 : SwMotion_0,  shape_3 : u32,  from_10 : u32, 
         var _S1564 : vec3<f32> = s2_4.xyz;
         var _S1565 : f32 = s3_1.y;
         var _S1566 : u32 = atomicLoad(&(atom_0[a_sw_mu_0() + shape_3]));
-        var _S1567 : bool = sw_press_box_0(at_58, m_24, _S1562, _S1563, box_5, own_1, _S1564, _S1565, r_50, off_4, arm0_1, (bitcast<f32>((_S1566))), h_21, slack_1, &((*force_10)), &((*couple_p_1)), &((*couple_m_1)), &((*depth_9)));
+        var _S1567 : bool = sw_press_box_0(at_59, m_24, _S1562, _S1563, box_5, own_1, _S1564, _S1565, r_50, off_4, arm0_1, (bitcast<f32>((_S1566))), h_21, slack_1, &((*force_10)), &((*couple_p_1)), &((*couple_m_1)), &((*depth_9)));
         return _S1567;
     }
     var _S1568 : Quat_0 = conj_0(box_5);
@@ -16045,7 +16045,7 @@ fn sw_press_0( at_58 : u32,  m_24 : SwMotion_0,  shape_3 : u32,  from_10 : u32, 
     var m_red_1 : f32 = 1.0f / light0_0;
     var c1_9 : vec3<f32> = rotate_0(_S1568, cross(at_p_1, normal_1));
     var c2_10 : vec3<f32> = cross(at_m_1, normal_1);
-    var light_4 : f32 = light0_0 + dot(c1_9 * sw_0[at_58 + u32(2)].xyz, c1_9) + dot(c2_10, sw_spin_0((*mover_6), (*s_67).q_53, c2_10));
+    var light_4 : f32 = light0_0 + dot(c1_9 * sw_0[at_59 + u32(2)].xyz, c1_9) + dot(c2_10, sw_spin_0((*mover_6), (*s_67).q_53, c2_10));
     var rate_4 : vec3<f32> = m_24.v_29 + cross(m_24.w_25, at_p_1) - ((*s_67).v_29 + cross((*s_67).w_25, at_m_1));
     var vn_3 : f32 = dot(rate_4, normal_1);
     var damp_0 : f32 = 2.0f * params_0.sw_loose_0 * sqrt(kc_0 * m_red_1);
@@ -16115,7 +16115,7 @@ fn fr_sw_step(@builtin(global_invocation_id) id_125 : vec3<u32>)
         var c_52 : SwMotion_0 = sw_carry_0(mover_7, u32(1) - from_11, last_1, h_22);
         var _S1581 : u32 = sw_mover_0(mover_7);
         var _S1582 : u32 = _S1581 + u32(4) + u32(4) * from_11;
-        if(sw_over_0(_S1582, c_52.t_26 + h_22))
+        if(sw_over_0(_S1582, c_52.t_26, c_52.t_26 + h_22))
         {
             return;
         }
@@ -16136,15 +16136,15 @@ fn fr_sw_step(@builtin(global_invocation_id) id_125 : vec3<u32>)
         }
         return;
     }
-    var at_59 : u32 = sw_piece_0(_S1580);
-    var inv_mass_16 : f32 = sw_0[at_59].w;
-    var p5_0 : vec4<f32> = sw_0[at_59 + u32(5)];
-    var _S1583 : u32 = at_59 + u32(6);
+    var at_60 : u32 = sw_piece_0(_S1580);
+    var inv_mass_16 : f32 = sw_0[at_60].w;
+    var p5_0 : vec4<f32> = sw_0[at_60 + u32(5)];
+    var _S1583 : u32 = at_60 + u32(6);
     var _S1584 : u32 = u32(4) * from_11;
     var m_25 : SwMotion_0 = sw_motion_0(_S1583 + _S1584);
     var _S1585 : u32 = u32(1) - from_11;
     var _S1586 : u32 = _S1583 + u32(4) * _S1585;
-    if(sw_over_0(_S1586, m_25.t_26 + h_22))
+    if(sw_over_0(_S1586, m_25.t_26 + h_22, m_25.t_26 + h_22))
     {
         return;
     }
@@ -16156,8 +16156,8 @@ fn fr_sw_step(@builtin(global_invocation_id) id_125 : vec3<u32>)
     var couple_2 : vec3<f32>;
     if(inv_mass_16 > 0.0f)
     {
-        var first_9 : u32 = (bitcast<u32>((sw_0[at_59 + u32(2)].w)));
-        var _S1588 : u32 = sw_sides_1(at_59);
+        var first_9 : u32 = (bitcast<u32>((sw_0[at_60 + u32(2)].w)));
+        var _S1588 : u32 = sw_sides_1(at_60);
         w_31 = first_9;
         force_11 = _S1587;
         couple_1 = _S1587;
@@ -16197,7 +16197,7 @@ fn fr_sw_step(@builtin(global_invocation_id) id_125 : vec3<u32>)
             {
                 if(is_a_1)
                 {
-                    bits_1 = at_59;
+                    bits_1 = at_60;
                 }
                 else
                 {
@@ -16209,7 +16209,7 @@ fn fr_sw_step(@builtin(global_invocation_id) id_125 : vec3<u32>)
                 }
                 else
                 {
-                    _S1591 = at_59;
+                    _S1591 = at_60;
                 }
                 sw_bump_0(o_25, bits_1, _S1591, ma_4, mb_5, h_22, &(f_30), &(from_a_2), &(from_b_2));
                 if(is_a_1)
@@ -16239,7 +16239,7 @@ fn fr_sw_step(@builtin(global_invocation_id) id_125 : vec3<u32>)
             {
                 if(is_a_1)
                 {
-                    bits_1 = at_59;
+                    bits_1 = at_60;
                 }
                 else
                 {
@@ -16251,7 +16251,7 @@ fn fr_sw_step(@builtin(global_invocation_id) id_125 : vec3<u32>)
                 }
                 else
                 {
-                    _S1591 = at_59;
+                    _S1591 = at_60;
                 }
                 sw_meet_0(o_25, bits_1, _S1591, ma_4, mb_5, h_22, &(f_30), &(from_a_2), &(from_b_2));
                 c_53 = _S1587;
@@ -16285,7 +16285,7 @@ fn fr_sw_step(@builtin(global_invocation_id) id_125 : vec3<u32>)
     var slack_2 : f32;
     if((m_25.t_26) > (sw_0[i32(0)].y))
     {
-        slack_2 = sw_0[at_59 + u32(14)].w;
+        slack_2 = sw_0[at_60 + u32(14)].w;
     }
     else
     {
@@ -16323,7 +16323,7 @@ fn fr_sw_step(@builtin(global_invocation_id) id_125 : vec3<u32>)
             var mover_8 : u32;
             var s_68 : SwMotion_0;
             var depth_10 : f32;
-            var pushes_0 : bool = sw_press_0(at_59, m_25, u32(32) * w_31 + firstbitlow_0(bits_1), _S1585, last_1, h_22, slack_2, &(f_31), &(on_p_0), &(on_m_0), &(mover_8), &(s_68), &(depth_10));
+            var pushes_0 : bool = sw_press_0(at_60, m_25, u32(32) * w_31 + firstbitlow_0(bits_1), _S1585, last_1, h_22, slack_2, &(f_31), &(on_p_0), &(on_m_0), &(mover_8), &(s_68), &(depth_10));
             var _S1594 : f32 = max(deepest_0, depth_10);
             if(!pushes_0)
             {
@@ -16347,7 +16347,7 @@ fn fr_sw_step(@builtin(global_invocation_id) id_125 : vec3<u32>)
     }
     if(slack_2 > 0.0f)
     {
-        sw_0[at_59 + u32(14)][i32(3)] = min(slack_2, deepest_0);
+        sw_0[at_60 + u32(14)][i32(3)] = min(slack_2, deepest_0);
     }
     if(inv_mass_16 == 0.0f)
     {
@@ -16358,15 +16358,15 @@ fn fr_sw_step(@builtin(global_invocation_id) id_125 : vec3<u32>)
     var _S1595 : vec3<f32> = vec3<f32>(h_22);
     var _S1596 : vec3<f32> = m_25.v_29 + (force_11 * vec3<f32>(inv_mass_16) + vec3<f32>(p5_0.x) * vec3<f32>(params_0.gx_0, params_0.gy_0, params_0.gz_0)) * _S1595;
     m_25.v_29 = _S1596;
-    var box_6 : Quat_0 = quat_mul_0(m_25.q_53, quat_of_0(sw_0[at_59 + u32(3)]));
-    var _S1597 : vec3<f32> = m_25.w_25 + rotate_0(box_6, sw_0[at_59 + u32(2)].xyz * rotate_0(conj_0(box_6), couple_1)) * _S1595;
+    var box_6 : Quat_0 = quat_mul_0(m_25.q_53, quat_of_0(sw_0[at_60 + u32(3)]));
+    var _S1597 : vec3<f32> = m_25.w_25 + rotate_0(box_6, sw_0[at_60 + u32(2)].xyz * rotate_0(conj_0(box_6), couple_1)) * _S1595;
     m_25.w_25 = _S1597;
     m_25.u_21 = m_25.u_21 + _S1596 * _S1595;
     m_25.q_53 = normalized_0(quat_mul_0(sw_small_turn_0(_S1597 * _S1595), m_25.q_53));
     var _S1598 : f32 = m_25.t_26 + h_22;
     m_25.t_26 = _S1598;
     sw_store_0(_S1586, m_25);
-    sw_pass_0(at_59 + u32(14), m_25, _S1598 - h_22);
+    sw_pass_0(at_60 + u32(14), m_25, _S1598 - h_22);
     return;
 }
 
@@ -16379,14 +16379,14 @@ fn fr_sw_breaks(@builtin(global_invocation_id) id_126 : vec3<u32>)
     {
         return;
     }
-    var at_60 : u32 = sw_piece_0(j_37);
-    if((sw_0[at_60].w) == 0.0f)
+    var at_61 : u32 = sw_piece_0(j_37);
+    if((sw_0[at_61].w) == 0.0f)
     {
         return;
     }
-    var _S1599 : u32 = (bitcast<u32>((sw_0[at_60 + u32(5)].z)));
-    var first_10 : u32 = (bitcast<u32>((sw_0[at_60 + u32(2)].w)));
-    var _S1600 : u32 = sw_sides_1(at_60);
+    var _S1599 : u32 = (bitcast<u32>((sw_0[at_61 + u32(5)].z)));
+    var first_10 : u32 = (bitcast<u32>((sw_0[at_61 + u32(2)].w)));
+    var _S1600 : u32 = sw_sides_1(at_61);
     var e_22 : u32 = first_10;
     loop
     {
@@ -16639,11 +16639,11 @@ fn sw_first_0( slot_35 : u32) -> u32
     return ~_S1624;
 }
 
-fn sw_add3_0( at_61 : u32,  x_25 : vec3<f32>,  scale_17 : f32)
+fn sw_add3_0( at_62 : u32,  x_25 : vec3<f32>,  scale_17 : f32)
 {
-    add64w_0(at_61, x_25.x, scale_17);
-    add64w_0(at_61 + u32(2), x_25.y, scale_17);
-    add64w_0(at_61 + u32(4), x_25.z, scale_17);
+    add64w_0(at_62, x_25.x, scale_17);
+    add64w_0(at_62 + u32(2), x_25.y, scale_17);
+    add64w_0(at_62 + u32(4), x_25.z, scale_17);
     return;
 }
 
@@ -16656,8 +16656,8 @@ fn fr_sw_sum(@builtin(global_invocation_id) id_130 : vec3<u32>)
     {
         return;
     }
-    var at_62 : u32 = sw_piece_0(j_39);
-    var slot_36 : u32 = body_of_0((bitcast<u32>((sw_0[at_62 + u32(5)].w))));
+    var at_63 : u32 = sw_piece_0(j_39);
+    var slot_36 : u32 = body_of_0((bitcast<u32>((sw_0[at_63 + u32(5)].w))));
     var b_117 : u32 = u32(7) * slot_36;
     var _S1625 : bool;
     if((bodies_0[b_117].w) == 0.0f)
@@ -16666,22 +16666,22 @@ fn fr_sw_sum(@builtin(global_invocation_id) id_130 : vec3<u32>)
     }
     else
     {
-        _S1625 = (sw_0[at_62].w) == 0.0f;
+        _S1625 = (sw_0[at_63].w) == 0.0f;
     }
     if(_S1625)
     {
         return;
     }
-    var m_26 : SwMotion_0 = sw_motion_0(at_62 + u32(6));
-    var mass_3 : f32 = 1.0f / sw_0[at_62].w;
-    var d_47 : vec3<f32> = sw_0[at_62].xyz - from_rubble_0(bodies_0[b_117].xyz);
-    var _S1626 : u32 = at_62 + u32(3);
+    var m_26 : SwMotion_0 = sw_motion_0(at_63 + u32(6));
+    var mass_3 : f32 = 1.0f / sw_0[at_63].w;
+    var d_47 : vec3<f32> = sw_0[at_63].xyz - from_rubble_0(bodies_0[b_117].xyz);
+    var _S1626 : u32 = at_63 + u32(3);
     var box_7 : Quat_0 = quat_mul_0(m_26.q_53, quat_of_0(sw_0[_S1626]));
     var rest_1 : Quat_0 = quat_of_0(sw_0[_S1626]);
-    var inertia_4 : vec3<f32> = vec3<f32>(1.0f) / sw_0[at_62 + u32(2)].xyz;
+    var inertia_4 : vec3<f32> = vec3<f32>(1.0f) / sw_0[at_63 + u32(2)].xyz;
     var spin_2 : vec3<f32> = rotate_0(box_7, inertia_4 * rotate_0(conj_0(box_7), m_26.w_25));
-    var turned_0 : vec3<f32> = rotate_0(rest_1, inertia_4 * rotate_0(conj_0(rest_1), sw_angle_0(quat_of_0(sw_0[at_62 + u32(15)]))));
-    var place_0 : vec3<f32> = sw_0[at_62 + u32(14)].xyz;
+    var turned_0 : vec3<f32> = rotate_0(rest_1, inertia_4 * rotate_0(conj_0(rest_1), sw_angle_0(quat_of_0(sw_0[at_63 + u32(15)]))));
+    var place_0 : vec3<f32> = sw_0[at_63 + u32(14)].xyz;
     var _S1627 : u32 = sw_first_0(slot_36);
     var a_34 : u32 = a_sw_sum_0(_S1627);
     add64w_0(a_34, mass_3, params_0.scale_m_0);
@@ -16696,16 +16696,16 @@ fn fr_sw_sum(@builtin(global_invocation_id) id_130 : vec3<u32>)
 
 fn sw_mark_0( slot_37 : u32)
 {
-    var at_63 : u32 = u32(7) * slot_37 + u32(2);
-    bodies_0[at_63][i32(3)] = (bitcast<f32>((((bitcast<u32>((bodies_0[at_63].w))) | (u32(65536))))));
+    var at_64 : u32 = u32(7) * slot_37 + u32(2);
+    bodies_0[at_64][i32(3)] = (bitcast<f32>((((bitcast<u32>((bodies_0[at_64].w))) | (u32(65536))))));
     return;
 }
 
-fn sw_read3_0( at_64 : u32,  scale_18 : f32) -> vec3<f32>
+fn sw_read3_0( at_65 : u32,  scale_18 : f32) -> vec3<f32>
 {
-    var _S1629 : f32 = read64_0(at_64, scale_18);
-    var _S1630 : f32 = read64_0(at_64 + u32(2), scale_18);
-    var _S1631 : f32 = read64_0(at_64 + u32(4), scale_18);
+    var _S1629 : f32 = read64_0(at_65, scale_18);
+    var _S1630 : f32 = read64_0(at_65 + u32(2), scale_18);
+    var _S1631 : f32 = read64_0(at_65 + u32(4), scale_18);
     return vec3<f32>(_S1629, _S1630, _S1631);
 }
 
@@ -16832,11 +16832,11 @@ fn fr_sw_leave(@builtin(global_invocation_id) id_132 : vec3<u32>)
         return;
     }
     var m_27 : SwMotion_0 = sw_carry_0(mover_9, u32(1), u32(2), sw_0[i32(0)].x);
-    var at_65 : u32 = sw_mover_0(mover_9);
-    var _S1651 : u32 = at_65 + u32(12);
+    var at_66 : u32 = sw_mover_0(mover_9);
+    var _S1651 : u32 = at_66 + u32(12);
     sw_pass_0(_S1651, m_27, m_27.t_26 - sw_0[i32(0)].x);
-    sw_store_0(at_65 + u32(4), m_27);
-    sw_leave_0((bitcast<u32>((sw_0[at_65 + u32(1)].w))), sw_0[_S1651].xyz, sw_angle_0(quat_of_0(sw_0[at_65 + u32(13)])), m_27.v_29, m_27.w_25, m_27.v_29);
+    sw_store_0(at_66 + u32(4), m_27);
+    sw_leave_0((bitcast<u32>((sw_0[at_66 + u32(1)].w))), sw_0[_S1651].xyz, sw_angle_0(quat_of_0(sw_0[at_66 + u32(13)])), m_27.v_29, m_27.w_25, m_27.v_29);
     return;
 }
 

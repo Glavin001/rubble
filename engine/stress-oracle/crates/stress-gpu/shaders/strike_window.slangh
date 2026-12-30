@@ -194,8 +194,10 @@ void sw_pass(uint at, SwMotion m, float before)
     sw[at + 1] = quat_vec(m.q);
 }
 
-// Whether the window is over for a copy at `to` that would be written at time `t`.
-bool sw_over(uint to, float t) { return t > sw[0].z + 0.5 * sw[0].x || sw[to].w >= t - 0.5 * sw[0].x; }
+// Whether the window is over for the substep that ends at `t` and writes a state of time `at` to
+// the copy at `to`. Substeps go on past the window's end (their count is the longest window's):
+// there one of the two copies holds a state as late as the one it would write, and keeps it.
+bool sw_over(uint to, float at, float t) { return t > sw[0].z + 0.5 * sw[0].x || sw[to].w >= at - 0.5 * sw[0].x; }
 
 uint sw_pieces() { return asuint(sw[1].x); }
 uint sw_movers() { return asuint(sw[1].y); }
@@ -1577,7 +1579,8 @@ void fr_sw_step(uint3 id: SV_DispatchThreadID)
         if (mover >= sw_movers())
             return;
         SwMotion c = sw_carry(mover, 1 - from, last, h);
-        if (sw_over(sw_mover(mover) + 4 + 4 * from, c.t + h))
+        // A striker's state is the substep's start's, a piece's its end's.
+        if (sw_over(sw_mover(mover) + 4 + 4 * from, c.t, c.t + h))
             return;
         sw_store(sw_mover(mover) + 4 + 4 * from, c);
         sw_pass(sw_mover(mover) + 12, c, c.t - h);
@@ -1589,7 +1592,7 @@ void fr_sw_step(uint3 id: SV_DispatchThreadID)
     float inv_mass = sw[at].w;
     float4 p5 = sw[at + 5];
     SwMotion m = sw_motion(at + 6 + 4 * from);
-    if (sw_over(at + 6 + 4 * (1 - from), m.t + h))
+    if (sw_over(at + 6 + 4 * (1 - from), m.t + h, m.t + h))
         return;
     float3 force = float3(0.0);
     float3 couple = float3(0.0);

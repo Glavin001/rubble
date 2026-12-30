@@ -2,14 +2,17 @@
 //! strike_window.rs), on the GPU's own strike: what the window packed against the scene's
 //! structures, then the twin run from the packed records, the standing displacements and the
 //! striker as the step had them. The two are the same formulas in the same precision, but
-//! not the same order of sums, and a hit that shatters a wall is chaotic: a joint's fate can
-//! turn on a last bit. So the bounds are on how many joints let go, on how many of them are
-//! the same, and on the striker's velocity; momentum is checked on the GPU's own records.
+//! not the same order of sums, and a hit that shatters a wall is chaotic: the ball through
+//! `wall_shot_spall` leaves the twin at 22.5 m/s, and at 24.0 with 3 millionths of its speed
+//! added sideways. So the GPU is held to the twin closely over windows cut short, where such a
+//! nudge still moves nothing (they end while the striker is being pushed: what the last
+//! substeps gave it counts), and over the whole window to the spread of the twin's own outcomes
+//! under nudges of that size.
 //!
 //!   cargo test --release -p stress-rubble --features gpu --test strike_window_gpu
 #![cfg(feature = "gpu")]
 
-use stress_gpu::gpu::Gpu;
+use stress_gpu::gpu::{with_wgsl_edit, Gpu};
 use stress_ref::capability::{ImpactResponse, Profile, PulseModel};
 use stress_ref::math::{Quat, Vec3};
 use stress_ref::scene::{ImpactorShape, Methods, Scene, Support};
@@ -47,13 +50,13 @@ fn near(what: &str, a: F, b: F, to: F) {
 
 struct Row {
     broke: usize,
-    twin: usize,
-    both: usize,
-    /// The striker's impact speed, its velocity as the hit left it (GPU, twin), after the
-    /// engine's step, and what the step's gravity gives it.
+    /// The twin's outcomes, the first as it is, the others nudged: the joints that let go, those
+    /// that did on the GPU too, and the striker's velocity.
+    twins: Vec<(usize, usize, Vec3)>,
+    /// The striker's impact speed, its velocity as the hit left it (GPU), after the engine's
+    /// step, and what the step's gravity gives it.
     came: f64,
     left: Vec3,
-    twin_left: Vec3,
     after: Vec3,
     fall: Vec3,
 }
@@ -63,8 +66,9 @@ fn up(a: [f32; 4]) -> V {
     [a[0], -a[2], a[1]]
 }
 
-/// The `hit`-th step (from 1) with a strike in it.
-fn compare(gpu: &Gpu, name: &str, scene: Scene, hit: usize) -> Row {
+/// The `hit`-th step (from 1) with a strike in it, the twin run once more with each of `nudges`
+/// (of the striker's speed) added to the striker's velocity.
+fn compare(gpu: &Gpu, name: &str, scene: Scene, hit: usize, nudges: &[V]) -> Row {
     let mut scene = scene.with_derived();
     scene.sim.methods = Methods::established();
     Profile::LoadPath.apply_scene(&mut scene);
@@ -251,7 +255,24 @@ fn compare(gpu: &Gpu, name: &str, scene: Scene, hit: usize) -> Row {
     twin.near = near_by;
     twin.work = vec![0.0; twin.ties.len() + twin.touches.len()];
     let steps = ((t1 - t0) / h).round() as usize;
+    // The striker's place as the GPU keeps it, by its way since the step began: over a metre of
+    // it single precision rounds a tenth of a micrometre a substep, which moves the twin's ball
+    // by a hundredth of a m/s within 50 substeps of `wall_shot_spall`.
+    let start = [0, 1, 2].map(|i| v0[i] * (t0 - h) + v0[i] * h);
+    let on = |t: &mut Window, way: &mut V| {
+        if movers > 0 { t.striker.x = [0, 1, 2].map(|i| x0[i] + way[i]); }
+        t.step(h);
+        *way = [0, 1, 2].map(|i| way[i] + t.striker.v[i] * h);
+    };
+    let mut way = start;
     let energy = twin.kinetic();
+    let nudged: Vec<Window> = nudges.iter().map(|n| {
+        let mut t = twin.clone();
+        t.striker.v = [0, 1, 2].map(|i| t.striker.v[i] + n[i] * norm(v0) as F);
+        let mut way = start;
+        for _ in 0..steps { on(&mut t, &mut way); }
+        t
+    }).collect();
     // `WINDOW_TRACE`: how the striker and each struck body move through the hit.
     let bodies: std::collections::BTreeSet<u32> = (0..pieces).map(|j| sw[PIECE + PIECE_WORDS * j + 5][2].to_bits()).collect();
     for n in 0..steps {
@@ -279,7 +300,7 @@ fn compare(gpu: &Gpu, name: &str, scene: Scene, hit: usize) -> Row {
                 }
             }
         }
-        twin.step(h);
+        on(&mut twin, &mut way);
     }
     if std::env::var("WINDOW_SHOW").is_ok() {
         println!("{name}: hit {hit}, twin's motion {energy:.0} J to {:.0} J, held {:.1} J, joints' work {:.0} J, contacts' {:.0} J", twin.kinetic(), twin.stored, twin.work[..twin.ties.len()].iter().sum::<f64>(), twin.work[twin.ties.len()..].iter().sum::<f64>());
@@ -326,7 +347,12 @@ fn compare(gpu: &Gpu, name: &str, scene: Scene, hit: usize) -> Row {
     );
     assert!(!placed || apart.is_empty(), "{name}: joints broken in the world as in the window");
     let v = |r: [f32; 4]| Vec3::new(r[0] as f64, r[1] as f64, r[2] as f64);
-    Row { broke: count(&torn), twin: count(&let_go), both, came: norm(v0) as f64, left: v(first[2]), twin_left: Vec3::new(twin.striker.v[0] as f64, twin.striker.v[1] as f64, twin.striker.v[2] as f64), after, fall: Vec3::from_array(scene.gravity) * scene.sim.frame_dt }
+    let twins = std::iter::once(&twin).chain(&nudged).map(|t| {
+        let gone: Vec<bool> = t.tears.iter().map(|s| s.damage >= 1.0).collect();
+        let v = t.striker.v.map(|x| x as f64);
+        (count(&gone), torn.iter().zip(&gone).filter(|(a, b)| **a && **b).count(), Vec3::new(v[0], v[1], v[2]))
+    }).collect();
+    Row { broke: count(&torn), twins, came: norm(v0) as f64, left: v(first[2]), after, fall: Vec3::from_array(scene.gravity) * scene.sim.frame_dt }
 }
 
 /// The joints broken in both, at least, of those broken in either.
@@ -335,6 +361,37 @@ const JOINTS_AGREE: f64 = 0.9;
 const TWIN_SPEED: f64 = 0.01;
 /// Its speed after the engine's step against that, weight apart, of its impact speed.
 const STEP_KEEPS: f64 = 0.01;
+/// What single precision leaves unsaid of the striker's speed over some hundred substeps.
+const NUDGE: F = 3e-6;
+/// Rounds of substeps the short windows have: in `wall_shot_spall` the ball is still being
+/// pushed when 2 and 8 end.
+const SHORT_ROUNDS: [u32; 2] = [2, 8];
+
+/// The shader with its window `rounds` rounds long at most.
+fn short(wgsl: &str, rounds: u32) -> String {
+    let whole = "f32(params_0.sw_steps_0 / u32(6))";
+    assert_eq!(wgsl.matches(whole).count(), 1, "the window's length in the shader");
+    wgsl.replace(whole, &format!("{rounds}.0f"))
+}
+
+/// The bug it caught, put back: substeps past the window's end wrote an older state over the
+/// striker's last and cleared its last reactions, so that it kept the momentum of the last two
+/// substeps' pushes while the pieces got it too.
+#[test]
+fn caught_lost_last_pushes() {
+    let scene = stress_rubble::scenes::shots(0.1).into_iter().find(|(n, _)| *n == "wall_shot_spall").unwrap().1;
+    let r = with_wgsl_edit(|set, wgsl| {
+        if set != "fracture" { return wgsl.to_string(); }
+        // The striker's call: the time of the state it writes given as the substep's end.
+        let calls: Vec<(usize, usize)> = wgsl.match_indices("if(sw_over_0(").map(|(i, _)| (i, i + wgsl[i..].find("))").unwrap())).collect();
+        let (from, to) = *calls.iter().find(|(i, j)| { let a: Vec<&str> = wgsl[*i..*j].split(", ").collect(); a[1] != a[2] }).expect("the striker's call");
+        let args: Vec<&str> = wgsl[from..to].split(", ").collect();
+        short(&format!("{}{}, {}, {}{}", &wgsl[..from], args[0], args[2], args[2], &wgsl[to..]), SHORT_ROUNDS[0])
+    }, || compare(&Gpu::new().expect("GPU"), "wall_shot_spall", scene, 1, &[]));
+    let off = (r.left - r.twins[0].2).norm();
+    println!("with the bug back: left at {:.2} m/s, the twin {:.2}", r.left.norm(), r.twins[0].2.norm());
+    assert!(off > TWIN_SPEED * r.came, "the bug is back and {off:.3} m/s apart passes");
+}
 
 #[test]
 fn the_window_matches_its_twin() {
@@ -349,13 +406,27 @@ fn the_window_matches_its_twin() {
         if !run || scene.impactors.is_empty() {
             continue;
         }
-        let r = compare(&gpu, name, scene, std::env::var("WINDOW_HIT").ok().map_or(1, |h| h.parse().unwrap()));
-        // The hit breaks the same joints on the GPU as in the twin (their single precision
-        // may part on a joint at its limit), and leaves the striker the same speed.
-        assert!(r.broke > 0, "{name}: something breaks");
-        assert!(r.both as f64 >= JOINTS_AGREE * r.broke.max(r.twin) as f64, "{name}: {} joints on the GPU, {} in the twin, {} in both", r.broke, r.twin, r.both);
-        let off = (r.left - r.twin_left).norm();
-        assert!(off <= TWIN_SPEED * r.came, "{name}: the hit left the striker {:?} on the GPU, {:?} in the twin", r.left, r.twin_left);
+        let hit = std::env::var("WINDOW_HIT").ok().map_or(1, |h| h.parse().unwrap());
+        // Cut short: the same joints as in the twin (their single precision may part on a joint
+        // at its limit), and the striker left at the same speed.
+        for rounds in SHORT_ROUNDS {
+            let r = with_wgsl_edit(move |set, wgsl| if set == "fracture" { short(wgsl, rounds) } else { wgsl.to_string() }, || compare(&Gpu::new().expect("GPU"), name, scene.clone(), hit, &[]));
+            let (twin, both, left) = r.twins[0];
+            assert!(r.broke > 0, "{name}, {rounds} rounds: something breaks");
+            assert!(both as f64 >= JOINTS_AGREE * r.broke.max(twin) as f64, "{name}, {rounds} rounds: {} joints on the GPU, {twin} in the twin, {both} in both", r.broke);
+            assert!((r.left - left).norm() <= TWIN_SPEED * r.came, "{name}, {rounds} rounds: the hit left the striker {:?} on the GPU, {left:?} in the twin", r.left);
+        }
+        // All of it, within what the twin itself gives when its striker comes a few last bits off.
+        let nudges: Vec<V> = (0..3).flat_map(|i| [NUDGE, -NUDGE].map(|e| [0, 1, 2].map(|k| if k == i { e } else { 0.0 }))).collect();
+        let r = compare(&gpu, name, scene, hit, &nudges);
+        let span = |of: &dyn Fn(&(usize, usize, Vec3)) -> f64| r.twins.iter().map(of).fold((f64::INFINITY, f64::NEG_INFINITY), |a, x| (a.0.min(x), a.1.max(x)));
+        let (few, many) = span(&|t| t.0 as f64);
+        let (slow, fast) = span(&|t| t.2.norm());
+        println!("{name}: {} joints, twins {few} to {many}; left at {:.2} m/s, twins {slow:.2} to {fast:.2}", r.broke, r.left.norm());
+        assert!(r.broke as f64 >= JOINTS_AGREE * few && r.broke as f64 * JOINTS_AGREE <= many, "{name}: {} joints on the GPU, {few} to {many} in the twins", r.broke);
+        assert!(r.twins.iter().any(|t| t.1 as f64 >= JOINTS_AGREE * r.broke.max(t.0) as f64), "{name}: {} joints on the GPU, in the twins (joints, in both, left) {:?}", r.broke, r.twins);
+        let slack = TWIN_SPEED * r.came;
+        assert!(r.left.norm() >= slow - slack && r.left.norm() <= fast + slack, "{name}: the hit left the striker {:?} on the GPU, in the twins (joints, in both, left) {:?}", r.left, r.twins);
         // The engine's step changes that speed by its weight and nothing else.
         let kept = (r.after - r.left - r.fall).norm();
         assert!(kept <= STEP_KEEPS * r.came, "{name}: the hit left the striker {:?}, the step {:?}: {kept:.3} m/s that nothing gave it", r.left, r.after);
