@@ -15,6 +15,7 @@ mod hood_seals;
 mod lamp;
 mod liners;
 mod loose;
+mod tear;
 mod mirrors;
 mod rail_stop;
 use super::bind::MeshInfo;
@@ -441,9 +442,7 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         mirrors::apply(&mut r.car, &mut r.report.substitutions)?;
         groups.extend(r.car.parts[before..].iter().map(|p| p.name.clone()));
     }
-    if std::env::var("FE_LINERS").as_deref() == Ok("1")
-        && super::super::gen2::fe_summary::stock_midsize(name, params)
-    {
+    if std::env::var("FE_LINERS").as_deref() == Ok("1") && stock {
         let before = r.car.parts.len();
         liners::apply(&mut r.car, &glb, &mut r.report.substitutions)?;
         groups.extend(r.car.parts[before..].iter().map(|p| p.name.clone()));
@@ -451,6 +450,7 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
     contact_skin::generate(&mut r.car, super::super::gen2::fe_summary::stock_midsize(name, params))?;
     // What the design says comes off, each a body of its own that its drawing goes with.
     let loosened = loose::of_design(name, &mut r.car, &s, &glb, &mut host, &mut groups, &mut r.report)?;
+    tear::of_design(name, &mut r.car, &s, &mut r.report)?;
     if o.hints.lens_span {
         lamp::verify_span(&r.car, &glb, &mut r.report.substitutions)?;
     }

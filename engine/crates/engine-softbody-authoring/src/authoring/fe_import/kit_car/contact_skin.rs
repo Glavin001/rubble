@@ -450,6 +450,7 @@ mod tests {
             gauges: vec![],
             expect: Expect { total_mass: 4. },
             tri_aero: None,
+            friction: None,
             visual: None,
         };
         for (name, pos) in [

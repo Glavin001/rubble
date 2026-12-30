@@ -42,6 +42,9 @@ pub struct CoarseCar {
     /// outer triangle; absent: the JBeam defaults (`dragCoef` 100, `liftCoef` = `dragCoef`).
     #[serde(default)]
     pub tri_aero: Option<[f64; 2]>,
+    /// The nodes' JBeam `frictionCoef`; absent: the generator's 0.7.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub friction: Option<f64>,
     /// The render model, carried for the paint binding (another stage's): not read here.
     #[serde(default)]
     pub visual: Option<Visual>,

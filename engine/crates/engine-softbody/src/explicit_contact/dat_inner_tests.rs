@@ -110,3 +110,58 @@ fn a_panel_edge_does_not_pass_through_an_internal_member() {
         assert!(past > 0.1 && bar.abs() < 1e-3 && (edge - SPEED).abs() < 1e-3, "{past} m, {bar} and {edge} m/s");
     }
 }
+
+/// A link between two skin points loses the skin at one end after two steps, 30 ms before the end,
+/// with another body's panel either flying at it or already lying across it: the link's speed, the
+/// panel's, the most crossings from the tear on, and the contacts left unresolved.
+fn expose(across: bool) -> (f32, f32, usize, u64) {
+    let node = |position| SoftNode { position, mass: CORNER, collision: true, contacter: true, ..Default::default() };
+    let (rear, tip) = if across { (-0.25, 0.25) } else { (-0.02, -0.5) };
+    let panel = SoftVehicleDesc {
+        nodes: vec![node([-0.3, 0., rear]), node([0.3, 0., rear]), node([0., 0., tip])],
+        triangles: vec![SoftTriangle { nodes: [0, 1, 2], ..Default::default() }],
+        ..Default::default()
+    };
+    // Each end of the link carries a skin face that leads away from the panel.
+    let link = SoftVehicleDesc {
+        nodes: vec![node([0., -0.1, 0.]), node([0., 0.1, 0.]), node([-0.1, -0.5, 0.]), node([0.1, -0.5, 0.]), node([-0.1, 0.5, 0.]), node([0.1, 0.5, 0.])],
+        beams: vec![SoftBeam { a: 0, b: 1, spring: 1.0e5, damp: 10., ..Default::default() }],
+        triangles: vec![SoftTriangle { nodes: [0, 2, 3], ..Default::default() }, SoftTriangle { nodes: [1, 4, 5], ..Default::default() }],
+        ..Default::default()
+    };
+    let body = |desc, vel| {
+        let mut v = ExplicitBeams::new(desc, Vec3::Y * 10., vel, ExplicitBeamsSettings { drag: false, ..Default::default() });
+        v.surface_contact = true;
+        v
+    };
+    let vel = if across { 0. } else { SPEED };
+    let mut w = ExplicitBeamsWorld::new(vec![body(&panel, Vec3::Z * vel), body(&link, Vec3::ZERO)]);
+    let mut dat = Dat::new(0.08, 0.85);
+    (dat.velocity, dat.require_deformable, dat.velocity_restitution) = (true, true, 0.);
+    w.continuous = Some(dat);
+    let (mut crossed, mut unresolved) = (0, 0);
+    for step in 0..62 {
+        if step == 2 {
+            w.vehicles[1].tri_dead = vec![true, false];
+            crossed = crossed.max(w.mesh_crossings());
+        }
+        w.step();
+        crossed = crossed.max(w.mesh_crossings());
+        unresolved = unresolved.max(w.continuous.as_ref().unwrap().last.ccd.unresolved);
+    }
+    let mean = |v: usize| (w.vehicles[v].nodes[0].vel.z + w.vehicles[v].nodes[1].vel.z) / 2.;
+    (mean(1), mean(0), crossed, unresolved)
+}
+
+#[test]
+fn a_tear_exposes_a_link_without_a_crossing_to_repair() {
+    // Clear of the panel when its skin goes, the link stops the panel's edge like any other
+    // member: two nodes each, so half the speed.
+    let (link, edge, crossed, unresolved) = expose(false);
+    assert!((link - SPEED / 2.).abs() < 1e-2 && (edge - SPEED / 2.).abs() < 1e-2, "{link} and {edge} m/s");
+    assert_eq!((crossed, unresolved), (0, 0));
+    // The panel already lies across it: neither is pushed, and nothing is left unresolved.
+    let (link, edge, crossed, unresolved) = expose(true);
+    assert!(link.abs() < 1e-3 && edge.abs() < 1e-3, "pushed to {link} and {edge} m/s");
+    assert_eq!((crossed, unresolved), (0, 0));
+}

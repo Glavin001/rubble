@@ -137,6 +137,7 @@ softer, not more detailed (Lessons §3). Spacing sets how a car deforms, never w
 | B14 | A part's mount holds it in all three directions (not only in a plane) | H (via B1) | Lessons §23 | brackets fore and aft between stations |
 | B15 | Each closure and fender has 1–3 rigidifier nodes 0.2–0.4 m behind its skin (the builder uses 0.22 m), non-colliding (in a design with a `Breakaway` they meet walls and other cars: 0.41 m into a wall at 200 km/h before), beamed to ≥ half its nodes with beams yielding below the surface beams | H | Study rule 20, §5.1; `zones.rs:278` | the inner panel's FE nodes or the door's intrusion beam give the depth |
 | B16 | No body is held together by links that can neither yield nor break: engine, tank, wheels and loose parts give at what their own section holds | H | a slow press: `tests/kit_press.rs` | `kit_car::loose::gives`; judged for a design with a `Breakaway`, as every shipped one has |
+| B17 | Every yielding link in sheet, bar and moulding tears at its own steel's elongation at fracture, scaled to its length (Barba); castings, solids and wheels are left out and counted | H | a low bar: `tests/kit_low_bar.rs` | `kit_car::tear`; judged for every shipped design |
 
 ## 3. Stiffness and damping at 2 kHz
 
@@ -331,6 +332,8 @@ no tolerance. No number in the sources.
 | B13 | spring-less BOUNDED stops | 0 | H | `lint::energy_bombs` (`bound_wall`, `tether`) |
 | B16 | bodies held by links that never give | 0 | H | `kit_car::loose::gives::rule` |
 | B16 | the most a body of its own holds, whichever way it is pressed | 1,868 kN, a press that cracks bare engines | H | `kit_car::loose::gives::strongest` |
+| B17 | links in sheet that stretch for ever | 0 | H | `kit_car::tear::rules` |
+| B17 | faces of sheet that would bridge a tear (fewer than two sides linked) | reported | B | `kit_car::tear::rules` |
 | B15 | rigidifiers per closure and fender | 1–3 at 0.2–0.4 m | H | new check (builder places them) |
 | S1 | Σk/m max; p50 | ≤ 8.5e6; ≥ 6.5e6 | H / B | `Report::failures` (rule 9, shell only); new check for the whole car |
 | S2 | whole-car ω·h | ≤ 1.92 pass, > 2.0 fail; target 1.85 | H | `lint::omega_h` (`stability`) |

@@ -257,6 +257,57 @@ The machines' figures are their sellers': [crusher](https://recyclingproductnews
 [baler](https://surplusrecord.com/listing/enerpat-amb-sce-6000-mobile-car-logger-baler-34-x-26-bale-hardox-500-new-1105606/),
 [the range of balers](https://pdf.directindustry.com/pdf/enerpat-america/car-baler/62589-1139300.html).
 
+
+### Every sheet tears, and paint slides
+
+A low bar across the road at windscreen height (`tests/kit_low_bar.rs`) showed two faults. A roof, a pillar or a door skin
+could be drawn to any length and still hold, so nothing but bolts and clips ever let go. And the bodywork's friction, 0.7
+on the solver's concrete curve, dragged at 0.72 at 100 km/h and took half of the energy the bar took.
+
+- **A link tears at what its steel can stretch.** `fe_import::kit_car::tear` gives every yielding link in sheet, bar and
+  moulding the elongation at fracture of the sheet beside it, scaled from the 80 mm coupon to its own length by Barba's law:
+  `A80 (0.6 + 0.4 x 80 mm / L)`. A80 runs from 32 % at 320 MPa of tensile strength to 5 % at 1,300 MPa, the standards' minima.
+  Rule B17 fails the build if a link in sheet can stretch for ever.
+- **Bodywork's friction is 0.35.** On the same curve that is 0.42 at rest, 0.26 sliding and 0.36 at 100 km/h. Crash models
+  checked against full-scale barrier tests use 0.2 to 0.25 for painted steel on steel. One number serves walls, the road and other
+  panels, so a car on its roof now slides at 0.21 to 0.3, which is low for metal on asphalt.
+
+What the steel says, from the posts' own sections and before any run: to bend every post flat and draw it apart under a pole
+1.10 m up takes 174 kJ on the sedan and 159 kJ on the rally car. At 56 km/h they have 176 and 149 kJ, so a car that stops
+under the pole is what physics says, and a test of a sedan into a trailer's side at that speed ended the same way.
+At 100 km/h they have three times that. The posts lean back about 30 degrees from flat, though, so a pole also slides up them and pushes the
+roof down and the car under it. That there is energy enough to take a roof off does not say that it comes off.
+
+| Pole 1.10 m up | `kit_midsize` before | now | `kit_rally` before | now |
+|---|---|---|---|---|
+| 56 km/h | stops under it | stops under it | thrown back at 4 | stops under it |
+| 100 km/h | leaves at 42 | 61 | 31 | 57 |
+| 160 km/h | leaves at 93 | 106 | 94 | 105 |
+| Front posts at 160 | stretched, whole | up to 26 % stretch, one parts in one run of two | stretched, whole | 8 of 16 links parted, the roof peels back |
+
+In eleven other crashes (walls at 56 to 190 km/h, half wall, pole, car against car) no colliding node enters an obstacle and at
+most 0.03 % of the energy is gained. Crush moves by 0.1 m or less, except where two rally cars meet at 100 km/h each: 0.76 to
+0.61 m on one of them. At 190 km/h points of the rally car that do not collide now reach 66 mm into the wall (50 before, 50 allowed).
+
+Strict contact may not fall back on moving a pinched patch rigidly, so it stops where it cannot settle a step. Over five crashes
+(walls at 100, 112 and 190 km/h, half wall at 56, pole at 84), two cars and eight starts it stops in 13 of 80, with the cars as they
+were in 15. `kit_breakaway` has one start of each and now meets it: the sedan at 112 km/h, the rally car on the pole. From 111.5 km/h
+the sedan passes the whole test. Neither more iterations nor the direct solve cures it. Ordinary contact finishes them all.
+
+A tear also exposed a gap in strict contact between two cars. A link between two skin points is not guarded, so another car's panel
+may already lie across it when the skin on one end tears away. It was then guarded while crossed, which nothing can prevent. Now it
+is guarded from the first step that starts clear of it (`dat_surface::surfaces_at`).
+
+The slow press closes on both cars as before. Its most force from above, the side and the nose is 1.7, 1.7 and 1.0 MN on the sedan
+(1.8, 1.7 and 0.3 without tears) and 1.3, 0.5 and 0.4 MN on the rally car (1.3, 0.7 and 0.3).
+
+The Vehicle Lab page draws a tear only with `sheetFracture=1`, and only in the sedan's hood and front cover. Elsewhere it still
+stretches the paint across the gap, which is what `kit_bumper` measures before any cut: 3.3x on the hood, 1.6x allowed.
+The replays of `tools/crash-replay` cut every tear.
+
+What it does not say: no pillar was cut in a test to compare with; a link has no notch, so a thin pole does not cut into a
+post's edge; the limits are the standards' minima, not coupons; and it ran on the CPU solver only.
+
 ### What comes off, and solid wheels
 
 A design lists what is bolted on (`kit::loose::Breakaway`, given in `kit::wholes`; `kit_midsize`

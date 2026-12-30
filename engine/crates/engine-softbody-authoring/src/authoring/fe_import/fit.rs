@@ -137,6 +137,8 @@ pub fn car_of(cc: &CoarseCar) -> (Rig, HashMap<usize, f32>) {
         }
         if parts[n.part.as_str()].class == PartClass::Tyre {
             nd.opts.push(("frictionCoef".into(), serde_json::json!(0.0)));
+        } else if let Some(mu) = cc.friction {
+            nd.opts.push(("frictionCoef".into(), serde_json::json!(mu)));
         }
         if let Some(g) = parts[n.part.as_str()]
             .self_group

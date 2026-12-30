@@ -124,7 +124,7 @@ fn internal_members(v: &ExplicitBeams, s: &Surface) -> Vec<[u32; 2]> {
 
 pub(super) fn world_surfaces(vehicles: &[ExplicitBeams], dat: &super::Dat) -> Vec<Surface> {
     let mut surf: Vec<Surface> = vehicles.iter().map(surface).collect();
-    for (s, v) in surf.iter_mut().zip(vehicles) {
+    for (k, (s, v)) in surf.iter_mut().zip(vehicles).enumerate() {
         // A projected envelope and its internal construction nodes
         // must not both resist the same impact. Keep mixed worlds
         // per body. An explicit full-contact request takes priority.
@@ -146,13 +146,42 @@ pub(super) fn world_surfaces(vehicles: &[ExplicitBeams], dat: &super::Dat) -> Ve
         s.external.sort_unstable();
         s.external.dedup();
         if dat.laws() && !v.triangles.is_empty() {
-            let members = internal_members(v, s);
+            let mut members = internal_members(v, s);
+            if let Some(guarded) = dat.guarded.get(k) {
+                members.retain(|m| guarded.contains(m));
+            }
             if !members.is_empty() {
                 s.outer = s.edges.iter().copied().chain(members).collect();
             }
         }
     }
     surf
+}
+
+/// The step's surfaces from its start positions `x`, after admitting new internal members.
+///
+/// Contact prevents a crossing, it cannot repair one. A link between two skin points carries no
+/// contact of its own, so another body's panel may already lie across it when a tear takes the
+/// skin off one of its ends. Such a link is guarded from the first step that starts clear of it.
+pub(super) fn surfaces_at(vehicles: &[ExplicitBeams], dat: &mut super::Dat, x: &[Vec<Vec3>]) -> Vec<Surface> {
+    if dat.laws() {
+        let before = std::mem::take(&mut dat.guarded);
+        let all = world_surfaces(vehicles, dat);
+        dat.guarded = (0..all.len())
+            .map(|a| {
+                let crossed = |[p, q]: [u32; 2]| {
+                    let (p, q) = (x[a][p as usize], x[a][q as usize]);
+                    all.iter().enumerate().any(|(b, s)| b != a && s.tris.iter().any(|t| {
+                        let [i, j, k] = t.map(|i| x[b][i as usize]);
+                        seg_crosses(p, q, i, j, k)
+                    }))
+                };
+                let members = all[a].outer.iter().skip(all[a].edges.len()).copied();
+                members.filter(|&m| before.get(a).is_some_and(|g| g.contains(&m)) || !crossed(m)).collect()
+            })
+            .collect();
+    }
+    world_surfaces(vehicles, dat)
 }
 
 /// Whether segment `p q` passes through triangle `a b c` (signed volumes in f64).
