@@ -5,6 +5,8 @@
 //!
 //! `kit_offset_2mm` holds the 37.7 J step traced on 2026-12-30: a contact between a headlamp
 //! support and the other car's fender kept its push after a rigid block changed its speed.
+//! Write its offset as `0.9 + 0.002`. The literal `0.902` is the next f32, 60 nm away, and that
+//! crash's worst step is 2.7 J.
 //!
 //! The launches and timing are `production_reverse`'s, so the 0 mm runs match it. Contact here is
 //! whatever velocity contact does by default. Add `-- --nocapture` to see every row.
@@ -158,7 +160,7 @@ fn crash(name: &str, (a, b): (ExplicitBeams, ExplicitBeams)) {
 }
 
 macro_rules! crashes {
-    ($($name:ident: $cars:path, $kmh:literal, $offset:literal;)*) => {$(
+    ($($name:ident: $cars:path, $kmh:literal, $offset:expr;)*) => {$(
         #[test]
         fn $name() {
             crash(stringify!($name), $cars($kmh, $offset));
@@ -172,18 +174,18 @@ crashes! {
     kit_head_on_3mm: kit, 100., 0.003;
     kit_head_on_4mm: kit, 100., 0.004;
     kit_offset_0mm: kit, 60., 0.9;
-    kit_offset_1mm: kit, 60., 0.901;
-    kit_offset_2mm: kit, 60., 0.902;
-    kit_offset_3mm: kit, 60., 0.903;
-    kit_offset_4mm: kit, 60., 0.904;
+    kit_offset_1mm: kit, 60., 0.9 + 0.001;
+    kit_offset_2mm: kit, 60., 0.9 + 0.002;
+    kit_offset_3mm: kit, 60., 0.9 + 0.003;
+    kit_offset_4mm: kit, 60., 0.9 + 0.004;
     legacy_head_on_0mm: legacy::generated, 100., 0.;
     legacy_head_on_1mm: legacy::generated, 100., 0.001;
     legacy_head_on_2mm: legacy::generated, 100., 0.002;
     legacy_head_on_3mm: legacy::generated, 100., 0.003;
     legacy_head_on_4mm: legacy::generated, 100., 0.004;
     legacy_offset_0mm: legacy::generated, 60., 0.9;
-    legacy_offset_1mm: legacy::generated, 60., 0.901;
-    legacy_offset_2mm: legacy::generated, 60., 0.902;
-    legacy_offset_3mm: legacy::generated, 60., 0.903;
-    legacy_offset_4mm: legacy::generated, 60., 0.904;
+    legacy_offset_1mm: legacy::generated, 60., 0.9 + 0.001;
+    legacy_offset_2mm: legacy::generated, 60., 0.9 + 0.002;
+    legacy_offset_3mm: legacy::generated, 60., 0.9 + 0.003;
+    legacy_offset_4mm: legacy::generated, 60., 0.9 + 0.004;
 }
