@@ -20,7 +20,7 @@ cd engine && cargo test --release --locked --no-default-features -p engine-softb
   - Three of the `sedan_crush` tests keep it for the legacy sedan only. With the new laws that car touches itself and its offset skins cut: a [known limit](../v1-evidence.md#v8).
   - 9 Physics Lab punch benches. Two want bare sheets to touch, where contact now holds its declared 0.5 mm (`min_gap`). One reads the push along the old line. Six follow a tear that rigid blocks shaped, and four of those also fail under the replaced contact when the punch moves 0.5 mm. `launches_create_no_energy` checks the new contact in the same launches.
   - `final_round_rechecks_redirected_tray`. The answer is the same one step later: `a_tray_struck_off_its_catcher_stops_against_it`.
-- [ ] **Owner: `generated_powered_vs_coast`.** It passes only when the paint of two pressed cars sinks in. [Evidence and the test that replaces it](../v1-evidence.md#v8).
+- [x] **`generated_powered_vs_coast` is replaced** by `pressed_paint_holds_and_releases`. The owner agreed on 2026-12-30. [Evidence](../v1-evidence.md#v8).
 - [ ] **CPU cost.** 1.7 times the velocity contact it replaces, most of it in the head-ons.
 
 ## What to preserve and where to investigate

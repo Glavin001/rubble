@@ -361,7 +361,7 @@ The side impact now passes, with 0 mm of paint overlap.
 - **Rounding read as lost gap.** The Kit 60 km/h offset crash with the second car 2 mm over stopped on a headlamp folded to a 0.010 mm gap. The step took 0.2% of that gap, but 32-bit dot products of world coordinates read 2.4%. Strict's laws now measure it in 64-bit and allow only the end position's own last place. A 5% loss and a crossing still fail.
 - **A ball met the metal, not the paint.** Contact between cars keeps each car's paint thickness, but a sphere kept only its radius. The door's paint is 46 to 55 mm outside its nodes. Strict's laws now count it. Ordinary contact keeps the old rule, because its rigid zones then remove 12 kJ instead of 7 kJ from the ball. Under strict's laws the removal goes from 4.8 to 5.6 kJ.
 
-**🟡 What is still open** · One test, `generated_powered_vs_coast`, measures the old behaviour and fails (next). Changing it is the owner's decision. The pileup below and the held squeezes above are also open.
+**🟡 What is still open** · The pileup below and the held squeezes above are also open.
 
 Against the flat wall, keeping internal parts inside raises the Kit's restitution from 0.210 to 0.237 at 56 km/h (bar 0.25) and lowers the length lost from 0.333 to 0.315 m (real sedans 0.311–0.602 m). The Kit was already stiffer than real sedans. Medians of 8 strict runs, no energy gain or rigid projection.
 
@@ -373,7 +373,7 @@ Against the flat wall, keeping internal parts inside raises the Kit's restitutio
 | Energy contact removed | 51 J | 6 J |
 | Rigid zones | 485 | 0 |
 
-`generated_powered_vs_coast` requires the metal nodes within 1 mm, which only happens after ordinary contact lets the paint sink in. It also requires rest within 1.25 s. Strict removes less energy, so the cars rebound first and rest by 1.5 s. That test is unchanged and fails under strict's laws. `strict_pressed_paint_holds_and_releases` measures the surfaces instead (bar 5 mm, at rest within 3 s, reverse must beat coasting). Ordinary contact fails it by 43 mm. The Kit rests under strict's laws by 2 s.
+`generated_powered_vs_coast` required the metal nodes within 1 mm, which only happens after ordinary contact lets the paint sink in. It also required rest within 1.25 s. Strict removes less energy, so the cars rebound first and rest by 1.5 s. With the owner's agreement (2026-12-30), `pressed_paint_holds_and_releases` replaces it, and `strict_pressed_paint_holds_and_releases` does the same for strict contact. Both measure the surfaces (bar 5 mm, at rest within 3 s, reverse must beat coasting), and keep the old test's checks that the metal never meets, no panel dies and the motors do the work. Both rest 1.8 mm in. The contact that was replaced rests 43 mm in and fails. The Kit rests under strict's laws by 2 s.
 
 **🔴 Strict pileup past the deadline** · A diagnostic continuation past 600 steps connected all eight cars. Second, third and fourth transfers came at 80.5, 202.5 and 343 ms. It gained no energy. Strict then stopped at step 709. In a 589-row cluster, car 2 face (267, 279, 272) against car 0 node 18 under 85 N·s pushes 0.0000114 m/s past its bound, against a rounding limit of 0.0000105 m/s. Eight refinement sweeps instead of one did not settle it. The limit is unchanged. Reaching car 6 by 300 ms needs the car ahead to lose 0.5 m in 94 ms after its own contact at 206 ms, a mean 11.5 g at its tail. The measured transfer took 137 ms, or 5.4 g.
 

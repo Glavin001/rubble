@@ -21,8 +21,14 @@ fn generated_offset() {
     reverse_check(60., 0.9, generated(60., 0.9));
 }
 
-/// Strict contact, pressed together at walking power. This car's paint is up to 55 mm outside its
-/// nodes, so the node gap above cannot tell touching paint from bumpers sunk into each other.
+/// Pressed together at walking power. This car's paint is up to 55 mm outside its nodes, so the
+/// node gap `withdrawal::run` asks for cannot tell touching paint from bumpers sunk into each other.
+#[test]
+fn pressed_paint_holds_and_releases() {
+    withdrawal::paint_holds(generated(0., 0.));
+}
+
+/// The same with strict contact.
 #[test]
 fn strict_pressed_paint_holds_and_releases() {
     let mut w = generated(0., 0.);
@@ -37,9 +43,4 @@ fn strict_offset() {
     let mut w = generated(60., 0.902);
     w.continuous.as_mut().unwrap().require_deformable = true;
     reverse_check(60., 0.902, w);
-}
-
-#[test]
-fn generated_powered_vs_coast() {
-    withdrawal::run(generated(0., 0.));
 }
