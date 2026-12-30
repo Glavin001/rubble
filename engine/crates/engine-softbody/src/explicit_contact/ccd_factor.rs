@@ -14,6 +14,8 @@ pub(super) struct Factor {
     lo: Vec<f64>,
     /// The rows factored so far, in order.
     rows: Vec<usize>,
+    /// The forward solve's right-hand side and result, over the rows last solved for.
+    forward: Vec<(f64, f64)>,
 }
 
 /// x[j] -= s · y[j]. (Nothing to do at s = 0: no term changes a value.)
@@ -27,7 +29,7 @@ fn subtract(x: &mut [f64], s: f64, y: &[f64]) {
 
 impl Factor {
     pub(super) fn new(stride: usize) -> Self {
-        Self { stride, lo: Vec::new(), rows: Vec::new() }
+        Self { stride, lo: Vec::new(), rows: Vec::new(), forward: Vec::new() }
     }
 
     /// Solves A_FF z = −c_F by Cholesky (f64). Err(k) when the k-th free row's pivot is not
@@ -36,6 +38,7 @@ impl Factor {
         let (n, p) = (f.len(), self.stride);
         let same = self.rows.iter().zip(f).take_while(|(a, b)| a == b).count();
         self.rows.truncate(same);
+        self.forward.truncate(same);
         self.lo.resize(self.lo.len().max(n * p), 0.);
         let (mut s, mut row) = (vec![0.; n], vec![0.; p]);
         for i in same..n {
@@ -59,11 +62,16 @@ impl Factor {
             self.lo[i * p + i] = s[i].sqrt();
             self.rows.push(f[i]);
         }
-        let mut z: Vec<f64> = f.iter().map(|&i| -c[i]).collect();
+        // The forward solve's rows before the first new row or side are the ones it had.
+        let kept = self.forward.iter().zip(f).take_while(|(a, &i)| a.0.to_bits() == (-c[i]).to_bits()).count();
+        self.forward.truncate(kept);
+        self.forward.extend(f[kept..].iter().map(|&i| (-c[i], 0.)));
+        let mut z: Vec<f64> = self.forward.iter().map(|x| x.0).collect();
         for k in 0..n {
-            z[k] /= self.lo[k * p + k];
-            let y = z[k];
-            subtract(&mut z[k + 1..], y, &self.lo[k * p + k + 1..k * p + n]);
+            z[k] = if k < kept { self.forward[k].1 } else { z[k] / self.lo[k * p + k] };
+            let (y, from) = (z[k], kept.max(k + 1));
+            self.forward[k].1 = y;
+            subtract(&mut z[from..], y, &self.lo[k * p + from..k * p + n]);
         }
         for i in (0..n).rev() {
             let column = &self.lo[i * p..i * p + n];
@@ -94,7 +102,7 @@ impl Matrix {
         }
         let mut sum = vec![0.; p];
         Self::from_rows(p, |a| {
-            let mut at = Vec::new();
+            let mut at = Vec::with_capacity(pushes[a].iter().map(|x| nodes[x.0].len()).sum());
             for &(n, u) in &pushes[a] {
                 for &(b, v) in nodes[n] {
                     sum[b] += u.dot(v);
@@ -112,7 +120,9 @@ impl Matrix {
 
     fn from_rows(p: usize, row: impl FnMut(usize) -> Vec<(usize, f64)>) -> Self {
         let rows: Vec<Vec<_>> = (0..p).map(row).collect();
-        let mut columns = vec![Vec::new(); p];
+        let mut count = vec![0; p];
+        rows.iter().flatten().for_each(|x| count[x.0] += 1);
+        let mut columns: Vec<Vec<_>> = count.into_iter().map(Vec::with_capacity).collect();
         for (a, row) in rows.iter().enumerate() {
             for &(b, x) in row {
                 columns[b].push((a, x));
