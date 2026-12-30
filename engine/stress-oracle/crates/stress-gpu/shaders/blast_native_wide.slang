@@ -473,10 +473,11 @@ void w_test(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
     wide[st(row, S_STEP)] = c;
     set_flags(row, f);
     // The exact force norm for the force test, from this pass.
-    float4 cnt = wide[st(row, S_COUNT)];
     wide[st(row, S_BEST)] = float4(wide[st(row, S_BEST)].xyz, wide[st(row, S_BEST)].w);
-    wide[pt(row, 0, 5)] = float4(z.y, 0.0, 0.0, 0.0);
+    // (Its load and store together: Slang's CUDA loads where the value is used.)
+    float4 cnt = wide[st(row, S_COUNT)];
     wide[st(row, S_COUNT)] = cnt;
+    wide[pt(row, 0, 5)] = float4(z.y, 0.0, 0.0, 0.0);
 }
 
 // The true residual b - D C S (x0 + B^T u) (reliable residual), where the test asked for it.

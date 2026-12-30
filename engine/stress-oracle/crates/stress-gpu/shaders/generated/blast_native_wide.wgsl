@@ -2008,12 +2008,11 @@ fn w_test(@builtin(workgroup_id) group_11 : vec3<u32>, @builtin(local_invocation
     var _S129 : u32 = st_0(row_15, u32(1));
     wide_0[_S129] = wide_0[_S129];
     set_flags_0(row_15, f_8);
-    var _S130 : u32 = st_0(row_15, u32(2));
-    var cnt_0 : vec4<f32> = wide_0[_S130];
-    var _S131 : u32 = st_0(row_15, u32(3));
-    wide_0[_S131] = vec4<f32>(wide_0[_S131].xyz, wide_0[_S131].w);
+    var _S130 : u32 = st_0(row_15, u32(3));
+    wide_0[_S130] = vec4<f32>(wide_0[_S130].xyz, wide_0[_S130].w);
+    var _S131 : u32 = st_0(row_15, u32(2));
+    wide_0[_S131] = wide_0[_S131];
     wide_0[pt_0(row_15, u32(0), u32(5))] = vec4<f32>(z_4.y, 0.0f, 0.0f, 0.0f);
-    wide_0[_S130] = cnt_0;
     return;
 }
 
@@ -2083,7 +2082,7 @@ fn w_decide(@builtin(workgroup_id) group_13 : vec3<u32>, @builtin(local_invocati
     var _S137 : u32 = st_0(row_16, u32(0));
     var s0_2 : vec4<f32> = wide_0[_S137];
     var s1_0 : vec4<f32> = wide_0[st_0(row_16, u32(1))];
-    var cnt_1 : vec4<f32> = wide_0[st_0(row_16, u32(2))];
+    var cnt_0 : vec4<f32> = wide_0[st_0(row_16, u32(2))];
     var _S138 : u32 = st_0(row_16, u32(3));
     var cen_0 : vec4<f32> = wide_0[_S138];
     var delta2_2 : f32 = wide_0[_S137].x;
@@ -2111,7 +2110,7 @@ fn w_decide(@builtin(workgroup_id) group_13 : vec3<u32>, @builtin(local_invocati
         hold_1 = _S140;
     }
     var f_10 : u32 = (f_9 & (u32(4294967199)));
-    var it_1 : u32 = (bitcast<u32>((cnt_1.z)));
+    var it_1 : u32 = (bitcast<u32>((cnt_0.z)));
     var best_it_0 : u32 = (bitcast<u32>((cen_0.w)));
     var stop_0 : bool;
     var best_it_1 : u32;
@@ -2172,7 +2171,7 @@ fn w_decide(@builtin(workgroup_id) group_13 : vec3<u32>, @builtin(local_invocati
     }
     if(hold_1)
     {
-        hold_1 = (s1_0.w) <= (params_0.force_tolerance_0 * (cnt_1.x + cnt_1.y));
+        hold_1 = (s1_0.w) <= (params_0.force_tolerance_0 * (cnt_0.x + cnt_0.y));
     }
     else
     {
@@ -2898,7 +2897,7 @@ fn w_den(@builtin(workgroup_id) group_24 : vec3<u32>, @builtin(local_invocation_
     var _S182 : u32 = st_0(row_19, u32(1));
     var s1_5 : vec4<f32> = wide_0[_S182];
     var _S183 : u32 = st_0(row_19, u32(2));
-    var cnt_2 : vec4<f32> = wide_0[_S183];
+    var cnt_1 : vec4<f32> = wide_0[_S183];
     var gamma_3 : f32 = wide_0[_S182].x;
     var _S184 : bool;
     if((params_0.force_tolerance_0) > 0.0f)
@@ -2923,9 +2922,9 @@ fn w_den(@builtin(workgroup_id) group_24 : vec3<u32>, @builtin(local_invocation_
         s1_5[i32(3)] = _S185;
         if(isfinite_0(s1_5.w))
         {
-            cnt_2[i32(1)] = cnt_2[i32(1)] + s1_5.w;
+            cnt_1[i32(1)] = cnt_1[i32(1)] + s1_5.w;
         }
-        if((bitcast<u32>((cnt_2.z))) > u32(0))
+        if((bitcast<u32>((cnt_1.z))) > u32(0))
         {
             _S184 = true;
         }
@@ -2939,7 +2938,7 @@ fn w_den(@builtin(workgroup_id) group_24 : vec3<u32>, @builtin(local_invocation_
         }
     }
     s0_5[i32(2)] = gamma_3;
-    cnt_2[i32(2)] = (bitcast<f32>(((bitcast<u32>((cnt_2.z))) + u32(1))));
+    cnt_1[i32(2)] = (bitcast<f32>(((bitcast<u32>((cnt_1.z))) + u32(1))));
     if(!(den_0 > 0.0f))
     {
         _S184 = true;
@@ -2962,8 +2961,8 @@ fn w_den(@builtin(workgroup_id) group_24 : vec3<u32>, @builtin(local_invocation_
     }
     wide_0[_S181] = s0_5;
     wide_0[_S182] = s1_5;
-    cnt_2[i32(3)] = (bitcast<f32>((f_17)));
-    wide_0[_S183] = cnt_2;
+    cnt_1[i32(3)] = (bitcast<f32>((f_17)));
+    wide_0[_S183] = cnt_1;
     return;
 }
 

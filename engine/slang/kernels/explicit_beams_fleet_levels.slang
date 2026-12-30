@@ -393,8 +393,9 @@ void fleetLevelsPlan(uint lane, uint word)
     {
         for (uint l = 1u, lStop = EB_END(430, l, L + 3u, 1u); l < lStop; l++) gNext[flLvHit(l)] = gNext[flLvPrefix(gNext[flLvStart(l)])];
         uint total = gNext[flLvPrefix(n)];
-        gNext[flLvHit(0u)] = total;
+        // (Before the store below: Slang's CUDA reads `total` where it is used.)
         gArgs[FL_ARGS_LV] = flWorkgroups(4u * total);
+        gNext[flLvHit(0u)] = total;
         gArgs[FL_ARGS_LV + 1u] = 1u;
         gArgs[FL_ARGS_LV + 2u] = 1u;
         for (uint l = 1u, lStop = EB_END(431, l, L + 1u, 1u); l < lStop; l++)

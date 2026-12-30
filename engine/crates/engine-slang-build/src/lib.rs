@@ -560,6 +560,7 @@ pub fn report_slangc_for_cargo() {
 
 mod closure;
 mod cuda_prelude;
+mod deferred_loads;
 
 /// Slang → MSL with the browser's `ENGINE_WGSL` buffer layout, so one host
 /// buffer set and one command list serve WebGPU and native Metal. Slang assigns
@@ -573,6 +574,7 @@ pub mod msl_layout;
 /// reflection gives each field's byte offset, which the host fills with device
 /// pointers from the shared `BIND(slot)` numbering.
 pub mod cuda_layout {
+    pub use crate::deferred_loads::deferred_load_hazards;
     use anyhow::{anyhow, bail, Context, Result};
     use std::path::{Path, PathBuf};
 
@@ -695,87 +697,6 @@ pub mod cuda_layout {
             });
         }
         Ok(out)
-    }
-
-    /// Slang's CUDA emitter can keep `uint v = gBuf[i];` as a pointer
-    /// (`T * _Sk = (&(globalParams_0->gBuf_0)[i]);`) and dereference it only
-    /// where `v` is used. If the kernel stores to that buffer in between, the
-    /// load sees the new value: a silent miscompile Metal and WGSL do not have
-    /// (it broke prefix_color_tiles_parallel). Lists every such read.
-    pub fn deferred_load_hazards(cuda: &str) -> Vec<String> {
-        // pointer temp -> (buffer, a store to the buffer happened since)
-        let mut live: Vec<(String, String, bool)> = Vec::new();
-        let mut out = Vec::new();
-        let buffer_in = |text: &str| -> Option<String> {
-            let at = text.find("globalParams_0->")? + "globalParams_0->".len();
-            let name: String = text[at..]
-                .chars()
-                .take_while(|c| c.is_alphanumeric() || *c == '_')
-                .collect();
-            Some(name)
-        };
-        let ptr_named = |text: &str| -> Option<String> {
-            let at = text.find("_S")?;
-            let name: String = text[at..]
-                .chars()
-                .take_while(|c| c.is_alphanumeric() || *c == '_')
-                .collect();
-            (name.len() > 2).then_some(name)
-        };
-        for (n, line) in cuda.lines().enumerate() {
-            if line.starts_with('}') {
-                live.clear();
-                continue;
-            }
-            let t = line.trim();
-            // `T * _Sk = (&(globalParams_0->gBuf_0)[...]);`
-            if let Some((lhs, rhs)) = t.split_once(" = ") {
-                if lhs.contains("* _S") && rhs.starts_with("(&(globalParams_0->") {
-                    if let (Some(p), Some(b)) = (ptr_named(lhs), buffer_in(rhs)) {
-                        live.retain(|(q, _, _)| *q != p);
-                        live.push((p, b, false));
-                    }
-                    continue;
-                }
-            }
-            // Stores: an assignment whose target names a buffer or a pointer
-            // temp, or any atomic on a buffer.
-            let mut stored: Option<(String, Option<String>)> = None;
-            if t.contains("atomic") {
-                stored = buffer_in(t).map(|b| (b, None));
-            }
-            if stored.is_none() {
-                if let Some((lhs, _)) = t.split_once(" = ") {
-                    if !lhs.contains(' ') || lhs.starts_with('*') || lhs.starts_with('(') {
-                        if let Some(b) = buffer_in(lhs) {
-                            stored = Some((b, None));
-                        } else if let Some(p) = ptr_named(lhs) {
-                            if let Some((_, b, _)) = live.iter().find(|(q, _, _)| *q == p) {
-                                stored = Some((b.clone(), Some(p)));
-                            }
-                        }
-                    }
-                }
-            }
-            if let Some((buffer, via)) = stored {
-                for (p, b, dirty) in live.iter_mut() {
-                    if *b == buffer && via.as_deref() != Some(p.as_str()) {
-                        *dirty = true;
-                    }
-                }
-                continue;
-            }
-            for (p, b, dirty) in live.iter_mut() {
-                if *dirty && (t.contains(&format!("*{p}")) || t.contains(&format!("{p}->"))) {
-                    out.push(format!(
-                        "line {}: {p} ({b}) read after a store to {b}",
-                        n + 1
-                    ));
-                    *dirty = false;
-                }
-            }
-        }
-        out
     }
 
     /// The suffix of [`grid_stride_entry`]'s second entry.
@@ -1022,7 +943,7 @@ pub mod cuda_layout {
 
     #[cfg(test)]
     mod tests {
-        use super::{deferred_load_hazards, grid_stride_entry};
+        use super::grid_stride_entry;
 
         #[test]
         fn grid_stride_entry_keeps_the_entry_and_adds_the_walk() {
@@ -1037,28 +958,6 @@ pub mod cuda_layout {
             // A body that knows more of its grid than its workgroup id is refused.
             assert!(grid_stride_entry(&cu.replace("return x;", "return blockIdx.x;"), "k").is_err());
             assert!(grid_stride_entry(&cu.replace("uint g = blockIdx.x;", "uint g = gridDim.x;"), "k").is_err());
-        }
-
-        /// Slang 2026.19's output for prefix_color_tiles_parallel before the fix.
-        #[test]
-        fn flags_read_after_store_through_deferred_pointer() {
-            let miscompiled = "extern \"C\" __global__ void k()\n{\n\
-                \x20       uint index_0 = color_0 * groups_0 + group_0;\n\
-                \x20       uint * _S5 = (&(globalParams_0->gColorOffsets_0)[index_0]);\n\
-                \x20       *(&(globalParams_0->gColorOffsets_0)[index_0]) = add_0;\n\
-                \x20       uint prefix_0 = add_0 + *_S5;\n}\n";
-            assert_eq!(deferred_load_hazards(miscompiled).len(), 1);
-        }
-
-        #[test]
-        fn accepts_load_before_store() {
-            let fixed = "extern \"C\" __global__ void k()\n{\n\
-                \x20       uint next_0 = add_0 + *(&(globalParams_0->gColorOffsets_0)[index_0]);\n\
-                \x20       *(&(globalParams_0->gColorOffsets_0)[index_0]) = add_0;\n\
-                \x20       BodyState_0 * _S5 = (&(globalParams_0->gBodies_0)[body_1]);\n\
-                \x20       *_S5 = b_3;\n\
-                \x20       float y = _S5->position_0.y;\n}\n";
-            assert!(deferred_load_hazards(fixed).is_empty());
         }
     }
 }
