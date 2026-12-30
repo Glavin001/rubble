@@ -563,10 +563,10 @@ impl WgpuSim {
             label: Some("kernel replay noop"),
             layout: None,
             module: &device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("kernel replay noop"),
-                source: wgpu::ShaderSource::Wgsl("@compute @workgroup_size(1) fn main() {}".into()),
+                label: Some("gpu_mark"),
+                source: wgpu::ShaderSource::Wgsl(crate::GPU_MARK_WGSL.text().into()),
             }),
-            entry_point: Some("main"),
+            entry_point: Some("gpu_mark"),
             compilation_options: Default::default(),
             cache: None,
         });

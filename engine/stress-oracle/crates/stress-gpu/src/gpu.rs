@@ -92,8 +92,8 @@ pub fn with_wgsl_edit<T>(edit: impl Fn(&str, &str) -> String + 'static, f: impl 
     f()
 }
 
-/// Whether an adapter is the CPU at work: lavapipe, llvmpipe, SwiftShader.
-pub use engine_gpu::software;
+/// An instance to make a surface on, and whether an adapter is the CPU at work.
+pub use engine_gpu::{instance, software};
 
 impl Gpu {
     /// The device `RUBBLE_GPU` picks (`engine_gpu`: CUDA, Metal, Vulkan; WebGPU in a browser).

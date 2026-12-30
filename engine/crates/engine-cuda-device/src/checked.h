@@ -1,0 +1,29 @@
+// ENGINE_CUDA_CHECKED=1 (build.rs): every index of a buffer or an array checked. WebGPU
+// keeps an access inside its buffer whatever the index is, so there an index that is out of
+// range shows as nothing at all; CUDA reads or writes what lies beyond. This build says which
+// kernel did it, and goes on with the last element, as Chrome's kernels do.
+#include <cstdio>
+__device__ unsigned int rubble_out_of_range;
+template<class I>
+__device__ __noinline__ void rubble_say(const char* what, I index, size_t count, size_t bytes)
+{
+    if (atomicAdd(&rubble_out_of_range, 1u) < 4u)
+        printf("rubble: out of range: " RUBBLE_KERNEL ": index %lld of a %s of %llu (%llu bytes each)\n",
+            (long long)(int)index, what, (unsigned long long)count, (unsigned long long)bytes);
+}
+// A buffer's `count` is in words (objects.rs: the binding's size, whatever its elements are).
+#define SLANG_BOUND_CHECK(index, count)                                                     \
+    {                                                                                       \
+        const size_t n_ = (count) * 4u / sizeof(*this->data);                               \
+        if (index >= n_)                                                                    \
+        {                                                                                   \
+            rubble_say("buffer", index, n_, sizeof(*this->data));                           \
+            index = n_ ? n_ - 1 : 0;                                                        \
+        }                                                                                   \
+    }
+#define SLANG_BOUND_CHECK_FIXED_ARRAY(index, SIZE)                                          \
+    if (index >= SIZE)                                                                      \
+    {                                                                                       \
+        rubble_say("array", index, SIZE, 0);                                                \
+        index = SIZE - 1;                                                                   \
+    }

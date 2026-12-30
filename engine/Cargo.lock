@@ -1031,6 +1031,7 @@ dependencies = [
  "engine-exec",
  "engine-fracture",
  "engine-fracture-wasm",
+ "engine-gpu",
  "engine-gpu-wait",
  "engine-schema",
  "engine-softbody",

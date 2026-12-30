@@ -24,6 +24,8 @@ pub struct Library {
     entries: HashMap<(String, String), Entry>,
     bytes: std::borrow::Cow<'static, [u8]>,
     code_at: usize,
+    /// Its kernels check every index (`checked.h`).
+    pub checked: bool,
 }
 
 const MAGIC: &str = "RUBBLE-CUDA-1 ";
@@ -32,7 +34,9 @@ impl Library {
     pub fn parse(bytes: std::borrow::Cow<'static, [u8]>) -> Result<Library> {
         let end = bytes.iter().position(|&b| b == b'\n').ok_or_else(|| anyhow!("not a kernel library"))?;
         let first = std::str::from_utf8(&bytes[..end])?;
-        let head: usize = first.strip_prefix(MAGIC).ok_or_else(|| anyhow!("not a kernel library ({first:?})"))?.parse()?;
+        let head = first.strip_prefix(MAGIC).ok_or_else(|| anyhow!("not a kernel library ({first:?})"))?;
+        let (head, checked) = head.strip_suffix(" checked").map_or((head, false), |h| (h, true));
+        let head: usize = head.parse()?;
         let code_at = end + 1 + head;
         let text = std::str::from_utf8(bytes.get(end + 1..code_at).ok_or_else(|| anyhow!("cut short"))?)?;
         let mut entries = HashMap::new();
@@ -55,7 +59,7 @@ impl Library {
             let e = Entry { threads: [x.parse()?, y.parse()?, z.parse()?], fields, code: at..at + len };
             entries.insert((module.to_string(), entry.to_string()), e);
         }
-        Ok(Library { entries, bytes, code_at })
+        Ok(Library { entries, bytes, code_at, checked })
     }
 
     /// The library this process runs: `RUBBLE_CUDA_KERNELS`'s file, or the build's.

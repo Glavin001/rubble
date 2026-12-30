@@ -196,10 +196,43 @@ impl ComputePipelineInterface for Pipeline {
     }
 }
 
+/// A moment on the stream and its time on the device's clock (nanoseconds). The driver only
+/// counts between two events, in 32-bit milliseconds: every time is counted from a recent one,
+/// so that a long run's stay exact, and all of them from the device's first, so that two query
+/// sets' compare (a frame's end with the next one's start).
+#[derive(Debug)]
+pub struct Moment {
+    event: Raw<sys::CUevent>,
+    ns: f64,
+}
+
+impl Shared {
+    /// This moment. Waits for the stream: the driver has a time once it is reached.
+    fn moment(&self) -> Result<Arc<Moment>> {
+        let mut event = None;
+        self.driver.stamp(&mut event)?;
+        self.driver.sync()?;
+        let event = event.expect("stamped");
+        let mut last = lock(&self.clock);
+        let ns = last.as_ref().map_or(Ok(0.0), |l| Ok::<_, anyhow::Error>(l.ns + self.driver.between(l.event, event)?))?;
+        let now = Arc::new(Moment { event, ns });
+        if let Some(l) = last.replace(now.clone()) {
+            self.forget(l);
+        }
+        Ok(now)
+    }
+
+    fn forget(&self, m: Arc<Moment>) {
+        if let Some(m) = Arc::into_inner(m) {
+            self.driver.drop_event(m.event);
+        }
+    }
+}
+
 pub struct QuerySet {
     driver: Arc<Shared>,
-    /// The events, the one the times are counted from, and that one's time.
-    inner: Mutex<(Vec<Option<Raw<sys::CUevent>>>, Option<Raw<sys::CUevent>>, f64)>,
+    /// The events, and the moment before all of them that their times are counted from.
+    inner: Mutex<(Vec<Option<Raw<sys::CUevent>>>, Option<Arc<Moment>>)>,
 }
 
 #[derive(Clone, Debug)]
@@ -213,41 +246,31 @@ impl std::fmt::Debug for QuerySet {
 
 impl Drop for QuerySet {
     fn drop(&mut self) {
-        let q = lock(&self.inner);
-        q.0.iter().flatten().chain(&q.1).for_each(|&e| self.driver.driver.drop_event(e));
+        let mut q = lock(&self.inner);
+        q.0.iter().flatten().for_each(|&e| self.driver.driver.drop_event(e));
+        if let Some(m) = q.1.take() {
+            self.driver.forget(m);
+        }
     }
 }
 
 impl QuerySet {
     pub fn new(shared: Arc<Shared>, count: u32) -> Result<QuerySet> {
-        let mut start = None;
-        shared.driver.stamp(&mut start)?;
-        Ok(QuerySet { driver: shared, inner: Mutex::new((vec![None; count as usize], start, 0.0)) })
+        let start = shared.moment()?;
+        Ok(QuerySet { driver: shared, inner: Mutex::new((vec![None; count as usize], Some(start))) })
     }
 
-    /// The times of `queries` in nanoseconds since the set was made (WebGPU's 0 for one never
-    /// written). Waits for the stream: the driver has a time once it is reached. Only a
-    /// caller that measures resolves timestamps.
+    /// The times of `queries` in nanoseconds (WebGPU's 0 for one never written). Waits for the
+    /// stream: only a caller that measures resolves timestamps.
     fn times(&self, queries: Range<u32>) -> Result<Vec<u64>> {
         self.driver.driver.sync()?;
         let mut q = lock(&self.inner);
-        let (start, base) = (q.1.expect("made with the set"), q.2);
-        let mut out = Vec::new();
-        for i in queries {
-            out.push(match q.0[i as usize] {
-                Some(e) => (base + self.driver.driver.between(start, e)?) as u64,
-                None => 0,
-            });
-        }
-        // The driver counts in 32-bit milliseconds: from a recent event, so that a long run's
-        // times stay exact.
-        let mut next = None;
-        self.driver.driver.stamp(&mut next)?;
-        self.driver.driver.sync()?;
-        let next = next.expect("stamped");
-        q.2 = base + self.driver.driver.between(start, next)?;
-        q.1 = Some(next);
-        self.driver.driver.drop_event(start);
+        let start = q.1.clone().expect("made with the set");
+        let out = queries
+            .map(|i| q.0[i as usize].map_or(Ok(0), |e| Ok((start.ns + self.driver.driver.between(start.event, e)?) as u64)))
+            .collect::<Result<_>>()?;
+        q.1 = Some(self.driver.moment()?);
+        self.driver.forget(start);
         Ok(out)
     }
 }

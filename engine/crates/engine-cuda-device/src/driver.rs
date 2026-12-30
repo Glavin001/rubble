@@ -68,7 +68,8 @@ pub struct Driver {
     pub name: String,
     pub version: String,
     pub library: &'static Library,
-    /// `ENGINE_CUDA_SYNC=1`: wait after every launch, so a fault names its kernel.
+    /// `ENGINE_CUDA_SYNC=1`: wait after every launch, so that a fault names its kernel, and so
+    /// does a loop that never ends.
     sync_each: bool,
     /// `RUBBLE_CUDA_INDIRECT=host`: an indirect dispatch reads its counts back to the host
     /// (the plain way; the default lets the GPU read them, [`Kernel::indirect`]).
@@ -140,7 +141,11 @@ impl Driver {
             let function = |n: String| result::module::get_function(module, CString::new(n).expect("a name")).map_err(said("entry")).context(full.clone());
             let (direct, indirect) = (function(name.to_string())?, function(format!("{name}_gs"))?);
             let per = result::occupancy::max_active_block_per_multiprocessor(indirect, e.threads.iter().product::<u32>() as i32, 0).map_err(said("occupancy"))?;
-            let (globals, bytes) = result::module::get_global(module, CString::new("SLANG_globalParams").expect("a name")).map_err(said("SLANG_globalParams")).context(full.clone())?;
+            // A kernel without buffers has none.
+            let (globals, bytes) = match e.fields.is_empty() {
+                true => (0, 0),
+                false => result::module::get_global(module, CString::new("SLANG_globalParams").expect("a name")).map_err(said("SLANG_globalParams")).context(full.clone())?,
+            };
             Kernel {
                 name: full,
                 threads: e.threads,
@@ -257,6 +262,13 @@ impl Driver {
             .map_err(said("launch"))
             .with_context(|| k.name.clone())?;
             if self.sync_each {
+                let (start, mut said_so) = (std::time::Instant::now(), false);
+                // A kernel whose loop never ends says nothing by itself.
+                while sys::cuStreamQuery(self.stream.0) == sys::CUresult::CUDA_ERROR_NOT_READY {
+                    if start.elapsed().as_secs() >= 5 && !std::mem::replace(&mut said_so, true) {
+                        eprintln!("CUDA: {} has run for 5 s and has not ended", k.name);
+                    }
+                }
                 result::stream::synchronize(self.stream.0).map_err(said("it failed")).with_context(|| k.name.clone())?;
             }
         }

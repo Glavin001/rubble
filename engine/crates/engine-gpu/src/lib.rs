@@ -19,7 +19,14 @@
 //! what it runs on; [`describe`] is the line a result records.
 
 /// Waits for a device (native programs; a page awaits).
+#[cfg(not(target_arch = "wasm32"))]
 pub use pollster::block_on;
+
+/// The CUDA kernels, for the checks that every platform has the same ones.
+#[cfg(feature = "cuda")]
+pub mod cuda {
+    pub use engine_cuda_device::{wgsl_bindings, Library};
+}
 
 /// What the caller needs of the device.
 #[derive(Clone, Copy, Default)]
@@ -101,16 +108,55 @@ pub fn instance_flags() -> wgpu::InstanceFlags {
     flags.with_env()
 }
 
+fn chosen() -> Result<Choice, String> {
+    choice(std::env::var("RUBBLE_GPU").ok().as_deref())
+}
+
 /// The device this run is on (the module's table), with the platform's full limits.
 pub async fn open(request: Request<'_>) -> Result<Opened, String> {
-    let choice = choice(std::env::var("RUBBLE_GPU").ok().as_deref())?;
-    let opened = match choice {
+    let opened = match chosen()? {
         Choice::Cuda => cuda(&request)?,
-        _ => through_wgpu(&request, choice).await?,
+        choice => through_wgpu(&request, choice).await?,
     };
     static SAID: std::sync::Once = std::sync::Once::new();
-    SAID.call_once(|| eprintln!("rubble: running on {}", describe(&opened.info)));
+    SAID.call_once(|| say("running on", &opened.info));
     Ok(opened)
+}
+
+/// A device that draws. The run's own, unless that is CUDA, which only computes: then the
+/// machine's best through wgpu (what it draws was simulated on CUDA), and the run says so.
+pub async fn open_to_draw(request: Request<'_>) -> Result<Opened, String> {
+    if chosen()? != Choice::Cuda {
+        return open(request).await;
+    }
+    let opened = through_wgpu(&request, Choice::Any).await?;
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| say("drawing on", &opened.info));
+    Ok(opened)
+}
+
+fn say(what: &str, info: &wgpu::AdapterInfo) {
+    #[cfg(not(target_arch = "wasm32"))]
+    eprintln!("rubble: {what} {}", describe(info));
+    // A page shows the device itself.
+    #[cfg(target_arch = "wasm32")]
+    let _ = (what, info);
+}
+
+/// An instance to make a window's or a canvas's surface on, for [`Request::instance`].
+pub fn instance() -> wgpu::Instance {
+    instance_for(chosen().unwrap_or(Choice::Any))
+}
+
+fn instance_for(choice: Choice) -> wgpu::Instance {
+    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+    desc.flags = instance_flags();
+    desc.backends = match choice {
+        _ if cfg!(target_arch = "wasm32") => wgpu::Backends::BROWSER_WEBGPU,
+        Choice::Backend(b) => b,
+        _ => (wgpu::Backends::METAL | wgpu::Backends::VULKAN | wgpu::Backends::GL).with_env(),
+    };
+    wgpu::Instance::new(desc)
 }
 
 #[cfg(feature = "cuda")]
@@ -132,13 +178,7 @@ async fn through_wgpu(request: &Request<'_>, choice: Choice) -> Result<Opened, S
     let instance = match request.instance {
         Some(instance) => instance,
         None => {
-            let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-            desc.flags = instance_flags();
-            desc.backends = match choice {
-                Choice::Backend(b) => b,
-                _ => (wgpu::Backends::METAL | wgpu::Backends::VULKAN | wgpu::Backends::GL | wgpu::Backends::BROWSER_WEBGPU).with_env(),
-            };
-            made = wgpu::Instance::new(desc);
+            made = instance_for(choice);
             &made
         }
     };

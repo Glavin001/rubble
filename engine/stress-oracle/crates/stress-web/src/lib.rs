@@ -196,9 +196,7 @@ pub async fn stress_init(canvas: web_sys::HtmlCanvasElement) -> Result<(), JsVal
         web_sys::console::trace_0();
     }));
     let (width, height) = (canvas.width().max(1), canvas.height().max(1));
-    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-    desc.backends = wgpu::Backends::BROWSER_WEBGPU;
-    let instance = wgpu::Instance::new(desc);
+    let instance = stress_gpu::gpu::instance();
     let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(|e| JsValue::from_str(&format!("canvas surface: {e}")))?;
     let gpu = Gpu::with_instance(&instance, Some(&surface)).await.map_err(|e| JsValue::from_str(&e))?;
     let caps = surface.get_capabilities(gpu.surface_adapter());

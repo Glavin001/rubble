@@ -8,6 +8,7 @@
 //! brackets has run; binding them orders the end marker after their writers. A render span
 //! takes its timestamps on the render pass itself ([`FrameTimer::render_writes`]).
 
+use crate::gpu::Binding;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
@@ -83,13 +84,11 @@ impl FrameTimer {
             self.markers.resize_with(n + 1, || None);
         }
         if self.markers[n].is_none() {
-            let decls: String = (0..n).map(|k| format!("@group(0) @binding({k}) var<storage, read_write> b{k}: array<u32>;\n")).collect();
-            // Every binding used (the layout keeps it), none written in practice.
-            let used = if n == 0 { String::new() } else { format!("if ({} == 0u) {{ b0[0] = 0u; }}", (0..n).map(|k| format!("arrayLength(&b{k})")).collect::<Vec<_>>().join(" + ")) };
-            let module = gpu.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(&self.label), source: wgpu::ShaderSource::Wgsl(format!("{decls}@compute @workgroup_size(1) fn main() {{ {used} }}").into()) });
-            let pipeline = gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some(&self.label), layout: None, module: &module, entry_point: Some("main"), compilation_options: Default::default(), cache: None });
-            let layout = pipeline.get_bind_group_layout(0);
-            self.markers[n] = Some((pipeline, layout));
+            // The kernel uses none of them: the layout alone makes the pass wait for their writers.
+            let (group, layout) = gpu.layout(&self.label, &vec![Binding::StorageRw; n], wgpu::ShaderStages::COMPUTE);
+            let module = gpu.module(&crate::shaders::TIMER_MARK);
+            let pipeline = gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some(&self.label), layout: Some(&layout), module: &module, entry_point: Some("timer_mark"), compilation_options: Default::default(), cache: None });
+            self.markers[n] = Some((pipeline, group));
         }
         let (pipeline, layout) = self.markers[n].as_ref().expect("built above");
         let bind = (n > 0).then(|| {

@@ -302,9 +302,9 @@ pub const EXPLICIT_BEAMS_SOLO_WGSL: Kernel = kernel!("explicit_beams_solo");
 pub const EXPLICIT_BEAMS_SOLO_WIDE_WGSL: Kernel = kernel!("explicit_beams_solo_wide");
 pub const EXPLICIT_BEAMS_SOLO_AERO_WGSL: Kernel = kernel!("explicit_beams_solo_aero");
 pub const EXPLICIT_BEAMS_SOLO_AERO_WIDE_WGSL: Kernel = kernel!("explicit_beams_solo_aero_wide");
-/// A buffer's extent for compact snapshots (`slang/kernels/state_extent.slang`,
-/// entry `state_extent`; `WgpuSim::measure_state`).
+/// A buffer's extent for compact snapshots (`WgpuSim::measure_state`), and the timing marker.
 pub const STATE_EXTENT_WGSL: Kernel = kernel!("state_extent");
+pub const GPU_MARK_WGSL: Kernel = kernel!("gpu_mark");
 
 /// The MPM material probe (`slang/kernels/mpm_material_probe.slang`, entry
 /// `mpm_material_probe`): runs `physics/mpm_material.slang` on test cases so

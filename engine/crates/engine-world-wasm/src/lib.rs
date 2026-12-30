@@ -158,29 +158,9 @@ pub fn last_panic() -> String {
 /// A high-performance WebGPU adapter's device with its full limits: what
 /// `engine_webgpu::default_device` opens natively.
 pub(crate) async fn web_device() -> Result<(wgpu::AdapterInfo, wgpu::Device, wgpu::Queue), JsValue> {
-    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-    desc.backends = wgpu::Backends::BROWSER_WEBGPU;
-    let instance = wgpu::Instance::new(desc);
-    let adapter = instance
-        .request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: None,
-            ..Default::default()
-        })
-        .await
-        .map_err(|e| err(format!("no WebGPU adapter: {e}")))?;
-    let info = adapter.get_info();
-    let features = adapter.features()
-        & (wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS);
-    let (device, queue) = adapter
-        .request_device(&wgpu::DeviceDescriptor {
-            label: Some("rubble world"),
-            required_features: features,
-            required_limits: adapter.limits(),
-            ..Default::default()
-        })
-        .await
-        .map_err(|e| err(format!("WebGPU device: {e}")))?;
+    let features = wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+    let engine_gpu::Opened { info, device, queue, .. } =
+        engine_gpu::open(engine_gpu::Request { label: "rubble world", features, ..Default::default() }).await.map_err(err)?;
     device.on_uncaptured_error(std::sync::Arc::new(|e: wgpu::Error| note_gpu_error(e.to_string())));
     DEVICE_LOST.store(false, std::sync::atomic::Ordering::Relaxed);
     device.set_device_lost_callback(|reason, message| {

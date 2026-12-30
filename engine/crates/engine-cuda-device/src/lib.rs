@@ -37,6 +37,8 @@ struct Shared {
     driver: Driver,
     errors: Mutex<Errors>,
     timestamps: bool,
+    /// The newest moment of the device's clock ([`Moment`]).
+    clock: Mutex<Option<Arc<Moment>>>,
 }
 
 #[derive(Default)]
@@ -94,7 +96,7 @@ fn only_computes(what: &str) -> ! {
 /// The machine's first NVIDIA GPU as a wgpu device. `timestamps`: with timestamp queries.
 /// An error without a driver, a GPU or a kernel library: never another device instead.
 pub fn open(timestamps: bool) -> Result<(wgpu::AdapterInfo, wgpu::Device, wgpu::Queue)> {
-    let shared = Arc::new(Shared { driver: Driver::open()?, errors: Default::default(), timestamps });
+    let shared = Arc::new(Shared { driver: Driver::open()?, errors: Default::default(), timestamps, clock: Default::default() });
     let device = Device(shared.clone());
     Ok((device.adapter_info(), wgpu::Device::from_custom(device), wgpu::Queue::from_custom(Queue(shared))))
 }
@@ -177,7 +179,7 @@ impl DeviceInterface for Device {
         info.name = self.0.driver.name.clone();
         info.vendor = 0x10de;
         info.driver = "CUDA".into();
-        info.driver_info = self.0.driver.version.clone();
+        info.driver_info = self.0.driver.version.clone() + if self.0.driver.library.checked { ", every index checked" } else { "" };
         info
     }
 

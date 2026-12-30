@@ -7,6 +7,8 @@
 //! code (opening the device says so). `ENGINE_CUDA_REQUIRE_PTX=1` makes a missing nvcc an
 //! error. `ENGINE_CUDA_SASS` (default `75,89`: T4, and L4 / L40S / RTX 40) picks the GPUs that
 //! load without a compile; the PTX (`ENGINE_CUDA_ARCH`) serves any newer one.
+//! `ENGINE_CUDA_CHECKED=1` builds the library that says which kernel indexes out of range
+//! (`src/checked.h`): for tests, slower.
 
 use anyhow::{anyhow, Context, Result};
 use engine_kernel_manifest::world;
@@ -75,7 +77,7 @@ fn jobs(slang: &Path, stress: &Path) -> Result<Vec<Job>> {
 
 fn main() -> Result<()> {
     engine_slang_build::report_slangc_for_cargo();
-    for v in ["NVCC", "ENGINE_CUDA_ARCH", "ENGINE_CUDA_SASS", "ENGINE_CUDA_LOAD_CACHE", "ENGINE_CUDA_FMAD", "ENGINE_CUDA_REQUIRE_PTX"] {
+    for v in ["NVCC", "ENGINE_CUDA_ARCH", "ENGINE_CUDA_SASS", "ENGINE_CUDA_LOAD_CACHE", "ENGINE_CUDA_FMAD", "ENGINE_CUDA_REQUIRE_PTX", "ENGINE_CUDA_CHECKED"] {
         println!("cargo:rerun-if-env-changed={v}");
     }
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
@@ -96,6 +98,7 @@ fn main() -> Result<()> {
     let sass = std::env::var("ENGINE_CUDA_SASS").unwrap_or_else(|_| "75,89".into());
     let sass: Vec<&str> = sass.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
 
+    let checked = std::env::var("ENGINE_CUDA_CHECKED").as_deref() == Ok("1");
     let dir = out.join("cuda");
     std::fs::create_dir_all(&dir)?;
     let jobs = jobs(&slang, &stress)?;
@@ -115,7 +118,11 @@ fn main() -> Result<()> {
             hazards.join("\n  ")
         );
         // A second entry for indirect dispatches: the counts read on the GPU.
-        std::fs::write(&cu, grid_stride_entry(&text, &j.entry).with_context(|| name.clone())?)?;
+        let mut text = grid_stride_entry(&text, &j.entry).with_context(|| name.clone())?;
+        if checked {
+            text = format!("#define RUBBLE_KERNEL \"{name}\"\n{}{text}", include_str!("src/checked.h"));
+        }
+        std::fs::write(&cu, text)?;
         let Some(nvcc) = &nvcc else { return Ok((kernel, Vec::new())) };
         let fat = cu.with_extension("fatbin");
         fatbin_threads(nvcc, &cu, &fat, &arch, &sass, kernel.threads.iter().product())?;
@@ -132,7 +139,7 @@ fn main() -> Result<()> {
         code.extend_from_slice(&fat);
         code.resize(code.len().next_multiple_of(64), 0);
     }
-    let mut pack = format!("RUBBLE-CUDA-1 {}\n", head.len()).into_bytes();
+    let mut pack = format!("RUBBLE-CUDA-1 {}{}\n", head.len(), if checked { " checked" } else { "" }).into_bytes();
     pack.extend_from_slice(head.as_bytes());
     pack.extend_from_slice(&code);
     let path = out.join("kernels.cudalib");

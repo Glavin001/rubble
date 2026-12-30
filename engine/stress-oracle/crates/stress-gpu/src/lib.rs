@@ -140,6 +140,7 @@ pub mod shaders {
         entries: WORLD.entries,
     };
     pub const SMOKE: ShaderSet = shader_set!("smoke", [("smoke", (64, 1, 1))]);
+    pub const TIMER_MARK: ShaderSet = shader_set!("timer_mark", [("timer_mark", (1, 1, 1))]);
     pub const STRESS_STEP: ShaderSet = shader_set!("stress_step", [("bond_forces", (64, 1, 1)), ("chunk_integrate", (64, 1, 1)), ("island_substeps", (256, 1, 1)), ("island_shared_substeps", (256, 1, 1))]);
     pub const JOINT_TEST: ShaderSet = shader_set!("joint_test", [("joint_eval_test", (64, 1, 1))]);
     pub const CRUSH_TEST: ShaderSet = shader_set!("crush_test", [("crush_step_test", (64, 1, 1))]);
@@ -428,7 +429,7 @@ pub mod shaders {
 
     /// Every set (each Slang file with entry points).
     pub const ALL: &[ShaderSet] = &[
-        WORLD_IC, SMOKE, STRESS_STEP, JOINT_TEST, CRUSH_TEST, WORLD, STRESS_RENDER, DESTRUCTION_RENDER, COUPLING, RESIDENT, CASCADE, PLAN, LAYOUT, SPAWN, COLLIDERS, SHAPES, PASS, PASSLOG, ROUTING, PUNCH, SPLIT,
+        WORLD_IC, SMOKE, TIMER_MARK, STRESS_STEP, JOINT_TEST, CRUSH_TEST, WORLD, STRESS_RENDER, DESTRUCTION_RENDER, COUPLING, RESIDENT, CASCADE, PLAN, LAYOUT, SPAWN, COLLIDERS, SHAPES, PASS, PASSLOG, ROUTING, PUNCH, SPLIT,
         HUD_OVERLAY, THRESHOLD, FRACTURE, BLAST_CGLS, BLAST_MATERIAL, BLAST_TOPOLOGY, BLAST_FRACTURE, BLAST_NATIVE, FRACTURE_LOG, BLAST_NATIVE_WIDE, BLAST_MOTION, BLAST_VIRIAL, BLAST_WIDE_GATE, BLAST_VIEW,
     ];
 }

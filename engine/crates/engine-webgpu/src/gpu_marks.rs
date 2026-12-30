@@ -31,14 +31,14 @@ impl GpuMarks {
     /// Room for `cap` marks; more are ignored.
     pub fn new(device: &wgpu::Device, cap: u32) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("gpu marks noop"),
-            source: wgpu::ShaderSource::Wgsl("@compute @workgroup_size(1) fn main() {}".into()),
+            label: Some("gpu_mark"),
+            source: wgpu::ShaderSource::Wgsl(crate::GPU_MARK_WGSL.text().into()),
         });
         let noop = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("gpu marks noop"),
             layout: None,
             module: &module,
-            entry_point: Some("main"),
+            entry_point: Some("gpu_mark"),
             compilation_options: Default::default(),
             cache: None,
         });

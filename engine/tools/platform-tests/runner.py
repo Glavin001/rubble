@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Runs World's shared tests on one platform, and says what passed, failed and was skipped.
+
+    runner.py --platform cuda|metal|vulkan|gpu|software PROGRAM... [--only REGEX] [--jobs N]
+              [--out DIR] [--timeout SECS]
+
+PROGRAM is a built test program (`cargo test -p engine-world --test platforms --no-run`).
+Every test runs in a process of its own with RUBBLE_GPU=PLATFORM, so that one that aborts
+takes no other with it, and each says the device it ran on: a run that finds two devices, or a
+software renderer where a GPU was asked for, fails. What the platform skips is skips.txt
+beside this file, each with its reason; every other test runs. `#[ignore]`d tests
+(measurements and fingerprints, run by hand on every platform) are counted.
+
+Writes DIR/summary.txt (one line a test) and each test's output. Exits 1 on any failure.
+"""
+import argparse
+import concurrent.futures as cf
+import os
+import re
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def skips(platform):
+    out = []
+    for n, line in enumerate(open(os.path.join(HERE, "skips.txt")), 1):
+        if line.startswith("#") or not line.strip():
+            continue
+        parts = [p.strip() for p in line.split(" | ")]
+        if len(parts) != 3 or not all(parts):
+            sys.exit(f"skips.txt:{n}: expected `platform | test | reason`")
+        if parts[0] == platform:
+            out.append((re.compile(parts[1]), parts[2]))
+    return out
+
+
+def listed(program, ignored=False):
+    args = [program, "--list"] + (["--ignored"] if ignored else [])
+    text = subprocess.run(args, capture_output=True, text=True, check=True).stdout
+    return [line[: -len(": test")] for line in text.splitlines() if line.endswith(": test")]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("programs", nargs="+")
+    ap.add_argument("--platform", required=True)
+    ap.add_argument("--only", default=".")
+    ap.add_argument("--jobs", type=int, default=2)
+    ap.add_argument("--out", default=os.path.join(HERE, "..", "..", "out", "platform-tests"))
+    ap.add_argument("--timeout", type=float, default=300)
+    a = ap.parse_args()
+    out = os.path.join(a.out, a.platform)
+    os.makedirs(out, exist_ok=True)
+    env = dict(os.environ, RUBBLE_GPU=a.platform)
+    skip = skips(a.platform)
+    todo, skipped, ignored = [], [], 0
+    for program in a.programs:
+        program = os.path.abspath(program)
+        by_hand = set(listed(program, True))
+        for t in listed(program):
+            if not re.search(a.only, t):
+                continue
+            why = next((r for p, r in skip if p.fullmatch(t)), None)
+            if t in by_hand:
+                ignored += 1
+            elif why:
+                skipped.append((t, why))
+            else:
+                todo.append((program, t))
+    summary = open(os.path.join(out, "summary.txt"), "w")
+
+    def say(line):
+        print(line, flush=True)
+        summary.write(line + "\n")
+        summary.flush()
+
+    def run(job):
+        program, test = job
+        start = time.time()
+        log = os.path.join(out, test.replace("::", ".") + ".txt")
+        with open(log, "w") as f:
+            try:
+                code = subprocess.run([program, "--exact", test, "--nocapture"], stdout=f, stderr=subprocess.STDOUT, env=env, timeout=a.timeout).returncode
+            except subprocess.TimeoutExpired:
+                code = "timeout"
+        text = open(log, errors="replace").read()
+        device = re.search(r"^rubble: running on (.*)$", text, re.M)
+        why = next((l for l in text.splitlines() if "panicked at" in l or l.startswith("wgpu error")), "") if code else ""
+        if code and why:
+            at = text.index(why) + len(why)
+            why = why.split("panicked at ")[-1] + " " + text[at:].strip().split("\n")[0]
+        outside = re.search(r"^rubble: out of range: .*$", text, re.M)
+        if outside and not code:
+            code, why = "index", outside.group(0)
+        return test, code, time.time() - start, device.group(1) if device else None, why
+
+    failed, devices = 0, {}
+    with cf.ThreadPoolExecutor(a.jobs) as pool:
+        for done in cf.as_completed([pool.submit(run, job) for job in todo]):
+            test, code, secs, device, why = done.result()
+            if device:
+                devices[device] = devices.get(device, 0) + 1
+            failed += code != 0
+            say(f"{'pass' if code == 0 else 'FAIL'} {test} {secs:.1f} s" + (f" [{code}] {why[:300]}" if code else ""))
+    for t, why in skipped:
+        say(f"skip {t}: {why}")
+    for d, n in devices.items():
+        say(f"device: {d} ({n} tests)")
+    bad_device = len(devices) > 1 or (a.platform != "software" and any("not a GPU" in d for d in devices))
+    if bad_device:
+        say("FAIL: these tests did not all run on the one device that was asked for")
+    say(f"{a.platform}: {len(todo) - failed} passed, {failed} failed, {len(skipped)} skipped, {ignored} run by hand only")
+    sys.exit(1 if failed or bad_device or not todo else 0)
+
+
+if __name__ == "__main__":
+    main()

@@ -85,9 +85,7 @@ fn inverse(t: &Transform) -> Transform {
 #[wasm_bindgen]
 pub async fn showcase_init() -> Result<(), JsValue> {
     // (The crate's `start` hook records panics: `showcase_panic`.)
-    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-    desc.backends = wgpu::Backends::BROWSER_WEBGPU;
-    let instance = wgpu::Instance::new(desc);
+    let instance = stress_gpu::gpu::instance();
     let gpu = stress_gpu::gpu::Gpu::with_instance(&instance, None).await.map_err(|e| JsValue::from_str(&e))?;
     GPU.set(Some(gpu));
     Ok(())

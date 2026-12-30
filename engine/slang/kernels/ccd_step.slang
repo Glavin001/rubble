@@ -370,9 +370,16 @@ float3 triangleClosest(float3 a, float3 b, float3 c, out uint mask)
         mask = 6u;
         return b + (c - b) * ((d4 - d3) / max((d4 - d3) + (d5 - d6), 1e-30));
     }
-    float denom = 1.0 / max(va + vb + vc, 1e-30);
     mask = 7u;
-    return a + ab * (vb * denom) + ac * (vc * denom);
+    // The face: the origin onto its plane, the normal from the two shorter edges (as Jolt's
+    // GetClosestPointOnTriangle). From corner weights the point is off by their rounding
+    // times the triangle's size: on a floor 200 m across a cast stalled 2 mm short, or,
+    // with fused multiply-adds, missed.
+    float3 bc = c - b;
+    float lab = dot(ab, ab), lac = dot(ac, ac), lbc = dot(bc, bc);
+    float3 fn = lac <= lbc ? cross(ab, ac) : cross(ab, bc);
+    if (lab > lac && lab > lbc) fn = cross(ac, bc);
+    return fn * (dot(a, fn) / max(dot(fn, fn), 1e-30));
 }
 
 // Origin and d on opposite sides of plane (a, b, c) (or a degenerate face).

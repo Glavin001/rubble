@@ -53,3 +53,9 @@ reactions-crush = ["stress"]
 reactions-blast = ["stress"]
 reactions-support = ["stress"]
 
+
+# Every test file above as one program, for tools/platform-tests (`cargo test` already runs
+# each by itself).
+[[test]]
+name = "platforms"
+test = false

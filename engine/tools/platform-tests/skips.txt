@@ -1,0 +1,3 @@
+# Tests a platform does not run, and why (runner.py): platform | test (a regex, whole name) | reason
+# A test that fails is not listed here: it fails.
+cuda | strike_through::caught_.* | puts a bug back by editing the kernel's WGSL text, which CUDA does not compile; it proves the checks, not the platform
