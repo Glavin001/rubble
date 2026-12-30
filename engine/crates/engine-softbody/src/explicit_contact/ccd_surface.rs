@@ -13,12 +13,14 @@ use glam::Vec3;
 
 impl CcdPair {
     /// The road's reaction, which moved the pair from `end` to `last`, takes no more of its gap
-    /// than the slack strict contact's solve settles to ([`gap_slack`]), and does not cross it.
+    /// than the slack strict contact's solve settles to ([`gap_slack`]), and does not cross it. A
+    /// pair with all the gap it must keep (what it started with, up to its clearance) lost none.
     pub(crate) fn keeps_gap(&self, start: &[Vec<Vec3>], end: &[Vec<Vec3>], last: &[Vec<Vec3>]) -> bool {
         let at = |x: &[Vec<Vec3>]| self.k.map(|(v, i)| x[v][i as usize]);
         let gap = |x| closest(self.nn, x).1.length();
         let (a, b, c) = (at(start), at(end), at(last));
-        b == c || (self.crossing(a, c).is_none() && gap(b) - gap(c) <= gap_slack(gap(a).min(self.xi)))
+        let held = gap(a).min(self.xi);
+        b == c || (self.crossing(a, c).is_none() && (gap(c) >= held || gap(b) - gap(c) <= gap_slack(held)))
     }
 }
 
@@ -437,6 +439,22 @@ impl Ctx<'_> {
 mod tests {
     use super::super::super::{CcdPair, CcdStats};
     use super::*;
+
+    /// Kit, 100 km/h head on: a pressed fold 65.5 micrometres apart opened to 65.8, and the road took
+    /// it back to 65.7. That is still more than it started with. Back to 65.4 it would have lost some.
+    #[test]
+    fn a_road_reaction_that_leaves_a_pair_its_gap_took_none() {
+        let pair = CcdPair { covered: 0, k: [(0, 0), (0, 1), (1, 0), (1, 1)], nn: 2, xi: 0.002 };
+        let at = |um: f32| {
+            let z = um * 1e-6;
+            vec![vec![Vec3::ZERO, Vec3::X], vec![Vec3::new(0.5, -0.5, z), Vec3::new(0.5, 0.5, z)]]
+        };
+        for (last, kept) in [(65.8, true), (65.7, true), (65.5, true), (65.4, false), (-65.7, false)] {
+            assert_eq!(pair.keeps_gap(&at(65.5), &at(65.8), &at(last)), kept, "{last}");
+        }
+        // Beyond its clearance a pair may close, up to it.
+        assert!(pair.keeps_gap(&at(2500.), &at(2400.), &at(2001.)) && !pair.keeps_gap(&at(2500.), &at(2400.), &at(1990.)));
+    }
 
     #[test]
     fn separation_requires_a_bound_between_the_endpoints() {
