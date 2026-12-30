@@ -38,6 +38,7 @@ mod kill_bounds;
 mod kinematic;
 mod lab_api;
 mod motion;
+mod motion_totals;
 mod move_reports;
 mod outputs;
 mod play_presets;

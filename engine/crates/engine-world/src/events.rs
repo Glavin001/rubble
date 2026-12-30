@@ -320,6 +320,9 @@ pub struct Frame {
     /// Explicit vehicles that fell asleep or woke since the last delivered frame (vehicle
     /// sleep on; read back as a bit per vehicle).
     pub explicit_sleep: Vec<ExplicitSleepEvent>,
+    /// With [`crate::World::set_motion_totals`]: the moving bodies' mass, momentum and
+    /// kinetic energy after this step.
+    pub motion_totals: Option<crate::MotionTotals>,
 }
 
 /// One rigid step's GPU time from timestamp queries (`WorldDef::gpu_timing`).
