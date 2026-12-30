@@ -44,7 +44,7 @@ fn the_binding_table_names_each_slot_once() {
         Access::Read => 'R',
         Access::ReadWrite => 'W',
     }).collect();
-    assert_eq!(access, "URRRWWWWWWRRWWURURWWRRRRWWRWU");
+    assert_eq!(access, "URRRWWWWWWRRWWURURWWRRRRWWRWUWR");
     // Every slot but the engine's and the ingest's is the fracture's own, of the slot's kind.
     let s = setup::setup(&row(4), room(&row(4))).expect("set-up");
     for b in BINDINGS {

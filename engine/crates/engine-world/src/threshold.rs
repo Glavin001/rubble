@@ -119,6 +119,8 @@ pub struct IslandStrike {
 
 #[cfg(feature = "stress")]
 pub(crate) use imp::*;
+#[cfg(feature = "stress")]
+pub use imp::StressRun;
 
 #[cfg(not(feature = "stress"))]
 #[derive(Default)]
@@ -203,6 +205,7 @@ mod imp {
                 pulse: match r.pulse {
                     crate::ImpactPulse::Static => stress_ref::capability::PulseModel::Static,
                     crate::ImpactPulse::Dynamic => stress_ref::capability::PulseModel::Dynamic,
+                    crate::ImpactPulse::Window => stress_ref::capability::PulseModel::Window,
                 },
                 scale_pct: r.scale_pct,
             }),
@@ -219,9 +222,29 @@ mod imp {
         blast: std::sync::OnceLock<Result<Scene, String>>,
     }
 
+    /// What a stress fracture ran ([`World::stress_runs`]).
+    #[doc(hidden)]
+    #[derive(Clone, Debug)]
+    pub struct StressRun {
+        pub profile: &'static str,
+        /// The in-step contact fracture.
+        pub in_step: bool,
+        /// Strikes predicted at the end of the step before.
+        pub predicted: bool,
+        pub impact: Option<stress_ref::capability::PulseModel>,
+        /// Contacts taken as strikes within a step, and joints broken by them there, so far.
+        pub strikes: u32,
+        pub in_step_breaks: u32,
+        /// Joints broken in all.
+        pub broken: u32,
+        pub error: u32,
+        /// The last strike window (stress frame).
+        pub window: Option<stress_gpu::fracture::StrikeWindow>,
+    }
+
     /// What a fracture's error bits mean (`fracture.slang` `C_ERROR`).
     pub(crate) fn fracture_error_text(bits: u32) -> String {
-        const BITS: [(u32, &str); 8] = [
+        const BITS: [(u32, &str); 9] = [
             (1, "no free body slot"),
             (2, "a mass sum out of range"),
             (4, "a union did not settle"),
@@ -230,6 +253,7 @@ mod imp {
             (32, "more crushes than the crush events' room"),
             (64, "a load-path block was not positive definite"),
             (128, "an event list was full"),
+            (512, "more struck or more strikers than the strike window's room"),
         ];
         let named: Vec<&str> = BITS.iter().filter(|b| bits & b.0 != 0).map(|b| b.1).collect();
         if named.is_empty() {
@@ -972,6 +996,7 @@ mod imp {
             colliders: sim.collider_buffer(),
             contacts: sim.contact_buffer(),
             counters: sim.counters_buffer(),
+            scratch: sim.scratch_buffer(),
         }
     }
 
@@ -1450,6 +1475,7 @@ mod imp {
                 band: (scene.gravity[2].abs() * scene.sim.frame_dt) as f32,
                 dt: scene.sim.frame_dt as f32,
                 strike_speed: stress_ref::world::tiered_impact_speed() as f32,
+                max_colliders: capacity.max_colliders,
                 frames: vec![[[0.0; 4], [0.0, 0.0, 0.0, 1.0]]; body_count as usize],
                 free: vec![0; body_count as usize],
                 ..Default::default()
@@ -2270,6 +2296,7 @@ mod imp {
                 band: sh.band,
                 dt: sh.dt,
                 strike_speed: stress_ref::world::tiered_impact_speed() as f32,
+                max_colliders: capacity.max_colliders,
                 frames: vec![[[0.0; 4], [0.0, 0.0, 0.0, 1.0]]; capacity.max_bodies as usize],
                 free: vec![0; capacity.max_bodies as usize],
                 ..Default::default()
@@ -2292,7 +2319,13 @@ mod imp {
                     t.max_contacts = l.max_contacts;
                     t.impact_peak = l.impact_peak;
                     t.gravity = l.gravity;
+                    t.strike_speed = l.strike_speed;
+                    t.window = l.window;
                     first = false;
+                } else if let (Some(w), Some(own)) = (t.window, &l.window) {
+                    // The slowest hit that can break any of them, and one window for all.
+                    t.strike_speed = t.strike_speed.min(l.strike_speed);
+                    t.window = Some(w.with(own));
                 }
                 let (n, e, p) = (l.chunks.len() as u32, l.bonds.len() as u32, l.parts.len() as u32);
                 let base = fracture::Base {
@@ -2313,7 +2346,7 @@ mod imp {
                 t.parts.extend(&l.parts);
                 t.chunk_body.extend(&l.chunk_body);
                 t.geometry.extend(&l.geometry);
-                let (adj, mats) = (t.ext.adjacency.len() as u32, t.ext.materials.len() as u32);
+                let (adj, mats, near) = (t.ext.adjacency.len() as u32, t.ext.materials.len() as u32, t.ext.near.len() as u32);
                 t.ext.bonds.extend(l.ext.bonds.iter().map(|b| {
                     let mut b = *b;
                     b[9][0] = f32::from_bits(b[9][0].to_bits() + mats);
@@ -2322,10 +2355,14 @@ mod imp {
                 t.ext.chunks.extend(l.ext.chunks.iter().map(|c| {
                     let mut c = *c;
                     c[0][0] = f32::from_bits(c[0][0].to_bits() + adj);
+                    if c[3][3].to_bits() != 0 {
+                        c[3][3] = f32::from_bits(c[3][3].to_bits() + near);
+                    }
                     c
                 }));
                 t.ext.adjacency.extend(l.ext.adjacency.iter().map(|&b| b + base.bond));
                 t.ext.materials.extend(&l.ext.materials);
+                t.ext.near.extend(l.ext.near.iter().map(|&k| k + base.chunk));
                 t.lp_init.extend(&l.lp_init);
                 for &(body, frame) in &slot.cluster_frames {
                     t.frames[body as usize] = frame;
@@ -2360,6 +2397,7 @@ mod imp {
                 colliders: self.sim.collider_buffer(),
                 contacts: self.sim.contact_buffer(),
                 counters: self.sim.counters_buffer(),
+                scratch: self.sim.scratch_buffer(),
             };
             // The ingest's per-chunk records are laid out for its chunk count, which the
             // fracture reads at its own: a new ingest for the fracture's (every collider the
@@ -2495,6 +2533,33 @@ mod imp {
         pub fn stress_blast_impulses(&self) -> Option<Vec<stress_ref::blast_bond::AngLin>> {
             let sh = self.fracture.shared.as_ref()?;
             Some(sh.fracture.blast()?.solver.impulses())
+        }
+
+        /// Diagnostic (waits on the GPU): what the stress destructibles really ran with, from
+        /// the fractures themselves and their GPU counters, one line's worth each: the world's
+        /// shared one first, then those with their own.
+        #[doc(hidden)]
+        pub fn stress_runs(&self) -> Vec<StressRun> {
+            let Some(gpu) = self.fracture.gpu.as_ref() else { return Vec::new() };
+            let shared = self.fracture.shared.iter().map(|s| (&s.setup, &s.fracture));
+            let own = self.fracture.slots.iter().flatten().filter_map(|t| t.own.as_ref()).map(|o| (&o.setup, &o.fracture));
+            shared
+                .chain(own)
+                .map(|(setup, f)| {
+                    let c = f.counters(gpu);
+                    StressRun {
+                        profile: setup.profile.name(),
+                        in_step: setup.contact_sweeps > 0,
+                        predicted: setup.predict_strikes,
+                        impact: setup.impact_response.map(|r| r.pulse),
+                        strikes: c.contact_strikes,
+                        in_step_breaks: c.contact_breaks,
+                        broken: c.broken,
+                        error: c.error,
+                        window: f.strike_window(gpu),
+                    }
+                })
+                .collect()
         }
 
         /// Diagnostic (waits on the GPU): whether the quiet gate skipped the shared

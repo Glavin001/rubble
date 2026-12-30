@@ -101,6 +101,7 @@ struct Engine {
     colliders: wgpu::Buffer,
     contacts: wgpu::Buffer,
     counters: wgpu::Buffer,
+    scratch: wgpu::Buffer,
 }
 
 impl Engine {
@@ -111,10 +112,11 @@ impl Engine {
             colliders: gpu.storage("colliders", &vec![[0f32; 4]; 4 * n]),
             contacts: gpu.storage("contacts", &[0u32; 64]),
             counters: gpu.storage("counters", &[0u32; 64]),
+            scratch: gpu.storage("scratch", &[0u32; 64]),
         }
     }
     fn buffers(&self) -> EngineBuffers<'_> {
-        EngineBuffers { bodies: &self.bodies, colliders: &self.colliders, contacts: &self.contacts, counters: &self.counters }
+        EngineBuffers { bodies: &self.bodies, colliders: &self.colliders, contacts: &self.contacts, counters: &self.counters, scratch: &self.scratch }
     }
 }
 

@@ -111,6 +111,7 @@ fn the_stage_loads_what_its_lists_launch() {
             analytic: true,
             response: false,
             plug: false,
+            window: 0,
             timed: false,
             split: true,
         }),
@@ -122,6 +123,7 @@ fn the_stage_loads_what_its_lists_launch() {
             analytic: false,
             response: true,
             plug: true,
+            window: 0,
             timed: false,
             split: true,
         }),
@@ -130,6 +132,17 @@ fn the_stage_loads_what_its_lists_launch() {
         plan::ingest::begin_frame_active(&d),
         plan::ingest::merge(&d, 100, None),
     ];
+    lists.push(plan::contact_fracture(&plan::ContactOpts {
+        events: true,
+        rows_word: 0,
+        load_path: true,
+        analytic: false,
+        response: false,
+        plug: false,
+        window: 12,
+        timed: false,
+        split: true,
+    }));
     lists.push(plan::split_only(true, 1, Some(true), 10, 20, true));
     for list in &lists {
         for c in list {
@@ -145,11 +158,7 @@ fn the_stage_loads_what_its_lists_launch() {
                 } => (
                     module,
                     entry,
-                    if scan.is_some() {
-                        Variant::ScanFree
-                    } else {
-                        Variant::Base
-                    },
+                    scan.map_or(Variant::Base, Variant::of_scan),
                 ),
                 _ => continue,
             };
@@ -195,14 +204,15 @@ fn every_bank_resolves() {
             colliders: next(1024),
             contacts: next(1024),
             counters: next(64),
+            scratch: next(1024),
         },
         solver: None,
     };
     let banks = b.banks(None).expect("every bank");
-    // 107 fracture entries (6 of them the host's events', 5 the strike's plug) and 3 more
-    // for the free slots' scan, 3 log, and every ingest entry twice, gated and not (17,
-    // with the wheels' loads, `ingest_wheels`).
-    assert_eq!(banks, 109 + 3 + 3 + 34);
+    // 109 fracture entries (6 of them the host's events', 5 the strike's plug), the strike
+    // window's 25 (its substep in 6 banks) and 3 more for the free slots' scan, 3 log, and
+    // every ingest entry twice, gated and not (17, with the wheels' loads, `ingest_wheels`).
+    assert_eq!(banks, 109 + 24 + 6 + 3 + 3 + 34);
     // The free slots' scan and the gated ingest take their own buffer in that slot.
     let scan = setup::BINDINGS
         .iter()

@@ -13,15 +13,26 @@
 //   fr_sw_strikers  one thread per striker body and collider: their records, in the order of
 //                   their engine ids (not of the threads);
 //   fr_sw_mask      one thread per contact row: which colliders each structure meets;
+//   fr_sw_path      one thread per pair of the engine's sweep list: the structures whose
+//                   pieces lie in a striker's path this step are struck too (the engine makes a
+//                   contact only for the first thing it meets);
 //   fr_sw_reach     one thread per contact row: the structures a struck one leans on are
 //                   struck too (what stands behind a struck piece decides where it can go);
 //   fr_sw_index     one thread per struck chunk: its place in the window;
-//   fr_sw_pack      one thread per struck chunk: its record, its motion at the first touch,
-//                   and its joints', each kept on both of its pieces;
+//   fr_sw_near      one thread per struck chunk: whether a striker's hit can send it on, or
+//                   drive another into it, within the window;
+//   fr_sw_count     one thread per struck chunk: its joints, and the pieces it may run into
+//                   (`fr_sw_meets`);
+//   fr_sw_pack      one thread per struck chunk: its record, and its motion at the first touch;
+//   fr_sw_tie       one thread per struck chunk: its joints, each kept on both of its pieces;
 //   fr_sw_touches, fr_sw_touch, fr_sw_sort
 //                   the contacts between struck pieces of different bodies (the engine's rows
 //                   between them), kept as the joints are: counted, written, put in an order
 //                   that is not the threads';
+//   fr_sw_meets     one thread per struck chunk: the pieces it may run into that it has neither
+//                   a joint nor an engine's row with: its own body's next to it (the asset's
+//                   `ExtTables::near`), and another's on the strikers' way (a piece shot out of
+//                   one wall into the next);
 //   fr_sw_gate      one thread: the sizes of what follows;
 //   fr_sw_step      one thread per piece and striker, once a substep: every force on the
 //                   piece from the state at the substep's start, then its motion. A joint is
@@ -53,7 +64,7 @@ static const uint SW_MASK = 4;      // words of 32 of them
 static const uint SW_BODIES = 256;  // struck structures in one window, at most
 static const uint SW_HEAD = 16;
 static const uint SW_ACC = 6;       // a striker's change of velocity and spin
-static const uint SW_SUM = 34;      // a body's sums; a piece's contacts, their place
+static const uint SW_SUM = 36;      // a body's sums; a piece's contacts, their place; the near list
 static const uint SW_FIXED = SW_HEAD + SW_MASK * (SW_BODIES + 1) + 3 * SW_SHAPES + 3 * SW_ACC * SW_SHAPES + SW_BODIES;
 static const uint ERROR_WINDOW = 512; // more struck, or more strikers, than the window's room (C_ERROR)
 
@@ -66,6 +77,7 @@ static const uint SW_H_MOVERS = 1;
 static const uint SW_H_BODIES = 2;
 static const uint SW_H_SIDES = 3;
 static const uint SW_H_STILL = 5;
+static const uint SW_H_NEAR = 6;    // the pieces on the strikers' way (`fr_sw_near`)
 static const uint SW_H_FIRST = 4;   // the first touch (the complement of its bits)
 // (`SW_BODIES`: every striker's, for the structures reached through a struck one.)
 uint a_sw_mask(uint i) { return a_sw(SW_HEAD + SW_MASK * i); }
@@ -95,6 +107,7 @@ uint sw_side(uint e) { return sw_piece(params.sw_pieces) + SW_SIDE * e; }
 static const uint SW_IS_A = 0x80000000u;
 static const uint SW_DUCTILE = 0x40000000u;
 static const uint SW_TOUCH = 0x20000000u;   // a contact, not a joint
+static const uint SW_NEAR = SW_TOUCH | SW_DUCTILE; // one by the pieces' corners (`sw_bump`)
 static const uint SW_PLACE = 0x1fffffffu;
 static const uint SW_REACHED = 0x40000000u; // `a_sw_slot`: struck through another
 static const float SW_ACC_V = 4194304.0;  // 2^22: up to 512 m/s a substep
@@ -176,6 +189,9 @@ bool sw_over(uint to, float t) { return t > sw[0].z + 0.5 * sw[0].x || sw[to].w 
 
 uint sw_pieces() { return asuint(sw[1].x); }
 uint sw_movers() { return asuint(sw[1].y); }
+// Piece `at`'s joints and contacts, and the engine's contacts among them.
+uint sw_sides(uint at) { return asuint(sw[at + 4].w) & 0xffffu; }
+uint sw_touch_count(uint at) { return asuint(sw[at + 4].w) >> 16; }
 
 // ---- The window's set-up ----
 
@@ -238,8 +254,13 @@ void fr_sw_find(uint3 id: SV_DispatchThreadID)
         float v, m_eff, t_in;
         if (!cs_side(r, side, k, s, ob, co, p, u, v, m_eff, t_in))
             continue;
-        sw_claim(a_sw_col(co), a_sw_cols(), SW_H_SHAPES, co, SW_SHAPES);
-        sw_claim(a_sw_mover(ob), a_sw_obs(), SW_H_MOVERS, ob, SW_SHAPES);
+        // A fragment strikes as the pieces it is (`fr_sw_reach` takes it in through this very
+        // contact), never as a striker too: its body would be left twice.
+        if (collider_info[2 * co].x >= params.chunk_count)
+        {
+            sw_claim(a_sw_col(co), a_sw_cols(), SW_H_SHAPES, co, SW_SHAPES);
+            sw_claim(a_sw_mover(ob), a_sw_obs(), SW_H_MOVERS, ob, SW_SHAPES);
+        }
         if (atom[a_sw_slot(s)].exchange(1u) == 0)
         {
             // Struck, for `fr_cs_count` and `fr_cs_collect`.
@@ -286,6 +307,7 @@ void fr_sw_strikers(uint3 id: SV_DispatchThreadID)
     {
         sw[0] = float4(h, t0, end, min(end - 0.5 * h, params.dt));
         sw[1] = float4(0.0, asfloat(min(atom[a_sw(SW_H_MOVERS)].load(), SW_SHAPES)), 0.0, 0.0);
+        set_args(ARG_SW_PAIRS, groups_of(sw_engine_pairs(), 64));
     }
     uint co = atom[a_sw_cols() + i].load();
     if (co != 0)
@@ -355,6 +377,54 @@ void fr_sw_mask(uint3 id: SV_DispatchThreadID)
     }
 }
 
+// Structure `s` is in the window through another, at its chunk `k`; false when it is already.
+bool sw_take(uint s, uint k)
+{
+    if (atom[a_sw_slot(s)].or(SW_REACHED) != 0)
+        return false;
+    atom[a_cs(s) + 1].store(k + 1);
+    if (atom[a_cs(s) + 8].exchange(1u) == 0u)
+        work[w_cs_bodies() + atom[a_counters() + C_CS_BODIES].add(1u)] = s;
+    return true;
+}
+
+// The pairs of colliders in the engine's scratch words that its sweep check goes over (engine
+// world_step.slang `CCD_PAIR_*`): their count, the pairs, and their room.
+static const uint ENGINE_PAIR_COUNT = 5225u;
+static const uint ENGINE_PAIR_BASE = 66668u;
+static const uint ENGINE_PAIR_CAP = 131072u;
+uint sw_engine_pairs() { return min(engine_scratch[ENGINE_PAIR_COUNT], ENGINE_PAIR_CAP); }
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_sw_path(uint3 id: SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= sw_engine_pairs())
+        return;
+    uint2 c = uint2(engine_scratch[ENGINE_PAIR_BASE + 2 * i], engine_scratch[ENGINE_PAIR_BASE + 2 * i + 1]);
+    for (uint side = 0; side < 2; side++)
+    {
+        uint shape = atom[a_sw_col(side == 0 ? c.y : c.x)].load();
+        uint cm = side == 0 ? c.x : c.y;
+        uint k = collider_info[2 * cm].x;
+        if (shape == 0 || k >= params.chunk_count)
+            continue;
+        uint s = body_of(k);
+        uint b = BODY_WORDS * s;
+        // The sphere against the ball round the chunk's box, along the window.
+        uint at = sw_shape(shape - 1);
+        uint mover = sw_mover(asuint(sw[at + 3].x));
+        float3 from = sw[mover].xyz + rotate(quat_of(sw[mover + 2]), sw[at].xyz);
+        float3 v = sw[mover + 3].xyz - (bodies[b].w > 0.0 ? from_rubble(bodies[b + 3].xyz) : float3(0.0));
+        float3 to = from_rubble(bodies[b].xyz + rotate(quat_of(bodies[b + 1]), colliders[4 * cm + 1].xyz)) - from;
+        float3 path = v * sw[0].z;
+        float3 off = to - path * clamp(dot(to, path) / max(dot(path, path), 1e-20), 0.0, 1.0);
+        if (length(off) <= sw[at].w + length(geometry[3 * k + 1].xyz))
+            sw_take(s, k);
+    }
+}
+
 // Contact row `r` between two chunks of different bodies: its chunks, side 0's and side 1's.
 bool sw_between(uint r, out uint row, out uint2 k)
 {
@@ -379,13 +449,9 @@ void fr_sw_reach(uint3 id: SV_DispatchThreadID)
         return;
     for (uint side = 0; side < 2; side++)
     {
-        uint slot = atom[a_sw_slot(body_of(k[side]))].load();
-        uint o = body_of(k[1 - side]);
-        if (slot == 0 || (slot & SW_REACHED) != 0 || atom[a_sw_slot(o)].or(SW_REACHED) != 0)
-            continue;
-        atom[a_cs(o) + 1].store(k[1 - side] + 1);
-        if (atom[a_cs(o) + 8].exchange(1u) == 0u)
-            work[w_cs_bodies() + atom[a_counters() + C_CS_BODIES].add(1u)] = o;
+        // From those a striker's contact struck (not those this pass is adding).
+        if ((atom[a_sw_slot(body_of(k[side]))].load() & ~SW_REACHED) != 0)
+            sw_take(body_of(k[1 - side]), k[1 - side]);
     }
 }
 
@@ -416,6 +482,133 @@ void fr_sw_touches(uint3 id: SV_DispatchThreadID)
         return;
     atom[a_sw_sum(j.x - 1) + SW_SUM - 2].add(1u);
     atom[a_sw_sum(j.y - 1) + SW_SUM - 2].add(1u);
+}
+
+// ---- What is met on the way ----
+//
+// The engine makes a contact between two bodies near enough to meet as they move at the step's
+// start. A piece the hit sends off moves at the striker's speed and meets what stood out of its
+// body's reach: those pairs are found here, among the pieces within the strikers' way.
+
+// Chunk `k`'s box in the world at the step's start.
+struct SwBox
+{
+    float3 c;
+    float3 half;
+    Quat q;
+    float3 v; // its body's motion
+};
+
+SwBox sw_box(uint k)
+{
+    uint s = body_of(k);
+    uint b = BODY_WORDS * s;
+    Quat q;
+    float3 origin;
+    structure_pose(s, b, q, origin);
+    SwBox x;
+    x.c = origin + rotate(q, geometry[3 * k].xyz);
+    x.half = geometry[3 * k + 1].xyz;
+    x.q = quat_mul(q, quat_of(geometry[3 * k + 2]));
+    x.v = bodies[b].w > 0.0 ? from_rubble(bodies[b + 3].xyz) : float3(0.0);
+    return x;
+}
+
+float3 sw_axis(Quat q, uint i) { return rotate(q, float3(i == 0 ? 1.0 : 0.0, i == 1 ? 1.0 : 0.0, i == 2 ? 1.0 : 0.0)); }
+
+uint sw_near(uint i) { return atom[a_sw_sum(i) + SW_SUM - 4].load(); }
+
+// A contact's two points further apart sideways than this do not face each other (m).
+static const float SW_ASIDE = 0.01;
+
+// Listed: a piece within a striker's way, which widens by as much as it is long (pieces leave a
+// hit at up to 45 degrees from it). With the first such striker's collider.
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_sw_near(uint3 id: SV_DispatchThreadID)
+{
+    uint j = id.x;
+    if (j >= atom[a_counters() + C_CS_CURSOR].load() || j >= params.sw_pieces || atom[a_counters() + C_CS_BODIES].load() < 2)
+        return;
+    SwBox x = sw_box(work[w_cs_list() + j]);
+    uint shapes = min(atom[a_sw(SW_H_SHAPES)].load(), SW_SHAPES);
+    for (uint i = 0; i < shapes; i++)
+    {
+        uint at = sw_shape(i);
+        uint mover = sw_mover(asuint(sw[at + 3].x));
+        float3 path = (sw[mover + 3].xyz - x.v) * sw[0].z;
+        float3 to = x.c - (sw[mover].xyz + rotate(quat_of(sw[mover + 2]), sw[at].xyz));
+        float along = clamp(dot(to, path) / max(dot(path, path), 1e-20), 0.0, 1.0);
+        if (length(to - path * along) > sw[at].w + length(x.half) + along * length(path))
+            continue;
+        uint n = atom[a_sw(SW_H_NEAR)].add(1u);
+        atom[a_sw_sum(n) + SW_SUM - 4].store(j);
+        atom[a_sw_sum(j) + SW_SUM - 3].store(i + 1);
+        return;
+    }
+}
+
+// Whether chunks `k` and `l` of different bodies (`i`, `j` in the window) can meet in the window
+// as one of them goes a striker's way.
+bool sw_ahead(uint i, uint k, uint j, uint l)
+{
+    uint si = atom[a_sw_sum(i) + SW_SUM - 3].load();
+    uint sj = atom[a_sw_sum(j) + SW_SUM - 3].load();
+    if (si == 0 || sj == 0 || body_of(k) == body_of(l))
+        return false;
+    // Alike from either of the two.
+    SwBox a = sw_box(min(k, l));
+    SwBox b = sw_box(max(k, l));
+    float3 v = sw[sw_mover(asuint(sw[sw_shape(min(si, sj) - 1) + 3].x)) + 3].xyz;
+    // The one behind goes: `d` against the other.
+    bool a_behind = dot(b.c - a.c, v - 0.5 * (a.v + b.v)) > 0.0;
+    float3 d = v - (a_behind ? b.v : a.v);
+    float speed = length(d);
+    if (speed <= 0.0)
+        return false;
+    d /= speed;
+    float3 r = a_behind ? b.c - a.c : a.c - b.c;
+    float ahead = dot(r, d);
+    float reach = length(a.half) + length(b.half);
+    // A light piece leaves a heavy striker at up to twice its speed, and up to 45 degrees off.
+    return ahead - reach <= 2.0 * speed * (sw[0].z - sw[0].y) && length(r - d * ahead) <= reach + max(ahead - reach, 0.0);
+}
+
+// Entry `at` of the chunks' lists of those next to them in their structure without a joint
+// between (stress-layout `ExtTables::near`); the last of a chunk's has the top bit.
+uint sw_beside(uint at) { return asuint(ext[params.ext_near + at / 4][at % 4]); }
+uint sw_beside_first(uint k) { return asuint(ext[params.ext_chunks + 4 * k + 3].w); }
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_sw_count(uint3 id: SV_DispatchThreadID)
+{
+    uint j = id.x;
+    if (j >= atom[a_counters() + C_CS_CURSOR].load() || j >= params.sw_pieces)
+        return;
+    uint k = work[w_cs_list() + j];
+    uint rows = atom[a_sw_sum(j) + SW_SUM - 2].load();
+    uint near = atom[a_sw_sum(j) + SW_SUM - 3].load() != 0 ? atom[a_sw(SW_H_NEAR)].load() : 0u;
+    uint all = rows;
+    for (uint i = 0; i < near; i++)
+    {
+        uint l = sw_near(i);
+        all += sw_ahead(j, k, l, work[w_cs_list() + l]) ? 1u : 0u;
+    }
+    uint next = sw_beside_first(k);
+    while (next != 0)
+    {
+        uint l = sw_beside(next - 1);
+        all += body_of(l & 0x7fffffffu) == body_of(k) ? 1u : 0u;
+        next = l >> 31 != 0 ? 0 : next + 1;
+    }
+    atom[a_sw_sum(j) + SW_SUM - 2].store(all);
+    float4 row = ext[params.ext_chunks + 4 * k];
+    uint first = asuint(row.x);
+    uint intact = 0;
+    for (uint e = 0; e < asuint(row.y); e++)
+        intact += sw_joined(k, adj_bond(first + e)) ? 1u : 0u;
+    atom[a_sw_sum(j) + SW_SUM - 1].store(intact | (rows << 16));
 }
 
 [shader("compute")]
@@ -451,11 +644,9 @@ void fr_sw_pack(uint3 id: SV_DispatchThreadID)
         dot(e1, float3(dot(i0, e1), dot(i1, e1), dot(i2, e1))),
         dot(e2, float3(dot(i0, e2), dot(i1, e2), dot(i2, e2))));
     float3 rest = origin + rotate(q, c0.xyz);
-    uint first = asuint(row.x);
-    uint count = asuint(row.y);
-    uint intact = 0;
-    for (uint e = 0; e < count; e++)
-        intact += sw_joined(k, adj_bond(first + e)) ? 1u : 0u;
+    uint counted = atom[a_sw_sum(j) + SW_SUM - 1].load();
+    uint intact = counted & 0xffffu;
+    uint rows = counted >> 16;
     uint touches = atom[a_sw_sum(j) + SW_SUM - 2].load();
     uint base = atom[a_sw(SW_H_SIDES)].add(intact + touches);
     atom[a_sw_sum(j) + SW_SUM - 1].store(base + intact);
@@ -464,7 +655,7 @@ void fr_sw_pack(uint3 id: SV_DispatchThreadID)
     sw[at + 1] = geometry[3 * k + 1];
     sw[at + 2] = float4(fixed ? float3(0.0) : 1.0 / (inertia * ease), asfloat(base));
     sw[at + 3] = quat_vec(normalized(quat_mul(q, box)));
-    sw[at + 4] = float4(rotate(q, geometry[3 * k].xyz - c0.xyz), asfloat(intact + touches));
+    sw[at + 4] = float4(rotate(q, geometry[3 * k].xyz - c0.xyz), asfloat((intact + touches) | (rows << 16)));
     // A standing structure's pieces carry their weight; a free one falls as a whole.
     uint slot = atom[a_sw_slot(s)].load();
     sw[at + 5] = float4(held ? 1.0 : 0.0, asfloat((slot & SW_REACHED) != 0 ? SW_BODIES : slot - 1), asfloat(s), asfloat(k));
@@ -475,14 +666,35 @@ void fr_sw_pack(uint3 id: SV_DispatchThreadID)
     SwMotion m;
     m.v = v_b + cross(w_b, rest - from_rubble(bodies[b].xyz));
     m.w = w_b;
-    m.u = rotate(q, lp[st_x(k, LP_STATE, 0)].xyz) + m.v * t0;
-    m.q = sw_small_turn(rotate(q, lp[st_x(k, LP_STATE, 0) + 1].xyz) + w_b * t0);
+    // A free body carries no load, so no displacement: the load path's words still hold what it
+    // had when it last stood (millimetres over a stiff joint: tens of kJ from nowhere).
+    float3 u_s = held ? rotate(q, lp[st_x(k, LP_STATE, 0)].xyz) : float3(0.0);
+    float3 r_s = held ? rotate(q, lp[st_x(k, LP_STATE, 0) + 1].xyz) : float3(0.0);
+    m.u = u_s + m.v * t0;
+    m.q = sw_small_turn(r_s + w_b * t0);
     m.t = t0;
     sw_store(at + 6, m);
     sw_store(at + 10, m);
     sw[at + 14] = float4(m.u, 0.0); // its place when places are taken; its slack
     sw[at + 15] = quat_vec(m.q);
-    if (base + intact > params.sw_sides)
+}
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_sw_tie(uint3 id: SV_DispatchThreadID)
+{
+    uint j = id.x;
+    if (j >= atom[a_counters() + C_CS_CURSOR].load() || j >= params.sw_pieces)
+        return;
+    uint k = work[w_cs_list() + j];
+    Quat q;
+    float3 origin;
+    structure_pose(body_of(k), BODY_WORDS * body_of(k), q, origin);
+    float4 row = ext[params.ext_chunks + 4 * k];
+    uint first = asuint(row.x);
+    uint count = asuint(row.y);
+    uint base = asuint(sw[sw_piece(j) + 2].w);
+    if (base + sw_sides(sw_piece(j)) > params.sw_sides)
         return;
     uint o = sw_side(base);
     for (uint f = 0; f < count; f++)
@@ -525,6 +737,15 @@ float2 sw_across(uint at, float3 n)
     return float2(dot(l, half), 4.0 * dot(l, half.yzx * half.zxy));
 }
 
+// The point of piece `at`'s box nearest to `p`.
+float3 sw_nearest(uint at, float3 p)
+{
+    Quat box = quat_of(sw[at + 3]);
+    float3 centre = sw[at].xyz + sw[at + 4].xyz;
+    float3 half = sw[at + 1].xyz;
+    return centre + rotate(box, clamp(rotate(conj(box), p - centre), -half, half));
+}
+
 // A contact's record: from each piece's centre to its point, the normal (from `a` to `b`), the
 // gap at the step's start, its stiffness and friction, how far its pieces slide off each other,
 // and its slack (`slack`: strike_window.rs).
@@ -546,6 +767,16 @@ void fr_sw_touch(uint3 id: SV_DispatchThreadID)
     float3 pa = from_rubble(bodies[a].xyz + rotate(quat_of(bodies[a + 1]), engine_contacts[row + 2].xyz));
     float3 pb = from_rubble(bodies[b].xyz + rotate(quat_of(bodies[b + 1]), engine_contacts[row + 3].xyz));
     float3 n = from_rubble(engine_contacts[row + 1].xyz);
+    // Two faces still apart: the engine's row is a corner of each (box_collide.slang
+    // `boxBuildFaceManifold`), metres apart on a wide slab. They meet where they face each
+    // other, as far apart along the normal.
+    float apart = dot(pb - pa, n);
+    if (length(pb - pa - n * apart) > SW_ASIDE)
+    {
+        for (uint i = 0; i < 4; i++)
+            pb = sw_nearest(at.y, sw_nearest(at.x, pb));
+        pa = pb - n * apart;
+    }
     float2 sa = sw_across(at.x, n);
     float2 sb = sw_across(at.y, n);
     // Of the pair's stiffness, a quarter a point of its manifold (`contact_stiffness`).
@@ -567,6 +798,59 @@ void fr_sw_touch(uint3 id: SV_DispatchThreadID)
     }
 }
 
+// The record of piece `me` (chunk `k`) and `other` (chunk `l`), to run into each other
+// (`sw_bump`): the friction, which of them is `a`, and its points outside. `off`: the engine has
+// rows for the pair, and this one does nothing.
+void sw_write_near(uint o, uint k, uint l, uint other, bool off)
+{
+    // As the reference's pairs of chunks (stress-ref world.rs `pair_friction`).
+    float mu = min(ext[params.ext_chunks + 4 * k].w, ext[params.ext_chunks + 4 * l].w);
+    sw[o] = float4(mu, off ? 1.0 : 0.0, 0.0, asfloat(other | SW_NEAR | (k < l ? SW_IS_A : 0u)));
+    sw[o + 1] = float4(0.0);
+    sw[o + 2] = float4(0.0);
+    sw[o + 3] = float4(0.0, 0.0, 0.0, asfloat(l));
+    for (uint w = 4; w < SW_SIDE; w++)
+        sw[o + w] = float4(-1.0);
+}
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void fr_sw_meets(uint3 id: SV_DispatchThreadID)
+{
+    uint j = id.x;
+    if (j >= atom[a_counters() + C_CS_CURSOR].load() || j >= params.sw_pieces)
+        return;
+    uint near = atom[a_sw_sum(j) + SW_SUM - 3].load() != 0 ? atom[a_sw(SW_H_NEAR)].load() : 0u;
+    uint k = work[w_cs_list() + j];
+    uint me = sw_piece(j);
+    uint base = asuint(sw[me + 2].w);
+    uint end = base + sw_sides(me);
+    uint rows = atom[a_sw_sum(j) + SW_SUM - 1].load();
+    uint e = rows;
+    if (end > params.sw_sides)
+        return;
+    for (uint i = 0; i < near; i++)
+    {
+        uint l = sw_near(i);
+        uint kl = work[w_cs_list() + l];
+        if (!sw_ahead(j, k, l, kl) || e >= end)
+            continue;
+        bool made = false;
+        for (uint x = base; x < rows; x++)
+            made = made || ((asuint(sw[sw_side(x)].w) & SW_TOUCH) != 0 && asuint(sw[sw_side(x) + 3].w) == kl);
+        sw_write_near(sw_side(e++), k, kl, l, made);
+    }
+    uint next = sw_beside_first(k);
+    while (next != 0 && e < end)
+    {
+        uint l = sw_beside(next - 1);
+        next = l >> 31 != 0 ? 0 : next + 1;
+        l &= 0x7fffffffu;
+        if (body_of(l) == body_of(k))
+            sw_write_near(sw_side(e++), k, l, work[w_carry() + l] - 1, false);
+    }
+}
+
 bool sw_before(uint x, uint y)
 {
     uint kx = asuint(sw[x + 3].w), ky = asuint(sw[y + 3].w);
@@ -582,9 +866,10 @@ void fr_sw_sort(uint3 id: SV_DispatchThreadID)
     if (j >= atom[a_counters() + C_CS_CURSOR].load() || j >= params.sw_pieces)
         return;
     uint n = atom[a_sw_sum(j) + SW_SUM - 2].load();
-    uint end = asuint(sw[sw_piece(j) + 2].w) + asuint(sw[sw_piece(j) + 4].w);
-    atom[a_sw_sum(j) + SW_SUM - 2].store(0u);
-    atom[a_sw_sum(j) + SW_SUM - 1].store(0u);
+    uint end = asuint(sw[sw_piece(j) + 2].w) + sw_sides(sw_piece(j));
+    // Its words are its body's sums from here on.
+    for (uint w = 1; w <= 4; w++)
+        atom[a_sw_sum(j) + SW_SUM - w].store(0u);
     if (end > params.sw_sides)
         return;
     for (uint x = end - n; x + 1 < end; x++)
@@ -712,11 +997,12 @@ void sw_pull(uint o, SwMotion ma, SwMotion mb, float h, out float3 force, out fl
     float3 ar = float3(dot(e0, spin), dot(e1, spin), dot(e2, spin));
 
     bool intact = hist.x < 1.0;
-    if (!intact)
-        slip.w = min(slip.w, max(-d.z, 0.0));
     float share = intact ? 1.0 : clamp(max(1.0 - abs(d.x) / width.x, 0.0) * max(1.0 - abs(d.y) / width.y, 0.0), 0.0, 1.0);
     float g1 = 0.5 * SW_GAUSS * width.x;
     float g2 = 0.5 * SW_GAUSS * width.y;
+    // The overlap that pushes nothing: the deepest corner's, tilted as well as pressed.
+    if (!intact)
+        slip.w = min(slip.w, max(abs(a.x) * g2 + abs(a.y) * g1 - d.z, 0.0));
     if (intact)
     {
         float4 strength = sw[o + 7]; // tensile, compressive, cohesion, shear cap
@@ -864,22 +1150,144 @@ void sw_meet(uint o, uint pa, uint pb, SwMotion ma, SwMotion mb, float h, out fl
     float slack = min(sw[o + 9].x, depth);
     sw[o + 9].x = slack;
     float width = sw[o + 4].x;
-    float share = max(1.0 - length(moved - n * dot(moved, n)) / width, 0.0);
+    float share = max(1.0 - length(gap - n * dot(gap, n)) / width, 0.0);
     if (depth <= slack || share <= 0.0)
         return;
     float3 rate = (mb.v + cross(mb.w, from_b)) - (ma.v + cross(ma.w, from_a));
     float vn = dot(rate, n);
-    float light = sw_light(pa, ma.q, from_a, n) + sw_light(pb, mb.q, from_b, n);
+    float light_a = sw_light(pa, ma.q, from_a, n);
+    float light_b = sw_light(pb, mb.q, from_b, n);
+    float light = light_a + light_b;
     if (light <= 0.0)
         return;
+    // Every contact of a piece acts on it at once, each knowing nothing of the others: each
+    // takes its share of the piece's mass, so together they never turn it back faster than it
+    // came (a block wedged at 18 points went off at 40 m/s with a fixed share of 4).
+    float split = light_a * float(max(sw_touch_count(pa), 4u)) + light_b * float(max(sw_touch_count(pb), 4u));
     float k = r1.w * share;
     float m_red = 1.0 / light;
     float stiff = k * h + 2.0 * params.sw_loose * sqrt(k * m_red);
-    float push = max((k * (depth - slack) - stiff * vn) / (1.0 + 4.0 * stiff * h * light), 0.0);
+    float push = max((k * (depth - slack) - stiff * vn) / (1.0 + stiff * h * split), 0.0);
     float3 slide = rate - n * vn;
     float speed = length(slide);
-    float hold = min(r2.w * push, min(0.1 * m_red / h, r2.w * push / SW_SLIDE) * speed);
+    float hold = min(r2.w * push, min(0.4 / (h * split), r2.w * push / SW_SLIDE) * speed);
     force = -n * push + (speed > 0.0 ? slide * (hold / speed) : float3(0.0));
+}
+
+// Sample point `i` of a box, in its axes: its corners (a little within, as the reference has
+// them: contact.rs `for_each_sample`), then its faces' centres.
+float3 sw_sample(float3 half, uint i)
+{
+    if (i < 8)
+        return 0.9 * half * float3((i & 1) == 0 ? -1.0 : 1.0, (i & 2) == 0 ? -1.0 : 1.0, (i & 4) == 0 ? -1.0 : 1.0);
+    uint axis = (i - 8) / 2;
+    float s = (i & 1) == 0 ? -1.0 : 1.0;
+    return float3(axis == 0 ? s * half.x : 0.0, axis == 1 ? s * half.y : 0.0, axis == 2 ? s * half.z : 0.0);
+}
+
+// A box's half thickness along `n`, and its section across it.
+float2 sw_face(Quat q, float3 half, float3 n)
+{
+    float3 l = abs(rotate(conj(q), n));
+    return float2(dot(l, half), 4.0 * dot(l, half.yzx * half.zxy));
+}
+
+// Near record `o` over a substep (strike_window.rs `bump`, world.rs `pair_contact`): each box's
+// points inside the other push it out through that box's nearest face, from the overlap they
+// were found with on, a spring and dashpot at the substep's end and Coulomb drag. The force on
+// `a` (minus on `b`), and its couples on each about their centres.
+void sw_bump(uint o, uint pa, uint pb, SwMotion ma, SwMotion mb, float h, out float3 force, out float3 couple_a, out float3 couple_b)
+{
+    force = float3(0.0);
+    couple_a = float3(0.0);
+    couple_b = float3(0.0);
+    float4 r0 = sw[o];
+    float3 ha = sw[pa + 1].xyz;
+    float3 hb = sw[pb + 1].xyz;
+    float3 ga = sw[pa].xyz + ma.u;
+    float3 gb = sw[pb].xyz + mb.u;
+    float3 ca = ga + rotate(ma.q, sw[pa + 4].xyz);
+    float3 cb = gb + rotate(mb.q, sw[pb + 4].xyz);
+    float reach = length(ha) + length(hb);
+    float3 d = cb - ca;
+    if (r0.y != 0.0)
+        return;
+    if (dot(d, d) >= reach * reach)
+    {
+        if (r0.z != 0.0)
+        {
+            sw[o].z = 0.0;
+            for (uint w = 4; w < SW_SIDE; w++)
+                sw[o + w] = float4(-1.0);
+        }
+        return;
+    }
+    Quat qa = quat_mul(ma.q, quat_of(sw[pa + 3]));
+    Quat qb = quat_mul(mb.q, quat_of(sw[pb + 3]));
+    float3 line = d / max(length(d), 1e-9);
+    float2 fa = sw_face(qa, ha, line);
+    float2 fb = sw_face(qb, hb, line);
+    float pair = min(fa.y, fb.y) / (fa.x / sw[pa + 1].w + fb.x / sw[pb + 1].w);
+    float offset[28];
+    for (uint w = 0; w < 28; w++)
+        offset[w] = sw[o + 4 + w / 4][w % 4];
+    // First which points push, then what each does.
+    uint inside = 0;
+    uint engaged = 0;
+    for (uint n = 0; n < 56; n++)
+    {
+        uint i = n % 28;
+        if (n >= 28 && (inside >> i & 1u) == 0)
+            continue;
+        bool of_a = i < 14;
+        float3 p = of_a ? ca + rotate(qa, sw_sample(ha, i)) : cb + rotate(qb, sw_sample(hb, i - 14));
+        Quat box = of_a ? qb : qa;
+        float3 l = rotate(conj(box), p - (of_a ? cb : ca));
+        float3 room = (of_a ? hb : ha) - abs(l);
+        float depth = min(room.x, min(room.y, room.z));
+        if (depth <= 0.0)
+        {
+            offset[i] = -1.0;
+            continue;
+        }
+        uint axis = room.x <= depth ? 0 : room.y <= depth ? 1 : 2;
+        float3 out_n = rotate(box, float3(axis == 0 ? sign(l.x) : 0.0, axis == 1 ? sign(l.y) : 0.0, axis == 2 ? sign(l.z) : 0.0)) * (of_a ? 1.0 : -1.0);
+        float3 ra = p - ga;
+        float3 rb = p - gb;
+        float3 rate = (ma.v + cross(ma.w, ra)) - (mb.v + cross(mb.w, rb));
+        float vn = dot(rate, out_n);
+        if (n < 28)
+        {
+            // Deeper than a substep could carry it: it was there already.
+            if (offset[i] < 0.0)
+                offset[i] = depth > 2.0 * abs(vn) * h + 1e-6 ? depth : 0.0;
+            offset[i] = min(offset[i], depth);
+            if (depth > offset[i])
+            {
+                inside |= 1u << i;
+                engaged++;
+            }
+            continue;
+        }
+        float light = sw_light(pa, ma.q, ra, out_n) + sw_light(pb, mb.q, rb, out_n);
+        if (light <= 0.0)
+            continue;
+        float many = float(max(engaged, 10u));
+        float k = pair / many;
+        float split = 2.0 * many * light;
+        float stiff = k * h + 2.0 * params.sw_loose * sqrt(k / light);
+        float push = max((k * (depth - offset[i]) - stiff * vn) / (1.0 + stiff * h * split), 0.0);
+        float3 slide = rate - out_n * vn;
+        float speed = length(slide);
+        float hold = min(r0.x * push, min(0.4 / (h * split), r0.x * push / SW_SLIDE) * speed);
+        float3 f = out_n * push - (speed > 0.0 ? slide * (hold / speed) : float3(0.0));
+        force += f;
+        couple_a += cross(ra, f);
+        couple_b += cross(rb, f);
+    }
+    sw[o].z = 1.0;
+    for (uint w = 0; w < 7; w++)
+        sw[o + 4 + w] = float4(offset[4 * w], offset[4 * w + 1], offset[4 * w + 2], offset[4 * w + 3]);
 }
 
 // Striker collider `shape` against piece `at`'s box (strike_window.rs `press`): the force on
@@ -1013,7 +1421,7 @@ void fr_sw_step(uint3 id: SV_DispatchThreadID)
     if (inv_mass > 0.0)
     {
         uint first = asuint(sw[at + 2].w);
-        uint count = asuint(sw[at + 4].w);
+        uint count = sw_sides(at);
         for (uint e = first; e < first + count; e++)
         {
             uint o = sw_side(e);
@@ -1028,6 +1436,14 @@ void fr_sw_step(uint3 id: SV_DispatchThreadID)
                 mb = other;
             }
             float3 f, c, from_a, from_b;
+            if ((tag & SW_NEAR) == SW_NEAR)
+            {
+                uint pb = sw_piece(tag & SW_PLACE);
+                sw_bump(o, is_a ? at : pb, is_a ? pb : at, ma, mb, h, f, from_a, from_b);
+                force += is_a ? f : -f;
+                couple += is_a ? from_a : -from_b;
+                continue;
+            }
             if ((tag & SW_TOUCH) != 0)
             {
                 uint pb = sw_piece(tag & SW_PLACE);
@@ -1107,7 +1523,7 @@ void fr_sw_breaks(uint3 id: SV_DispatchThreadID)
         return;
     uint s = asuint(sw[at + 5].z);
     uint first = asuint(sw[at + 2].w);
-    uint count = asuint(sw[at + 4].w);
+    uint count = sw_sides(at);
     for (uint e = first; e < first + count; e++)
     {
         uint o = sw_side(e);
@@ -1341,6 +1757,7 @@ void fr_sw_leave(uint3 id: SV_DispatchThreadID)
     SwMotion m = sw_carry(mover, 1, 2, sw[0].x);
     uint at = sw_mover(mover);
     sw_pass(at + 12, m, m.t - sw[0].x);
+    sw_store(at + 4, m); // what the hit gave it (a reader's: `GpuFracture::strike_window`)
     sw_leave(asuint(sw[at + 1].w), sw[at + 12].xyz, sw_angle(quat_of(sw[at + 13])), m.v, m.w, m.v);
 }
 

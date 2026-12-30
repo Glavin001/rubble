@@ -222,6 +222,9 @@ typedef enum RbImpactResponse {
   // The structure's dynamic response to the strike's force pulse: a pulse much shorter
   // than the structure's own period loads it by its impulse, a long one by its peak.
   RB_IMPACT_RESPONSE_DYNAMIC = 2,
+  // The hit itself, in the step it happens (in-step contact fracture only): the struck
+  // pieces and the striker by their own short dynamics.
+  RB_IMPACT_RESPONSE_WINDOW = 3,
 } RbImpactResponse;
 
 typedef enum RbVehicleDamageType {

@@ -56,7 +56,7 @@ impl Module {
 /// workgroup counts), by index.
 pub mod arg {
     /// Triples in all.
-    pub const COUNT: u64 = 39;
+    pub const COUNT: u64 = 40;
     pub const CHUNKS: u64 = 0;
     pub const BONDS: u64 = 1;
     pub const BODIES: u64 = 2;
@@ -100,6 +100,8 @@ pub mod arg {
     pub const SW_STEP: u64 = 36;
     pub const SW_PIECES: u64 = 37;
     pub const SW_ROWS: u64 = 38;
+    /// The pairs of the engine's sweep list (`fr_sw_strikers`).
+    pub const SW_PAIRS: u64 = 39;
     /// Bytes of the triples.
     pub const BYTES: u64 = 12 * COUNT;
 }
@@ -677,7 +679,10 @@ fn window(out: &mut Vec<Cmd>, o: &ContactOpts, stage: impl Fn(&mut Vec<Cmd>, u32
     indirect(out, "fr_sw_find", arg::CS_PICK);
     indirect(out, "fr_sw_strikers", arg::SW_LIST);
     indirect(out, "fr_sw_mask", arg::CS_PICK);
-    // What the struck lean on; then the lists' sizes with it.
+    copy_args(out);
+    labelled(out, "strike window");
+    // What lies in the strikers' path and what the struck lean on; then the lists' sizes with it.
+    indirect(out, "fr_sw_path", arg::SW_PAIRS);
     indirect(out, "fr_sw_reach", arg::CS_PICK);
     direct(out, "fr_cs_gate", 1);
     copy_args(out);
@@ -687,8 +692,12 @@ fn window(out: &mut Vec<Cmd>, o: &ContactOpts, stage: impl Fn(&mut Vec<Cmd>, u32
     indirect(out, "fr_cs_collect", arg::CS_CHUNKS);
     indirect(out, "fr_sw_index", arg::CS_CHUNKS);
     indirect(out, "fr_sw_touches", arg::CS_PICK);
+    indirect(out, "fr_sw_near", arg::CS_CHUNKS);
+    indirect(out, "fr_sw_count", arg::CS_CHUNKS);
     indirect(out, "fr_sw_pack", arg::CS_CHUNKS);
+    indirect(out, "fr_sw_tie", arg::CS_CHUNKS);
     indirect(out, "fr_sw_touch", arg::CS_PICK);
+    indirect(out, "fr_sw_meets", arg::CS_CHUNKS);
     indirect(out, "fr_sw_sort", arg::CS_CHUNKS);
     direct(out, "fr_sw_gate", 1);
     copy_args(out);
@@ -1223,11 +1232,12 @@ mod tests {
         let lists = [
             frame(&FrameOpts { crush: true, shots: 2, strike: Strike::Analytic, response: true, ..threshold() }),
             frame(&FrameOpts { gated: false, ..threshold() }),
-            contact_fracture(&ContactOpts { events: true, rows_word: 7, load_path: true, analytic: false, response: true, plug: false, timed: false, split: true }),
-            contact_fracture(&ContactOpts { events: false, rows_word: 7, load_path: false, analytic: true, response: false, plug: false, timed: true, split: true }),
+            contact_fracture(&ContactOpts { events: true, rows_word: 7, load_path: true, analytic: false, response: true, plug: false, window: 0, timed: false, split: true }),
+            contact_fracture(&ContactOpts { events: false, rows_word: 7, load_path: false, analytic: true, response: false, plug: false, window: 0, timed: true, split: true }),
+            contact_fracture(&ContactOpts { events: true, rows_word: 7, load_path: true, analytic: false, response: false, plug: false, window: 312, timed: false, split: true }),
             split_only(false, 3, Some(true), 100, 200, true),
         ];
-        const GATES: [&str; 6] = ["fr_gate", "fr_cs_begin", "fr_cs_gate", "fr_cs_gate2", "fr_crush_gate", "fr_quiet"];
+        const GATES: [&str; 7] = ["fr_gate", "fr_cs_begin", "fr_cs_gate", "fr_cs_gate2", "fr_sw_gate", "fr_crush_gate", "fr_quiet"];
         for list in &lists {
             let mut stale = false;
             for c in list {
@@ -1290,7 +1300,7 @@ mod tests {
 
     #[test]
     fn the_contact_fracture_s_counts() {
-        let o = ContactOpts { events: true, rows_word: 0, load_path: false, analytic: false, response: false, plug: false, timed: false, split: true };
+        let o = ContactOpts { events: true, rows_word: 0, load_path: false, analytic: false, response: false, plug: false, window: 0, timed: false, split: true };
         // events reset, begin, contacts, gate, 4 picks, record, hertz, gate2, save, gate,
         // 19 split, fix, clean.
         assert_eq!(dispatches(&contact_fracture(&o)), 34);
@@ -1299,5 +1309,14 @@ mod tests {
         assert_eq!(dispatches(&contact_fracture(&ContactOpts { load_path: true, plug: true, ..o })), 42);
         // Four copies of the sizes and the rows' count.
         assert_eq!(copies(&contact_fracture(&o)), 5);
+        // The strike window: every pass of it but its gates is sized on the GPU (nothing runs on
+        // a step nothing is struck in), and a substep is one dispatch.
+        let list = |window| contact_fracture(&ContactOpts { load_path: true, window, ..o });
+        assert_eq!(dispatches(&list(312)) - dispatches(&list(6)), 306);
+        for c in list(6) {
+            if let Cmd::Dispatch { entry, .. } | Cmd::DispatchRows { entry, .. } = c {
+                assert!(matches!(entry, "fr_events_reset" | "fr_cs_begin" | "fr_cs_gate" | "fr_cs_gate2" | "fr_sw_gate" | "fr_gate" | "fr_cs_rows") || !entry.starts_with("fr_sw"), "{entry} runs whether or not anything is struck");
+            }
+        }
     }
 }

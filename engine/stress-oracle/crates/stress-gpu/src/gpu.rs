@@ -71,6 +71,27 @@ pub fn serial() -> std::sync::MutexGuard<'static, ()> {
     LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+type WgslEdit = Box<dyn Fn(&str, &str) -> String>;
+
+thread_local! {
+    static WGSL_EDIT: std::cell::RefCell<Option<WgslEdit>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` with every shader this thread's `Gpu`s build in it edited: `edit(set, wgsl)`. For
+/// tests that put a fixed bug back to show they catch it.
+#[doc(hidden)]
+pub fn with_wgsl_edit<T>(edit: impl Fn(&str, &str) -> String + 'static, f: impl FnOnce() -> T) -> T {
+    struct Clear;
+    impl Drop for Clear {
+        fn drop(&mut self) {
+            WGSL_EDIT.set(None);
+        }
+    }
+    WGSL_EDIT.set(Some(Box::new(edit)));
+    let _clear = Clear;
+    f()
+}
+
 impl Gpu {
     /// The default high-performance adapter (Metal on macOS, WebGPU in a browser).
     /// `STRESS_GPU_SHADERS=metallib|msl|wgsl` picks the shader path (default: the Metal
@@ -167,6 +188,10 @@ impl Gpu {
 
     /// The shader module of a Slang file, in the form this device runs.
     pub fn module(&self, set: &ShaderSet) -> wgpu::ShaderModule {
+        if let Some(wgsl) = WGSL_EDIT.with_borrow(|e| e.as_ref().map(|edit| edit(set.name, set.wgsl))) {
+            assert!(self.shader_path == ShaderPath::Wgsl, "a WGSL edit needs the WGSL path");
+            return self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(set.name), source: wgpu::ShaderSource::Wgsl(wgsl.into()) });
+        }
         let path = match self.shader_path {
             ShaderPath::MetalLib if set.metallib.is_empty() => ShaderPath::MetalSource,
             p => p,

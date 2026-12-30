@@ -106,6 +106,10 @@ pub const BODY_CCD_FAST: u32 = 32768;
 /// `BodyState::flags` bit: the fracture's strike window worked out the body's motion this step
 /// (`common.slang` BODY_STRUCK); the continuous-collision check leaves two such bodies alone.
 pub const BODY_STRUCK: u32 = 65536;
+
+/// A fracture split wrote the body's frame anew (`common.slang` BODY_REFRAMED): contact rows
+/// made before its generation are in the old frame and warm-start nothing.
+pub const BODY_REFRAMED: u32 = 131072;
 /// Motion locks in `BodyState::flags` (world axes): bits 9..11 linear x, y,
 /// z; 12..14 angular x, y, z (the `lock_predict` / `lock_project` passes).
 pub const BODY_LOCK_SHIFT: u32 = 9;

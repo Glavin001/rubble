@@ -14,6 +14,8 @@ use engine_schema::{BodyFlags, BodyState, Collider, Joint, ShapeType, BODY_CCD, 
 pub const BODIES_BINDING: u32 = 0;
 pub const COLLIDERS_BINDING: u32 = 2;
 pub const CONTACTS_BINDING: u32 = 4;
+/// The step's scratch words (`gScratchAtomics`).
+pub const SCRATCH_BINDING: u32 = 21;
 
 /// What uploaded bodies turn on: `(ccd, kinematic)` — a CCD body (either CCD flag), a
 /// kinematic body (kinematic and not dynamic).

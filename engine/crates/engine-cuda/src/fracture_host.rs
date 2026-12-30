@@ -14,7 +14,7 @@
 use crate::fracture::{FractureCudaKernel, CUDA_FRACTURE_KERNELS};
 use crate::CudaSim;
 use cudarc::driver::{result, sys};
-use engine_exec::rigid_host::{BODIES_BINDING, COLLIDERS_BINDING, CONTACTS_BINDING};
+use engine_exec::rigid_host::{BODIES_BINDING, COLLIDERS_BINDING, CONTACTS_BINDING, SCRATCH_BINDING};
 use engine_exec::rigid_plan::COUNTERS_BINDING;
 use engine_exec::ExecError;
 use std::collections::HashMap;
@@ -36,14 +36,9 @@ fn err(msg: String) -> ExecError {
     ExecError::Backend(msg)
 }
 
-/// Which bank of an entry: its own, the free slots' scan (`Cmd::Indirect::scan`), or the
-/// ingest's behind the quiet gate (its gate slot bound to the fracture's sizes).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Variant {
-    Base,
-    ScanFree,
-    Gated,
-}
+#[path = "fracture_host_variant.rs"]
+mod variant;
+pub use variant::Variant;
 
 /// A device buffer and its bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,6 +108,8 @@ pub struct Engine {
     pub colliders: DevBuf,
     pub contacts: DevBuf,
     pub counters: DevBuf,
+    /// The step's scratch words (its sweep list).
+    pub scratch: DevBuf,
 }
 
 /// Every buffer the stage's kernels bind.
@@ -145,7 +142,8 @@ impl Buffers {
         let i = binding as usize;
         Some(match module {
             Module::Fracture => match *setup::BINDINGS.get(i)? {
-                setup::Bind::Scan if v == Variant::ScanFree => self.own(setup::Buffer::ScanFree),
+                setup::Bind::Scan => self.own(v.scan()),
+                setup::Bind::EngineScratch => self.engine.scratch,
                 setup::Bind::EngineBodies => self.engine.bodies,
                 setup::Bind::EngineColliders => self.engine.colliders,
                 setup::Bind::EngineContacts => self.engine.contacts,
@@ -324,6 +322,7 @@ impl CudaFracture {
             colliders: rigid(COLLIDERS_BINDING),
             contacts: rigid(CONTACTS_BINDING),
             counters: rigid(COUNTERS_BINDING),
+            scratch: rigid(SCRATCH_BINDING),
         };
         let mut f = CudaFracture {
             stream: sim.stream,
@@ -628,7 +627,7 @@ impl CudaFracture {
                     scan,
                 } => {
                     let v = match (scan, module) {
-                        (Some(_), _) => Variant::ScanFree,
+                        (Some(s), _) => Variant::of_scan(s),
                         (None, Module::Coupling) if gated => Variant::Gated,
                         _ => Variant::Base,
                     };
@@ -868,8 +867,8 @@ enum Launch {
 }
 
 /// The entries the stage launches, by module, each with the banks it is launched with:
-/// every entry of the fracture (the free slots' scan also with [`Variant::ScanFree`]), of the
-/// log, of the ingest (also [`Variant::Gated`]).
+/// every entry of the fracture (the free slots' scan also with [`Variant::ScanFree`], the
+/// strike window's substep with its [`Variant::Window`]s), of the log, of the ingest (also [`Variant::Gated`]).
 pub fn stage_entries(
     solver: Option<&plan::solver::Opts>,
 ) -> Vec<(Module, Vec<(&'static str, Vec<Variant>)>)> {
@@ -907,8 +906,12 @@ pub fn stage_entries(
             scans.push(entry);
         }
     }
+    let mut fracture = of(Module::Fracture, &|e| scans.contains(&e), Variant::ScanFree);
+    for (_, banks) in fracture.1.iter_mut().filter(|(e, _)| *e == "fr_sw_step") {
+        *banks = (0..stress_layout::fracture::WINDOW_ROUND as u8).map(Variant::Window).collect();
+    }
     let mut out = vec![
-        of(Module::Fracture, &|e| scans.contains(&e), Variant::ScanFree),
+        fracture,
         of(Module::FractureLog, &|_| false, Variant::Base),
         of(Module::Coupling, &|_| true, Variant::Gated),
     ];

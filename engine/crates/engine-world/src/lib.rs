@@ -132,6 +132,9 @@ pub use terrain::{
 #[cfg(feature = "stress")]
 pub use threshold::ThresholdRenderBuffers;
 pub use threshold::{IslandStrike, Projectile, StressSource};
+#[cfg(feature = "stress")]
+#[doc(hidden)]
+pub use threshold::StressRun;
 
 pub use engine_schema::convex::{CollisionFilter as Filter, ConvexHull};
 pub use engine_schema::heightfield::{HeightField, HeightFieldError};

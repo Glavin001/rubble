@@ -578,13 +578,14 @@ impl FractureFixture {
         let ingest = self.ingest.iter().map(|s| fake(s.size)).collect();
         let sizes = engine_exec::rigid_plan::buffer_sizes(&self.rigid.capacity, false, false);
         let rigid = |slot: u32| sizes[slot as usize];
-        use engine_exec::rigid_host::{BODIES_BINDING, COLLIDERS_BINDING, CONTACTS_BINDING};
+        use engine_exec::rigid_host::{BODIES_BINDING, COLLIDERS_BINDING, CONTACTS_BINDING, SCRATCH_BINDING};
         use engine_exec::rigid_plan::COUNTERS_BINDING;
         let engine = Engine {
             bodies: fake(rigid(BODIES_BINDING)),
             colliders: fake(rigid(COLLIDERS_BINDING)),
             contacts: fake(rigid(CONTACTS_BINDING)),
             counters: fake(rigid(COUNTERS_BINDING)),
+            scratch: fake(rigid(SCRATCH_BINDING)),
         };
         let solver = self.solver.as_ref().map(|(specs, ..)| {
             stress_layout::blast_setup::Buffer::ALL

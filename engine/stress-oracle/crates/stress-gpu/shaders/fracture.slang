@@ -98,7 +98,7 @@ struct FractureParams
     uint gi_mode;        // 0 off, 1 the pulse's peak as a static load, 2 its dynamic response; 3 split, 4 pulse, 5 energy (`gi_verdict`)
     float gi_scale;      // a factor on the structural load (1: as computed)
     uint gi_sweeps;      // its solve's sweeps at most (even; `response_sweeps`)
-    uint gi_pad;
+    uint ext_near;       // `ext` offset (float4s): the strike window's lists (strike_window.slangh `sw_beside`)
     // The strike window (strike_window.slangh): off at 0 substeps, else a multiple of 6.
     uint sw_steps;
     uint sw_atom;        // `atom` offset of its words
@@ -158,6 +158,7 @@ static const uint NONE = 0xffffffffu;
 static const uint BODY_WORDS = 7;
 static const uint FLAG_DYNAMIC = 1;
 static const uint FLAG_AWAKE = 8;
+static const uint FLAG_REFRAMED = 131072; // engine common.slang `BODY_REFRAMED`
 // rubble's BODY_CCD and BODY_CCD_FAST: a crush particle's continuous collision, on while
 // it moves fast (world_step.slang ccdFastLatch clears it once it slows).
 static const uint FLAG_CCD = 256u;
@@ -285,6 +286,7 @@ static const uint ARG_SW_LIST = 35;
 static const uint ARG_SW_STEP = 36;
 static const uint ARG_SW_PIECES = 37;
 static const uint ARG_SW_ROWS = 38;
+static const uint ARG_SW_PAIRS = 39;
 
 uint body_of(uint c) { return work[w_body() + c]; }
 bool dirty(uint body) { return atom[a_dirty() + body].load() != 0; }
@@ -854,7 +856,7 @@ void fr_piece(uint3 id: SV_DispatchThreadID)
         inv_inertia = float3(moments.x > 0.0 ? 1.0 / moments.x : 0.0, moments.y > 0.0 ? 1.0 / moments.y : 0.0, moments.z > 0.0 ? 1.0 / moments.z : 0.0);
     float3 velocity = anchored ? float3(0.0) : v_parent + cross(w_parent, pos - p_parent);
     float3 spin = anchored ? float3(0.0) : w_parent;
-    uint flags = anchored ? 0u : (FLAG_DYNAMIC | FLAG_AWAKE);
+    uint flags = (anchored ? 0u : (FLAG_DYNAMIC | FLAG_AWAKE)) | FLAG_REFRAMED;
     uint st = stage(c);
     frames[st] = float4(pos, inv_mass);
     frames[st + 1] = quat_vec(orientation);
@@ -3194,6 +3196,7 @@ void fr_cs_gate(uint3 id: SV_DispatchThreadID)
     {
         set_args(ARG_SW_FIXED, any ? groups_of(SW_FIXED, 64) : 0);
         set_args(ARG_SW_LIST, any ? groups_of(SW_SHAPES, 64) : 0);
+        set_args(ARG_SW_PAIRS, 0); // `fr_sw_strikers`, of a step with a strike
     }
 }
 
@@ -5292,7 +5295,7 @@ void write_body(uint slot, float3 pos, float inv_mass, Quat orientation, float3 
         uint b = BODY_WORDS * (slot + region * params.max_bodies);
         bodies[b] = float4(pos, inv_mass);
         bodies[b + 1] = quat_vec(orientation);
-        bodies[b + 2] = float4(inv_inertia, asfloat(flags));
+        bodies[b + 2] = float4(inv_inertia, asfloat(flags | FLAG_REFRAMED));
         bodies[b + 3] = float4(v, 0.0);
         // Its generation: the engine's next step (no cached contact warm-starts it).
         bodies[b + 4] = float4(w, asfloat(frame_step()));
@@ -5676,5 +5679,7 @@ void fr_host_apply(uint3 id: SV_DispatchThreadID)
 // ---- The strike window ----
 
 [[vk::binding(29, 0)]] RWStructuredBuffer<float4> sw;
+// The rigid engine's scratch words (its sweep list).
+[[vk::binding(30, 0)]] StructuredBuffer<uint> engine_scratch;
 
 #include "strike_window.slangh"

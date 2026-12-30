@@ -42,6 +42,7 @@
 //!                           the box rams' like-for-like balls, a house, a three-storey wall,
 //!                           a glancing hit; `scenes::impacts`)
 //!       [--only A,B,...]    (those regimes of the set)
+//!       [--safety F]        (the reference's step fractions times F: its own spread)
 //!       Every line with a striker carries `damage`: held / holed / toppled per structure
 //!       (`bench_sets::damage`, the same function for the reference and the fracture world)
 //!       [--set lost_supports] (scheduled removals of chunks and supports, scene loads: b4, b8,
@@ -559,6 +560,16 @@ fn trace_frame(gpu: &stress_gpu::gpu::Gpu, w: &stress_rubble::threshold::Thresho
         }
     }
     let total = shot.mass * dot(sv) + p;
+    // All of the motion (spin included) and the weight's: what no step may add to.
+    let spin = |s: &[f32; 28]| {
+        let q = stress_ref::math::Quat { x: s[4] as f64, y: s[5] as f64, z: s[6] as f64, w: s[7] as f64 };
+        let l = q.conjugate().rotate(stress_ref::math::Vec3::new(s[16] as f64, s[17] as f64, s[18] as f64)).to_array();
+        (0..3).filter(|&i| s[8 + i] > 0.0).map(|i| 0.5 * l[i] * l[i] / s[8 + i] as f64).sum::<f64>()
+    };
+    let g = -w.scene.gravity[2];
+    let mut energy = ke + spin(sb) + shot.mass * g * sp[2];
+    energy += owners.iter().map(|&b| &bodies[b as usize]).filter(|s| s[3] > 0.0).map(spin).sum::<f64>();
+    energy += w.chunk_centres(gpu).iter().zip(&w.tables.chunks).map(|((c, _), row)| row[0][3] as f64 * g * c[2]).sum::<f64>();
     // The last substep's contact rows (engine_schema::Contact, 32 words: colliders 0, 1,
     // alive 3, normal 4..7, lambda_n 15): the shot's rows by the other body (static or
     // not), and every row between a moving piece and a static body, each as its normal
@@ -633,7 +644,7 @@ fn trace_frame(gpu: &stress_gpu::gpu::Gpu, w: &stress_rubble::threshold::Thresho
         rows += &format!(", \"window\": [{:.4e}, {:.4e}, {:.4e}, {}, {}, {}]", head[0][0], head[0][1], head[0][2], head[1][0].to_bits(), head[1][1].to_bits(), c.contact_breaks);
     }
     eprintln!(
-        "{{\"trace\": {frame}, \"shot_v\": {:.4}, \"shot_x\": {:.4}, \"broken\": {}, \"pieces\": {count}, \"pieces_mass\": {mass:.3}, \"pieces_p\": {p:.3}, \"near_pieces\": {near_count}, \"near_mass\": {near_mass:.3}, \"near_p\": {near_p:.3}, \"static_impulse\": {:.3}, \"ke\": {ke:.1}{rows}}}",
+        "{{\"trace\": {frame}, \"shot_v\": {:.4}, \"shot_x\": {:.4}, \"broken\": {}, \"pieces\": {count}, \"pieces_mass\": {mass:.3}, \"pieces_p\": {p:.3}, \"near_pieces\": {near_count}, \"near_mass\": {near_mass:.3}, \"near_p\": {near_p:.3}, \"static_impulse\": {:.3}, \"ke\": {ke:.1}, \"energy\": {energy:.1}{rows}}}",
         dot(sv), dot(sp), c.broken, last.map_or(0.0, |l| total - l)
     );
     total
@@ -942,6 +953,7 @@ fn main() {
     let mut only: Option<String> = None;
     let mut seconds = 0.25;
     let mut repeats = 1usize;
+    let mut safety = 1.0f64;
     let mut set = "realtime".to_string();
     let mut pack_paths: Vec<std::path::PathBuf> = Vec::new();
     let mut config = "realtime".to_string();
@@ -982,6 +994,7 @@ fn main() {
                 set = "packs".into();
             }
             "--seconds" => seconds = args.next().and_then(|v| v.parse().ok()).expect("--seconds S"),
+            "--safety" => safety = args.next().and_then(|v| v.parse().ok()).expect("--safety F"),
             "--repeats" => repeats = args.next().and_then(|v| v.parse().ok()).expect("--repeats N"),
             // The fracture world's options (`--solver fracture-gpu`; FRACTURE_OPTIONS).
             #[cfg(feature = "gpu")]
@@ -1029,7 +1042,10 @@ fn main() {
         if only.as_ref().is_some_and(|o| !o.split(',').any(|o| o == name)) {
             continue;
         }
-        let (scene, islands) = prepare(scene, &config, &overrides, &methods);
+        let (mut scene, islands) = prepare(scene, &config, &overrides, &methods);
+        if safety != 1.0 {
+            scene.sim.scale_safety(safety);
+        }
         let _ = islands;
         let sampled = set == "lost_supports";
         for repeat in 0..repeats.max(1) {

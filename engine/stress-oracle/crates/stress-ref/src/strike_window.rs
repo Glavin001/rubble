@@ -17,8 +17,10 @@
 //! - every force acts on both sides at one common point: linear and angular momentum are
 //!   conserved to rounding, whatever the step.
 //!
-//! What it leaves out, against the reference: contact between pieces that never shared a
-//! bond (the rigid engine's business after the window), strain-rate factors, rebar.
+//! - pieces that never shared a bond meet where the rigid engine had them touching at the
+//!   window's start ([`Touch`]); what comes to touch later is the next step's.
+//!
+//! What it leaves out, against the reference: strain-rate factors, rebar.
 
 /// The scalar of the window: 32-bit, as on the GPU.
 pub type F = f32;
@@ -223,6 +225,27 @@ pub struct Striker {
     pub w: V,
 }
 
+/// A contact point between two pieces that share no bond in the window: the rigid engine's,
+/// as it was at the window's start.
+#[derive(Clone, Copy, Debug)]
+pub struct Touch {
+    pub a: u32,
+    pub b: u32,
+    /// The point from each piece's centre, and from `a`'s to `b`'s.
+    pub ra: V,
+    pub rb: V,
+    pub gap: V,
+    /// From `a` to `b`.
+    pub normal: V,
+    pub stiffness: F,
+    pub friction: F,
+    /// How far its pieces slide before the contact is gone.
+    pub width: F,
+    pub damping: F,
+    /// The overlap that pushes nothing: what there was at the start, and no more than since.
+    pub slack: F,
+}
+
 /// What one bond does over a substep: the force on piece `a` (minus on `b`) at the patch's
 /// middle, and the couple on `a` (minus on `b`).
 struct Pull {
@@ -287,7 +310,10 @@ fn pull(t: &Tie, s: &mut Tear, ma: &Motion, mb: &Motion, dt: F) -> Pull {
     let (mut out_v, mut out_m, mut out_t) = ([0.0 as F; 2], [0.0 as F; 2], 0.0);
     let intact = s.damage < 1.0;
     if !intact {
-        s.offset = s.offset.min((-d[2]).max(0.0));
+        // The overlap that pushes nothing: the deepest corner's (`GAUSS`), the pieces being
+        // tilted on each other as well as pressed.
+        let tilt = 0.5 * GAUSS * (a[0].abs() * t.width[1] + a[1].abs() * t.width[0]);
+        s.offset = s.offset.min((tilt - d[2]).max(0.0));
     }
     let mut cracked = [0.0 as F; 3]; // the patch's normal force and moments
     // The share of the patch the pieces still face each other over (1 while bonded).
@@ -519,11 +545,147 @@ fn press(p: &Piece, m: &Motion, k: &Striker, dt: F, slack: F, deepest: &mut F) -
     Some((add(mul(normal, f), drag), point, 0.5 * kc * ease * depth * depth))
 }
 
+/// `n I^-1 n` of a piece, for a push along `n` at `arm` from its centre.
+fn lightness(p: &Piece, m: &Motion, arm: V, n: V) -> F {
+    let c = turn(conj(m.q), cross(arm, n));
+    p.inv_mass + (0..3).map(|i| dot(p.axes[i], c).powi(2) * p.inv_inertia[i]).sum::<F>()
+}
+
+/// A contact over a substep: a spring and dashpot along the normal at the substep's end, from
+/// its slack on, and Coulomb drag. The force on `a` (minus on `b`) and where it acts on each.
+/// `shares`: over how many contacts each piece's mass is shared (each acts knowing nothing of
+/// the others: together they must not turn a piece back faster than it came).
+fn meet(t: &mut Touch, pieces: (&Piece, &Piece), motions: (&Motion, &Motion), shares: (F, F), dt: F) -> Option<(V, V, V)> {
+    let (ma, mb) = motions;
+    let (la, lb) = (turn_less(ma.q, t.ra), turn_less(mb.q, t.rb));
+    let moved = sub(add(mb.u, lb), add(ma.u, la));
+    let gap = add(t.gap, moved);
+    let depth = (-dot(gap, t.normal)).max(0.0);
+    t.slack = t.slack.min(depth);
+    let share = (1.0 - norm(sub(gap, mul(t.normal, dot(gap, t.normal)))) / t.width).max(0.0);
+    let (from_a, from_b, k) = (add(add(t.ra, la), mul(gap, 0.5)), sub(add(t.rb, lb), mul(gap, 0.5)), t.stiffness * share);
+    if depth <= t.slack || k <= 0.0 {
+        return None;
+    }
+    let rate = sub(add(mb.v, cross(mb.w, from_b)), add(ma.v, cross(ma.w, from_a)));
+    let vn = dot(rate, t.normal);
+    let (a, b) = (lightness(pieces.0, ma, from_a, t.normal), lightness(pieces.1, mb, from_b, t.normal));
+    if a + b <= 0.0 {
+        return None;
+    }
+    let split = a * shares.0 + b * shares.1;
+    let stiff = k * dt + 2.0 * t.damping * (k / (a + b)).sqrt();
+    let push = ((k * (depth - t.slack) - stiff * vn) / (1.0 + stiff * dt * split)).max(0.0);
+    let slide = sub(rate, mul(t.normal, vn));
+    let speed = norm(slide);
+    let hold = (t.friction * push).min((0.4 / (dt * split)).min(t.friction * push / SLIDE_SPEED) * speed);
+    let drag = if speed > 0.0 { mul(slide, hold / speed) } else { [0.0; 3] };
+    Some((sub(drag, mul(t.normal, push)), from_a, from_b))
+}
+
+/// Two pieces that share no joint and may run into each other: the corners and face centres of
+/// each inside the other's box push it out through that box's nearest face (world.rs
+/// `pair_contact`). (Those whose joint let go meet at its faces: `pull`.)
+#[derive(Clone, Debug)]
+pub struct Near {
+    pub a: u32,
+    pub b: u32,
+    pub friction: F,
+    pub damping: F,
+    /// Per point (the 14 of `a`, then of `b`): the overlap it was found with, which pushes
+    /// nothing, less as it opens; negative: outside.
+    pub offset: [F; 28],
+}
+
+/// Sample point `i` of a piece's box, in the box's axes (contact.rs `for_each_sample`).
+fn sample(half: V, i: usize) -> V {
+    if i < 8 {
+        [0, 1, 2].map(|k| if i >> k & 1 == 0 { -0.9 * half[k] } else { 0.9 * half[k] })
+    } else {
+        let mut v = [0.0; 3];
+        v[(i - 8) / 2] = if i % 2 == 0 { -half[(i - 8) / 2] } else { half[(i - 8) / 2] };
+        v
+    }
+}
+
+/// The force of `t`'s points on `a` (minus on `b`), each with its place from the pieces' centres.
+fn bump(t: &mut Near, pieces: (&Piece, &Piece), motions: (&Motion, &Motion), dt: F, mut push: impl FnMut(V, V, V)) {
+    let (pa, pb) = pieces;
+    let (ma, mb) = motions;
+    let (ca, cb) = (add(pa.centre, ma.u), add(pb.centre, mb.u));
+    let d = sub(cb, ca);
+    let reach = norm(pa.half) + norm(pb.half);
+    if dot(d, d) >= reach * reach {
+        t.offset = [-1.0; 28];
+        return;
+    }
+    let turned = |p: &Piece, m: &Motion| p.axes.map(|x| turn(m.q, x));
+    let (xa, xb) = (turned(pa, ma), turned(pb, mb));
+    let mut hits: Vec<(usize, V, V, F)> = Vec::new();
+    for i in 0..28 {
+        let ((h, x, c), (h2, x2, c2), side) = if i < 14 { ((pa.half, &xa, ca), (pb.half, &xb, cb), 1.0) } else { ((pb.half, &xb, cb), (pa.half, &xa, ca), -1.0) };
+        let l = sample(h, i % 14);
+        let p = add(c, add(add(mul(x[0], l[0]), mul(x[1], l[1])), mul(x[2], l[2])));
+        let r = sub(p, c2);
+        let l2 = [0, 1, 2].map(|k| dot(x2[k], r));
+        let room = [0, 1, 2].map(|k| h2[k] - l2[k].abs());
+        let k = (0..3).min_by(|&i, &j| room[i].total_cmp(&room[j])).unwrap();
+        if room[k] <= 0.0 {
+            t.offset[i] = -1.0;
+            continue;
+        }
+        let n = mul(x2[k], side * l2[k].signum());
+        hits.push((i, p, n, room[k]));
+    }
+    let line = mul(d, 1.0 / norm(d).max(1e-9));
+    let face = |p: &Piece, x: &[V; 3]| {
+        let c = [0, 1, 2].map(|k| dot(x[k], line).abs());
+        ((0..3).map(|i| c[i] * p.half[i]).sum::<F>(), (0..3).map(|i| c[i] * 4.0 * p.half[(i + 1) % 3] * p.half[(i + 2) % 3]).sum::<F>())
+    };
+    let ((ta, aa), (tb, ab)) = (face(pa, &xa), face(pb, &xb));
+    let pair = aa.min(ab) / (ta / pa.modulus + tb / pb.modulus);
+    let rate_at = |p: V| sub(add(ma.v, cross(ma.w, sub(p, ca))), add(mb.v, cross(mb.w, sub(p, cb))));
+    for (i, p, n, depth) in &hits {
+        if t.offset[*i] < 0.0 {
+            // Deeper than a substep could carry it: it was there already.
+            let carried = 2.0 * dot(rate_at(*p), *n).abs() * dt + 1e-6;
+            t.offset[*i] = if *depth > carried { *depth } else { 0.0 };
+        }
+        t.offset[*i] = t.offset[*i].min(*depth);
+    }
+    let engaged = hits.iter().filter(|(i, _, _, d)| *d > t.offset[*i]).count().max(10) as F;
+    let k = pair / engaged;
+    for (i, p, n, depth) in hits {
+        let depth = depth - t.offset[i];
+        if depth <= 0.0 {
+            continue;
+        }
+        let (ra, rb) = (sub(p, ca), sub(p, cb));
+        let light = lightness(pa, ma, ra, n) + lightness(pb, mb, rb, n);
+        if light <= 0.0 {
+            return;
+        }
+        let split = 2.0 * engaged * light;
+        let rate = rate_at(p);
+        let vn = dot(rate, n);
+        let stiff = k * dt + 2.0 * t.damping * (k / light).sqrt();
+        let f = ((k * depth - stiff * vn) / (1.0 + stiff * dt * split)).max(0.0);
+        let slide = sub(rate, mul(n, vn));
+        let speed = norm(slide);
+        let hold = (t.friction * f).min((0.4 / (dt * split)).min(t.friction * f / SLIDE_SPEED) * speed);
+        let drag = if speed > 0.0 { mul(slide, -hold / speed) } else { [0.0; 3] };
+        push(add(mul(n, f), drag), ra, rb);
+    }
+}
+
 /// A window over one or more structures and one striker.
 #[derive(Clone, Debug)]
 pub struct Window {
     pub pieces: Vec<Piece>,
     pub ties: Vec<Tie>,
+    /// The contacts between pieces that share no bond.
+    pub touches: Vec<Touch>,
+    pub near: Vec<Near>,
     pub motions: Vec<Motion>,
     pub tears: Vec<Tear>,
     /// Steady loads (weight): force on each piece.
@@ -536,16 +698,19 @@ pub struct Window {
     pub impulse: V,
     /// Elastic energy of the bonds and the striker's contact at the last substep's start (J).
     pub stored: f64,
+    /// The work each bond, then each contact, did on its pieces (J), when asked for: as long
+    /// as `ties` and `touches` together.
+    pub work: Vec<f64>,
     force: Vec<(V, V)>,
     /// Per piece, how deep the striker may be in it without a push: as deep as it was at the
     /// window's start, and no deeper than since.
-    slack: Vec<F>,
+    pub slack: Vec<F>,
 }
 
 impl Window {
     pub fn new(pieces: Vec<Piece>, ties: Vec<Tie>, motions: Vec<Motion>, load: Vec<V>, striker: Striker) -> Window {
         let (n, b) = (pieces.len(), ties.len());
-        Window { pieces, ties, motions, tears: vec![Tear::default(); b], load, striker, time: 0.0, broke: vec![F::INFINITY; b], impulse: [0.0; 3], stored: 0.0, force: vec![([0.0; 3], [0.0; 3]); n], slack: vec![F::INFINITY; n] }
+        Window { pieces, ties, touches: Vec::new(), near: Vec::new(), work: Vec::new(), motions, tears: vec![Tear::default(); b], load, striker, time: 0.0, broke: vec![F::INFINITY; b], impulse: [0.0; 3], stored: 0.0, force: vec![([0.0; 3], [0.0; 3]); n], slack: vec![F::INFINITY; n] }
     }
 
     /// One substep: every force from the state at its start, then the pieces and the
@@ -563,10 +728,45 @@ impl Window {
             if held && s.damage >= 1.0 {
                 self.broke[i] = self.time as F;
             }
+            if let Some(w) = self.work.get_mut(i) {
+                let (ma, mb) = (&self.motions[a], &self.motions[b]);
+                let rate = sub(add(ma.v, cross(ma.w, p.from_a)), add(mb.v, cross(mb.w, p.from_b)));
+                *w += (dt * (dot(rate, p.force) + dot(sub(ma.w, mb.w), p.couple))) as f64;
+            }
             let fa = &mut self.force[a];
             *fa = (add(fa.0, p.force), add(fa.1, add(p.couple, cross(p.from_a, p.force))));
             let fb = &mut self.force[b];
             *fb = (sub(fb.0, p.force), sub(fb.1, add(p.couple, cross(p.from_b, p.force))));
+        }
+        if !self.touches.is_empty() {
+            let mut count = vec![0u32; self.pieces.len()];
+            for t in &self.touches {
+                count[t.a as usize] += 1;
+                count[t.b as usize] += 1;
+            }
+            for (i, t) in self.touches.iter_mut().enumerate() {
+                let (a, b) = (t.a as usize, t.b as usize);
+                let (ma, mb) = (&self.motions[a], &self.motions[b]);
+                if let Some((f, from_a, from_b)) = meet(t, (&self.pieces[a], &self.pieces[b]), (ma, mb), (count[a].max(4) as F, count[b].max(4) as F), dt) {
+                    if let Some(w) = self.work.get_mut(self.ties.len() + i) {
+                        *w += (dt * dot(sub(add(ma.v, cross(ma.w, from_a)), add(mb.v, cross(mb.w, from_b))), f)) as f64;
+                    }
+                    let fa = &mut self.force[a];
+                    *fa = (add(fa.0, f), add(fa.1, cross(from_a, f)));
+                    let fb = &mut self.force[b];
+                    *fb = (sub(fb.0, f), sub(fb.1, cross(from_b, f)));
+                }
+            }
+        }
+        for t in &mut self.near {
+            let (a, b) = (t.a as usize, t.b as usize);
+            let force = &mut self.force;
+            bump(t, (&self.pieces[a], &self.pieces[b]), (&self.motions[a], &self.motions[b]), dt, |f, ra, rb| {
+                let fa = &mut force[a];
+                *fa = (add(fa.0, f), add(fa.1, cross(ra, f)));
+                let fb = &mut force[b];
+                *fb = (sub(fb.0, f), sub(fb.1, cross(rb, f)));
+            });
         }
         let k = self.striker;
         let (mut on, mut twist) = ([0.0; 3], [0.0; 3]);

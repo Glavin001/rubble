@@ -44,6 +44,10 @@ static const float CCD_FAST_REACH = 2.0;
 // for this body and everything of the same mark: the sweep check leaves two such bodies to it.
 // Cleared at the step's end (extract_velocity_sleep).
 static const uint BODY_STRUCK = 65536u;
+// A fracture split wrote this body's frame anew (its centre of mass and axes): a contact row
+// made before its `generation` has its anchors in the old frame and warm-starts nothing. Off a
+// moving body at the step's end; a static one keeps it (its generation never moves on).
+static const uint BODY_REFRAMED = 131072u;
 // Motion locks (world axes): bits 9..11 linear x, y, z; 12..14 angular x, y, z.
 // Read only by the lock_predict / lock_project passes.
 static const uint BODY_LOCK_SHIFT = 9u;

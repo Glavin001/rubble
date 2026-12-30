@@ -63,7 +63,7 @@ impl RubbleEngine {
     }
 
     fn engine_buffers(&self) -> EngineBuffers<'_> {
-        EngineBuffers { bodies: self.sim.body_buffer(), colliders: self.sim.collider_buffer(), contacts: self.sim.contact_buffer(), counters: self.sim.counters_buffer() }
+        EngineBuffers { bodies: self.sim.body_buffer(), colliders: self.sim.collider_buffer(), contacts: self.sim.contact_buffer(), counters: self.sim.counters_buffer(), scratch: self.sim.scratch_buffer() }
     }
 
     /// The collider table and chunk numbering of the current owners.

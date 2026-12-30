@@ -3055,6 +3055,9 @@ pub enum RbImpactResponse {
     /// The structure's dynamic response to the strike's force pulse: a pulse much shorter
     /// than the structure's own period loads it by its impulse, a long one by its peak.
     RB_IMPACT_RESPONSE_DYNAMIC = 2,
+    /// The hit itself, in the step it happens (in-step contact fracture only): the struck
+    /// pieces and the striker by their own short dynamics.
+    RB_IMPACT_RESPONSE_WINDOW = 3,
 }
 
 /// A def's fracture options (`RbDestructibleDef`'s and `RbLabDef`'s alike).
@@ -3083,7 +3086,11 @@ pub(crate) fn fracture_in(
             r => {
                 anyhow::ensure!(impact_response_scale >= 0.0 && impact_response_scale.is_finite(), "impact_response_scale {impact_response_scale}: a factor of 0 or more");
                 Some(ImpactResponse {
-                    pulse: if r == RbImpactResponse::RB_IMPACT_RESPONSE_STATIC { ImpactPulse::Static } else { ImpactPulse::Dynamic },
+                    pulse: match r {
+                        RbImpactResponse::RB_IMPACT_RESPONSE_STATIC => ImpactPulse::Static,
+                        RbImpactResponse::RB_IMPACT_RESPONSE_WINDOW => ImpactPulse::Window,
+                        _ => ImpactPulse::Dynamic,
+                    },
                     scale_pct: (impact_response_scale * 100.0).round() as u32,
                 })
             }

@@ -197,6 +197,8 @@ pub enum Bind {
     CrushRw,
     CrushParams,
     Window,
+    /// The engine's scratch words (the strike window reads its sweep list).
+    EngineScratch,
 }
 
 /// How a slot is bound.
@@ -208,7 +210,7 @@ pub enum Access {
 }
 
 /// The fracture module's binding slots, in order (`fracture.slang`'s parameter block).
-pub const BINDINGS: [Bind; 30] = [
+pub const BINDINGS: [Bind; 31] = [
     Bind::Params,
     Bind::Chunks,
     Bind::Bonds,
@@ -239,13 +241,14 @@ pub const BINDINGS: [Bind; 30] = [
     Bind::CrushRw,
     Bind::CrushParams,
     Bind::Window,
+    Bind::EngineScratch,
 ];
 
 impl Bind {
     pub const fn access(self) -> Access {
         match self {
             Bind::Params | Bind::Scan | Bind::ViewParams | Bind::CrushParams => Access::Uniform,
-            Bind::Chunks | Bind::Bonds | Bind::Parts | Bind::IngestManifolds | Bind::IngestSort | Bind::Info | Bind::ViewChunks | Bind::ShotBodies | Bind::Geometry | Bind::Shots | Bind::Ext | Bind::CrushTab => Access::Read,
+            Bind::Chunks | Bind::Bonds | Bind::Parts | Bind::IngestManifolds | Bind::IngestSort | Bind::Info | Bind::ViewChunks | Bind::ShotBodies | Bind::Geometry | Bind::Shots | Bind::Ext | Bind::CrushTab | Bind::EngineScratch => Access::Read,
             Bind::Work | Bind::Atom | Bind::Frames | Bind::EngineBodies | Bind::EngineColliders | Bind::IngestColliderInfo | Bind::Loads | Bind::Sizes | Bind::Objects | Bind::Lines | Bind::Lp | Bind::EngineContacts | Bind::CrushRw | Bind::Window => Access::ReadWrite,
         }
     }
@@ -278,7 +281,7 @@ impl Bind {
             Bind::CrushRw => Buffer::CrushRw,
             Bind::CrushParams => Buffer::CrushParams,
             Bind::Window => Buffer::Window,
-            Bind::EngineBodies | Bind::EngineColliders | Bind::IngestColliderInfo | Bind::IngestManifolds | Bind::IngestSort | Bind::EngineContacts => return None,
+            Bind::EngineBodies | Bind::EngineColliders | Bind::IngestColliderInfo | Bind::IngestManifolds | Bind::IngestSort | Bind::EngineContacts | Bind::EngineScratch => return None,
         })
     }
 }
@@ -380,7 +383,7 @@ fn base_atom_words(t: &FractureTables, layout: &Layout) -> u32 {
 fn params(t: &FractureTables, room: Capacity, layout: &Layout, needs_ext: bool) -> Result<FractureParams, String> {
     let (n, e) = (layout.n, layout.e);
     let [scale_m, scale_s, scale_j] = t.scales();
-    let (ext_words, ext_chunks, ext_adj, ext_mat) = t.ext.words();
+    let (ext_words, ext_chunks, ext_adj, ext_mat, ext_near) = t.ext.words();
     if needs_ext && (t.ext.bonds.len() != e as usize || t.ext.chunks.len() != n as usize) {
         return Err("fracture: the load path's and analytic strike's tables do not match the bonds and chunks".into());
     }
@@ -460,6 +463,7 @@ fn params(t: &FractureTables, room: Capacity, layout: &Layout, needs_ext: bool) 
         ext_chunks,
         ext_adj,
         ext_mat,
+        ext_near,
         ext_sides: ext_words.len() as u32,
         lp_scale: LP_SCALE,
         cs_sweeps: t.contact_sweeps,
@@ -481,7 +485,7 @@ fn params(t: &FractureTables, room: Capacity, layout: &Layout, needs_ext: bool) 
         gi_scale: t.impact_response.map_or(1.0, |r| r.scale_pct as f32 * 0.01),
         gi_sweeps: stress_ref::capability::RESPONSE_SWEEPS_MAX,
         sw_steps: t.window.map_or(0, |w| w.steps),
-        sw_atom: base_atom_words(t, layout),
+        sw_atom: t.window.map_or(0, |_| base_atom_words(t, layout)),
         sw_pieces: t.window.map_or(0, |w| w.pieces),
         sw_sides: t.window.map_or(0, |w| w.sides),
         sw_colliders: t.window.map_or(0, |w| w.colliders),

@@ -552,15 +552,23 @@ pub enum ImpactPulse {
     /// a long one by its peak; up to 1.77 times the peak between.
     #[default]
     Dynamic,
+    /// No pulse: the hit itself, in the step it happens (in-step contact fracture only). The
+    /// struck structures' pieces and what strikes them move by their own short dynamics
+    /// through the step (stress-ref `strike_window`), joints holding, softening and breaking
+    /// and pieces touching as they go, and all of them leave the step with the speeds that
+    /// gave: a striker loses what the breaking and the pushing took. Round strikers and
+    /// broken-off pieces for now.
+    Window,
 }
 
 impl ImpactPulse {
-    pub const ALL: [ImpactPulse; 2] = [ImpactPulse::Static, ImpactPulse::Dynamic];
+    pub const ALL: [ImpactPulse; 3] = [ImpactPulse::Static, ImpactPulse::Dynamic, ImpactPulse::Window];
 
     pub fn name(self) -> &'static str {
         match self {
             ImpactPulse::Static => "static",
             ImpactPulse::Dynamic => "dynamic",
+            ImpactPulse::Window => "window",
         }
     }
 

@@ -213,9 +213,47 @@ const WINDOW_TARGET: f64 = 18e-6;
 /// How long a hit's window lasts from its first touch, at least (s).
 const WINDOW_SPAN: f64 = 5e-3;
 const WINDOW_FEATURES: [&str; 3] = ["weibull", "buckling", "damping"];
-/// The pieces struck structures may have in one step, and their joints' sides, at most.
-const WINDOW_PIECES: u32 = 1 << 15;
-const WINDOW_SIDES: u32 = 1 << 18;
+
+/// How far apart two chunks of a structure may stand and still be listed as next to each other
+/// (`ExtTables::near`, m): further than a hit moves one before it is a body of its own, which
+/// the engine makes contacts for.
+const BESIDE: f64 = 0.05;
+
+/// Lists in `t` the chunks of each structure that stand next to each other with no joint
+/// between.
+fn beside(t: &mut FractureTables, structures: &[stress_ref::structure::Structure], chunk_of: &[(usize, usize)]) {
+    use stress_ref::contact::OBox;
+    let place: std::collections::HashMap<(usize, usize), u32> = chunk_of.iter().enumerate().map(|(k, &c)| (c, k as u32)).collect();
+    let mut lists: Vec<Vec<u32>> = vec![Vec::new(); chunk_of.len()];
+    for (s, st) in structures.iter().enumerate() {
+        let joined: std::collections::HashSet<(usize, usize)> = st.bonds.iter().map(|b| (b.geometry.a.min(b.geometry.b), b.geometry.a.max(b.geometry.b))).collect();
+        let boxes: Vec<OBox> = st.chunks.iter().map(|c| OBox { center: c.center, rotation: c.rotation, half: c.half_extents + stress_ref::math::Vec3::splat(0.5 * BESIDE), hull: None, parts: None }).collect();
+        let radius: Vec<f64> = boxes.iter().map(|b| b.half.norm()).collect();
+        // Along x, in order: only those whose spheres' spans overlap.
+        let mut order: Vec<usize> = (0..boxes.len()).collect();
+        order.sort_by(|&a, &b| (boxes[a].center.x - radius[a]).total_cmp(&(boxes[b].center.x - radius[b])));
+        for (i, &a) in order.iter().enumerate() {
+            for &b in &order[i + 1..] {
+                if boxes[b].center.x - radius[b] > boxes[a].center.x + radius[a] {
+                    break;
+                }
+                if (boxes[a].center - boxes[b].center).norm() < radius[a] + radius[b] && !joined.contains(&(a.min(b), a.max(b))) && boxes[a].may_overlap(&boxes[b]) {
+                    let (ka, kb) = (place[&(s, a)], place[&(s, b)]);
+                    lists[ka as usize].push(kb);
+                    lists[kb as usize].push(ka);
+                }
+            }
+        }
+    }
+    for (k, mut l) in lists.into_iter().enumerate() {
+        l.sort_unstable();
+        if let Some(last) = l.last_mut() {
+            *last |= fracture::NEAR_LAST;
+            t.ext.chunks[k][3][3] = f32::from_bits(t.ext.near.len() as u32 + 1);
+            t.ext.near.extend(l);
+        }
+    }
+}
 
 /// The strike window's set-up on `t`'s tables: each chunk's eased inertia and each bond's
 /// own strength, buckling load and dashpot in the `ext` records, and the substeps that hold
@@ -232,6 +270,7 @@ fn set_window(t: &mut FractureTables, scene: &Scene, m: &stress_ref::solver::Ref
     let tuned: Vec<(Vec<f32>, f64)> = structures.iter().map(|st| if st.bonds.is_empty() { (vec![1.0; st.chunks.len()], f64::INFINITY) } else { window::tune(st, scene.sim.stiffness_scale, WINDOW_TARGET) }).collect();
     for (k, &(s, c)) in chunk_of.iter().enumerate() {
         t.ext.chunks[k][0][2] = tuned[s].0[c];
+        t.ext.chunks[k][0][3] = scene.material(&whole.bodies[s].chunks[c].material).friction as f32;
     }
     for (r, &(s, i)) in t.ext.bonds.iter_mut().zip(bonds) {
         let b = &structures[s].bonds[i];
@@ -239,6 +278,16 @@ fn set_window(t: &mut FractureTables, scene: &Scene, m: &stress_ref::solver::Ref
         r[1][3] = b.weibull as f32;
         r[2][3] = b.strength.buckling_load.unwrap_or(0.0) as f32;
     }
+    // A hit at v sends a wave of rho c v through what it strikes: slower than this and no
+    // wave of it reaches the weakest joint's strength; it is a load (`STRESS_TIERED_SPEED`: a
+    // measurement).
+    if std::env::var("STRESS_TIERED_SPEED").is_err() {
+        let slowest = t.ext.chunks.iter().filter(|c| c[0][1].to_bits() > 0).map(|c| c[1][1] / (c[1][0] * c[3][2]).sqrt()).fold(f32::INFINITY, f32::min);
+        if slowest.is_finite() {
+            t.strike_speed = slowest;
+        }
+    }
+    beside(t, &structures, chunk_of);
     let span = std::env::var("STRESS_WINDOW_MS").ok().and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.0).map_or(WINDOW_SPAN, |v| v * 1e-3);
     let h = WINDOW_SAFETY * tuned.iter().map(|s| s.1).fold(WINDOW_TARGET, f64::min);
     let steps = ((span.max(t.dt as f64) / h).ceil() as u32).next_multiple_of(fracture::WINDOW_ROUND);
@@ -248,9 +297,9 @@ fn set_window(t: &mut FractureTables, scene: &Scene, m: &stress_ref::solver::Ref
         span: span as f32,
         loose: window::contact_damping(scene.sim.contact_restitution) as f32,
         colliders: t.max_colliders,
-        pieces: (t.chunks.len() as u32).min(WINDOW_PIECES),
+        pieces: (t.chunks.len() as u32).min(fracture::WINDOW_PIECES),
         // Each joint twice, and the contacts between pieces (four points a pair, each twice).
-        sides: (2 * t.bonds.len() as u32 + 16 * t.chunks.len() as u32 + 1024).min(WINDOW_SIDES),
+        sides: (2 * t.bonds.len() as u32 + 64 * t.chunks.len() as u32 + 1024).min(fracture::WINDOW_SIDES),
     });
 }
 
@@ -1284,7 +1333,7 @@ impl ThresholdWorld {
 impl RubbleEngine {
     /// The engine's buffers as the ingest and the fracture bind them.
     pub fn engine_buffers_now(&self) -> stress_gpu::ingest::EngineBuffers<'_> {
-        stress_gpu::ingest::EngineBuffers { bodies: self.sim.body_buffer(), colliders: self.sim.collider_buffer(), contacts: self.sim.contact_buffer(), counters: self.sim.counters_buffer() }
+        stress_gpu::ingest::EngineBuffers { bodies: self.sim.body_buffer(), colliders: self.sim.collider_buffer(), contacts: self.sim.contact_buffer(), counters: self.sim.counters_buffer(), scratch: self.sim.scratch_buffer() }
     }
 }
 

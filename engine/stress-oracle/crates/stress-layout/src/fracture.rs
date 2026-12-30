@@ -104,6 +104,9 @@ pub struct WindowTables {
     pub sides: u32,
 }
 
+/// The pieces struck structures may have in one step, and their joints' sides, at most.
+pub const WINDOW_PIECES: u32 = 1 << 15;
+pub const WINDOW_SIDES: u32 = 1 << 18;
 /// The substeps after which the window's copies come round (`fr_sw_step`).
 pub const WINDOW_ROUND: u32 = 6;
 /// `Counters::error` bit: more struck, or more strikers, than the window's room.
@@ -117,9 +120,25 @@ pub const SW_SIDE: u32 = 11;
 pub const SW_SHAPES: u32 = 128;
 /// Its fixed `atom` words, and a piece's (`SW_FIXED`, `SW_SUM`).
 pub const SW_FIXED: u32 = 16 + 4 * 257 + 3 * SW_SHAPES + 3 * 6 * SW_SHAPES + 256;
-pub const SW_SUM: u32 = 34;
+pub const SW_SUM: u32 = 36;
 
 impl WindowTables {
+    /// One window for two sets of structures: the smaller substep, as many as the longer needs,
+    /// room for both.
+    pub fn with(&self, other: &WindowTables) -> WindowTables {
+        let substep = self.substep.min(other.substep);
+        let length = (self.steps as f32 * self.substep).max(other.steps as f32 * other.substep);
+        WindowTables {
+            steps: if substep == self.substep && substep == other.substep { self.steps.max(other.steps) } else { ((length / substep).ceil() as u32).next_multiple_of(WINDOW_ROUND) },
+            substep,
+            span: self.span.max(other.span),
+            loose: self.loose.max(other.loose),
+            colliders: self.colliders.max(other.colliders),
+            pieces: (self.pieces + other.pieces).min(WINDOW_PIECES),
+            sides: (self.sides + other.sides).min(WINDOW_SIDES),
+        }
+    }
+
     /// Words of `atom` it takes, with `bodies` body slots of the fracture's and the engine's
     /// `max_bodies`.
     pub fn atom_words(&self, bodies: u32, max_bodies: u32) -> u32 {
@@ -222,16 +241,23 @@ pub struct ExtTables {
     /// Per bond (as `bonds`): centroid, normal, t1 (structure frame), then its JointBond
     /// (stress-layout `GpuJointBond`, its material an index into `materials`).
     pub bonds: Vec<[[f32; 4]; 10]>,
-    /// Per chunk: ((first, count) of its bonds in `adjacency`, as bits); the analytic
+    /// Per chunk: ((first, count) of its bonds in `adjacency`, as bits; the strike window's:
+    /// its inertia's ease, its material's friction); the analytic
     /// strike's material: (density, tensile, compressive, shear); (DIF reference rate,
     /// exponent, transition rate, high exponent); (DIF max (0: none), Poisson's ratio,
-    /// Young's modulus, -).
+    /// Young's modulus, the first of its entries in `near` and 1 more, as bits; 0: none).
     pub chunks: Vec<[[f32; 4]; 4]>,
     /// Each chunk's bonds (ascending), in chunk order.
     pub adjacency: Vec<u32>,
     /// stress-layout `GpuJointMaterial`s.
     pub materials: Vec<[[f32; 4]; 5]>,
+    /// The strike window's: for each chunk, those next to it in its structure with no joint
+    /// between (they run into each other when a hit lets them go); the last has `NEAR_LAST`.
+    pub near: Vec<u32>,
 }
+
+/// The last of a chunk's entries in [`ExtTables::near`].
+pub const NEAR_LAST: u32 = 1 << 31;
 
 /// Per entry of `adjacency` (`fracture.slang` `lp_side`, in `ext` at `ext_sides`): what a
 /// load-path sweep takes of that bond for that chunk. Its arms are f32 differences of the
@@ -261,21 +287,27 @@ pub fn sides(ext: &ExtTables, chunks: &[ChunkRecord], bonds: &[[u32; 4]]) -> Vec
 }
 
 impl ExtTables {
-    pub fn words(&self) -> (Vec<[f32; 4]>, u32, u32, u32) {
+    /// Its float4s, and where the chunks', the adjacency's, the materials' and `near`'s begin.
+    pub fn words(&self) -> (Vec<[f32; 4]>, u32, u32, u32, u32) {
+        let packed = |list: &[u32], w: &mut Vec<[f32; 4]>| {
+            for q in list.chunks(4) {
+                let mut v = [0.0f32; 4];
+                for (i, &b) in q.iter().enumerate() {
+                    v[i] = f32::from_bits(b);
+                }
+                w.push(v);
+            }
+        };
         let mut w: Vec<[f32; 4]> = self.bonds.iter().flatten().copied().collect();
         let chunks = w.len() as u32;
         w.extend(self.chunks.iter().flatten().copied());
         let adj = w.len() as u32;
-        for q in self.adjacency.chunks(4) {
-            let mut v = [0.0f32; 4];
-            for (i, &b) in q.iter().enumerate() {
-                v[i] = f32::from_bits(b);
-            }
-            w.push(v);
-        }
+        packed(&self.adjacency, &mut w);
         let mat = w.len() as u32;
         w.extend(self.materials.iter().flatten().copied());
-        (w, chunks, adj, mat)
+        let near = w.len() as u32;
+        packed(&self.near, &mut w);
+        (w, chunks, adj, mat, near)
     }
 }
 
@@ -382,7 +414,7 @@ pub struct FractureParams {
     pub gi_mode: u32,
     pub gi_scale: f32,
     pub gi_sweeps: u32,
-    pub gi_pad: u32,
+    pub ext_near: u32,
     pub sw_steps: u32,
     pub sw_atom: u32,
     pub sw_pieces: u32,

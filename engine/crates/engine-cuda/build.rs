@@ -258,7 +258,13 @@ fn fracture_kernels(
     for &module in FRACTURE_MODULES {
         let source = shaders.join(format!("{module}.slang"));
         let slots = vk_binding_slots(std::slice::from_ref(&source))?;
-        for entry in compute_entries(&std::fs::read_to_string(&source)?)? {
+        let text = std::fs::read_to_string(&source)?;
+        let mut entries = compute_entries(&text)?;
+        // Those of the parts it includes (strike_window.slangh).
+        for part in text.lines().filter_map(|l| l.trim().strip_prefix("#include \"")?.strip_suffix(".slangh\"")) {
+            entries.extend(compute_entries(&std::fs::read_to_string(shaders.join(format!("{part}.slangh")))?)?);
+        }
+        for entry in entries {
             jobs.push((module, entry, slots.clone()));
         }
     }
