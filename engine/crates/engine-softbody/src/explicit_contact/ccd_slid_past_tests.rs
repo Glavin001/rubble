@@ -2,6 +2,8 @@
 //! gap it has. The pair's end was read along the old normal and refused though the two were
 //! further apart than before; the refits then alternated until the rounds ran out and rigid blocks
 //! took the step. Reduced from the legacy sedan's own hood edges, in reverse after 100 km/h head on.
+//! A node over a panel alternated too, between its fit and the one a step ago, which is the same
+//! row each time (the legacy sedan, 60 km/h offset). That one is now tried once.
 use super::super::active::lever_arm;
 use crate::explicit_contact::ccd::{closest, resolve, CcdPair, CcdStats};
 use crate::explicit_contact::ccd_vel::Warm;
@@ -10,21 +12,27 @@ use glam::Vec3;
 const H: f32 = 0.0005;
 const XI: f32 = 0.002;
 const K: [(usize, u32); 4] = [(0, 0), (0, 1), (1, 0), (1, 1)];
-const M: [f32; 2] = [1.; 2];
+/// A panel of three nodes, and the node over it.
+const PANEL: [(usize, u32); 4] = [(0, 0), (0, 1), (0, 2), (1, 0)];
 
-/// Edges A and B of 1 kg nodes from `x`, `pre` a step ago and `v` now, solved with no rigid blocks
-/// allowed: the end positions and velocities, or why contact gave up.
-fn solve(x: [Vec3; 4], pre: [Vec3; 4], v: [Vec3; 4]) -> Result<([Vec3; 4], [Vec3; 4]), String> {
-    let split = |x: [Vec3; 4]| [x[..2].to_vec(), x[2..].to_vec()];
-    let (x0, mut vel, m) = (split(x), split(v), [M.to_vec(), M.to_vec()]);
+/// Two edges, or a panel and a node, of 1 kg nodes from `x`, `pre` a step ago and `v` now, solved
+/// with no rigid blocks allowed: the end positions and velocities, or why contact gave up.
+fn solve_pair(nn: usize, k: [(usize, u32); 4], x: [Vec3; 4], pre: [Vec3; 4], v: [Vec3; 4]) -> Result<([Vec3; 4], [Vec3; 4]), String> {
+    let split = |x: [Vec3; 4]| [x[..nn].to_vec(), x[nn..].to_vec()];
+    let (x0, mut vel, m) = (split(x), split(v), split([Vec3::ONE; 4]).map(|x| vec![1f32; x.len()]));
     let mut end = split([0, 1, 2, 3].map(|j| x[j] + H * v[j]));
     std::panic::catch_unwind(move || {
         let mut warm = Warm { vf: vel.to_vec(), ..Default::default() };
-        let pairs = [CcdPair { covered: 0, k: K, nn: 2, xi: XI }];
-        resolve(&pairs, &x0, &mut end, &mut vel, &m, &m, H, 8, 0, None, &mut CcdStats::default(), &split(pre), 0., Some(&mut warm), None, None, None);
-        ([end[0][0], end[0][1], end[1][0], end[1][1]], [vel[0][0], vel[0][1], vel[1][0], vel[1][1]])
+        let pairs = [CcdPair { covered: 0, k, nn, xi: XI }];
+        resolve(&pairs, &x0, &mut end, &mut vel, &m, &m, H, if nn == 2 { 8 } else { 64 }, 0, None, &mut CcdStats::default(), &split(pre), 0., Some(&mut warm), None, None, None);
+        let all = |x: &[Vec<Vec3>; 2]| { let x = x.concat(); [x[0], x[1], x[2], x[3]] };
+        (all(&end), all(&vel))
     })
     .map_err(|e| e.downcast_ref::<String>().cloned().unwrap_or_default())
+}
+
+fn solve(x: [Vec3; 4], pre: [Vec3; 4], v: [Vec3; 4]) -> Result<([Vec3; 4], [Vec3; 4]), String> {
+    solve_pair(2, K, x, pre, v)
 }
 
 /// A lies along x from its end at 0 to 0.2 m, and its far node falls at 6 m/s. B crosses it 0.3 mm
@@ -99,4 +107,53 @@ fn one_pair_of_edges_always_resolves() {
     }
     std::panic::set_hook(hook);
     assert!(failed.is_empty(), "{} unresolved, first {}", failed.len(), failed[0]);
+}
+
+/// A node 1 mm above a panel and 1 mm outside its edge slides in over it at 7 m/s. A step ago they
+/// were turning apart; now the panel falls flat at 9 m/s and the node at 7. So it ends 2.5 mm in and
+/// 1 + 2 x 0.5 = 2 mm above: at its clearance, never crossed, and contact has nothing to push.
+/// Contact gave up on it, and rigid blocks stopped the slide.
+#[test]
+fn a_node_sliding_in_over_a_panels_edge_is_left_alone() {
+    let x = [Vec3::ZERO, Vec3::X * 0.1, Vec3::Y * 0.1, Vec3::new(-0.001, 0.03, 0.001)];
+    let pre = [Vec3::Z * -8., Vec3::Z * -6., Vec3::Z * 5., Vec3::new(7., 0., 7.)];
+    let v = [Vec3::Z * -9., Vec3::Z * -9., Vec3::Z * -9., Vec3::new(7., 0., -7.)];
+    let (end, vel) = solve_pair(3, PANEL, x, pre, v).expect("no rigid blocks");
+    assert!(vel.iter().zip(v).all(|(a, b)| (*a - b).length() < 1e-4), "{vel:?}");
+    assert!((closest(3, end).1.length() - XI).abs() < 1e-6, "{end:?}");
+}
+
+/// A node held 0.3 mm over a panel, each moving and kicked up to 6 m/s along every axis, after any
+/// step that did not cross them. Contact found no answer for 5 of these.
+#[test]
+fn a_node_and_a_panel_always_resolve() {
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let mut seed = 7u64;
+    let mut whole = |s: f32| -> f32 {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (((seed >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * 2. * s).round()
+    };
+    let (mut tried, mut failed) = (0, Vec::new());
+    for _ in 0..60_000 {
+        let (p, q) = (0.1 * (whole(5.) + 5.), 0.1 * (whole(5.) + 5.));
+        if p + q > 1.001 {
+            continue;
+        }
+        let x = [Vec3::ZERO, Vec3::X * 0.1, Vec3::Y * 0.1, Vec3::new(0.1 * p, 0.1 * q, 3e-4)];
+        let mut any = || [0; 4].map(|_| Vec3::new(whole(6.), whole(6.), whole(6.)));
+        let (pre, kick) = (any(), any());
+        let pair = CcdPair { covered: 0, k: PANEL, nn: 3, xi: XI };
+        let before = [0, 1, 2, 3].map(|j| x[j] - H * pre[j]);
+        if pair.crossing(before, x).is_some() || closest(3, before).1.length() < 6e-5 {
+            continue;
+        }
+        tried += 1;
+        match solve_pair(3, PANEL, x, pre, [0, 1, 2, 3].map(|j| pre[j] + kick[j])) {
+            Err(e) => failed.push(e),
+            Ok((end, _)) => assert!(pair.crossing(x, end).is_none(), "crossed"),
+        }
+    }
+    std::panic::set_hook(hook);
+    assert!(tried > 20_000 && failed.is_empty(), "{} of {tried} unresolved, first {:?}", failed.len(), failed.first());
 }

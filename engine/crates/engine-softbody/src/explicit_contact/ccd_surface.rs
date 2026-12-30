@@ -165,6 +165,26 @@ impl Ctx<'_> {
         (end, gap, if laws && !self.sphere_row(r) { gap.length() } else { along })
     }
 
+    /// Measurements (`DAT_CORNERS=1`, `DAT_RELINWHY=1`): why a row is fitted again.
+    pub(in super::super) fn refit_dbg(&self, r: &VRow, a: [Vec3; 4], b: [Vec3; 4], (s_end, s_true): (f32, f32)) {
+        let pr = &self.pairs[r.q];
+        if std::env::var("DAT_CORNERS").is_ok() && s_end > 0.0 && s_end >= relin_share() * r.s0.min(pr.xi) {
+            // (A measurement: a pair the true gap alone sends back; its corner pairs'
+            // separations along the row's normal at the start and the end, over ξ,
+            // and the true gap's length over ξ.)
+            let (a0, a1) = (a, b);
+            let nn = pr.nn;
+            let corners = |x: &[Vec3; 4]| -> Vec<f32> { let mut v = Vec::new(); for i in 0..nn { for j in nn..4 { v.push(r.n.dot(x[j] - x[i])); } } v };
+            let c0 = corners(&a0).iter().fold(f32::MAX, |m, &x| m.min(x));
+            let c1 = corners(&a1).iter().fold(f32::MAX, |m, &x| m.min(x));
+            eprintln!("CORNERS nn {nn} start-min/xi {:.3} end-min/xi {:.3} s_true/xi {:.3} |true|/xi {:.3} limit/xi {:.3}", c0 / pr.xi, c1 / pr.xi, s_true / pr.xi, closest(nn, a1).1.length() / pr.xi, relin_share() * r.s0.min(pr.xi) / pr.xi);
+        }
+        if std::env::var("DAT_RELINWHY").is_ok() {
+            let lim = relin_share() * r.s0.min(pr.xi);
+            eprintln!("RELINWHY end {} true {} | s_end/lim {:.4} s_true/lim {:.4} s0/xi {:.3}", s_end <= 0.0 || s_end < lim, s_true <= 0.0 || s_true < lim, s_end / lim, s_true / lim, r.s0 / pr.xi);
+        }
+    }
+
     // Read-only equivalent of a round with no fresh or relinearised
     // contacts. A redirected hit still requires the fallback.
     pub(in super::super) fn certified(
@@ -272,10 +292,10 @@ impl Ctx<'_> {
     // send them back. The closest points of the previous configuration
     // were. Returning to their gap needs no work either. Try this once per
     // pair. If the sweep rejects it, keep the ordinary bound.
-    fn previous_fit(&self, r: &mut VRow, pre: &[Vec<Vec3>], old: Option<&VRow>, st: &mut CcdStats) {
+    fn previous_fit(&self, r: &mut VRow, pre: &[Vec<Vec3>], old: Option<&VRow>, st: &mut CcdStats) -> bool {
         let pair = &self.pairs[r.q];
         if pre.is_empty() || self.sphere_row(r) || !matches!(pair.nn, 2 | 3) || Self::normal(r, pre) <= r.b {
-            return;
+            return false;
         }
         let start = r.k.map(|(b, i)| self.x0[b][i as usize]);
         let before = r.k.map(|(b, i)| self.x0[b][i as usize] - pre[b][i as usize] * self.h);
@@ -286,16 +306,18 @@ impl Ctx<'_> {
         if n == Vec3::ZERO || s0 <= 0. || old.is_some_and(|o| o.w == w && o.n == n)
             || pair.crossing(before, start).is_some()
         {
-            return;
+            return false;
         }
         let fit = VRow { w, n, s0, b: 0., ..*r };
         r.b = Self::normal(&fit, pre).max((s0 - pair.xi) / self.h).max(0.);
         (r.w, r.n, r.s0, r.imp) = (w, n, s0, false);
+        true
     }
 
-    pub(in super::super) fn fit_bound(&self, r: &mut VRow, pre: &[Vec<Vec3>], vb: &[Vec<Vec3>], warm: &Warm, old: Option<&VRow>, st: &mut CcdStats) {
+    /// The row's bound; true when the row is now [`Self::previous_fit`]'s.
+    pub(in super::super) fn fit_bound(&self, r: &mut VRow, pre: &[Vec<Vec3>], vb: &[Vec<Vec3>], warm: &Warm, old: Option<&VRow>, st: &mut CcdStats) -> bool {
         self.impact_bound(r, pre, vb, warm);
-        if warm.laws() { self.previous_fit(r, pre, old, st); }
+        warm.laws() && self.previous_fit(r, pre, old, st)
     }
 
     pub(super) fn return_bound(&self, r: &mut VRow, pre: &[Vec<Vec3>], warm: &Warm) -> bool {

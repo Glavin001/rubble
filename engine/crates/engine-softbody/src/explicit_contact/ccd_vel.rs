@@ -727,6 +727,7 @@ impl Ctx<'_> {
         // twice a pass, then its direction frozen and only its bound tightened, one way.)
         let bounded = std::env::var("DAT_BOUNDED").is_ok_and(|v| v == "1");
         let mut refits: std::collections::HashMap<usize, u32> = Default::default();
+        let mut returned: std::collections::HashSet<usize> = Default::default();
         let mut settled = false;
         let keep_rows = std::env::var("DAT_KEEPROWS").is_ok_and(|v| v == "1");
         // DAT_SPEC also lists start constraints reachable by this drift.
@@ -806,21 +807,7 @@ impl Ctx<'_> {
                             continue;
                         }
                     }
-                    if std::env::var("DAT_CORNERS").is_ok() && s_end > 0.0 && s_end >= relin_share() * r.s0.min(pr.xi) {
-                        // (A measurement: a pair the true gap alone sends back; its corner pairs'
-                        // separations along the row's normal at the start and the end, over ξ,
-                        // and the true gap's length over ξ.)
-                        let (a0, a1) = (pos(self.x0, &pr.k), b);
-                        let nn = pr.nn;
-                        let corners = |x: &[Vec3; 4]| -> Vec<f32> { let mut v = Vec::new(); for i in 0..nn { for j in nn..4 { v.push(r.n.dot(x[j] - x[i])); } } v };
-                        let c0 = corners(&a0).iter().fold(f32::MAX, |m, &x| m.min(x));
-                        let c1 = corners(&a1).iter().fold(f32::MAX, |m, &x| m.min(x));
-                        eprintln!("CORNERS nn {nn} start-min/xi {:.3} end-min/xi {:.3} s_true/xi {:.3} |true|/xi {:.3} limit/xi {:.3}", c0 / pr.xi, c1 / pr.xi, s_true / pr.xi, closest(nn, a1).1.length() / pr.xi, relin_share() * r.s0.min(pr.xi) / pr.xi);
-                    }
-                    if std::env::var("DAT_RELINWHY").is_ok() {
-                        let lim = relin_share() * r.s0.min(pr.xi);
-                        eprintln!("RELINWHY end {} true {} | s_end/lim {:.4} s_true/lim {:.4} s0/xi {:.3}", s_end <= 0.0 || s_end < lim, s_true <= 0.0 || s_true < lim, s_end / lim, s_true / lim, r.s0 / pr.xi);
-                    }
+                    self.refit_dbg(r, a, b, (s_end, s_true));
                 }
                 let t = match old {
                     Some(i) if warm.laws() || closest(pr.nn, b).1.dot(rows[i].n) > 0. => 1.,
@@ -856,7 +843,13 @@ impl Ctx<'_> {
                 // head 100 cross 7 times, 2026-11-27.)
                 let mut r = VRow { q, k: pr.k, w, n, b: (s0 - pr.xi).max(0.0) / self.h, l: warm.prev.get(&pr.k).copied().unwrap_or(0.0), s0, imp: false };
                 let event = warm.laws() && old.is_some() && r.s0 <= 0. && self.event_row(&mut r, a, b);
-                self.fit_bound(&mut r, vpre, &vb, warm, old.map(|i| &rows[i]), st);
+                // The fit to the last step's closest points is one row, whatever this step's drift: a
+                // pair it did not resolve would alternate between it and the ordinary fit.
+                if returned.contains(&q) {
+                    self.impact_bound(&mut r, vpre, &vb, warm);
+                } else if self.fit_bound(&mut r, vpre, &vb, warm, old.map(|i| &rows[i]), st) {
+                    returned.insert(q);
+                }
                 match old {
                     // Two contacts at opposite ends must act on the same drift.
                     Some(i) if event || keep_rows || (warm.laws() && pr.nn == 2
