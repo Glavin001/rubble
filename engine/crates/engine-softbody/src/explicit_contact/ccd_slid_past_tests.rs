@@ -171,3 +171,40 @@ fn a_pair_that_turns_may_go_back_as_it_left() {
     let apart = closest(2, end).1.length();
     assert!((apart - gap).abs() < 0.01 * gap, "{} mm", apart * 1e3);
 }
+
+/// A node 1.9 mm over the middle of a panel, or an edge over another's, slides up to 9 mm across it
+/// each way while the lower one turns, both kicked together. The push acts where the pair was, along
+/// its own line, so it turns nothing: the two together keep their angular momentum. A step's first
+/// guesses can leave the pair a few micrometres apart, and three things then put the push off its
+/// line: its place was read against that gap and not the 1.9 mm it keeps, the gap's direction was
+/// rounding, and a fit at a crossing never moved its place at all. Pushed 15 mm off its line, an
+/// engine's node turned the head-on's car by 5.6 N m s.
+#[test]
+fn a_push_on_a_sliding_pair_turns_nothing() {
+    let mut seed = 11u64;
+    let mut any = |s: f32| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((seed >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * 2. * s
+    };
+    let up = Vec3::Z * 1.9e-3;
+    let panel = [Vec3::new(-0.1, -0.1, 0.), Vec3::new(0.1, -0.1, 0.), Vec3::new(0., 0.1, 0.), up - Vec3::Y * 0.03];
+    let edges = [Vec3::X * -0.1, Vec3::X * 0.1, up - Vec3::Y * 0.1, up + Vec3::Y * 0.1];
+    for (nn, k, x) in [(3, PANEL, panel), (2, K, edges)] {
+        let (mut pushed, mut worst, mut turned, mut stuck) = (0, 0f32, 0, 0);
+        for _ in 0..20_000 {
+            let slide = Vec3::new(any(18.), any(18.), any(1.));
+            let pre = [0, 1, 2, 3].map(|j| if j < nn { Vec3::Z * any(9.) } else { slide });
+            let v = [0, 1, 2, 3].map(|j| pre[j] + Vec3::Z * if j < nn { any(15.) } else { -9. });
+            let Ok((_, vel)) = solve_pair(nn, k, x, pre, v) else {
+                stuck += 1;
+                continue;
+            };
+            let push: f32 = (nn..4).map(|j| (vel[j] - v[j]).length()).sum();
+            let turn = (0..4).map(|j| x[j].cross(vel[j] - v[j])).sum::<Vec3>().length();
+            pushed += usize::from(push > 0.1);
+            turned += usize::from(turn > 1e-5 * push.max(1.));
+            worst = worst.max(turn);
+        }
+        assert!(pushed > 5_000 && turned == 0 && stuck == 0, "nn {nn}: {turned} of {pushed} turned, by up to {worst} N m s; {stuck} stuck");
+    }
+}

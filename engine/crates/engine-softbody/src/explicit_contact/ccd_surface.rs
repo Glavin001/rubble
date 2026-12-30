@@ -22,6 +22,27 @@ impl CcdPair {
         let held = gap(a).min(self.xi);
         b == c || (self.crossing(a, c).is_none() && (gap(c) >= held || gap(b) - gap(c) <= gap_slack(held)))
     }
+
+    /// The closest points' weights and the unit direction between them. Between points inside the
+    /// two features that is the features' own normal. The difference of two f32 points 20
+    /// micrometres apart is up to 0.0005 off it, which reads a point 8 mm along 4 micrometres wrong.
+    pub(in super::super) fn line(&self, x: [Vec3; 4]) -> ([f32; 4], Vec3) {
+        let (w, gap) = closest(self.nn, x);
+        let n = gap.normalize_or_zero();
+        if !matches!(self.nn, 2 | 3) || w.contains(&0.) {
+            return (w, n);
+        }
+        let d = |i: usize, j: usize| x[j].as_dvec3() - x[i].as_dvec3();
+        let (u, v) = if self.nn == 3 { (d(0, 1), d(0, 2)) } else { (d(0, 1), d(2, 3)) };
+        let c = u.cross(v);
+        // (Edges within 6 degrees of parallel have no steady normal of their own.)
+        if c.length() < 0.1 * u.length() * v.length() {
+            return (w, n);
+        }
+        let own = c.normalize().as_vec3();
+        let own = if own.dot(n) < 0. { -own } else { own };
+        (w, if own.dot(n) > 0.99 { own } else { n })
+    }
 }
 
 impl Warm {
@@ -289,6 +310,24 @@ impl Ctx<'_> {
         false
     }
 
+    /// [`Self::event_row`], its impulse acting where the pair starts, as in every other fit.
+    pub(in super::super) fn event_fit(&self, r: &mut VRow, a: [Vec3; 4], b: [Vec3; 4], st: &mut CcdStats) -> bool {
+        if !self.event_row(r, a, b) {
+            return false;
+        }
+        let p = &self.pairs[r.q];
+        if let Some(t) = p.crossing(a, b) {
+            let at = [0, 1, 2, 3].map(|j| a[j].lerp(b[j], t));
+            let held = p.xi.min(closest(p.nn, a).1.length());
+            let (w, n) = crate::explicit_contact::ccd_vel::active::lever_arm(p.nn, a, r.w, r.n, Some((at, held)), st);
+            let s: f32 = (0..4).map(|j| w[j] * n.dot(a[j] - a[0])).sum();
+            if s > 0. {
+                (r.w, r.n, r.s0, r.b) = (w, n, s, (s - p.xi).max(0.) / self.h);
+            }
+        }
+        true
+    }
+
     // A corner can swing in front of a face within the last step. Its own
     // material points were then not opposed before, so return_bound cannot
     // send them back. The closest points of the previous configuration
@@ -301,9 +340,10 @@ impl Ctx<'_> {
         }
         let start = r.k.map(|(b, i)| self.x0[b][i as usize]);
         let before = r.k.map(|(b, i)| self.x0[b][i as usize] - pre[b][i as usize] * self.h);
-        let (w, gap) = closest(pair.nn, before);
+        let (w, n) = pair.line(before);
+        let gap = closest(pair.nn, before).1.length();
         // The impulse acts at the start of this step, after the pair slid on.
-        let (w, n) = crate::explicit_contact::ccd_vel::active::lever_arm(pair.nn, start, w, gap.normalize_or_zero(), Some((before, pair.xi.min(gap.length()))), st);
+        let (w, n) = crate::explicit_contact::ccd_vel::active::lever_arm(pair.nn, start, w, n, Some((before, pair.xi.min(gap))), st);
         let s0: f32 = (0..4).map(|j| w[j] * n.dot(start[j])).sum();
         if n == Vec3::ZERO || s0 <= 0. || old.is_some_and(|o| o.w == w && o.n == n)
             || pair.crossing(before, start).is_some()

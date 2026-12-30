@@ -814,8 +814,7 @@ impl Ctx<'_> {
                     _ => t,
                 };
                 let at = [0, 1, 2, 3].map(|j| a[j] + (b[j] - a[j]) * t);
-                let (mut w, gv) = closest(pr.nn, at);
-                let mut n = gv.normalize_or_zero();
+                let (mut w, mut n) = if warm.laws() { pr.line(at) } else { let (w, gv) = closest(pr.nn, at); (w, gv.normalize_or_zero()) };
                 if let Some(r) = old.filter(|_| warm.laws()) {
                     (w, n) = rows[r].refit(w, n, pr.nn == 2 && round_no >= rounds, pr, a, b);
                 }
@@ -831,7 +830,7 @@ impl Ctx<'_> {
                     continue;
                 }
                 if flight.is_none() {
-                    (w, n) = active::lever_arm(pr.nn, a, w, n, warm.laws().then(|| (at, if old.is_some() { pr.xi.min(gv.length()) } else { pr.xi })), st);
+                    (w, n) = active::lever_arm(pr.nn, a, w, n, warm.laws().then(|| (at, pr.xi.min(closest(pr.nn, a).1.length()))), st);
                 }
                 if !quiet {
                     fresh += 1;
@@ -842,7 +841,7 @@ impl Ctx<'_> {
                 // from the rounds' start positions cut side 60's zones from 2,750 to 30 but let
                 // head 100 cross 7 times, 2026-11-27.)
                 let mut r = VRow { q, k: pr.k, w, n, b: (s0 - pr.xi).max(0.0) / self.h, l: warm.prev.get(&pr.k).copied().unwrap_or(0.0), s0, imp: false };
-                let event = warm.laws() && old.is_some() && r.s0 <= 0. && self.event_row(&mut r, a, b);
+                let event = warm.laws() && old.is_some() && r.s0 <= 0. && self.event_fit(&mut r, a, b, st);
                 // The fit to the last step's closest points is one row, whatever this step's drift: a
                 // pair it did not resolve would alternate between it and the ordinary fit.
                 if returned.contains(&q) {
