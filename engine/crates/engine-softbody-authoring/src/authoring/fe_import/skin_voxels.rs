@@ -174,62 +174,69 @@ impl Vox {
     /// OUTER: envelope air with a free lattice line out (see the module docs); `down`: the
     /// lines that point down count too (the underside's air, [`under_grid`]).
     fn outer_air(&mut self, down: bool) {
-        let [nx, ny, nz] = self.n;
-        let order = |n: usize, s: i64| -> Vec<i64> {
-            let v: Vec<i64> = (0..n as i64).collect();
-            if s > 0 {
-                v.into_iter().rev().collect()
-            } else {
-                v
-            }
-        };
-        let mut out = vec![false; self.f.len()];
+        let env: Vec<u8> = self.f.iter().map(|f| u8::from(f & ENV != 0)).collect();
+        let mut out = vec![0u8; env.len()];
+        let mut esc = vec![0u8; env.len()];
         let dys: &[i64] = if down { &[-1, 0, 1] } else { &[0, 1] };
         for &dy in dys {
             for dx in [-1i64, 0, 1] {
                 for dz in [-1i64, 0, 1] {
-                    if dx == 0 && dy == 0 && dz == 0 {
-                        continue;
-                    }
-                    let d = [dx, dy, dz];
-                    let mut esc = vec![false; self.f.len()];
-                    for x in order(nx, dx) {
-                        for y in order(ny, dy) {
-                            for z in order(nz, dz) {
-                                let here = [x, y, z];
-                                let i = self.at(here).unwrap();
-                                if self.f[i] & ENV == 0 {
-                                    continue;
-                                }
-                                let nb = [x + dx, y + dy, z + dz];
-                                let Some(j) = self.at(nb) else {
-                                    esc[i] = true;
-                                    continue;
-                                };
-                                let mut ok = esc[j];
-                                // the axis cells of a diagonal step free too
-                                for mask in 1..7u8 {
-                                    let c = [0, 1, 2].map(|k| if mask >> k & 1 == 1 { here[k] + d[k] } else { here[k] });
-                                    if !ok || c == nb || c == here {
-                                        continue;
-                                    }
-                                    if let Some(k) = self.at(c) {
-                                        ok &= self.f[k] & ENV != 0;
-                                    }
-                                }
-                                esc[i] = ok;
-                            }
-                        }
-                    }
-                    for (o, e) in out.iter_mut().zip(esc) {
-                        *o |= e;
+                    if [dx, dy, dz] != [0; 3] {
+                        self.escapes(&env, [dx, dy, dz], &mut esc);
+                        out.iter_mut().zip(&esc).for_each(|(o, e)| *o |= e);
                     }
                 }
             }
         }
         for (f, o) in self.f.iter_mut().zip(out) {
-            if o {
+            if o != 0 {
                 *f |= OUTER;
+            }
+        }
+    }
+    /// `esc`: the envelope cells whose line along `d` leaves the grid through envelope air. A
+    /// cell's line goes on in the next cell's, so rows (along z) are done from the side the line
+    /// leaves by, a whole row at a time: it needs only the row before it, unless `d` is along z.
+    fn escapes(&self, env: &[u8], d: [i64; 3], esc: &mut [u8]) {
+        let [nx, ny, nz] = self.n;
+        let [dx, dy, dz] = d;
+        let order = |n: usize, s: i64| (0..n).map(move |k| if s > 0 { n - 1 - k } else { k });
+        for x in order(nx, dx) {
+            for y in order(ny, dy) {
+                let r = (x * ny + y) * nz;
+                let here = &env[r..r + nz];
+                let row = |a: i64, b: i64| self.at([x as i64 + a, y as i64 + b, 0]);
+                let Some(q) = row(dx, dy) else {
+                    esc[r..r + nz].copy_from_slice(here);
+                    continue;
+                };
+                if dx == 0 && dy == 0 {
+                    let mut ok = 1;
+                    for z in order(nz, dz) {
+                        ok &= here[z];
+                        esc[r + z] = ok;
+                    }
+                    continue;
+                }
+                // The cells of the row whose next cell is in the grid; the line of the one at the
+                // end, if any, leaves it there.
+                let (a, m) = (usize::from(dz < 0), nz - usize::from(dz != 0));
+                let b = (a as i64 + dz) as usize;
+                let mut line = vec![0u8; m];
+                let and = |line: &mut [u8], with: &[u8]| line.iter_mut().zip(with).for_each(|(l, w)| *l &= w);
+                line.copy_from_slice(&esc[q + b..q + b + m]);
+                and(&mut line, &here[a..a + m]);
+                // the axis cells of a diagonal step free too
+                for (cx, cy) in [(0, 0), (dx, 0), (0, dy), (dx, dy)] {
+                    let Some(c) = row(cx, cy) else { continue };
+                    for (cz, k) in [(0, a), (dz, b)] {
+                        if [cx, cy, cz] != [0; 3] && [cx, cy, cz] != d {
+                            and(&mut line, &env[c + k..c + k + m]);
+                        }
+                    }
+                }
+                esc[r..r + nz].copy_from_slice(here);
+                esc[r + a..r + a + m].copy_from_slice(&line);
             }
         }
     }
@@ -322,4 +329,58 @@ fn raster(s: &Summary, parts: &[usize]) -> Vox {
         }
     }
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whether the straight line from `c` along `d` leaves the grid through envelope air alone,
+    /// every step's axis cells included: the module docs' definition, one cell at a time.
+    fn leaves(v: &Vox, mut c: [i64; 3], d: [i64; 3]) -> bool {
+        loop {
+            if !v.has(c, ENV) {
+                return false;
+            }
+            let to = |mask: usize| [0, 1, 2].map(|k| if mask >> k & 1 == 1 { c[k] + d[k] } else { c[k] });
+            if v.at(to(7)).is_none() {
+                return true;
+            }
+            if !(1..7).all(|m| v.has(to(m), ENV)) {
+                return false;
+            }
+            c = to(7);
+        }
+    }
+
+    #[test]
+    fn outer_air_is_the_air_with_a_free_line_out() {
+        // Pseudo-random solids of three densities in grids with sides of 1 to 11 cells.
+        let mut seed = 7u32;
+        let mut next = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            seed >> 16
+        };
+        for (n, solid) in [([9, 7, 11], 30), ([5, 11, 6], 10), ([1, 6, 9], 20), ([8, 1, 7], 20), ([7, 8, 1], 20)] {
+            for down in [false, true] {
+                let f = (0..n[0] * n[1] * n[2]).map(|_| if next() % 100 < solid { RAW } else { ENV }).collect();
+                let mut v = Vox { lo: DVec3::ZERO, n, f };
+                v.outer_air(down);
+                let mut seen = 0;
+                for x in 0..n[0] as i64 {
+                    for y in 0..n[1] as i64 {
+                        for z in 0..n[2] as i64 {
+                            let free = (0..27).any(|k| {
+                                let d = [k / 9 - 1, k / 3 % 3 - 1, k % 3 - 1];
+                                d != [0; 3] && (down || d[1] >= 0) && leaves(&v, [x, y, z], d)
+                            });
+                            assert_eq!(v.has([x, y, z], OUTER), free, "{n:?} {down} {x} {y} {z}");
+                            seen += usize::from(free);
+                        }
+                    }
+                }
+                assert!(seen > 0);
+            }
+        }
+    }
 }
