@@ -600,6 +600,9 @@ mod squeeze_tests;
 #[cfg(test)]
 #[path = "dat_inner_tests.rs"]
 mod inner_tests;
+#[cfg(test)]
+#[path = "dat_torn_tests.rs"]
+mod torn_tests;
 
 /// A sphere keeps its radius from the panel's paint, not from its metal, as another car does.
 /// Reduced from the steel ball into the generated sedan's door, whose paint is 46 to 55 mm out.

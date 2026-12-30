@@ -72,11 +72,30 @@ bool ccTriLive(uint gt)
     uint4 tn = gStatic[gP.triBase + gt];
     return gP.retireBase == 0u || !(nodeRetired(tn.x) || nodeRetired(tn.y) || nodeRetired(tn.z));
 }
+// Whether side k of torn triangle gt still holds: a strip of its sheet (the CPU's torn_strips).
+bool ccStrip(uint gt, uint k)
+{
+    uint z = gMisc[gP.vehicles + gt].z;
+    if ((z & TRI_BREAKABLE) == 0u || (z & TRI_ANTI_ONLY) != 0u) return false;
+    uint j = gStatic[gP.triBreak + gt][k];
+    if (j == 0xFFFFFFFFu) return false;
+    float4 s1 = gBeams[j * 2u + 1u];
+    if (s1.z != 0.0 && s1.w != 1.0) return false;
+    uint4 tn = gStatic[gP.triBase + gt];
+    return gP.retireBase == 0u || !(nodeRetired(tn[k]) || nodeRetired(tn[k == 2u ? 0u : k + 1u]));
+}
+// A live surface edge: a side of a live triangle, or of a torn one where the metal holds.
 bool ccEdgeLive(uint e)
 {
     uint4 r = gStatic[ccRec(1).x + e];
     for (uint t = 0u, tStop = EB_END(964, t, r.w, 1u); t < tStop; t++)
-        if (ccTriLive(gLists[r.z + t])) return true;
+    {
+        uint gt = gLists[r.z + t];
+        if (ccTriLive(gt)) return true;
+        uint4 tn = gStatic[gP.triBase + gt];
+        uint k = tn.x != r.x && tn.x != r.y ? 1u : (tn.y != r.x && tn.y != r.y ? 2u : 0u);
+        if (ccStrip(gt, k)) return true;
+    }
     return false;
 }
 
@@ -409,8 +428,17 @@ void ccMarkSurface(uint v, uint lane)
     uint4 r1 = gStatic[v * 4u + 1u];
     for (uint t = lane, tStop = EB_END(897, t, r1.y, LANES); t < tStop; t += LANES)
     {
-        if (!ccTriLive(r1.x + t)) continue;
         uint4 tn = gStatic[gP.triBase + r1.x + t];
+        if (!ccTriLive(r1.x + t))
+        {
+            for (uint k = 0u; k < 3u; k++)
+            {
+                if (!ccStrip(r1.x + t, k)) continue;
+                gAcc[ccA(tn[k], 8u)].or(1);
+                gAcc[ccA(tn[k == 2u ? 0u : k + 1u], 8u)].or(1);
+            }
+            continue;
+        }
         gAcc[ccA(tn.x, 8u)].or(1);
         gAcc[ccA(tn.y, 8u)].or(1);
         gAcc[ccA(tn.z, 8u)].or(1);

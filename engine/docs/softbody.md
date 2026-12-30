@@ -321,7 +321,8 @@ stiff (decision s12). A broken beam with a detacher group breaks its whole group
   * **Thickness:** the vehicle's δ plus the triangle's `externalCollisionBias`.
     `NONCOLLIDABLE` triangles keep sides (anti-clip) with no force in front.
   * **Breaking:** a triangle stops colliding once a beam along an edge, or its
-    `breakGroup`, breaks (or it stretches past 2.5× rest).
+    `breakGroup`, breaks (or it stretches past 2.5× rest). Under continuous contact the
+    explicit vehicles keep its unbroken sides as colliding edges.
 * **Triangle–obstacle** contacts against thin static spheres and capsules registered
   with `add_soft_obstacle`. These are the poles and bollards narrower than the node
   spacing that would otherwise pass between nodes.

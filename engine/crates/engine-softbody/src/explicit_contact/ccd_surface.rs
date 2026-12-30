@@ -345,7 +345,7 @@ impl Ctx<'_> {
         let pair = &self.pairs[r.q];
         // An endpoint can be on the original side after two crossings.
         // A settled complementarity solve alone cannot certify the drift.
-        if warm.laws() && !self.sphere_row(r) && pair.crossing(a, b).is_some() {
+        if !self.sphere_row(r) && pair.crossing(a, b).is_some() {
             return false;
         }
         // A nonbinding row may point away from both closest vectors

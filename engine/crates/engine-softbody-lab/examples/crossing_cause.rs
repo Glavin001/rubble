@@ -1,5 +1,5 @@
 //! How deep crashing cars go through each other, step by step, and why:
-//! `crossing_cause ID|--scenario FILE.json [--contact discrete] [--run 0] [--seconds 1] [--reverse 1] [--each] [--first 20] [--set key=value ...]`,
+//! `crossing_cause ID|--scenario FILE.json [--contact discrete] [--run 0] [--seconds 1] [--reverse 1 [--free]] [--each] [--first 20] [--set key=value ...]`,
 //! as `crash_outlines` takes them. CPU reference, every 0.5 ms step looked at.
 //!
 //! Prints, for the edges of one vehicle through another's live triangles: how many there are over
@@ -77,8 +77,13 @@ fn causes(c: &Cause, names: &[Vec<String>], first: usize) {
 }
 
 /// Every vehicle in full reverse for `secs`: how far apart each two are before and after, and the
-/// crossings left. Two cars locked together stay where they are.
-fn reverse(w: &mut ExplicitBeamsWorld, secs: f64) {
+/// crossings left. Two cars locked together stay where they are, and so do two that cannot drive:
+/// `free` switches all vehicle contact off for it, to tell them apart.
+fn reverse(w: &mut ExplicitBeamsWorld, secs: f64, free: bool) {
+    if free {
+        w.contact = false;
+        w.continuous = None;
+    }
     let centres = |w: &ExplicitBeamsWorld| -> Vec<DVec3> {
         let centre = |v: &ExplicitBeams| {
             let sum = v.nodes.iter().fold((DVec3::ZERO, 0.0), |s, n| {
@@ -96,7 +101,18 @@ fn reverse(w: &mut ExplicitBeamsWorld, secs: f64) {
             ..Default::default()
         });
     }
-    w.frame((secs * RATE) as u32);
+    let settled = |w: &ExplicitBeamsWorld| w.continuous.as_ref().map_or(0, |d| d.total.ccd.unresolved);
+    let mut was = before.1;
+    for k in 1..=(secs * RATE) as u32 {
+        let left = settled(w);
+        w.frame(1);
+        let (now, mut at) = (w.mesh_crossings(), Vec::new());
+        if now > was {
+            w.visit_mesh_crossings(|a, e, b, t| at.push(format!("{a}:{e:?} through {b}:{t:?}")));
+            println!("reverse, {:.1} ms: {now} edges through skins, {} contacts unsettled: {}", f64::from(k) * 1e3 / RATE, settled(w) - left, at.join(", "));
+        }
+        was = now;
+    }
     let after = (centres(w), w.mesh_crossings());
     for a in 0..w.vehicles.len() {
         for b in a + 1..w.vehicles.len() {
@@ -215,6 +231,16 @@ fn main() -> Result<(), String> {
                     .fold(f64::INFINITY, f64::min),
             );
         });
+        if n > 0 && crossed == 0 {
+            let mut at = Vec::new();
+            w.visit_mesh_crossings(|a, e, b, t| {
+                let v = &w.vehicles[a];
+                let on = |t: usize| e.iter().all(|i| v.triangles[t].nodes.contains(i));
+                let live = (0..v.triangles.len()).any(|t| on(t) && !v.tri_torn(t));
+                at.push(format!("{a}:{e:?}{} through {b}:{t:?}", if live { "" } else { " (beside a tear)" }));
+            });
+            println!("first crossing at {:.1} ms: {}", f64::from(k) * 1e3 / RATE, at.join(", "));
+        }
         worst = worst.max(deep);
         crossed += u32::from(n > 0);
         if each && k % every == 0 {
@@ -297,7 +323,7 @@ fn main() -> Result<(), String> {
     );
     let back = num("--reverse", 0.0)?;
     if back > 0.0 {
-        reverse(&mut w, back);
+        reverse(&mut w, back, a.iter().any(|x| x == "--free"));
     }
     let mut sorted = ms.clone();
     sorted.sort_by(f64::total_cmp);
