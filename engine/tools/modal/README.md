@@ -7,7 +7,12 @@ one GPU, so several agents can run them at once.
 engine/tools/modal/gpu_run.sh [options] -- <cargo selection> [-- <run args>]
 ```
 
-Two routes, picked by the selection:
+Two routes, picked by the selection (and headless Chrome: [Chrome WebGPU](#chrome-webgpu)):
+
+> **2026-12-30: Modal no longer gives this workspace Vulkan.** Its containers have the
+> driver's compute part only, so the WebGPU (Vulkan) route below stops at `gpu_adapter`
+> and Chrome finds no GPU. Everything said of that route was measured in November.
+> CUDA is not affected. What is blocked, and how that was found: [Chrome WebGPU](#chrome-webgpu).
 
 - **WebGPU (Vulkan)**: any engine-webgpu / engine-world test or example, unchanged, on
   the NVIDIA driver's Vulkan. The driver compiles each pipeline on the GPU host (billed);
@@ -1127,7 +1132,8 @@ Findings that decided this:
 ## What does not work
 
 - macOS-only code: `engine-metal`, `metal_interop`, anything that wants Metal.
-- The browser, Chrome WebGPU, the web demos; Node tests (`*.test.mjs`).
+- Chrome WebGPU, since Modal took Vulkan away (next section); the web demos; Node tests
+  (`*.test.mjs`).
 - Shell wrappers (`fleet.sh`, `with-gpu-lock.py`): pass the cargo command they run
   (see above). `perl -e 'alarm ...'` is not needed: `--timeout` is the kill timer.
 - engine-world tests whose data is not shipped (too large, or outside the repo):
@@ -1159,8 +1165,75 @@ Findings that decided this:
   tells a compile (GPU 0 %, a core busy) from GPU work.
 - `engine-cuda` (the CUDA host) has its own runner, `run_cuda_tests.sh` (below).
 
+## Chrome WebGPU
+
+World's shared tests (`platforms.rs` and the device's own, the same files every platform
+runs) and timed scenes, in headless Chrome:
+
+```bash
+engine/tools/modal/chrome_run.sh --jobs 2 --timed pyramid,wall              # on Modal
+engine/tools/platform-tests/run.sh chrome --gpu nvidia --timed pyramid,wall # on a machine with the GPU
+```
+
+Both build the tests for a page (`crates/engine-world-web-tests`) and run each in a Chrome of
+its own (`tools/platform-tests/chrome.py`). `--timed` builds and steps a scene live: the time
+to the end of its first step with nothing cached and again with Chrome's cache (the difference
+is the first load's kernel compiles), then each step's GPU time. Every result names the device.
+
+**Nothing but the GPU that was asked for.** `engine_gpu` checks the device it opened, for the
+tests as for any page that sets `globalThis.RUBBLE_GPU`: `gpu` refuses a software renderer or
+Chrome's fallback adapter, `nvidia` also every other GPU. The run opens the device before the
+first test and stops there with exit 1:
+
+```
+STOPPED, no test was run: Chrome did not give the device that was asked for (RUBBLE_GPU=nvidia, ...) [1]
+RUBBLE_GPU=nvidia got WebGPU (browser), SwiftShader Device (Subzero) (software renderer, not a GPU): a GPU was asked for
+```
+
+**On Modal it stops today (2026-12-30), and that is Modal's plan, not our image.** Chrome
+reaches an NVIDIA GPU on Linux through NVIDIA's Vulkan driver only, which belongs to the
+driver's `graphics` capability. For our containers Modal logs
+
+```
+GPU capability “graphics” isn’t supported on Starter or Team plans. Your app may fall back to CPU or fail.
+```
+
+and its [GPU guide](https://modal.com/docs/guide/gpu#graphics-processing-and-profiling) says the
+same: off by default, for Enterprise plans on request to support@modal.com. What that does,
+measured in our own image with every library the driver needs (driver 620.70.10):
+
+| Looked at | Found |
+|---|---|
+| Libraries mounted (T4, L4, A10, L40S, A100, RTX PRO 6000) | compute only: `nvidia_icd.json` is there, the `libGLX_nvidia.so.0` it names is not |
+| `vulkaninfo`, Chrome (four sets of flags), T4 | "Found no drivers!"; `requestAdapter()` gives null |
+| The same with NVIDIA's own 620.70.10 graphics libraries put in the image, T4 | the driver loads and starts no instance: `NV_ESC_RM_ALLOC` of class 0x70 (`NV01_MEMORY_VIRTUAL`) is answered 0x22 (`NV_ERR_INVALID_CLASS`), 32 times |
+| gVisor's source (`nvproxy/version.go`) | it allows that class only to containers with the `graphics` or `video` capability |
+
+So the libraries were missing as suspected, and putting them back is not enough. We did not
+look for a way around it: it is Modal's limit to lift. In November the same T4 ran Vulkan here
+(driver 620.70.06, below), so it may also return without our doing anything:
+`chrome_run.sh --only '^device::'` says so in under a minute.
+
+**Elsewhere.** The second command needs a Linux machine with an NVIDIA GPU, its full driver
+(on Ubuntu `libnvidia-gl-<branch>`, not only the compute packages), `libvulkan1`, Chrome 137 or
+newer and Python; without Rust, copy a build (`run.sh chrome --build-only`, `out/web-tests`) and
+pass `RUBBLE_WEB_TESTS`. Not run on such a machine yet. Where to get one (prices of 2026-12-30):
+
+| Machine | GPU | Price | Note |
+|---|---|---|---|
+| Google Colab, by hand | T4 | free tier | Google's own [guide to headless Chrome WebGPU](https://developer.chrome.com/docs/web-platform/webgpu/colab-headless) uses it, with these flags and `libnvidia-gl` |
+| AWS `g4dn.xlarge` (4 cores, 16 GB) | T4 | [$0.526 an hour, spot about $0.27](https://instances.vantage.sh/aws/ec2/g4dn.xlarge) | the cheapest whole machine that can be scripted; an hour is more than a run needs |
+| Google Compute Engine, `n1` | T4 | [$0.35 an hour](https://cloud.google.com/products/compute/gpus-pricing) and the machine | |
+| GitHub Actions, GPU runner | T4 | [$0.052 a minute](https://docs.github.com/en/billing/reference/actions-runner-pricing) ($3.12 an hour) | Team and Enterprise Cloud organisations |
+| Modal, Enterprise plan | any | by contract | `chrome_run.sh` as it is |
+
+Without a GPU, `--gpu software` checks this harness on Chrome's SwiftShader and proves nothing
+about a GPU. It runs the device's tests and those that step no World: compiling the kernels of
+one step takes minutes and Chrome's GPU process aborts at about 16 GB, whatever the machine has.
+
 ## Under the hood
 
+(As of November; since then the graphics part is missing, see above.)
 Modal's GPU containers mount the NVIDIA driver with all capabilities, including its
 Vulkan ICD (`/etc/vulkan/icd.d/nvidia_icd.json` → `libGLX_nvidia.so.0`). The ICD needs
 the Vulkan loader plus `libEGL.so.1`, `libX11` and `libXext` from the image; without

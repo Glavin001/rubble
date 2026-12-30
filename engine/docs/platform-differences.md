@@ -8,7 +8,8 @@ Rubble has one set of kernels (Slang) and one Rust implementation, on every plat
   or Vulkan's language); engine-cuda-device builds the same list to CUDA.
 - **Host code.** Everything (World, the fracture, the scorecard, the films, their tests)
   is written against `wgpu::Device`. `engine-gpu` is the one place that picks which device
-  that is (`RUBBLE_GPU=cuda|metal|vulkan|gpu|software`).
+  that is (`RUBBLE_GPU=cuda|metal|vulkan|gpu|nvidia|software`; in a page
+  `globalThis.RUBBLE_GPU`).
 
 So a new kernel is one line in the list and a new feature is ordinary World code: neither
 says anything about a platform.
@@ -49,7 +50,9 @@ when a row is no longer true. `all`: the file or directory is a platform's own.
 
 What a browser cannot do as a native program does (block on a result, read a file) is
 `cfg(target_arch = "wasm32")` in the host code, behind `engine-gpu-wait`; it is no
-difference between GPUs.
+difference between GPUs. The shared tests run in Chrome as they are, too
+(`tools/platform-tests/run.sh chrome`: `crates/engine-world-web-tests` gives `#[test]` and
+`println!` their meaning in a page).
 
 ## Faster paths
 
