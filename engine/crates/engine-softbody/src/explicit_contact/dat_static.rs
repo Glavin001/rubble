@@ -19,11 +19,29 @@ pub(super) struct Walls<'a> {
     pub(super) offsets: &'a [Vec<Vec3>],
     /// What the vehicles' proxy shapes were pushed with: vehicle, shape, impulse, point.
     pub(super) pushed: std::cell::RefCell<Vec<(usize, usize, Vec3, Vec3)>>,
+    /// The velocities before this step's kick, where a node on its way out may return.
+    pre: &'a [Vec<Vec3>],
 }
 
 impl<'a> Walls<'a> {
     pub(super) fn new(vehicles: &'a [ExplicitBeams], offsets: &'a [Vec<Vec3>], ground: bool) -> Self {
-        Self { ground, vehicles, offsets, pushed: Default::default() }
+        Self { ground, vehicles, offsets, pushed: Default::default(), pre: &[] }
+    }
+
+    /// Under strict contact's laws a node that was leaving a wall and is kicked back at it returns
+    /// as fast as it left (`pre`), to where it was a step ago. Stopped dead where it is, it would
+    /// gain half the wall's impulse times the speed it left at.
+    pub(super) fn returning(self, pre: &'a [Vec<Vec3>]) -> Self {
+        Self { pre, ..self }
+    }
+
+    /// How much of the guard's change `dv` of node `i` is left once it may return.
+    fn share(&self, solids: &Solids, (v, i): (usize, usize), start: Vec3, next: Vec3, dv: Vec3, shift: Vec3) -> f32 {
+        let closing = dv.length();
+        let left = self.pre.get(v).map_or(0., |pre| pre[i].dot(dv) / closing).min(closing);
+        let share = 1. - left / closing;
+        let back = next - dv * (1. - share);
+        if left > 0. && solids.entry(start, start + STEP * back + shift).is_none() { share } else { 1. }
     }
 
     /// What vehicle `v`'s nodes may not enter (`bounds`: its shapes').
@@ -92,12 +110,14 @@ impl<'a> Walls<'a> {
                 let end = x1[v][i] - self.offsets[v][i];
                 let old = vel[v][i];
                 let residual = end - (start + old * STEP);
-                let (next, remaining) = guard_with(&solids, start, old, residual, STEP, |k, dv| {
-                    self.pushed.borrow_mut().push((v, k, -dv * node.mass, start));
-                });
-                if next == old && remaining == residual {
+                let mut faces = Vec::new();
+                let (stopped, remaining) = guard_with(&solids, start, old, residual, STEP, |k, dv| faces.push((k, dv)));
+                if stopped == old && remaining == residual {
                     continue;
                 }
+                let share = self.share(&solids, (v, i), start, stopped, stopped - old, remaining);
+                let next = if share < 1. { old + (stopped - old) * share } else { stopped };
+                self.pushed.borrow_mut().extend(faces.into_iter().map(|(k, dv)| (v, k, -dv * share * node.mass, start)));
                 let dv = next - old;
                 vel[v][i] = next;
                 // Re-form only constrained axes from the *start*. Adding
@@ -359,6 +379,34 @@ mod tests {
         assert_eq!(st.ccd.ke, st.wall_ke);
         assert!(!walls.constrain(&[vec![start]], &mut end, &mut vel, &mut st));
         assert_eq!(st.wall_ke, -25.0);
+    }
+
+    /// A 2 kg node left the wall at 3 m/s and is 2 mm out when its beams kick it back at 5 m/s: it
+    /// would end 0.5 mm inside. Returned at 3 m/s it ends where it was, 0.5 mm out, for 4 N s and
+    /// no work (-4 x (3 - 3) / 2). Stopped dead it costs 10 N s, which adds 10 x 3 / 2 = 15 J.
+    #[test]
+    fn a_node_kicked_back_at_the_wall_it_left_returns_without_gaining_energy() {
+        let start = -0.002 * Vec3::Z;
+        let kicked = Vec3::new(1., 0., 5.);
+        let run = |left: Option<Vec3>| {
+            let (cars, offsets) = ([fixture()], [vec![Vec3::ZERO]]);
+            let pre = [vec![left.unwrap_or(Vec3::ZERO)]];
+            let walls = Walls::new(&cars, &offsets, false);
+            let walls = if left.is_some() { walls.returning(&pre) } else { walls };
+            let (mut end, mut vel) = ([vec![start + STEP * kicked]], [vec![kicked]]);
+            let mut st = DatStats::default();
+            assert!(walls.constrain(&[vec![start]], &mut end, &mut vel, &mut st));
+            let gained = -st.wall_impulse.as_vec3().dot(left.unwrap_or(Vec3::ZERO) + vel[0][0]) / 2.;
+            (vel[0][0], end[0][0].z, st.wall_impulse.z, gained)
+        };
+        let (vel, end, wall, gained) = run(Some(Vec3::new(1., 0., -3.)));
+        assert!((vel - Vec3::new(1., 0., 3.)).length() < 1e-6 && (end + 0.0005).abs() < 1e-9, "{vel} at {end}");
+        assert!((wall - 4.).abs() < 1e-5 && gained.abs() < 1e-5, "{wall} N s, {gained} J");
+        // One that was not leaving, and any node without strict's laws, still stops dead.
+        for left in [Some(Vec3::ZERO), Some(3. * Vec3::Z), None] {
+            let (vel, end, wall, _) = run(left);
+            assert_eq!((vel, end, wall), (Vec3::X, start.z, 10.), "{left:?}");
+        }
     }
 
     #[test]
