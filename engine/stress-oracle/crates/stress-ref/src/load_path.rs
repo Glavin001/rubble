@@ -91,9 +91,25 @@ pub enum Momentum {
     Constant,
 }
 
+thread_local! {
+    static ASKED: std::cell::Cell<Option<Momentum>> = const { std::cell::Cell::new(None) };
+}
+
 impl Momentum {
+    /// Runs `f` with this in place of what the environment says, for what this thread sets up in
+    /// it: a test's control, on every platform (a page has no environment).
+    pub fn during<T>(self, f: impl FnOnce() -> T) -> T {
+        let before = ASKED.replace(Some(self));
+        let out = f();
+        ASKED.set(before);
+        out
+    }
+
     /// Per body, or `STRESS_LOAD_PATH_MOMENTUM=per-body|constant` (native runs).
     pub fn from_env() -> Result<Momentum, String> {
+        if let Some(asked) = ASKED.get() {
+            return Ok(asked);
+        }
         match std::env::var("STRESS_LOAD_PATH_MOMENTUM").ok().as_deref() {
             None | Some("per-body") => Ok(Momentum::PerBody),
             Some("constant") => Ok(Momentum::Constant),

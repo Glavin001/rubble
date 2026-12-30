@@ -5,10 +5,11 @@
 //! past what it settles to (the wheels' joints to 1.09 of their strength, 0.57 at rest: two
 //! broke), and a wheel now and then touched the ground at the ground's far rim, 200 m off
 //! (`engine-oracles/tests/convex_slang_cpu.rs` has that one alone; it broke the rest). The
-//! control puts the first back (`STRESS_LOAD_PATH_MOMENTUM=constant`).
+//! control puts the first back (`Momentum::Constant`).
 #![cfg(feature = "stress")]
 
 use rubble::*;
+use stress_ref::load_path::Momentum;
 use stress_ref::wrecking::{Aim, Structure, BALLS};
 
 /// The most a joint may carry of its strength in the first moments, standing: what it settles
@@ -69,8 +70,7 @@ fn a_car_alone_keeps_its_joints() {
     println!("sliding at 15 m/s: {broken} joints broken, load {:.3} at most", peak(&load));
     assert_eq!(broken, 0, "a sliding car");
 
-    std::env::set_var("STRESS_LOAD_PATH_MOMENTUM", "constant");
-    let (broken, load) = alone(0.0);
+    let (broken, load) = Momentum::Constant.during(|| alone(0.0));
     println!("standing, the recurrence: {broken} joints broken, load {:.3} at most", peak(&load));
     assert!(broken > 0, "the control: the constant recurrence breaks a standing car");
 }

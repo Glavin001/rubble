@@ -10,8 +10,8 @@
 # (bash 3.2, macOS's: no mapfile, no empty array under `set -u`.)
 #
 # chrome: the same tests in headless Chrome on this machine's GPU, a page each. It needs Chrome
-# 137 or newer (or CHROME=its executable), the wasm32-unknown-unknown target and wasm-pack
-# (scripts/build-web.sh fetches one). A software renderer is refused (runner.py), and with
+# 137 or newer (or CHROME=its executable) and the wasm32-unknown-unknown target (slangc and
+# wasm-pack are fetched when missing). A software renderer is refused (runner.py), and with
 # `--gpu nvidia` so is every other GPU. RUBBLE_WEB_TESTS=DIR runs a build made elsewhere (a
 # machine with the GPU but no Rust), --build-only makes one. RUBBLE_WEB_PROFILE=fast builds
 # quicker, for work on the harness, not for times.
@@ -20,11 +20,15 @@ cd "$(dirname "$0")/../.."
 platform=${1:?a platform: metal, vulkan, cuda, gpu, software or chrome}
 shift
 if [[ $platform = chrome ]]; then
-    web=${RUBBLE_WEB_TESTS:-$PWD/out/web-tests}
+    web=${RUBBLE_WEB_TESTS:-${RUBBLE_WEB_TESTS_OUT:-$PWD/out/web-tests}}
     if [[ -z ${RUBBLE_WEB_TESTS:-} ]]; then
         profile=(--release)
         [[ ${RUBBLE_WEB_PROFILE:-release} = fast ]] && profile=(--profile fast --no-opt)
-        PATH="$PATH:$(printf '%s:' "${RUBBLE_TOOLS:-$HOME/.cache/rubble-tools}"/wasm-pack-*)"
+        TOOLS=${RUBBLE_TOOLS:-$HOME/.cache/rubble-tools}
+        # shellcheck source=/dev/null
+        . scripts/slangc.sh
+        # shellcheck source=/dev/null
+        . scripts/wasm-pack.sh
         RUBBLE_KERNELS=embed wasm-pack build crates/engine-world-web-tests "${profile[@]}" \
             --target web --no-typescript --out-dir "$web" -- --locked
     fi

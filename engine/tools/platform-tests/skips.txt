@@ -3,7 +3,6 @@
 # (runner.py --virtual, GitHub's); a real one runs them.
 cuda | strike_through::caught_.* | puts a bug back by editing the kernel's WGSL text, which CUDA does not compile; it proves the checks, not the platform
 chrome | crush::eight_storage_buffers_place_without_crush_and_refuse_crush | runs this program again as a child process with another device limit in its environment; a page can do neither
-chrome | car_stands::.* | its negative control switches the solver's law by an environment variable, which a page does not have
 metal-virtual | compare::(print_the_matrix|the_stress_view_.*|the_threshold_stress_view_.*) | GPU step times need timestamp queries, which the paravirtual GPU does not have
 metal-virtual | gpu_timing::.* | GPU step times need timestamp queries, which the paravirtual GPU does not have
 metal-virtual | kernel_replay::replay_times_every_dispatch_and_restores_the_state | GPU step times need timestamp queries, which the paravirtual GPU does not have
