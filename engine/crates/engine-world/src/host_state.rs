@@ -268,3 +268,19 @@ impl World {
         }
     }
 }
+
+impl World {
+    /// `World::step`'s part before the rigid step: the explicit vehicles' emit, then
+    /// (measurement only, `RUBBLE_REPLAY_AB_AT`) the rigid step replayed from this state,
+    /// the emit's records on the GPU first (`engine_webgpu::replay::env_ab_hook`).
+    pub(crate) fn explicit_before_rigid(&mut self, enc: &mut wgpu::CommandEncoder) -> anyhow::Result<()> {
+        self.explicit_before_step(enc)?;
+        if std::env::var_os("RUBBLE_REPLAY_AB_AT").is_some() {
+            let label = wgpu::CommandEncoderDescriptor { label: Some("world step") };
+            let done = std::mem::replace(enc, self.sim.device().create_command_encoder(&label));
+            self.sim.queue().submit([done.finish()]);
+            engine_webgpu::replay::env_ab_hook(&mut self.sim);
+        }
+        Ok(())
+    }
+}

@@ -182,13 +182,15 @@ void list_awake_colliders(uint3 tid : SV_DispatchThreadID)
     for (uint c = first; c < end; c++) ASTORE(gConstraintIds[awakeColliderBase() + base + (c - first)], c);
 }
 
-// Work slot 81: one thread per listed awake collider.
+// Work slot 81: one thread per listed awake collider; slot 89: a workgroup per listed
+// awake collider (broadphase_query_awake_uniform's lanes).
 [shader("compute")]
 [numthreads(64, 1, 1)]
 void write_awake_collider_args(uint3 tid : SV_DispatchThreadID)
 {
     if (dispatchIndex(tid) != 0u) return;
     writeDispatchArgs(81u, awakeColliderCount());
+    writeDispatchArgs(89u, awakeColliderCount() * 64u);
 }
 
 // Work slot 77: one workgroup per listed chunk.

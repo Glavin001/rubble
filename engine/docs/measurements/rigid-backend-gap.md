@@ -208,6 +208,105 @@ The car frame and coupling (3.0 ms), `broadphase_query` (0.84) and `narrowphase_
 have no backend gap (native equals Chrome); they are algorithmic work, as is the colour solve's
 43 % share.
 
+## The ring's wall impact
+
+The page (`brick-ring-drive.html?car=gen&auto=1`, sleep on) is over 8 ms in Chrome only when the
+car hits the wall (sim t 6.78 to 6.93 s). This section is the rigid step in those steps, native
+wgpu on Metal (M3 Max, release), reproduced by `brick_ring_drive_probe` (generated sedan,
+`BR_AUTO=1 BR_SLEEP=1 BR_RUNUP=100`). The probe's trajectory differs between processes (other
+awake counts at the same step), so each table row is one saved state.
+
+**Method.** `RUBBLE_REPLAY_AB_AT=K` saves every buffer just before step K's rigid step (the car's
+emit already on the GPU), then replays that one rigid step per variant, restoring the state
+before each run, 11 interleaved rounds, the same host writes on every side
+(`engine-webgpu/src/gpu_replay_ab.rs`). Numbers are wall time, submit to idle (median). A phase
+is bounded by doing it twice where it is idempotent (bit for bit) or by skipping it (time only).
+Per-kernel timestamps (`RUBBLE_REPLAY_AB_KERNELS=1`) were a first look only.
+
+**Counts.** 113 dispatches every step once any brick is awake (66 with none). Before the impact
+(step 398) about 107 awake, 1k contacts, 6 colours. Over the impact (steps 404 to 416) awake
+28 to 1,301, contacts 0.6k to 18.6k, colours 6 to 10. After it (step 440) 2,421 awake, 24.7k
+contacts, 10 colours. 40 of the dispatches are the primal colour solve (last colour count + 4
+headroom, 4 iterations); at 6 colours 16 of them are empty.
+
+**Why about 100 awake bricks already cost 1.6 ms** (the fixed cost over 110k sleepers). First look
+at step 398 (107 awake), per-kernel ms:
+
+| phase | ms | scales with |
+|---|---|---|
+| primal colour dispatches (40, latency-bound: about 25 us each with little work) | 1.03 | dispatch count (colours) |
+| `broadphase_query_awake_uniform` (2 workgroups, one thread walks 41 hash chains) | 0.27 | awake movers, serially per thread |
+| `archive_touch_spread` + `archive_touch` (one thread per collider, 110k) | 0.13 | all colliders |
+| fixed per-collider/per-body passes: `list_moving_colliders` 0.077, `contact_hash_clear` 0.073 (32,768 workgroups), `build_awake_list_bits` 0.04, `pose_pack` 0.035, `sleep_island_commit` 0.028, `update_refs` 0.027, colour tiles 0.033 | 0.35 | all bodies / colliders |
+| `sleep_island_gate` | 0.09 | fixed |
+
+Wall bounds at steps 398 and 413: five idempotent per-body passes done twice +0.11 to +0.12;
+sleep gate skipped -0.03; `pose_pack` skipped -0.02; the touch scans skipped -0.09 (398) and
+-0.31 (413) (time-only, lossy bound); `primal_tail` on 0.00 (97 dispatches against 113, no wall
+gain: the empty headroom dispatches cost nothing measurable on Metal).
+
+**Slope.** The step rises from 1.6 to 2.4 to 2.6 ms between about 100 and 300 awake (more colours,
+the uniform query's chains, the touch scans), then is nearly flat: about 0.03 ms per 1,000 awake
+bodies from 300 to 2,600 (2.44 ms at 184 awake, 2.62 at 483, 2.92 at 878, 2.79 at 1,160, 2.63 at
+2,421, with lanes on). The cost is latency, not work: dispatch count and serial per-thread walks.
+
+**Built: the uniform rest query in lanes** (`EngineFeatures::rest_query_lanes`, on;
+`ENGINE_REST_QUERY=thread`, `restQueryLanes: false` or `set_rest_query_lanes(false)` turns it off).
+The awake-indexed query gave one thread to each listed mover, which walked 14 forward awake cells
+and 27 resting cells in turn; at about 100 movers that is 2 workgroups of serial chain walks. It
+now runs 64 lanes per mover: lane c < 41 walks cell c, lane 63 the large list, planes, oversize
+and large statics. The same function with "all parts" is the thread mode, so the candidates are
+the same set (their append order follows the atomics in either mode). Downstream sorts by
+physical keys; the replay's bodies digest is identical between modes at every state below.
+
+The mode is bit 7 of host word 25 in the existing entry (a second entry point would add two
+compiles to every world-step file's fan-out, past `fanout-allowlist.txt`). One process (`r7`),
+11 interleaved rounds, wall ms; the repeat column is the second thread run against the first
+lanes run (the second lanes run is within 0.05 of the first everywhere but step 407, +0.10):
+
+| step | awake | contacts | colours | lanes wall | thread minus lanes (repeat) |
+|---|---|---|---|---|---|
+| 398 | 76 | 722 | 4 | 1.41 | +0.26 (+0.25) |
+| 404 | 93 | 1,236 | 6 | 1.86 | +0.27 (+0.29) |
+| 407 | 245 | 4,180 | 8 | 2.85 | +0.54 (+0.38) |
+| 410 | 523 | 9,043 | 9 | 2.65 | +0.38 (+0.35) |
+| 413 | 912 | 14,724 | 10 | 3.11 | +0.34 (+0.33) |
+| 416 | 1,136 | 16,894 | 10 | 2.66 | +0.45 (+0.28) |
+| 440 | 2,506 | 25,996 | 10 | 2.88 | +0.30 (+0.15) |
+| 200 | 25,663 | 270,760 | 7 | 4.36 | +0.15 (+0.05; lanes repeat +0.04) |
+
+A first build as a separate entry (`r4`, other trajectory) gave +0.18 to +0.48 at 28 to 2,421
+awake.
+
+At scale the two modes run the same plan when the awake pass is not chosen, and time the same:
+every brick awake (`BR_SLEEP=0`, step 60, 110,440 awake, 1.17M contacts) lanes 12.30 ms wall,
+thread -0.13, with the lanes-against-lanes repeat at -0.16 (noise), bodies digest identical
+(measured on the separate-entry build; with every brick awake the awake pass is not planned
+and the host words are the same in both modes). At 25k to 28k awake the step is not
+reproducible run to run in either mode: lanes against lanes differs as much as lanes against
+thread. The engine-world test `ring_rest_query_lanes_equal_the_thread_query`
+holds the candidate multiset equal at 81 states of Brick Ring 28k and the bodies bit for bit at
+the 19 states where both modes reproduce themselves (none differs).
+
+**Owner decisions (results-changing, measured, not built).** Skipping the archive touch scans
+while the ring is quiet: up to -0.31 ms at step 413, but the touch set is what wakes sleepers.
+All shader checks off: -0.3 (above, item 5).
+
+**Remaining leads, ranked by wall bound.**
+
+1. Archive touch scans, 0.13 to 0.35 ms (first look): `archive_touch_spread` and
+   `archive_touch` each run a thread per collider (110k) to find the few whose body is
+   listed. A thread per listed sleeper over its own colliders runs the same
+   `touchQueryCollider` calls, but only while a body's colliders are contiguous: a threshold
+   split re-parents colliders (the kernels' own comment), so it needs the per-collider pass
+   kept for scenes with GPU re-framing. Not built: the scan-only share of the bound is
+   unmeasured (skipping both passes, -0.09 to -0.31, also skips the queries).
+2. Fixed per-body/per-collider passes, about 0.35 ms (doing five twice costs +0.12):
+   `contact_hash_clear`'s 32,768 workgroups and `list_moving_colliders` are the largest.
+3. Primal colour latency, 1.0 to 1.9 ms: 40 dispatches at 25 us of launch each; fewer
+   dispatches needs the solve's structure to change (colour merging is an owner decision; the
+   single-workgroup tail measured 0 here).
+
 ## Not measured, and why
 
 - **CUDA**: no CUDA run. `CudaSim` has the ring (`engine-cuda/tests/scale.rs`
