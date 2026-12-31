@@ -136,8 +136,9 @@ void bt_union(uint3 id: SV_DispatchThreadID)
         return;
     uint a = b.n0;
     uint c = b.n1;
-    // Each failed exchange means another union moved a root to a smaller one: progress. The
-    // bound only stops a runaway; reaching it is reported (`t_total() + 3`).
+    // An exchange that fails means another union moved a root to a smaller one: progress (or the
+    // weak exchange's own failure, rare). The bound only stops a runaway; reaching it is
+    // reported (`t_total() + 3`).
     for (uint guard = 0; guard < 4096; guard++)
     {
         a = find(a);
@@ -147,8 +148,9 @@ void bt_union(uint3 id: SV_DispatchThreadID)
         // Hook the larger root under the smaller: a component's root is its lowest node.
         uint hi = max(a, c);
         uint lo = min(a, c);
-        if (topo[t_parent() + hi].compareExchange(hi, lo) == hi)
-            return;
+        // Whether it took is seen by going round again: WebGPU's and Metal's exchange is the
+        // weak one, which may find `hi`, return it, and store nothing.
+        topo[t_parent() + hi].compareExchange(hi, lo);
         a = hi;
         c = lo;
     }

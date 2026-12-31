@@ -625,6 +625,30 @@ fn disable(wgsl: &str, entry: &str) -> String {
     format!("{}\n    if (true) {{ return; }}\n{}", &wgsl[..open], &wgsl[open..])
 }
 
+/// WebGPU's and Metal's compare-and-exchange is the weak one: it may find the value it wants and
+/// still store nothing. Here every joint's first one does, as the split finds its pieces.
+#[test]
+fn an_exchange_that_fails_for_nothing_changes_no_split() {
+    let s = scene("light_through");
+    let few = |steps: Vec<Step>| steps.into_iter().map(|s| (s.ball, s.at, s.let_go)).collect::<Vec<_>>();
+    let as_it_is = few(run(&s, 0.0, 1, 12));
+    let flaky = |w: &str| {
+        let at = w.find("fn fr_uf_union(").expect("the split's union");
+        let from = at + w[at..].find("atomicCompareExchangeWeak(&(atom_0[").expect("its exchange");
+        let end = from + w[from..].find(").old_value").unwrap();
+        let (slot, values) = w[from..end].split_once("[").unwrap().1.rsplit_once("]), ").unwrap();
+        let turn = w[at..from].rsplit("guard_").next().unwrap().split(' ').next().unwrap();
+        format!(
+            "{}flaky({slot}, {values}, guard_{turn}{}\nfn flaky(at: u32, was: u32, to: u32, turn: u32) -> u32 {{\n    if (turn == 0u) {{ return was; }}\n    return atomicCompareExchangeWeak(&(atom_0[at]), was, to).old_value;\n}}\n",
+            &w[..from],
+            &w[end..].replacen(").old_value", ")", 1)
+        )
+    };
+    let failing = stress_gpu::gpu::with_wgsl_edit(move |set, wgsl| if set == "fracture" { flaky(wgsl) } else { wgsl.to_string() }, || few(run(&s, 0.0, 1, 12)));
+    assert!(as_it_is.iter().any(|s| !s.2.is_empty()), "the shot breaks the wall");
+    assert_eq!(as_it_is, failing);
+}
+
 /// The step's contacts between the ball and what it broke, left in the engine's solve as they
 /// were made before the break.
 #[test]

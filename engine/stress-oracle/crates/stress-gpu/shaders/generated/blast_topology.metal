@@ -329,10 +329,6 @@ uint find_0(uint i_2, KernelContext_0 thread* kernelContext_9)
         atomic_compare_exchange_weak_explicit((&kernelContext_10)->topo_0+(t_parent_0() + _S22), &_metal_cas_comparand, _S23, memory_order_relaxed, memory_order_relaxed);
         _S24 = _metal_cas_comparand;
         }
-        if(_S24 == _S22)
-        {
-            return;
-        }
         uint _S25 = guard_1 + 1U;
         a_0 = _S22;
         c_0 = _S23;

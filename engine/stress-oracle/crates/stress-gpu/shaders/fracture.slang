@@ -578,10 +578,10 @@ void fr_uf_union(uint3 id: SV_DispatchThreadID)
         // every tree's root is its lowest chunk.
         uint hi = max(ra, rb);
         uint lo = min(ra, rb);
-        uint was;
-        was = atom[a_parent() + hi].compareExchange(hi, lo);
-        if (was == hi)
-            return;
+        // Whether it took is seen by going round again: WebGPU's and Metal's exchange is the
+        // weak one, which may find `hi`, return it, and store nothing.
+        uint ignored;
+        ignored = atom[a_parent() + hi].compareExchange(hi, lo);
         a = hi;
         b = lo;
     }
