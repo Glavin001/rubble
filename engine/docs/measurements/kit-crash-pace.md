@@ -1,10 +1,30 @@
 # The Kit sedan's crashes against real time (2026-12-28)
 
-**One Kit sedan's worst step is 4.3 ms as the pages run it and 8.5 ms with surface contact on. Two crashing into each
-other take 14.2 and 16.4 ms: about twice the 8 ms target.** On an NVIDIA L4, not in Chrome: the target's verdict is
-Chrome's, and is not measured here.
+**Measured again on 2026-12-31: one Kit sedan's worst step is 5.1 ms as the pages run it. Two crashing into each other
+take 15.8 ms: about twice the 8 ms target, as main's own sedan does (15.4 ms).** On an NVIDIA L4, not in Chrome: the
+target's verdict is Chrome's, and is not measured here.
 
-Stock `kit_midsize` as it was then (481 nodes, 4,073 beams; now 534, not measured again), 56 km/h a car, discrete contact, self-collision on, 2 kHz, one second,
+## Main against this branch (2026-12-31)
+
+Main (`bd524cf5e`) and the branch (`bc59a353a`) built apart, run in turn in one container on one L4, three times each,
+three counted runs a time. Surface contact off, as the pages ship; 56 km/h a car, 2 kHz, one second, ms for each 1/60 s.
+
+| Car | Engine | One car, wall: middle / worst | Two cars, half head-on: middle / worst |
+|---|---|---|---|
+| Main's `sedan` (548 nodes, 4,343 beams) | main | 3.41 to 3.44 / 4.26 to 4.29 | 13.01 to 13.09 / 15.39 to 15.51 |
+| the same | branch | 3.38 to 3.43 / 4.21 to 4.26 | 12.92 to 13.01 / 15.37 to 15.49 |
+| Kit sedan (534 nodes, 4,504 beams) | branch | 3.34 to 3.35 / 5.07 to 5.10 | 12.11 to 12.15 / 15.79 to 15.85 |
+
+- The engine is no slower on main's car, and that car ends as long and as fast, to the centimetre.
+- The pages' default car changes from main's sedan to the Kit sedan. A step costs less in the middle (0.1 ms for one
+  car, 0.9 for two) and more at the impact (0.8 ms for one, 0.4 for two).
+- With surface contact on the grown Kit sedan was not timed again: the build lacked those modules.
+
+## The first measurement (2026-12-28)
+
+One car's worst step was 4.3 ms with surface contact off and 8.5 with it on; two cars' 14.2 and 16.4.
+
+Stock `kit_midsize` as it was then (481 nodes, 4,073 beams), 56 km/h a car, discrete contact, self-collision on, 2 kHz, one second,
 GPU ms for each 1/60 s. Four counted runs, which agree within 0.1 ms but for one T4 run (5.3 ms where the rest give
 4.9). The GPU's cars end as long and as fast as the CPU reference's, to the centimetre.
 

@@ -56,6 +56,41 @@ class ProductionCheck(TestCase):
         self.change(self.head, "kit_unguarded-4", depth_mm=3.)
         self.assertIn("kit_unguarded-4 changed", self.verdict())
 
+    def shared(self, knows, body):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        engine, rig = root / "crates/engine-softbody/src", root / "rig"
+        engine.mkdir(parents=True)
+        rig.mkdir()
+        (engine / "jbeam.rs").write_text('f.get("rubbleBreakAtExpansion")' if knows else "")
+        (rig / "hood.jbeam").write_text(body)
+        car, dropped = gate.shared_car(rig, root, root / "shared")
+        return car == rig, (car / "hood.jbeam").read_text(), (rig / "hood.jbeam").read_text(), dropped
+
+    def test_a_field_new_to_the_base_leaves_the_shared_car_only(self):
+        body = '["a","b",{"beamStrength":9,"rubbleBreakAtExpansion":true}]'
+        same, shared, own, dropped = self.shared(False, body)
+        self.assertFalse(same)
+        self.assertEqual(shared, '["a","b",{"beamStrength":9}]')
+        self.assertEqual(own, body)
+        self.assertEqual(dropped, {"rubbleBreakAtExpansion": 1})
+        same, shared, _, dropped = self.shared(True, body)
+        self.assertEqual((same, shared, dropped), (True, body, {}))
+
+    def test_a_field_that_cannot_be_taken_out_stops_the_comparison(self):
+        with self.assertRaises(ValueError):
+            self.shared(False, '["a","b",{"rubbleBreakAtExpansion":0.4}]')
+
+    def test_the_shipped_car_keeps_its_own_limits(self):
+        def verdict():
+            with redirect_stdout(StringIO()):
+                return "\n".join(gate.shipped(self.head))
+        self.assertEqual(verdict(), "")
+        self.change(self.head, "kit_midsize-0", lens_mm=71.)
+        self.change(self.head, "kit_midsize-5", depth_mm=1.)
+        self.change(self.head, "kit_midsize-6", stock_settings=False)
+        for text in ("kit_midsize-0 lens", "kit_midsize-5 wall depth", "kit_midsize-6 wrong default"):
+            self.assertIn(text, verdict())
+
     def test_worse_seed_hidden_by_improved_peak(self):
         self.change(self.base, "head100-1", depth_mm=45.)
         self.change(self.head, "head100-3", depth_mm=2.)

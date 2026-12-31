@@ -16,3 +16,13 @@ test('the pages offer every car the kit ships, and each can be chosen by its nam
   }
   assert.ok(!isKit('sedan'));
 });
+
+test('car=gen still opens the older generated sedan, which the docs\' links ask for', () => {
+  const page = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  const ring = page('brick-ring-drive.html');
+  assert.match(ring, /gen: \{ base: '\.\/__mods\/sedan_new', pc: 'sedan\/sedan\.pc'/);
+  assert.match(ring, /\['gen', MODS\.gen\.name\]/); // in the menu
+  assert.match(ring, /NAME = \{[^\n]* gen: \[/); // and named on the page
+  // The lab lists every generated design, and calls this one `gen`.
+  assert.match(page('vehicle-lab.html'), /d\.name === 'sedan' \? 'gen'/);
+});

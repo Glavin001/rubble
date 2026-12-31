@@ -15,6 +15,10 @@ python3 -B engine/tools/acceptance/production_wall.py --pr
 python3 -B engine/tools/acceptance/production_wall.py --base origin/main --candidate HEAD
 ```
 
+A base may not know a field that the candidate's Kit sedan uses. It would ignore it, and the same file would be two
+cars. So the same-car comparison takes such fields (`NEW_FIELDS`) out for both revisions and says so. The candidate's
+car as shipped then has a run of its own against the limits that need no base: wall depth, lens and default settings.
+
 The PR check runs the half-wall, the two velocity openings below and eight legacy offset approaches (40% overlap,
 100 km/h per car, 0–7 mm lateral perturbations, one second). Use `--wall-only`
 to isolate the default change. The full command covers all 88 legacy approaches

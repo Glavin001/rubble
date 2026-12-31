@@ -4,6 +4,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -13,6 +14,10 @@ import stock_vehicle
 
 ENGINE = stock_vehicle.ENGINE
 WALL = ("sedan", "kit_midsize", "kit_unguarded")
+# Vehicle fields a base may predate. It would silently ignore them, so that the same file is
+# another car there: see `shared_car`.
+NEW_FIELDS = ("rubbleBreakAtExpansion",)
+LENS_MM = 70  # how far a lamp's glass may reach into the wall
 PAIRS = ("head100", "head130", "side90", "offset100", "pressed_head60", "pressed_side60",
          "head60", "side30", "side60", "pressed_head30", "ball100")
 SAMPLES = 126  # -100 through +400 ms inclusive, every 4 ms
@@ -53,6 +58,56 @@ def read_case(root, model, seed):
     return record, trace
 
 
+def depth_limit(case, row):
+    if -10 <= row["depth_mm"] < 1:
+        return []
+    return [f'{case} wall depth {row["depth_mm"]:.3f} mm outside [-10, 1)']
+
+
+def shared_car(rig, base, folder):
+    """The car both revisions can read, and the new fields left out of it.
+
+    A same-car comparison needs one car. A field the base's engine has never heard of is taken out
+    for both. The candidate's car with the field is then held to the absolute limits (`shipped`).
+    Once the base knows the field nothing is taken out and this is the rig itself.
+    """
+    engine = "".join(p.read_text() for p in sorted((base / "crates/engine-softbody/src").rglob("*.rs")))
+    unknown = [f for f in NEW_FIELDS if f'"{f}"' not in engine]
+    if not unknown:
+        return rig, {}
+    shutil.copytree(rig, folder)
+    dropped = {}
+    for path in sorted(folder.rglob("*.jbeam")):
+        text = path.read_text()
+        for field in unknown:
+            text, n = re.subn(rf',\s*"{field}"\s*:\s*true', "", text)
+            dropped[field] = dropped.get(field, 0) + n
+            if f'"{field}"' in text:
+                raise ValueError(f"cannot take {field} out of {path.name}")
+        path.write_text(text)
+    return folder, {k: n for k, n in dropped.items() if n}
+
+
+def shipped(results):
+    """The candidate's own car, new fields and all, against the limits that need no base.
+
+    How far a cover's paint stretches is printed only: this maximum counts triangles over a tear,
+    which `kit_bumper` tells apart and limits.
+    """
+    issues = []
+    for seed in range(8):
+        row, _ = read_case(results, "kit_midsize", seed)
+        case = f"shipped kit_midsize-{seed}"
+        if not row["stock_settings"]:
+            issues.append(f"{case} wrong default wall settings")
+        issues.extend(depth_limit(case, row))
+        if seed == 0:
+            print(f'{case} lens {row["lens_mm"]:.3f} mm, cover {row["stretch"]:.3f}x, tears included')
+            if row["lens_mm"] > LENS_MM:
+                issues.append(f'{case} lens {row["lens_mm"]:.3f} mm')
+    return issues
+
+
 def compare(before, after, pairs=PAIRS):
     issues = []
     for model in WALL + pairs:
@@ -78,8 +133,7 @@ def compare(before, after, pairs=PAIRS):
                     issues.append(f"{case} changed same-car trace or measurements")
                 if model == "kit_unguarded":
                     continue  # Negative control. Its actual trace still has to match.
-                if not -10 <= new["depth_mm"] < 1:
-                    issues.append(f'{case} wall depth {new["depth_mm"]:.3f} mm outside [-10, 1)')
+                issues.extend(depth_limit(case, new))
                 if model == "kit_midsize":
                     alternate, _ = read_case(before, "kit_unguarded", seed)
                     if was_stock == alternate["stock_settings"]:
@@ -88,7 +142,7 @@ def compare(before, after, pairs=PAIRS):
                     if max(0, new["depth_mm"]) > max(0, production["depth_mm"]):
                         issues.append(f'{case} default penetration {max(0, production["depth_mm"]):.3f}'
                                       f' -> {new["depth_mm"]:.3f} mm')
-                    if seed == 0 and (new["lens_mm"] > 70 or not 0 < new["stretch"] <= 1.6):
+                    if seed == 0 and (new["lens_mm"] > LENS_MM or not 0 < new["stretch"] <= 1.6):
                         issues.append(f'{case} lens {new["lens_mm"]:.3f} mm, cover {new["stretch"]:.3f}x')
             else:
                 # Hard failures always block. A pre-existing visual miss (e.g.
@@ -189,8 +243,13 @@ def main():
             kit_mounts.render(recording)
         if args.review:
             env["CONTACT_REPLAY"] = "1"
-        for tree in (base, candidate):
-            dest = tree.parent / "results"
+        both, dropped = shared_car(rig, base, root / "shared" / rig.name)
+        runs = [(base, base.parent / "results", both), (candidate, candidate.parent / "results", both)]
+        for field, n in dropped.items():
+            print(f"{old} does not know {field}: compared without it ({n} beams)", flush=True)
+        if dropped and not args.velocity_only and not args.reverse_only:
+            runs.append((candidate, root / "shipped", rig))
+        for tree, dest, car in runs:
             dest.mkdir()
             cmd = ["cargo", "test", "--release", "--no-default-features",
                    "-p", "engine-softbody-authoring", "--test", "production_wall"]
@@ -202,7 +261,9 @@ def main():
                 shutil.copyfile(candidate / "Cargo.lock", tree / "Cargo.lock")
             # Each pair already spawns eight independent CPU workers.
             cmd.extend(["--", "--test-threads=1"])
-            if args.reverse_only:
+            if car != both:
+                cmd.extend(["--exact", "production_wall"])
+            elif args.reverse_only:
                 cmd.extend(["--exact", "production_reverse"])
             elif args.velocity_only:
                 cmd.extend(["--exact", "production_velocity"])
@@ -211,9 +272,11 @@ def main():
                 if not args.wall_only:
                     cmd.append("production_velocity")
             subprocess.run(cmd, cwd=tree, check=True,
-                           env=dict(env, DAT_ENERGY="1", KIT_CORNER_RIG=str(rig), WALL_OUTPUT=str(dest)))
+                           env=dict(env, DAT_ENERGY="1", KIT_CORNER_RIG=str(car), WALL_OUTPUT=str(dest)))
         roots = (base.parent / "results", candidate.parent / "results")
         issues = [] if args.velocity_only or args.reverse_only else compare(*roots, pairs)
+        if (root / "shipped").exists():
+            issues.extend(shipped(root / "shipped"))
         if not args.wall_only and not args.reverse_only:
             issues.extend(contact_review.compare(*roots))
         if args.reverse_only or pairs == PAIRS:

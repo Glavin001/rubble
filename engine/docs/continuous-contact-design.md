@@ -2267,16 +2267,16 @@ The three that still hook hold by a tyre's strip faces or a bumper cover. All 32
 Both have a test that fails without its fix. Strict contact, the default position response and the
 GPU are unchanged.
 
-**Which way a touching pair pushes.** Metal pressed for hundreds of steps ends 0.3 µm apart, a few
-roundings of a position 1 m from the origin. The vector between the closest points then points
-anywhere, no impulse along it settles the pair, and the rigid fallback froze everything touching it,
-the press's plate too (199 MN from above on the Kit sedan). Under 10 µm the push is now along the
-features' own normal, towards the side the pair started on (`touching_row`, with a test). Of 80
-crashes of the rally car 74 give the same numbers as before. In four the crush left at the end
-moves by 5 mm or less. The other two are head-ons, which still part, with 0 crossings.
-The press can still lock for a step: at 2 of 6 plate speeds from 1.97 to 2.02 m/s, where the solver
-before all three changes locked at 2 of 5. There the pair is right and the solve is not within its
-own tolerance, a share of that same gap.
+**Which way a touching pair pushes (tried, not kept).** Metal pressed for hundreds of steps ends 0.3 µm apart, a few
+roundings of a position. The vector between the closest points then points anywhere, and the slow press's plate went
+through the car. Pushing such a pair along the features' own normal cured it before velocity contact took strict
+contact's laws. With those laws the press crosses nothing without the change, so it is not in. The cause was the test's
+rig: it set the plate's speed anew every step, past any contact. It now pushes the plate with a force.
+
+**Hooked pairs.** A pair that bent metal holds is allowed, one that contact holds is not. `velocity_contact_shifts`
+tells them apart: cars still together after a second in reverse are pulled apart with a force that grows to 90 kN, a
+heavy recovery winch. At 60 km/h and 0.9 m offset, 1 of 12 starts hooks: a bumper beam behind the other car's radiator
+support, which starts to give at 27 kN and is free at 90, with 0 crossings and no energy added.
 
 **Open.** A strip can pass through a hole. A broken side has no lip of its own beyond its two
 nodes. The GPU has only the position response, so the crossing fix is for the CPU's velocity
