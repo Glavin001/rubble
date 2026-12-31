@@ -30,7 +30,10 @@ use glam::DVec3;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+mod own_section;
+mod sheet_shear;
 mod station_pieces;
+use own_section::Cuts;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -289,10 +292,13 @@ pub fn assign(d: &mut Draft, cls: &Classification, index: &CutIndex, o: &Strengt
             m
         })
         .collect();
+    own_section::braces(d, &mut rep.counts);
+    sheet_shear::lay(d, cls, index, &mut rep.counts);
     let el = eligible(d);
     let w = window(cls, index, &masks);
     let cab = cabin_bounds(cls, index, masks.first().map_or(&[][..], |m| &m[..]));
     let along = if o.enabled { set_yields(d, &el, &masks, index, o, &mut rep, w.as_ref(), &cab) } else { BTreeMap::new() };
+    sheet_shear::raise(d, cls, index, &mut rep.counts);
     let mut ys: BTreeMap<String, Vec<f64>> = BTreeMap::new();
     for &i in &el {
         let b = &d.beams[i];
@@ -306,15 +312,13 @@ pub fn assign(d: &mut Draft, cls: &Classification, index: &CutIndex, o: &Strengt
     rep
 }
 
-/// Stations along a chord for the partition (shares of its length): the whole span, since a
-/// coarse beam stands for its member over all of it and members in series fold at their
-/// weakest section (rulebook §12, Y1).
+/// Stations along a chord for the partition (shares of its length): the whole span, as members
+/// in series fold at their weakest section (rulebook §12, Y1).
 pub const SPAN_STATIONS: [f64; 5] = [0.1, 0.3, 0.5, 0.7, 0.9];
 /// The partition's window half size about a chord's station (m): its neighbours' crossings
 /// and the steel between them.
 pub const PARTITION_HALF: f64 = 0.35;
-/// A strip of an open wall is the nearest crossing chord's when within this (m); farther, a
-/// panel no chord stands for (reported).
+/// An open wall's strip is its nearest crossing chord's within this (m); farther, no chord's (reported).
 pub const PIECE_REACH: f64 = 0.25;
 /// A chord lies on a strip when it crosses within this of the strip's steel (m): the
 /// reduction's largest steel tolerance (`strength::steel_tol`, 8 cm).
@@ -445,18 +449,18 @@ fn smooth_share(p: &Piece, chords: &[(usize, [f64; 2], f64)], f: f64, sigma: f64
 /// group's steel at each cut ([`partition`]); the median damps the cell finder's swings from
 /// cut to cut (a cell found in one cut and read as strips in the next), the weakest whole
 /// cut keeps "members in series fold at their weakest section".
-fn along_car(d: &Draft, by_group: &BTreeMap<usize, (Vec<usize>, Vec<usize>)>, masks: &[Vec<bool>], index: &CutIndex, w: &Window, brace_y: &BTreeMap<usize, f64>, cab: &CabinBounds) -> (BTreeMap<usize, (f64, f64, f64, f64)>, Vec<(f64, f64)>) {
+fn along_car(d: &Draft, by_group: &BTreeMap<usize, (Vec<usize>, Vec<usize>)>, masks: &[Vec<bool>], index: &CutIndex, w: &Window, brace_y: &BTreeMap<usize, f64>, cab: &CabinBounds) -> (BTreeMap<usize, (f64, f64, f64, f64)>, Cuts) {
     let copt = CutOptions { half: w.half, tol: super::cut::DEFAULT_TOL, connected: false, parts: Some(&w.mask) };
     let m = ((w.z[1] - w.z[0]) / BAY_STEP).ceil().max(1.0) as usize;
     let zs: Vec<f64> = (0..=m).map(|k| w.z[0] + (w.z[1] - w.z[0]) * k as f64 / m as f64).collect();
     let mut shares: BTreeMap<usize, Vec<(usize, f64, f64)>> = BTreeMap::new(); // (cut, braces' keep, share)
-    let mut rz = Vec::new();
+    let mut cuts = Cuts::new();
     let mut rate = Vec::new();
     for (k, &z) in zs.iter().enumerate() {
         let pl = Plane::new(DVec3::new(w.c[0], w.c[1], z), DVec3::Z);
         let sec = index.cut(&pl, &copt); walls_debug(&sec, z);
         let ps = measured(index, &pl, &copt, &sec, cab.measure(z));
-        rz.push(ps.iter().map(|p| p.force_n).sum::<f64>());
+        cuts.all.push((z, ps.iter().map(|p| p.force_n).sum::<f64>()));
         rate.push(section_rate(index, &sec));
         for (&g, (chords, braces)) in by_group {
             let mine: Vec<Piece> = ps.iter().copied().filter(|p| masks[g][p.part]).collect();
@@ -467,6 +471,7 @@ fn along_car(d: &Draft, by_group: &BTreeMap<usize, (Vec<usize>, Vec<usize>)>, ma
             let (got, _) = partition(&mine, &cs, &[]);
             share_debug(d, &pl, z, &mine, &cs);
             let t: f64 = mine.iter().map(|p| p.force_n).sum();
+            cuts.part(g, d.groups[g].kind, z, t);
             let b: f64 = bs.iter().map(|c| brace_y.get(&c.0).copied().unwrap_or(0.0) * c.2).sum();
             let keep = if t > 0.0 { 1.0 - (b / t).min(BRACE_CAP) } else { 1.0 };
             for c in &cs {
@@ -483,22 +488,23 @@ fn along_car(d: &Draft, by_group: &BTreeMap<usize, (Vec<usize>, Vec<usize>)>, ma
         let inside: Vec<(usize, f64, f64)> = v.iter().copied().filter(|&(k, _, _)| zs[k] >= lo && zs[k] <= hi).collect();
         let v = if inside.is_empty() { v } else { inside };
         let raw = p50(v.iter().map(|x| x.2).collect());
-        let rs: Vec<f64> = v.iter().map(|x| rz[x.0]).filter(|&r| r > 0.0).collect();
+        let rz = cuts.of(d.beams[i].group);
+        let rs: Vec<f64> = v.iter().map(|x| rz[x.0].1).filter(|&r| r > 0.0).collect();
         let rmed = p50(rs.clone());
         let weak = if rmed > 0.0 { rs.iter().copied().fold(f64::INFINITY, f64::min) / rmed } else { 0.0 };
         // the braces' part is taken out at the governing (weakest) cut, where chords and
         // braces together must not carry more than the steel
-        let gov = v.iter().filter(|x| rz[x.0] > 0.0).min_by(|a, b| rz[a.0].total_cmp(&rz[b.0])).map_or(1.0, |x| x.1);
+        let gov = v.iter().filter(|x| rz[x.0].1 > 0.0).min_by(|a, b| rz[a.0].1.total_cmp(&rz[b.0].1)).map_or(1.0, |x| x.1);
         let med = raw * gov;
         let rf = p50(v.iter().map(|x| rate[x.0]).collect());
         if !brace_y.is_empty() && std::env::var("FE_CHORD_DEBUG").is_ok_and(|v| v == "3") {
             // measuring only: what sets each chord along the car (its share, the weakest cut)
-            let wk = v.iter().filter(|x| rz[x.0] > 0.0).min_by(|a, b| rz[a.0].total_cmp(&rz[b.0])).map_or(0.0, |x| zs[x.0]);
+            let wk = v.iter().filter(|x| rz[x.0].1 > 0.0).min_by(|a, b| rz[a.0].1.total_cmp(&rz[b.0].1)).map_or(0.0, |x| zs[x.0]);
             eprintln!("chord {}-{} z {lo:.2}..{hi:.2} share {:.1} kN weak {weak:.3} at z {wk:.2} ({:.0} of {:.0} kN) gov {gov:.3}", d.nodes[d.beams[i].a].name, d.nodes[d.beams[i].b].name, raw * 1e-3, rs.iter().copied().fold(f64::INFINITY, f64::min) * 1e-3, rmed * 1e-3);
         }
         out.insert(i, (med, weak, rf, raw));
     }
-    (out, zs.into_iter().zip(rz).collect())
+    (out, cuts)
 }
 
 /// `FE_SHARE_DEBUG=Z0,Z1` (measuring only): at each cut between summary z Z0 and Z1, every piece
@@ -568,10 +574,10 @@ fn set_yields(d: &mut Draft, el: &[usize], masks: &[Vec<bool>], index: &CutIndex
     let mut lost_max: f64 = 0.0;
     // the chords along the car: their shares of the cuts across it (normal to the car, every
     // BAY_STEP), each group's steel among its own chords (`along_car`)
-    let (along, rgrid) = w.map_or_else(|| (BTreeMap::new(), Vec::new()), |w| {
+    let (along, rgrid) = w.map_or_else(|| (BTreeMap::new(), Cuts::new()), |w| {
         // first without the braces, to size them (BRACE_SHARE of the strongest chord at their
         // nodes), then with their part taken out of the steel
-        let first = along_car(d, &by_group, masks, index, w, &BTreeMap::new(), cab).0;
+        let (first, r1) = along_car(d, &by_group, masks, index, w, &BTreeMap::new(), cab);
         let mut at: BTreeMap<usize, f64> = BTreeMap::new();
         for (&i, a) in &first {
             for n in [d.beams[i].a, d.beams[i].b] {
@@ -579,8 +585,7 @@ fn set_yields(d: &mut Draft, el: &[usize], masks: &[Vec<bool>], index: &CutIndex
                 *e = e.max(a.0 * a.1);
             }
         }
-        let r1 = along_car(d, &BTreeMap::new(), masks, index, w, &BTreeMap::new(), cab).1;
-        let by: BTreeMap<usize, f64> = el.iter().filter(|&&i| !chord(d, i)).map(|&i| (i, span_weak(&r1, d.p(d.beams[i].a).z, d.p(d.beams[i].b).z) * BRACE_SHARE * at.get(&d.beams[i].a).copied().unwrap_or(0.0).max(at.get(&d.beams[i].b).copied().unwrap_or(0.0)))).collect();
+        let by: BTreeMap<usize, f64> = el.iter().filter(|&&i| !chord(d, i)).map(|&i| (i, span_weak(r1.of(d.beams[i].group), d.p(d.beams[i].a).z, d.p(d.beams[i].b).z) * BRACE_SHARE * at.get(&d.beams[i].a).copied().unwrap_or(0.0).max(at.get(&d.beams[i].b).copied().unwrap_or(0.0)))).collect();
         along_car(d, &by_group, masks, index, w, &by, cab)
     });
     for (&g, (chords, braces)) in &by_group {
@@ -667,7 +672,7 @@ fn set_yields(d: &mut Draft, el: &[usize], masks: &[Vec<bool>], index: &CutIndex
         let near = if std::env::var("FE_BRACE_WEAK_END").is_ok_and(|v| v == "1") && ea > 0.0 && eb > 0.0 { ea.min(eb) } else { ea.max(eb) };
         if near > 0.0 {
             // a brace spans its bay's weakest section too (members in series)
-            let wk = span_weak(&rgrid, d.p(b.a).z, d.p(b.b).z);
+            let wk = span_weak(rgrid.of(b.group), d.p(b.a).z, d.p(b.b).z);
             let y = wk * match o.braces {
                 BraceMode::Small => BRACE_SHARE * near,
                 BraceMode::Share => near,
@@ -679,7 +684,7 @@ fn set_yields(d: &mut Draft, el: &[usize], masks: &[Vec<bool>], index: &CutIndex
         } else if let Some(&m) = group_p50.get(&b.group) {
             // no steel and no steel chord at its nodes: it stands for no member, so it holds
             // shape as a brace of its group's typical chord (not the placeholder's 50-150 kN)
-            brace_yield.insert(i, span_weak(&rgrid, d.p(b.a).z, d.p(b.b).z) * BRACE_SHARE * m);
+            brace_yield.insert(i, span_weak(rgrid.of(b.group), d.p(b.a).z, d.p(b.b).z) * BRACE_SHARE * m);
             *rep.fallback.entry(format!("{} {:?}, no steel chord at its nodes (brace of the group's p50 chord)", d.groups[b.group].name, b.role).to_lowercase()).or_insert(0) += 1;
             *rep.counts.entry("no steel chord at its nodes (brace share)".into()).or_insert(0) += 1;
         } else {
@@ -690,8 +695,8 @@ fn set_yields(d: &mut Draft, el: &[usize], masks: &[Vec<bool>], index: &CutIndex
     // rulebook Y3: the braces across a bay carry at most BRACE_SHARE of its steel; at each cut
     // across the car where theirs is more, each brace crossing it is scaled down to that
     let mut scale: BTreeMap<usize, f64> = BTreeMap::new();
-    for &(z, r) in &rgrid {
-        let cross: Vec<(usize, f64)> = brace_yield.keys().filter_map(|&i| {
+    for (of, z, r) in rgrid.members() {
+        let cross: Vec<(usize, f64)> = brace_yield.keys().filter(|&&i| rgrid.alone(d.beams[i].group) == of).filter_map(|&i| {
             let (p, q) = (d.p(d.beams[i].a), d.p(d.beams[i].b));
             ((p.z - z) * (q.z - z) < 0.0).then(|| (i, (q.z - p.z).abs() / p.distance(q)))
         }).collect();
@@ -891,10 +896,10 @@ pub fn rules(rep: &StrengthReport, _cls: &Classification) -> Vec<Rule> {
         // under ENDS_WEAK of its median: the chords run on to skin nodes ahead of the rails'
         // ends) is reported, not judged (rulebook §12, Y1)
         let judged = |s: &&StationRow| s.real_n > 0.0 && s.weakest_p50 >= ENDS_WEAK;
-        let ratios: Vec<f64> = rep.stations.iter().filter(judged).map(|s| s.ratio).collect();
-        let (mn, mx) = ratios.iter().fold((f64::MAX, f64::MIN), |(a, b), &x| (a.min(x), b.max(x)));
+        let (mn, mx) = rep.stations.iter().filter(judged).fold((f64::MAX, f64::MIN), |(a, b), s| (a.min(s.ratio), b.max(s.ratio)));
+        let off: String = rep.stations.iter().filter(judged).filter(|s| !(0.75..=1.25).contains(&s.ratio)).map(|s| format!("; z {:.2}: {:.2}", s.z_m, s.ratio)).collect();
         let ends: Vec<String> = rep.stations.iter().filter(|s| s.real_n > 0.0 && s.weakest_p50 < ENDS_WEAK).map(|s| format!("z {:.2}: {:.2}", s.z_m, s.ratio)).collect();
-        out.push(r("Y1", "station force, coarse Σ yield·cos / real sections (min-max)", format!("{mn:.2}-{mx:.2}"), "0.75-1.25", Some(mn >= 0.75 && mx <= 1.25)));
+        out.push(r("Y1", "station force, coarse Σ yield·cos / real sections (min-max)", format!("{mn:.2}-{mx:.2}{off}"), "0.75-1.25", Some(mn >= 0.75 && mx <= 1.25)));
         out.push(r("Y1", "stations at the members' ends (weakest cut over the crossing chords' spans under 0.25 of its median), reported", if ends.is_empty() { "none".into() } else { ends.join(", ") }, "reported", None));
         out.push(r("Y5", "cabin's holding members from / to (z m; firewall, rear bulkhead)", format!("{:.2} ({}) / {:.2} ({})", rep.cabin.front_z, rep.cabin.front_from, rep.cabin.rear_z, rep.cabin.rear_from), "reported", None));
         out.push(y5(rep));
@@ -904,8 +909,7 @@ pub fn rules(rep: &StrengthReport, _cls: &Classification) -> Vec<Rule> {
 
 /// A closed member of at least this force with no chord at a cut takes one (N).
 pub const MEMBER_CHORD_MIN: f64 = 30e3;
-/// How far from a member's cut its chord's nodes may sit across the car (m), and along it
-/// (m; N9's spacing band at most, with margin).
+/// How far from a member's cut its chord's nodes may sit across the car and along it (m; N9's band).
 pub const MEMBER_CHORD_SIDE: f64 = 0.15;
 pub const MEMBER_CHORD_REACH: [f64; 2] = [0.10, 0.70];
 

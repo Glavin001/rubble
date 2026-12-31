@@ -257,6 +257,30 @@ impl Ctx<'_> {
         false
     }
 
+    // Metal pressed for many steps ends within a rounding of its positions (0.1 um a metre from
+    // the origin). The closest points' difference then points anywhere, and no row along it
+    // settles. The features' own normal does not depend on the gap: use it there, towards the
+    // side the pair started on.
+    pub(in super::super) fn touching_row(&self, r: &mut VRow, a: [Vec3; 4], at: [Vec3; 4]) {
+        const TOUCHING: f32 = 1e-5;
+        let nn = self.pairs[r.q].nn;
+        if self.sphere_row(r) || !matches!(nn, 2 | 3) || r.w.contains(&0.) || closest(nn, a).1.length() >= TOUCHING {
+            return;
+        }
+        let normal = |p: [Vec3; 4]| {
+            let [x, y, z, w] = p.map(|v| v.as_dvec3());
+            if nn == 3 { ((y - x).cross(z - x), w - x) } else { ((y - x).cross(w - z), z - x) }
+        };
+        let (first, d) = normal(a);
+        let n = normal(at).0.normalize_or_zero() * first.dot(d).signum();
+        if n == glam::DVec3::ZERO || first.dot(d) == 0. {
+            return;
+        }
+        r.n = n.as_vec3();
+        r.s0 = (0..4).map(|j| r.w[j] * r.n.dot(a[j] - a[0])).sum::<f32>().max(0.);
+        r.b = (r.s0 - self.pairs[r.q].xi).max(0.) / self.h;
+    }
+
     // A corner can swing in front of a face within the last step. Its own
     // material points were then not opposed before, so return_bound cannot
     // send them back. The closest points of the previous configuration
@@ -345,7 +369,7 @@ impl Ctx<'_> {
         let pair = &self.pairs[r.q];
         // An endpoint can be on the original side after two crossings.
         // A settled complementarity solve alone cannot certify the drift.
-        if warm.laws() && !self.sphere_row(r) && pair.crossing(a, b).is_some() {
+        if !self.sphere_row(r) && pair.crossing(a, b).is_some() {
             return false;
         }
         // A nonbinding row may point away from both closest vectors
@@ -405,6 +429,35 @@ impl Ctx<'_> {
 mod tests {
     use super::super::super::{CcdPair, CcdStats};
     use super::*;
+
+    /// Two edges crossed at right angles, 0.3 um apart at 1 m from the origin, their common normal
+    /// tilted: the closest points' difference is a few roundings long and often far off it.
+    #[test]
+    fn a_touching_pair_pushes_along_its_features_normal() {
+        let (n, u) = (Vec3::new(0.6, 0.64, 0.48), Vec3::new(0.8, -0.48, -0.36));
+        let v = n.cross(u);
+        let mut fitted = 0;
+        for i in 0..40 {
+            let c = Vec3::new(0.91, 0.73, 1.13) + (u * 0.37 + v * 0.21) * i as f32 * 0.01;
+            let a = [c - u * 0.31, c + u * 0.23, c + n * 3e-7 - v * 0.17, c + n * 3e-7 + v * 0.29];
+            // (rounding may have put them on the other side: that is where they started then)
+            let ((x, y, d), side) = {
+                let p = a.map(|x| x.as_dvec3());
+                ((p[1] - p[0], p[3] - p[2], p[2] - p[0]), n.as_dvec3())
+            };
+            let side = n * x.cross(y).dot(d).signum() as f32 * x.cross(y).dot(side).signum() as f32;
+            let k = [(0, 0), (0, 1), (1, 0), (1, 1)];
+            let (x0, im) = (vec![a[..2].to_vec(), a[2..].to_vec()], vec![vec![1.; 2]; 2]);
+            let ctx = Ctx { pairs: &[CcdPair { k, nn: 2, xi: 0.002, covered: 0 }], x0: &x0, im: &im, h: 0.0005, iters: 32, newton_e: 0., pressure: false, precise: false, first_sphere: None };
+            let (w, gap) = closest(2, a);
+            let mut row = VRow { q: 0, k, w, n: gap.normalize_or_zero(), b: 0., l: 0., s0: 0., imp: false };
+            fitted += usize::from(row.n.dot(side) > 0.999);
+            ctx.touching_row(&mut row, a, a);
+            assert!(row.n.dot(side) > 0.99999, "{i}: {} against {side}", row.n);
+            assert!(row.b == 0. && (0. ..1e-6).contains(&row.s0));
+        }
+        assert!(fitted < 20, "the closest points alone were right {fitted} times of 40");
+    }
 
     #[test]
     fn separation_requires_a_bound_between_the_endpoints() {

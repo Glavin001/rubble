@@ -2,7 +2,7 @@
 //! at a time, the mechanical energy after every step, and the steps in which it rises, split
 //! by term, by beam and by node.
 //!
-//! `energy_probe -- ID [--set name=value ...] [--run K] [--top N] [--from MS] [--to MS]
+//! `energy_probe -- ID|FILE.json [--set name=value ...] [--run K] [--top N] [--from MS] [--to MS]
 //!  [--contact discrete|edge|continuous] [--match-recorder] [--ledger] [--quiet] [--loads]
 //!  [--coarse COARSE_JSON] [--json FILE]`
 //!
@@ -315,7 +315,14 @@ fn scenario(id: &str, args: &[String]) -> Result<cr::CrashScenario, String> {
         .filter(|w| w[0] == "--set")
         .filter_map(|w| w[1].split_once('=').map(|(k, v)| (k.to_string(), v.to_string())))
         .collect();
-    let s = cr::get(id).ok_or(format!("no scenario {id}"))?;
+    // `FILE.json`: a data scenario, as `crash_ref --scenario` takes it
+    let s = if id.ends_with(".json") {
+        let d: cr::ScenarioDesc = serde_json::from_str(&std::fs::read_to_string(id).map_err(|e| format!("{id}: {e}"))?).map_err(|e| format!("{id}: {e}"))?;
+        d.check()?;
+        d.scenario()
+    } else {
+        cr::get(id).ok_or(format!("no scenario {id}"))?
+    };
     if sets.is_empty() {
         return Ok(s);
     }

@@ -292,7 +292,7 @@ impl CcdPair {
         let points = |x: &[Vec<Vec3>]| self.k.map(|(b, i)| x[b][i as usize]);
         let turn = std::env::var("DAT_TURN").as_deref() == Ok("1");
         let (a, b) = (points(start), points(end));
-        slide::detect(self, a, b, true, turn).is_some() || (strict && self.extra_hit(a, b).is_some())
+        slide::detect(self, a, b, true, turn).is_some() || if strict { self.extra_hit(a, b) } else { self.crossing(a, b) }.is_some()
     }
 }
 
@@ -534,7 +534,7 @@ pub(super) fn resolve(
         let projected = |v: usize| matches!(clearance, Some(Clearance::Position(s)) if s.get(v).is_some_and(|body| body.projected_shell));
         let shell = projected(pr.k[0].0) || projected(pr.k[pr.nn].0);
         slide::detect_surface(pr, a, b, vel_only, turn, shell)
-            .or_else(|| if exact { pr.extra_hit(a, b) } else { None })
+            .or_else(|| if exact { pr.extra_hit(a, b) } else { pr.crossing(a, b).filter(|_| vel_only) })
             .filter(|_| !(surface == Some(pr.xi) && pr.nn == 3
                 && pr.k[..3].iter().all(|k| k.0 != pr.k[3].0)
                 && particles.get(pr.k[3].0) == Some(&true)
@@ -683,7 +683,7 @@ pub(super) fn resolve(
         }
         hits
     };
-    impact_zones(pairs, x0, x1, vel, m, im, h, rigid_rounds, st, &residual, road.as_deref_mut(), trace, precise, failed_pass);
+    impact_zones(pairs, x0, x1, vel, m, im, h, rigid_rounds, st, &residual, road.as_deref_mut(), trace, [precise, vel_only], failed_pass);
     if vel_only {
         st.work_zones += shadow(vel) - f_rows;
     }
@@ -701,7 +701,7 @@ pub(super) fn resolve(
 /// pairs, merged, each moved rigidly over the step, `zone_rounds` times or until nothing collides
 /// across zones; pairs still colliding then are counted (`unresolved`, an error).
 #[allow(clippy::too_many_arguments)]
-fn impact_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], m: &[Vec<f32>], im: &[Vec<f32>], h: f32, rigid_rounds: Option<u32>, st: &mut CcdStats, collide: &dyn Fn(&[Vec<Vec3>]) -> Vec<(usize, f32)>, mut road: Option<&mut road::Road>, mut trace: Option<zone_work::Trace<'_>>, precise: bool, failed_pass: Option<String>) {
+fn impact_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: &mut [Vec<Vec3>], m: &[Vec<f32>], im: &[Vec<f32>], h: f32, rigid_rounds: Option<u32>, st: &mut CcdStats, collide: &dyn Fn(&[Vec<Vec3>]) -> Vec<(usize, f32)>, mut road: Option<&mut road::Road>, mut trace: Option<zone_work::Trace<'_>>, [precise, turns]: [bool; 2], failed_pass: Option<String>) {
     // None requires deformable contact. Some(0) preserves the historical
     // no-zone diagnostic which counts unresolved pairs and continues.
     let Some(zone_rounds) = rigid_rounds else {
@@ -727,11 +727,12 @@ fn impact_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: 
         !(ids[0].is_some() && ids.iter().all(|z| *z == ids[0]))
     };
     let why = std::env::var("DAT_ZONE_WHY").is_ok();
+    let mut left: Vec<(usize, u32)> = Vec::new();
     for round in 0..zone_rounds {
-        let hit: Vec<(usize, f32)> = collide(x1).into_iter().filter(|&(q, _)| across(q, &zone_of, &mut parent)).collect();
-        if hit.is_empty() {
-            return;
-        }
+        let hit: Vec<_> = collide(x1).into_iter().filter(|&(q, _)| across(q, &zone_of, &mut parent)).collect();
+        if hit.is_empty() && left.is_empty() { return; }
+        if hit.is_empty() { break; }
+        left.clear();
         for &(q, _) in &hit {
             let ids: Vec<usize> = pairs[q]
                 .k
@@ -767,11 +768,9 @@ fn impact_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: 
             let ke = |vel: &[Vec<Vec3>]| nodes.iter().map(|&(v, i)| 0.5 * m[v][i as usize] as f64 * vel[v][i as usize].length_squared() as f64).sum::<f64>();
             let k0 = if why { ke(vel) } else { 0.0 };
             let entry = trace.as_ref().map(|_| nodes.iter().map(|&(b,i)| vel[b][i as usize]).collect::<Vec<_>>());
-            let spun = if precise && nodes.iter().all(|&(b,i)| im[b][i as usize] > 0.) {
-                !rotation::precise_zone(nodes, x0, x1, vel, m, h)
-            } else {
-                !rigid_zone(nodes, x0, x1, vel, m, im, h)
-            };
+            let exact = precise && nodes.iter().all(|&(b,i)| im[b][i as usize] > 0.);
+            let small = if exact { rotation::precise_zone(nodes, x0, x1, vel, m, h) } else { rigid_zone(nodes, x0, x1, vel, m, im, h) };
+            let spun = !small && !(turns && rotation::turning_zone(nodes, x0, x1, vel, m, h));
             if let (Some(log), Some(before)) = (&mut trace, entry) {
                 log.record(round, nodes, m, im, &before, vel);
             }
@@ -781,12 +780,13 @@ fn impact_zones(pairs: &[CcdPair], x0: &[Vec<Vec3>], x1: &mut [Vec<Vec3>], vel: 
             if why {
                 ZONE_WHY[if nodes.len() <= 4 { 14 } else { 15 }].fetch_add(((k0 - ke(vel)).max(0.0) * 1e3) as u64, std::sync::atomic::Ordering::Relaxed);
             }
-            if spun {
+            if spun { // (velocity contact, `turns`: what is left where it was can still collide)
                 st.zone_spin += 1;
+                left.extend(nodes.iter().filter(|_| turns));
             }
         }
     }
-    st.unresolved += collide(x1).into_iter().filter(|&(q, _)| across(q, &zone_of, &mut parent)).count() as u64;
+    st.unresolved += collide(x1).into_iter().filter(|&(q, _)| across(q, &zone_of, &mut parent) || left.contains(&pairs[q].k[0])).count() as u64;
 }
 
 /// Non-rigid impact zones (Harmon et al. 2008, inelastic projection), `soft` rounds: every

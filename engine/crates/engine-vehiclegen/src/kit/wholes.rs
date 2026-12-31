@@ -11,6 +11,8 @@ pub struct Whole {
     pub title: &'static str,
     /// parameters (a JSON object's text) to the assembly
     pub build: fn(&str) -> Result<Assembly, String>,
+    /// what its parts hold and what comes off it in a crash. A shipped design must say ([`judged`])
+    pub breakaway: Option<&'static super::loose::Breakaway>,
 }
 
 /// A ladder frame on two axles with a deck and a block on it: the least thing that is a
@@ -56,24 +58,18 @@ fn frame_cart(_params: &str) -> Result<Assembly, String> {
 }
 
 pub static WHOLES: &[Whole] = &[
-    Whole { name: "kit_frame", title: "Ladder frame cart (kit core's test)", build: frame_cart },
+    Whole { name: "kit_frame", title: "Ladder frame cart (kit core's test)", build: frame_cart, breakaway: None },
     // any measured object from its fit file (local data; `{"fit": PATH}`)
-    Whole { name: "kit_fit", title: "Built from a fit file", build: super::fitted::from_fit },
+    Whole { name: "kit_fit", title: "Built from a fit file", build: super::fitted::from_fit, breakaway: None },
     // the mid-size sedan: its fit, lumps and parameters committed in one file, built from source
-    Whole { name: "kit_midsize", title: "Mid-size sedan (vehicle kit)", build: midsize },
-];
-
-/// The mid-size sedan's drawn grids (`twin_recipe.py --freeze` writes them apart from the
-/// design so that no committed file passes CI's 5 MB limit for raw blobs).
-const MIDSIZE_DRAW: &[&str] = &[
-    include_str!("../../data/kit_midsize_draw1.json"),
-    include_str!("../../data/kit_midsize_draw2.json"),
-    include_str!("../../data/kit_midsize_draw3.json"),
+    Whole { name: "kit_midsize", title: "Mid-size sedan (vehicle kit)", build: super::midsize::build, breakaway: Some(&super::midsize::BREAKAWAY) },
+    // a rally car written as code alone: its shape, structure, cage and drawing
+    Whole { name: super::rally::NAME, title: "Rally hatch (vehicle kit)", build: super::rally::build, breakaway: Some(&super::rally::loose::BREAKAWAY) },
 ];
 
 /// Put a frozen design's drawn grids back: each side file maps the JSON pointer of the object
 /// that held a `draw_grid` to the grid.
-fn with_draw_grids(p: &mut serde_json::Value, files: &[&str]) -> Result<(), String> {
+pub(super) fn with_draw_grids(p: &mut serde_json::Value, files: &[&str]) -> Result<(), String> {
     for (k, text) in files.iter().enumerate() {
         let grids: serde_json::Map<String, serde_json::Value> = serde_json::from_str(text).map_err(|e| format!("drawn grids {}: {e}", k + 1))?;
         for (ptr, g) in grids {
@@ -84,21 +80,15 @@ fn with_draw_grids(p: &mut serde_json::Value, files: &[&str]) -> Result<(), Stri
     Ok(())
 }
 
-/// The committed mid-size sedan (`data/kit_midsize.json`: parameters with the fit and lumps
-/// inline); `params` may override any of its parameters.
-fn midsize(params: &str) -> Result<Assembly, String> {
-    let mut p: serde_json::Value = serde_json::from_str(include_str!("../../data/kit_midsize.json")).map_err(|e| format!("kit_midsize.json: {e}"))?;
-    with_draw_grids(&mut p, MIDSIZE_DRAW)?;
-    let over: serde_json::Value = serde_json::from_str(if params.trim().is_empty() { "{}" } else { params }).map_err(|e| format!("parameters: {e}"))?;
-    for (k, v) in over.as_object().into_iter().flatten() {
-        p[k] = v.clone();
-    }
-    super::fitted::from_fit(&p.to_string())
-}
-
 /// The kit designs shipped as vehicles (built by the rigger and listed on the pages beside the
 /// generated designs), in the order they are listed.
-pub const SHIPPED: &[&str] = &["kit_midsize"];
+pub const SHIPPED: &[&str] = &["kit_midsize", "kit_rally"];
+
+/// Whether the rules on what a car's parts hold and where they can bend (B16, N9, P3, P11) are judged on the design
+/// `name`: on each that is shipped, whatever it says of itself, and on any other that says what its parts hold.
+pub fn judged(name: &str) -> bool {
+    SHIPPED.contains(&name) || whole(name).is_some_and(|w| w.breakaway.is_some())
+}
 
 pub fn whole(name: &str) -> Option<&'static Whole> {
     WHOLES.iter().find(|w| w.name == name)

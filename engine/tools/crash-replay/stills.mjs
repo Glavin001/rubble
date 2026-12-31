@@ -1,4 +1,6 @@
 // Stills of a recording for looking at: node stills.mjs REC.json OUT.png [at=0.1,0.3,..] [yaw=..] [pitch=..] [far=..] [mesh=1] [dents=1] [w=1600] [h=900]
+// `own=1` paints them in the colours of their drawing, for one that has a livery.
+// `debris=1` draws broken glass, pieces and dirt, `debris=0` does not; if neither is said, `own=1` does.
 // `car=CAR.json` dresses the cars (the `paint` example of engine-crash-lab writes it); `bare=1` shows the metal all the same.
 // `at` is a share of the recording's pictures, which are closest together while most happens.
 // `film=DIR seconds=8 fps=30 turn=0.5` writes the pictures of a film of the whole crash instead, going `turn` radians round it
@@ -20,13 +22,13 @@ const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--ena
 const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: scale });
 page.on('pageerror', e => console.error(String(e)));
 const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8').replace(/<link rel="stylesheet"[^>]*>/, '');
-const files = { '/': ['text/html', html], '/list.json': ['application/json', '[["rec.json","x"]]'], '/rec.json': ['application/json', readFileSync(rec)], ...Object.fromEntries(['scene.js', 'glass.js', 'torn.js'].map(f => [`/${f}`, ['text/javascript', readFileSync(new URL(f, import.meta.url))]])) };
+const files = { '/': ['text/html', html], '/list.json': ['application/json', '[["rec.json","x"]]'], '/rec.json': ['application/json', readFileSync(rec)], ...Object.fromEntries(['scene.js', 'folds.js', 'glass.js', 'torn.js', 'debris.js', 'litter.js'].map(f => [`/${f}`, ['text/javascript', readFileSync(new URL(f, import.meta.url))]])) };
 if (o.car) files['/car.json'] = ['application/json', readFileSync(o.car)];
 await page.route('**/*', r => { const f = files[new URL(r.request().url()).pathname]; return f ? r.fulfill({ contentType: f[0], body: f[1] }) : r.fulfill({ status: 404, body: '' }) });
 await page.goto('http://replay.test/');
 await page.waitForSelector('body[data-ready]', { timeout: 120000 });
 if (!o.ui) await page.addStyleTag({ content: 'header,footer,#facts{display:none!important}body{grid-template-rows:minmax(0,1fr)!important}#clock{background:#0007;padding:6px 10px;border-radius:4px}#clock small{font-size:22px;color:inherit}' });
-const still = { ...Object.fromEntries(['pitch', 'far', 'mesh', 'dents', 'bare'].filter(k => o[k]).map(k => [k, Number(o[k])])), ...(o.mid ? { mid: list('mid') } : {}) };
+const still = { ...Object.fromEntries(['pitch', 'far', 'mesh', 'dents', 'bare'].filter(k => o[k]).map(k => [k, Number(o[k])])), ...(o.mid ? { mid: list('mid') } : {}), ...(o.own ? { body: [[-1, 0, 0]] } : {}), ...(o.debris ? { debris: Number(o.debris) } : {}) };
 if (o.film) {
   const { t, marks = [] } = o.beats ? JSON.parse(files['/rec.json'][1]) : {};
   const named = { rest: marks[0]?.[0] ?? t?.at(-1), end: t?.at(-1) };

@@ -6,6 +6,19 @@ export const KIT = Object.freeze({
   pc: 'kit_midsize/kit_midsize.pc', missing: 'run engine/scripts/build-web.sh with the Vehicle Kit midsize design',
 });
 
+// The kit's rally hatch, beside the sedan. Its livery is in its model, so its paint is
+// not the page's to choose: `livery` is the livery's main colour, what a paint chip is.
+export const RALLY = Object.freeze({
+  id: 'kit_rally', design: 'kit_rally', name: 'Vehicle Kit rally hatch',
+  base: './__mods/kit_rally_new', mod: '/__mods/kit_rally_new', livery: [0.74, 0.71, 0.62],
+  pc: 'kit_rally/kit_rally.pc', missing: 'run engine/scripts/build-web.sh with the Vehicle Kit rally design',
+});
+
+// The kit's cars, the default first: every page with a car menu offers them all.
+export const KITS = Object.freeze([KIT, RALLY]);
+export const kitMods = () => Object.fromEntries(KITS.map((k) => [k.id, k]));
+export const isKit = (id) => KITS.some((k) => k.id === id);
+
 export function selectCar(qs, mods, available) {
   const key = qs.get('car') ?? KIT.id;
   if (key === 'sedan') return key; // explicit authored regression

@@ -187,7 +187,7 @@ def show(out, fine=None):
 
 def page(out, to, paint=None, more=None, films=None):
     to.mkdir(parents=True, exist_ok=True)
-    for f in ("index.html", "scene.js", "glass.js", "torn.js"):
+    for f in ("index.html", "scene.js", "folds.js", "glass.js", "torn.js", "debris.js", "litter.js"):
         shutil.copy(ROOT / "tools/crash-replay" / f, to / f)
     if paint:
         shutil.copy(paint, to / "car.json")

@@ -23,6 +23,7 @@ members = [
     "crates/engine-softbody",
     "crates/engine-crash",
     "crates/engine-crash-lab",
+    "crates/engine-drape",
     "crates/engine-terrain",
     "crates/engine-gpu-wait",
     "crates/engine-world",
@@ -73,6 +74,7 @@ engine-vehicle = { path = "crates/engine-vehicle" }
 engine-softbody = { path = "crates/engine-softbody" }
 engine-crash = { path = "crates/engine-crash" }
 engine-crash-lab = { path = "crates/engine-crash-lab" }
+engine-drape = { path = "crates/engine-drape" }
 engine-softbody-authoring = { path = "crates/engine-softbody-authoring" }
 engine-terrain = { path = "crates/engine-terrain" }
 engine-vehiclegen = { path = "crates/engine-vehiclegen" }

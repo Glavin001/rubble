@@ -112,6 +112,21 @@ impl Ctx<'_> {
         self.solve_stalled(rows, l, vel, st, scope)
     }
 
+    /// The groups that the iterations left unsettled, solved directly (`Dat::solve_stalled_exactly`). Kept only when
+    /// every row then holds.
+    pub(super) fn solve_left(&self, rows: &mut [VRow], base: &[Vec<Vec3>], vel: &mut [Vec<Vec3>], st: &mut super::CcdStats) -> bool {
+        let mut l: Vec<f32> = rows.iter().map(|r| r.l).collect();
+        self.solve_stalled(rows, &mut l, vel, st, Scope::All);
+        let mut v = base.to_vec();
+        self.velocities(rows, &l, 1.0, base, &mut v);
+        let held = self.held(rows, &l, &v, false);
+        if held {
+            rows.iter_mut().zip(l).for_each(|(r, l)| r.l = l);
+            vel.clone_from_slice(&v);
+        }
+        held
+    }
+
     fn solve_stalled(&self, rows: &[VRow], l: &mut [f32], vel: &[Vec<Vec3>], st: &mut super::CcdStats, scope: Scope<'_>) -> bool {
         let comp = self.clusters(rows);
         let prec = self.precision(rows, l, vel);
@@ -200,6 +215,7 @@ impl Ctx<'_> {
         let mut free: Vec<bool> = lam.iter().map(|&x| x > 0.0).collect();
         let mut stuck: Vec<bool> = vec![false; p];
         let mut pivots = 0usize;
+        let mut factor = factor::Factor::new(p);
         for _ in 0..4 * p + 8 {
             // Inner loop: the free set's equations, stepping back while an impulse turns negative.
             for _ in 0..p + 1 {
@@ -207,7 +223,7 @@ impl Ctx<'_> {
                 // Factor the existing basis first. A dependent newcomer
                 // must compete with the whole basis, regardless of row ID.
                 if exchange { f.sort_by_key(|&i| lam[i] == 0.); }
-                let z = match chol_solve(&am, p, &f, &c) {
+                let z = match factor.solve(&am, &f, &c) {
                     Ok(z) => z,
                     Err(k) => {
                         if exchange {
@@ -261,44 +277,13 @@ impl Ctx<'_> {
     }
 }
 
-/// Solves A_FF z = −c_F by Cholesky (f64). Err(k) when the k-th free row's pivot is not
-/// positive past rounding (that row is a combination of the ones before it).
+/// One solve with a factor of its own ([`factor::Factor::solve`]).
 fn chol_solve(am: &[f64], p: usize, f: &[usize], c: &[f64]) -> Result<Vec<f64>, usize> {
-    let n = f.len();
-    let mut lo = vec![0.0f64; n * n];
-    for i in 0..n {
-        for j in 0..=i {
-            let mut s = am[f[i] * p + f[j]];
-            for k in 0..j {
-                s -= lo[i * n + k] * lo[j * n + k];
-            }
-            if i == j {
-                if s <= EXACT_PIVOT * am[f[i] * p + f[i]].max(1e-300) {
-                    return Err(i);
-                }
-                lo[i * n + i] = s.sqrt();
-            } else {
-                lo[i * n + j] = s / lo[j * n + j];
-            }
-        }
-    }
-    let mut y = vec![0.0f64; n];
-    for i in 0..n {
-        let mut s = -c[f[i]];
-        for k in 0..i {
-            s -= lo[i * n + k] * y[k];
-        }
-        y[i] = s / lo[i * n + i];
-    }
-    for i in (0..n).rev() {
-        let mut s = y[i];
-        for k in i + 1..n {
-            s -= lo[k * n + i] * y[k];
-        }
-        y[i] = s / lo[i * n + i];
-    }
-    Ok(y)
+    factor::Factor::new(p).solve(am, f, c)
 }
+
+#[path = "ccd_factor.rs"]
+mod factor;
 
 #[cfg(test)]
 mod tests {

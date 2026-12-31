@@ -134,6 +134,8 @@ pub struct Dat {
     pub keys: Option<Vec<[(usize, u32); 4]>>,
     /// Each vehicle's positions at its first step.
     pub first: Vec<Vec<Vec3>>,
+    /// Per vehicle, the internal members strict contact guards ([`skin::surfaces_at`]).
+    guarded: Vec<std::collections::HashSet<[u32; 2]>>,
     /// The last step's counts and every step's, summed.
     pub last: DatStats,
     pub total: DatStats,
@@ -284,7 +286,7 @@ impl Dat {
     }
 
     pub fn new(r_q: f32, gamma: f32) -> Self {
-        Self { r_q, gamma, require_deformable: false, surface_impacts: false, curved_contact: None, weighted_contact: None, laminate_hits: Vec::new(), point_particles: false, ground_guard: false, iters: std::env::var("DAT_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(8), paint: false, certify_offset_clearance: false, self_contact: true, enforce: false, ccd_rounds: std::env::var("DAT_CCD").ok().and_then(|v| v.parse().ok()).unwrap_or(8), zone_rounds: std::env::var("DAT_ZONES").ok().and_then(|v| v.parse().ok()).unwrap_or(16), penalty: std::env::var("DAT_PENALTY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), penalty_f: Vec::new(), substeps: std::env::var("DAT_SUBSTEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(32), restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::CONTACT_RESTITUTION), velocity_restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::VELOCITY_RESTITUTION), soft_zones: std::env::var("DAT_SOFT").ok().and_then(|v| v.parse().ok()).unwrap_or(0), measure_energy: std::env::var("DAT_ENERGY").is_ok_and(|v| v == "1"), velocity: std::env::var("DAT_RESPONSE").is_ok_and(|v| v == "vel"), pressure: std::env::var("DAT_PRESSURE").as_deref() == Ok("1"), support_rotation: std::env::var("DAT_SUPPORT_ROTATION").as_deref() == Ok("1"), support_projection: std::env::var("DAT_SUPPORT_PROJECTION").as_deref() == Ok("1"), fixed_face_first: std::env::var("DAT_FIXED_FACE_FIRST").as_deref() == Ok("1"), warm: Default::default(), warm_starts: std::env::var("DAT_NOWARM").is_err(), relist: true, min_gap: 0.0005, self_gap: 0.002, beta: 0.0, who: std::env::var("DAT_WHO").is_ok_and(|v| v == "1").then(HashMap::new), checked: Vec::new(), near: Vec::new(), keys: None, first: Vec::new(), last: DatStats::default(), total: DatStats { min_t: 1.0, min_gap: f32::MAX, ..Default::default() } }
+        Self { r_q, gamma, require_deformable: false, surface_impacts: false, curved_contact: None, weighted_contact: None, laminate_hits: Vec::new(), point_particles: false, ground_guard: false, iters: std::env::var("DAT_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(8), paint: false, certify_offset_clearance: false, self_contact: true, enforce: false, ccd_rounds: std::env::var("DAT_CCD").ok().and_then(|v| v.parse().ok()).unwrap_or(8), zone_rounds: std::env::var("DAT_ZONES").ok().and_then(|v| v.parse().ok()).unwrap_or(16), penalty: std::env::var("DAT_PENALTY").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0), penalty_f: Vec::new(), substeps: std::env::var("DAT_SUBSTEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(32), restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::CONTACT_RESTITUTION), velocity_restitution: std::env::var("DAT_E").ok().and_then(|v| v.parse().ok()).unwrap_or(super::restitute::VELOCITY_RESTITUTION), soft_zones: std::env::var("DAT_SOFT").ok().and_then(|v| v.parse().ok()).unwrap_or(0), measure_energy: std::env::var("DAT_ENERGY").is_ok_and(|v| v == "1"), velocity: std::env::var("DAT_RESPONSE").is_ok_and(|v| v == "vel"), pressure: std::env::var("DAT_PRESSURE").as_deref() == Ok("1"), support_rotation: std::env::var("DAT_SUPPORT_ROTATION").as_deref() == Ok("1"), support_projection: std::env::var("DAT_SUPPORT_PROJECTION").as_deref() == Ok("1"), fixed_face_first: std::env::var("DAT_FIXED_FACE_FIRST").as_deref() == Ok("1"), warm: Default::default(), warm_starts: std::env::var("DAT_NOWARM").is_err(), relist: true, min_gap: 0.0005, self_gap: 0.002, beta: 0.0, who: std::env::var("DAT_WHO").is_ok_and(|v| v == "1").then(HashMap::new), checked: Vec::new(), near: Vec::new(), keys: None, first: Vec::new(), guarded: Vec::new(), last: DatStats::default(), total: DatStats { min_t: 1.0, min_gap: f32::MAX, ..Default::default() } }
     }
 }
 
@@ -523,7 +525,7 @@ impl ExplicitBeamsWorld {
             }).sum::<f64>();
         }
         let cap = 0.5 * dat.gamma * dat.r_q;
-        let surf = skin::world_surfaces(&self.vehicles, dat);
+        let surf = skin::surfaces_at(&self.vehicles, dat, &x0);
         for (v, s) in surf.iter().enumerate() {
             for &i in s.external.iter().filter(|&&i| (x1[v][i as usize] - x0[v][i as usize]).length() > cap) {
                 st.over_step += 1;
@@ -767,6 +769,7 @@ impl ExplicitBeamsWorld {
     pub fn visit_mesh_crossings(&self, mut visit: impl FnMut(usize, [u32; 2], usize, [u32; 3])) -> usize {
         let x = world_positions(&self.vehicles);
         let surf: Vec<Surface> = self.continuous.as_ref().map_or_else(|| self.vehicles.iter().map(surface).collect(), |d| skin::world_surfaces(&self.vehicles, d));
+        let trees: Vec<Boxes> = surf.iter().zip(&x).map(|(s, x)| Boxes::new(s.tris.iter().map(|t| bounds(t.map(|i| x[i as usize]))))).collect();
         let mut n = 0;
         let mut found = Vec::new();
         for a in 0..surf.len() {
@@ -774,15 +777,10 @@ impl ExplicitBeamsWorld {
                 if a == b {
                     continue;
                 }
-                let mut grid = Grid::new(0.05);
-                for (k, tri) in surf[b].tris.iter().enumerate() {
-                    let (lo, hi) = bounds(tri.map(|i| x[b][i as usize]));
-                    grid.insert(k as u32, lo, hi);
-                }
                 for e in surf[a].contact_edges(false) {
                     let [p, q] = e.map(|i| x[a][i as usize]);
                     let (lo, hi) = bounds([p, q]);
-                    grid.query(lo, hi, &mut found);
+                    trees[b].near(lo, hi, 0.0, 0, &mut found);
                     for &k in &found {
                         let tri = surf[b].tris[k as usize];
                         let [t0, t1, t2] = tri.map(|j| x[b][j as usize]);
@@ -849,145 +847,9 @@ fn close_pairs(x: &[Vec3], s: &Surface, eps: f32) -> Vec<([u32; 4], f32)> {
 }
 
 
-/// Every listed pair at the step's start `x0` (point-triangle, edge-edge; between vehicles
-/// within r_q of their paint, within one vehicle sharing no node),
-/// in a fixed order: vehicle a, vehicle b, then a's nodes or edges ascending, b's primitives
-/// ascending.
-#[allow(clippy::too_many_arguments)]
-fn list_pairs(dat: &mut Dat, x0: &[Vec<Vec3>], surf: &[Surface], off: &[Vec<Vec3>], reach: &[f32], refs: &[(Vec3, Vec3)], own_reach: &mut [f32], st: &mut DatStats) -> Vec<Rec> {
-    let r_q = dat.r_q;
-    dat.near.clear();
-    let mut recs: Vec<Rec> = Vec::new();
-    // Pairs are listed within r_q of their paint (the gap less the two sides' offsets).
-    let mo: Vec<f32> = off.iter().map(|o| o.iter().map(|v| v.length()).fold(0.0f32, f32::max)).collect();
-    let boxes: Vec<(Vec3, Vec3)> =
-        surf.iter().enumerate().map(|(v, s)| bounds(s.external.iter().map(|&i| x0[v][i as usize]))).collect();
-    let mut found = Vec::new();
-    let nv = x0.len();
-    let none: Vec<Vec<Vec3>> = vec![Vec::new(); nv];
-    if dat.self_contact {
-        dat.checked.resize(nv, false);
-        for v in 0..nv {
-            if !dat.checked[v] {
-                dat.first.resize(nv, Vec::new());
-                dat.first[v] = x0[v].clone();
-                if let Err(e) = clearance(close_pairs(&x0[v], &surf[v], dat.self_gap), dat.self_gap) {
-                    panic!("vehicle {v}: {e}");
-                }
-                dat.checked[v] = true;
-            }
-        }
-    }
-    for a in 0..nv {
-        for b in 0..nv {
-            let ((alo, ahi), (blo, bhi)) = (boxes[a], boxes[b]);
-            // A car against itself: its own pairs sharing no node, at thickness 0 (its
-            // collision surface never passes through itself).
-            let own = a == b;
-            let apart = |a: usize, b: usize| vel::relative_travel(refs, a, b);
-            // (A car's own: the largest relative motion of any vehicle near enough to touch it,
-            // whose impulses can shove its surface this step.)
-            let near = |a: usize, c: usize| {
-                let ((alo, ahi), (clo, chi)) = (boxes[a], boxes[c]);
-                let r = Vec3::splat(r_q + mo[a] + mo[c]);
-                c != a && !((alo - r).cmpgt(chi).any() || (clo - r).cmpgt(ahi).any())
-            };
-            let apart_ab = if own { (0..nv).filter(|&c| near(a, c)).map(|c| apart(a, c)).fold(0.0f32, f32::max) } else { apart(a, b) };
-            let r_q = r_q.min(vel::search_reach(reach, a, b, apart_ab));
-            if own {
-                own_reach[a] = r_q;
-            }
-            let floor = dat.pressure_floor(own);
-            let (mo_a, mo_b) = if own { (0.0, 0.0) } else { (mo[a], mo[b]) };
-            let radius = (r_q + mo_a + mo_b).max(r_q + floor);
-            let off: &[Vec<Vec3>] = if own { &none } else { off };
-            let r = Vec3::splat(radius);
-            if (own && !dat.self_contact) || (alo - r).cmpgt(bhi).any() || (blo - r).cmpgt(ahi).any() {
-                continue;
-            }
-            if a < b {
-                dat.near.push((a, b));
-            }
-            // a's nodes against b's triangles (both orders run: every node of both).
-            let (sa, sb) = (&surf[a], &surf[b]);
-            let mut grid = Grid::new(radius.max(0.15));
-            for (k, tri) in sb.tris.iter().enumerate() {
-                let (lo, hi) = bounds(tri.map(|i| x0[b][i as usize]));
-                grid.insert(k as u32, lo - r, hi + r);
-            }
-            for &i in if own { sa.own_points(dat.laws()) } else { &sa.external } {
-                let p = x0[a][i as usize];
-                grid.query(p, p, &mut found);
-                for &k in &found {
-                    let tri = sb.tris[k as usize];
-                    if own && tri.contains(&i) {
-                        continue;
-                    }
-                    let [q0, q1, q2] = tri.map(|j| x0[b][j as usize]);
-                    let (c, cw) = fq::closest_on_triangle(p, q0, q1, q2);
-                    if (p - c).length_squared() < radius.powi(2) {
-                        let neg = tri.map(|j| (b, j));
-                        let mut rec = Rec::new(&neg, &cw, &[(a, i)], &[1.0], c, p, off);
-                        if own {
-                            rec.d = sa.own_gap(&dat.first[a], i, tri, dat.self_gap);
-                        }
-                        if rec.g < rec.d.max(floor) + r_q {
-                            st.pairs_vt += 1;
-                            recs.push(rec);
-                        }
-                    }
-                }
-            }
-            // Edge pairs once (a < b).
-            if a > b {
-                continue;
-            }
-            let mut grid = Grid::new(radius.max(0.15));
-            for (k, e) in sb.contact_edges(own).iter().enumerate() {
-                let (lo, hi) = bounds(e.map(|i| x0[b][i as usize]));
-                grid.insert(k as u32, lo - r, hi + r);
-            }
-            for (ke, e) in sa.contact_edges(own).iter().enumerate() {
-                let [p1, q1] = e.map(|i| x0[a][i as usize]);
-                let (lo, hi) = bounds([p1, q1]);
-                grid.query(lo, hi, &mut found);
-                for &k in &found {
-                    let f = sb.contact_edges(own)[k as usize];
-                    if (own && (k as usize <= ke || f.iter().any(|x| e.contains(x)))) || (!own && sa.is_member(ke) && sb.is_member(k as usize)) {
-                        continue;
-                    }
-                    let [p2, q2] = f.map(|j| x0[b][j as usize]);
-                    let (s1, s2) = fq::closest_seg_seg(p1, q1, p2, q2);
-                    let (c1, c2) = (p1 + (q1 - p1) * s1, p2 + (q2 - p2) * s2);
-                    if (c2 - c1).length_squared() < radius.powi(2) {
-                        let mut rec = Rec::new(&e.map(|i| (a, i)), &[1.0 - s1, s1], &f.map(|j| (b, j)), &[1.0 - s2, s2], c1, c2, off);
-                        if own {
-                            rec.d = dat.self_gap;
-                        }
-                        if rec.g < rec.d.max(floor) + r_q {
-                            st.pairs_ee += 1;
-                            recs.push(rec);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    if let Some(k) = dat.keys.as_mut() {
-        *k = recs.iter().map(|r| r.k).collect();
-        // (CC_DEBUG_PAIR="v:i,v:j,v:k,v:l" sorted: that pair's record, a diagnostic.)
-        if let Ok(want) = std::env::var("CC_DEBUG_PAIR") {
-            for r in &recs {
-                let mut k: Vec<String> = r.k.iter().map(|(v, i)| format!("{v}:{i}")).collect();
-                k.sort();
-                if k.join(",") == want {
-                    eprintln!("CC_DEBUG_PAIR {want}: g {:e} d {:e} r_q {:e} nn {} len {} offsets {:?} x0 {:?}", r.g, r.d, r_q, r.nn, r.len, r.k.map(|(v, i)| off[v].get(i as usize).map_or(0.0, |o| o.length())), r.k.map(|(v, i)| x0[v][i as usize]));
-                }
-            }
-        }
-    }
-    recs
-}
+#[path = "dat_list.rs"]
+mod list;
+use list::{list_pairs, Boxes};
 
 fn world_positions(vs: &[ExplicitBeams]) -> Vec<Vec<Vec3>> {
     vs.iter().map(|v| v.nodes.iter().map(|n| v.origin + n.pos).collect()).collect()

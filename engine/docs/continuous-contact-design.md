@@ -2191,3 +2191,93 @@ Schur complement. At the measured skeleton (7.8 µs a change) the hardest pass w
 measured): 2.7-4× under the iterative solve, still about 2-3× over the about 80 µs the hardest
 step leaves contact. Next: measure the batched kernel, then the phases' fixed cost (about 1-1.5 µs
 a barrier-separated phase with reads on the M3 Max), which is now what sets the floor.
+
+## Torn sheet keeps the sides that hold (2026-12-30)
+
+**Seen.** In the Kit rally car's 100 km/h head-on the ripped hoods lay through each other. When a
+beam along one side of a collision triangle broke, or its break group went, the triangle left the
+contact with all three sides. Metal that was still whole stopped colliding.
+
+**Rule.** The triangle's face still goes. Each side whose own beam holds stays a colliding edge,
+and its two nodes stay on the surface. A side whose beam broke is open. The side was an edge of
+the live triangle one step before, so nothing lies across it when it is listed: no side is
+guessed, nothing is pushed out, and no face is put back over a hole. `ExplicitBeams::torn_strips`
+on the CPU, `ccStrip` in `explicit_beams_split_cc.slang` on the GPU, with no new buffer.
+
+**Known answers.** `dat_torn_tests` drops a strip on each side of a torn triangle. At a side that
+holds, two equal masses at 5 m/s must both leave at 2.5 m/s, and contact must remove 12.5 J. At
+the broken side the strip must pass at 5 m/s. Without the rule both pass. The GPU's
+`continuous_torn_sheet_keeps_its_whole_sides` runs five such cases beside the CPU (within
+5.4e-10 m).
+
+**Two rally cars head on, 1.3 s, velocity contact on the CPU.** The deepest strip of one car
+through a triangle of the other, sampled:
+
+| triangle of the other car | 100 km/h before | after | 56 km/h before | after |
+|---|---|---|---|---|
+| whole | 15.2 cm | **0** | 16.5 cm | **0** |
+| torn, two sides hold | 37.6 cm | 6.0 cm | 4.4 cm | 1.2 cm |
+| torn, one side holds | 29.7 cm | 13.5 cm | 16.4 cm | **0** |
+| torn, no side holds | 9.1 cm | 15.4 cm | 0 | 0 |
+
+What is left at 100 km/h goes through real holes. `examples/torn_faces.rs` prints this table.
+
+**Ten crashes.** Half wall 56, T-bone 56, pole 32, a rigid wall at 64 and the wall at 40 and 56 km/h
+are the same to the last bit. The wall at 100 and 190 km/h and both head-ons change. The strips add
+contacts: the 56 km/h head-on's median step went from 2.4 to 5.2 ms on one CPU core and the 100 km/h
+one's from 3.3 to 3.5 ms (four cores busy, so only the ratio counts).
+
+**A crossing this found, also in contact without the rule.** In one start of eight at 100 km/h a
+hood node went 4 mm through the other hood. The sweep saw it. The pair's contact row had been
+fitted again at the end of the step, on the far side, so its direction had turned round and it
+counted the node as 4 mm clear. Strict mode already refused a row whose pair crosses on the way.
+Every mode does now (`sweep_passes`, test `a_row_turned_round_by_a_crossing_does_not_pass_it`).
+Eight starts each at 100 and 56 km/h: 0 crossings during the crash and 0 after 1 s in reverse.
+
+**The wrecks hooked together (fixed 2026-12-31).** After 1 s in full reverse the cars had parted by
+over 1 m in 2 of 8 starts at 100 km/h and 6 of 8 at 56 km/h. `examples/hooked.rs` lists the contacts
+that hold a pair. The other car's frame sat inside the engine, behind its front faces. The engine's
+hull lay within 2 mm of other parts at rest, and the generator then left those faces out without a
+word. So a solid block was an open box. Rule C11 now checks that every solid is closed, and
+`contact_skin/solid.rs` makes the hull smaller, about the same mass, centre and inertia, until it
+fits. Bent metal may still hold two cars together; an open engine may not.
+
+| parted by 1 m or more after 1 s in reverse | before | after |
+|---|---|---|
+| 56 km/h each | 6 of 8 | 8 of 8 |
+| 90 km/h each | 4 of 8 | 7 of 8 |
+| 100 km/h each | 2 of 8 | 8 of 8 |
+| 110 km/h each | 3 of 8 | 6 of 8 |
+
+The three that still hook hold by a tyre's strip faces or a bumper cover. All 32 runs have 0 crossings.
+
+**Two crossings this found in velocity contact.** Both were there before; the closed engine met them.
+
+- *Two edges along each other.* Rounds that do not settle a pair move it as one rigid body
+  (Bridson's impact zone). Two bonnet edges half a millimetre apart, 1° from parallel, are nearly a
+  line, and what is left of their speeds spins them about it at over a radian a step. Such a zone was
+  not moved and not counted, so the edges passed. It now moves as the free rigid body it is, with
+  momentum, spin and energy those of the projection (`turning_zone`). One that cannot be moved is
+  counted as unresolved.
+- *A node on a large flat plate.* Nearer than the gap contact keeps, a step from 0.05 mm on one
+  side to 0.05 mm on the other was not seen as a hit, since only strict contact tested for the
+  change of side. Velocity contact now does too.
+  In the slow press a cover node had gone 113 mm past the plate.
+
+Both have a test that fails without its fix. Strict contact, the default position response and the
+GPU are unchanged.
+
+**Which way a touching pair pushes.** Metal pressed for hundreds of steps ends 0.3 µm apart, a few
+roundings of a position 1 m from the origin. The vector between the closest points then points
+anywhere, no impulse along it settles the pair, and the rigid fallback froze everything touching it,
+the press's plate too (199 MN from above on the Kit sedan). Under 10 µm the push is now along the
+features' own normal, towards the side the pair started on (`touching_row`, with a test). Of 80
+crashes of the rally car 74 give the same numbers as before. In four the crush left at the end
+moves by 5 mm or less. The other two are head-ons, which still part, with 0 crossings.
+The press can still lock for a step: at 2 of 6 plate speeds from 1.97 to 2.02 m/s, where the solver
+before all three changes locked at 2 of 5. There the pair is right and the solve is not within its
+own tolerance, a share of that same gap.
+
+**Open.** A strip can pass through a hole. A broken side has no lip of its own beyond its two
+nodes. The GPU has only the position response, so the crossing fix is for the CPU's velocity
+contact.

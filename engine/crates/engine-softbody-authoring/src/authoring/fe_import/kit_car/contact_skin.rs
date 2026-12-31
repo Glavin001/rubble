@@ -12,6 +12,7 @@ use std::collections::HashMap;
 
 pub(crate) mod fit;
 pub(super) mod returns;
+pub(super) mod solid;
 type Face = [Vec3; 3];
 
 /// The upper grille follows the plastic cover to the two points just
@@ -57,13 +58,16 @@ pub(super) fn grille(c: &mut CoarseCar) -> Result<(), String> {
 }
 
 pub(crate) fn clears(a: Face, b: Face) -> bool {
+    apart(a, b, SKIN_CLEARANCE)
+}
+
+/// Whether two faces stand at least `r` (m) apart.
+fn apart(a: Face, b: Face, r: f32) -> bool {
     use engine_softbody::explicit_contact::closest_segments;
     for (s, t) in [(a, b), (b, a)] {
         for i in 0..3 {
             let (p, q) = (s[i], s[(i + 1) % 3]);
-            if seg_through(p, q, t[0], t[1], t[2])
-                || tri_dist_pub(p, t[0], t[1], t[2]) < SKIN_CLEARANCE
-            {
+            if seg_through(p, q, t[0], t[1], t[2]) || tri_dist_pub(p, t[0], t[1], t[2]) < r {
                 return false;
             }
         }
@@ -71,13 +75,21 @@ pub(crate) fn clears(a: Face, b: Face) -> bool {
     (0..3).all(|i| {
         (0..3).all(|j| {
             let (p, q) = closest_segments(a[i], a[(i + 1) % 3], b[j], b[(j + 1) % 3]);
-            p.distance(q) >= SKIN_CLEARANCE
+            p.distance(q) >= r
         })
     })
 }
 
+/// Whether a face comes within `r` of `p`.
+pub(super) fn reaches(t: Face, p: Vec3, r: f32) -> bool {
+    tri_dist_pub(p, t[0], t[1], t[2]) < r
+}
+
 // Eight corners in mass::lump_frame order. An axis moment node on the face
-// splits it into four triangles, so the contact also loads that node.
+// splits it into four triangles, so the contact also loads that node. Every
+// position is on the 0.1 mm grid (`draft::round`): a face's middle can be half
+// a step off it on each axis.
+const ON_GRID: f64 = 1e-4;
 fn panels(pos: &[DVec3]) -> Result<Vec<Vec<[usize; 3]>>, String> {
     if pos.len() < 8 {
         return Err("incomplete mass frame".into());
@@ -96,7 +108,7 @@ fn panels(pos: &[DVec3]) -> Result<Vec<Vec<[usize; 3]>>, String> {
         if (pos[b] + pos[d] - 2. * mid).length() > 1e-5 {
             return Err("expected rectangular mass panels".into());
         }
-        let panel = if let Some(k) = (8..pos.len()).find(|&k| pos[k].distance(mid) < 1e-5) {
+        let panel = if let Some(k) = (8..pos.len()).find(|&k| pos[k].distance(mid) < ON_GRID) {
             vec![[a, b, k], [b, c, k], [c, d, k], [d, a, k]]
         } else {
             vec![[a, b, c], [c, d, a]]
@@ -269,6 +281,8 @@ pub(super) fn generate(c: &mut CoarseCar, stock: bool) -> Result<(), String> {
 pub(super) fn verify(
     car: &CoarseCar,
     loaded: &engine_softbody::desc::SoftVehicleDesc,
+    // (parts the design says are met by their points and beams: `kit::loose::Loose::faces`)
+    points: &[String],
 ) -> Result<(), String> {
     let owners: std::collections::HashMap<_, _> = car
         .nodes
@@ -285,6 +299,9 @@ pub(super) fn verify(
     for p in &car.parts {
         let owns = |i: u32| groups[i as usize] == Some(p.name.as_str());
         let n = (0..groups.len() as u32).filter(|&i| owns(i)).count();
+        if p.class == PartClass::Tyre {
+            continue;
+        }
         if p.class == PartClass::Wheel
             && loaded.wheels.iter().any(|w| {
                 w.node1 != w.node2
@@ -296,7 +313,7 @@ pub(super) fn verify(
         {
             continue;
         }
-        if !surface.iter().any(|&i| owns(i)) {
+        if !surface.iter().any(|&i| owns(i)) && !points.contains(&p.name) {
             missing.push(format!(
                 "{} ({n} nodes, no usable part-local collision faces)",
                 p.name
@@ -440,6 +457,7 @@ mod tests {
             gauges: vec![],
             expect: Expect { total_mass: 4. },
             tri_aero: None,
+            friction: None,
             visual: None,
         };
         for (name, pos) in [
@@ -471,19 +489,19 @@ mod tests {
         let (mut c, mut d) = sample();
         generate(&mut c, false).unwrap();
         assert_eq!(c.triangles.len(), 4);
-        assert!(verify(&c, &d).unwrap_err().contains("bar (4 nodes"));
+        assert!(verify(&c, &d, &[]).unwrap_err().contains("bar (4 nodes"));
         d.triangles.push(SoftTriangle {
             nodes: [0, 1, 2],
             collision: false,
             ..Default::default()
         });
-        assert!(verify(&c, &d).is_err());
+        assert!(verify(&c, &d, &[]).is_err());
         d.triangles[0].collision = true;
-        verify(&c, &d).unwrap();
+        verify(&c, &d, &[]).unwrap();
         c.nodes[2].part = "door".into();
-        assert!(verify(&c, &d).is_err());
+        assert!(verify(&c, &d, &[]).is_err());
         d.triangles[0].nodes = [0, 1, 1];
-        assert!(verify(&c, &d).is_err());
+        assert!(verify(&c, &d, &[]).is_err());
     }
 
     #[test]
@@ -545,7 +563,7 @@ mod tests {
     fn a_hub_needs_a_working_axle() {
         let (mut c, mut d) = sample();
         c.parts[0].class = PartClass::Wheel;
-        assert!(verify(&c, &d).is_err());
+        assert!(verify(&c, &d, &[]).is_err());
         d.wheels.push(SoftWheel {
             node1: 0,
             node2: 1,
@@ -553,12 +571,12 @@ mod tests {
             width: 0.2,
             ..Default::default()
         });
-        verify(&c, &d).unwrap();
+        verify(&c, &d, &[]).unwrap();
         d.wheels[0].node2 = 0;
-        assert!(verify(&c, &d).is_err());
+        assert!(verify(&c, &d, &[]).is_err());
         d.wheels[0].node2 = 1;
         c.nodes[1].part = "door".into();
-        assert!(verify(&c, &d).is_err());
+        assert!(verify(&c, &d, &[]).is_err());
     }
 
     #[test]
@@ -602,7 +620,7 @@ mod tests {
         generate(&mut c, false).unwrap();
         let checked = super::super::super::convert(&c.to_json()).unwrap();
         assert_eq!(checked.gate.hard, 0, "{}", checked.gate.failure_detail());
-        verify(&c, &checked.gate.desc).unwrap();
+        verify(&c, &checked.gate.desc, &[]).unwrap();
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! with the reference footage (`engine_softbody::crash_reference::outline`,
 //! `engine/tools/crash-reference/outlines.py`).
 //!
-//! `crash_outlines -- ID [--contact edge] [--size 1280x720] [--out DIR] [--no-render] [--cameras FILE] [--params design=FILE] [--set key=value ...]`
+//! `crash_outlines -- ID [--contact edge] [--size 1280x720] [--out DIR] [--no-render] [--cameras FILE] [--params design=FILE] [--set key=value ...] [--reverse MS]`
 //!
 //! Runs scenario ID (run 0, nominal) to each of its moments (ms after first contact, at the
 //! exact solver step the web recorder stops on) and writes `DIR/outlines.json`: per moment,
@@ -16,6 +16,7 @@
 //! `--cameras FILE` adds explicit cameras (a JSON list of `outline::FreeCamera` with an
 //! optional `width` and `height` of the image they apply to): each is projected and
 //! rendered like a scenario camera, under its own name.
+//! `--reverse MS`: every vehicle in full reverse from then on (ms after first contact), to see whether wrecks part.
 //! The census of a design's parts: `crash_outlines -- --census sedan`.
 
 use engine_softbody::crash_reference::outline::{self, BodyParts, View};
@@ -198,6 +199,22 @@ fn census(design: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The step from which `--reverse MS` holds, `impact` being the step of first contact.
+fn reverse_at(ms: Option<String>, impact: i64) -> Result<Option<u32>, String> {
+    let ms = ms.map(|x| x.parse::<f64>().map_err(|e| format!("--reverse: {e}"))).transpose()?;
+    Ok(ms.map(|ms| (impact + (ms * 2.0).round() as i64).max(0) as u32))
+}
+
+/// Puts every vehicle in full reverse once `back` lies before `step`; the step the run is at then.
+fn reverse_from(runner: &mut CpuRunner, back: &mut Option<u32>, at: u32, step: u32) -> Result<u32, String> {
+    let Some(from) = back.take_if(|from| *from < step) else { return Ok(at) };
+    runner.frame(from.saturating_sub(at))?;
+    for v in &mut runner.0.vehicles {
+        v.set_drive_input(engine_softbody::explicit_drive::DriveInput { forward: -1.0, ..Default::default() });
+    }
+    Ok(at.max(from))
+}
+
 fn main() -> Result<(), String> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let flag = |k: &str| {
@@ -301,9 +318,10 @@ fn main() -> Result<(), String> {
         })
         .collect();
     moments.sort_by_key(|m| m.1);
-    let mut at = 0u32;
+    let (mut at, mut back) = (0u32, reverse_at(flag("--reverse"), impact)?);
     let mut out_moments = Vec::new();
     for (m, step) in moments {
+        at = reverse_from(&mut runner, &mut back, at, step)?;
         if step > at {
             runner.frame(step - at)?;
             at = step;

@@ -23,6 +23,13 @@ impl Dat {
         self.require_deformable || (self.velocity && super::super::ccd_vel::Warm::strict_laws())
     }
 
+    /// Solve what the iterations leave unsettled directly, one connected group at a time, before anything is held rigid.
+    /// A stack pressed between two things that do not move needs it: held rigid it cannot give, so the same step comes
+    /// back unsettled for good.
+    pub fn solve_stalled_exactly(&mut self, enabled: bool) {
+        self.warm.exact = enabled;
+    }
+
     /// Record the rigid projections in each velocity step, across relists.
     /// The subsequent road response is separate.
     pub fn trace_rigid_zones(&mut self, enabled: bool) {
@@ -39,6 +46,12 @@ impl Dat {
 
     pub fn rigid_zone_trace(&self) -> &[super::super::ZoneWork] {
         self.warm.zone_trace.as_deref().unwrap_or_default()
+    }
+
+    /// Each pair's nodes and normal impulse (N s) at the end of the last step's velocity solve: what
+    /// carried load. What the rigid zones moved after it is in [`Self::rigid_zone_trace`].
+    pub fn loads(&self) -> impl Iterator<Item = (&[(usize, u32); 4], f32)> {
+        self.warm.next.iter().map(|(k, &l)| (k, l)).filter(|x| x.1 > 0.0)
     }
 
     /// Experimental extra velocity rows for inter-body contacts on
@@ -593,6 +606,9 @@ mod squeeze_tests;
 #[cfg(test)]
 #[path = "dat_inner_tests.rs"]
 mod inner_tests;
+#[cfg(test)]
+#[path = "dat_torn_tests.rs"]
+mod torn_tests;
 
 /// A sphere keeps its radius from the panel's paint, not from its metal, as another car does.
 /// Reduced from the steel ball into the generated sedan's door, whose paint is 46 to 55 mm out.

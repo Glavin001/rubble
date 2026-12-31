@@ -1,5 +1,48 @@
 # Vehicle kit: handoff (2026-12-03)
 
+**2026-12-29 · A roof that stays a roof (on for the stock midsize).** The owner turned it on after seeing the four-car
+film: the hint `sheet_shear` in `kit_car::hints`, 7 beams more (3,422) and 27 stronger, with the same nodes, mass and
+drawing. `FE_SHEET_SHEAR=0` gives the car before it byte for byte, and `=1` turns the rule on for any other car.
+
+The midsize's roof no longer crumples like foil in a crash that does not reach it. Its middle hung
+on beams of 0.5 to 0.9 kN and slid on its own weight, and the windscreen's header had no beam from its corner to
+its middle ([the rule](../fe-import-rules.md#experimental-hood-striker-and-lamp-housing)). How much more the drawn roof
+of the stock car bends than as built, at the end (rad/m), and the same with the bonnet's two switches of the next
+section, which stay off:
+
+| | Stock | With the folding bonnet |
+|---|---|---|
+| Half head-on, 56 km/h | 14.6 → 5.9 | 14.7 → 5.5 |
+| Wall, 56 km/h | 3.9 → 1.5 | 3.9 → 1.8 |
+| Side pole, 32 km/h | 9.0 → 3.5 | 8.8 → 3.2 |
+| First car of four, 80 km/h, at 0.5 s | 17.8 → 12.2 | 18.8 → 11.1 |
+| Second car of four | 20.2 → 9.3 | |
+
+At 80 km/h each the roofs of the first two cars are still rippled more than a real one. What is left there: the struck
+side's rail kinks and racks the roof (8 % along a diagonal), and the drawn sheet makes many short waves of it.
+
+`front_check.py`, 8 runs a crash, stock before and after: only the continuous offset crash fails, on the wall's depth as
+before (7 of 8, then 6), no crash gains energy, and at the side pole the cabin gives 275 mm (300). What continuous contact
+takes, at the median: wall 20 → 26 kJ, offset 39 → 30 kJ, both within the spread of the runs (13 to 53). One offset run of
+eight took 76 kJ, as one did with the folding bonnet; the cause is not known. Next to test: that run by itself.
+
+Every Kit test, those that are ignored too, ends as it did without the rule but one: `whole_car_mirror_scrape` asked for
+0.40 m between the tip of a torn-off mirror and the door at 0.4 s, and got 0.35. The mirror was free: from its last
+fastening on it fell at 9.4 m/s², 1.26 m off at 0.8 s. It tumbled, and its tip swung past the door. The bar did not tell
+a loose mirror from a held one either, whose tip is 0.41 m off. The test now takes the housing's middle: 0.4 s after a
+release over twice as far as built (4.4 times at least), and within 1.25 times while a mount holds.
+
+**2026-12-28 · A bonnet that folds (trial, off by default).** `FE_CLOSURE_SECTION=1
+FE_LOCAL_HOOD_LATCH=1` makes the midsize's bonnet fold along one line across it in place of
+being pressed shorter all over. Measured over 8 wall crashes at 54.5 to 58 km/h: it keeps 0.93 of its
+length (0.91), the nose gives 0.48 m (0.46), the car comes back at 3.73 m/s (3.80). `front_check.py`
+fails where the stock car does (the continuous half wall, 6 of 8; the stock car 7) and nowhere else, and
+no crash gains energy. Without the switches the export is byte for byte the stock one.
+Tried and dropped: `FE_HOOD_BUCKLE=1 FE_HOOD_WEB=1` on top (2.3 kJ in the lone push, 2.1 without), and
+weakening the one pair of sheet beams across the fold line (1.95). Next to test, in place of the layout: a sheet
+loses its strength once it is bent, and a beam does not. What it
+looks like and what is left: [creases and tears](../deformable-vehicles.md#creases-and-tears-engine-drape-a-trial-that-no-page-uses-yet).
+
 **2026-12-19 · Product baseline.** Use [stock kit_midsize](../integration-baselines.md) for demos, acceptance and benchmarks. Keep the optional NHTSA variants below separate. Record all overrides with their results.
 
 **2026-12-19 · Front lamp openings.** The stock midsize front cover now uses
@@ -7781,3 +7824,17 @@ the carrier to one cluster radius in the transverse plane avoided that
 failure in the full wall but made it worse in the offset wall. Do not use
 that tighter variant. Confirm powered withdrawal and WebGPU contact
 independently before any promotion.
+
+### Parts under the bonnet (2026-12-28)
+
+In a hard crash the parts under the bonnet are seen, and the steering rack and seven mounts were bare
+boxes. Loose in the road they read as grey cubes. `KIT_BAY=1` (off by default, until the owner has chosen from pictures) on
+`vehicle_gen_rig kit_midsize` draws an engine with its manifolds, belt and gearbox, a battery with clamps and cables, a
+rack with bellows, and rubber mounts instead (`coachwork/bay.rs`).
+
+- Drawing only. With the switch the car's `.glb` and `.rskin` differ and every other file is byte for byte the same;
+  without it all are.
+- Draw such a thing inside what a crash can touch (`inside_its_block`). The assembly's block for the rack is 1.4 m
+  long and 13 cm thick, but the crash solver keeps a core of 62 by 4.5 cm. Drawn as big as the block, its ends
+  were tied to other metal and torn off; the old box was pulled out into a spike for the same reason.
+- It costs 35,000 triangles more in the `.glb`, before the replay page's paint is slimmed.

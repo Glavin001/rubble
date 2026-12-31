@@ -5,6 +5,7 @@
 use crate::mesh::{Mat, Mesh};
 use glam::DVec3 as V;
 
+mod bay;
 mod brightwork;
 mod canopy;
 mod ends;

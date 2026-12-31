@@ -16,6 +16,7 @@ use super::budget::Budget;
 use super::draft::{DGroup, Draft};
 use super::nodes::{MIN_SEP, SNAP};
 use super::summary::Summary;
+use super::report::Rule;
 use glam::DVec3;
 
 /// The name prefix of a local hard point.
@@ -36,6 +37,25 @@ pub fn of(s: &Summary, cls: &Classification) -> Vec<(usize, DVec3)> {
             _ => None,
         })
         .collect()
+}
+
+/// The placed nodes with those at local points last, so that they take the last numbers and every other node keeps
+/// the name it has without them (a design's contact sheets, liners and rail stops go by name).
+pub fn number_last(s: &Summary, cls: &Classification, g: usize, placed: &mut [DVec3]) {
+    let mine: Vec<DVec3> = of(s, cls).into_iter().filter(|l| l.0 == g).map(|l| l.1).collect();
+    placed.sort_by_key(|&p| at(&mine, p));
+}
+
+/// Whether a node of the points' own group stands at one of them, on either side (no other node is this near).
+fn at(points: &[DVec3], p: DVec3) -> bool {
+    let side = |p: DVec3| DVec3::new(p.x.abs(), p.y, p.z);
+    points.iter().any(|&q| side(q).distance(side(p)) < MIN_SEP)
+}
+
+/// Group `g`'s nodes that stand at no local point: what its skin's own nodes are placed by, so that these stay too.
+pub fn others(locals: &[(usize, DVec3)], g: usize, have: &[DVec3]) -> Vec<DVec3> {
+    let mine: Vec<DVec3> = locals.iter().filter(|l| l.0 == g).map(|l| l.1).collect();
+    have.iter().copied().filter(|&p| !at(&mine, p)).collect()
 }
 
 /// With local points: places the nodes without them (`place` on a draft of `d`'s groups) and
@@ -71,9 +91,16 @@ pub fn second_pass(s: &Summary, cls: &Classification, d: &Draft, seeds: &mut [Ve
         if let Some(Some(pb)) = budget.parts.get_mut(g) {
             pb.count = (pb.count + gained).saturating_sub(lost);
             pb.structure = (pb.structure + gained).saturating_sub(lost);
+            pb.local_extra = gained.saturating_sub(lost);
         }
         tags[g] = std::iter::repeat_n("local point".to_string(), mine.len()).chain(std::iter::repeat_n("first placement".to_string(), had.len())).collect();
         seeds[g] = mine.into_iter().chain(had).collect();
     }
     locals.len()
+}
+
+/// N1 and each part's N2 or N3 judged without the nodes it was given at local points: the bands are counts read off
+/// other cars, and rule N9 is why a design puts a node where its own member had none and could not bend.
+pub fn count_rules(rules: &mut [Rule], local: &[(String, usize)]) {
+    super::skin_fit::count_without(rules, local, "nodes that the design puts where a member must bend, rule N9");
 }

@@ -4,7 +4,8 @@
 //!
 //! * loads (JBeam + `.pc`) with no hard lint failure;
 //! * parks 1 s on raycast wheels: every node within 5 mm of design about the body's rigid fit
-//!   (hub nodes left out), no beam broken, state finite.
+//!   (hub nodes left out, and the tyre points that ride on them: the suspension settles), no beam
+//!   broken, state finite.
 //!
 //! Run in release: `cargo test --release -p engine-softbody-authoring --test kit_designs --
 //! --nocapture` (about 40 s a design).
@@ -56,21 +57,20 @@ fn every_shipped_kit_design_builds_and_parks() {
             "{name}: a node is not finite after parking"
         );
         let ids: Vec<u32> = (0..nd as u32)
-            .filter(|&i| !desc.nodes[i as usize].name.starts_with("hub"))
+            .filter(|&i| !["hub", "tyre_"].iter().any(|w| desc.nodes[i as usize].name.starts_with(w)))
             .collect();
         let fit = rigid_fit(&design, &now, &ids);
-        let worst = ids
-            .iter()
-            .map(|&i| (fit.to_rest(now[i as usize]) - design[i as usize]).length())
-            .fold(0.0f32, f32::max);
+        let drift = |i: u32| (fit.to_rest(now[i as usize]) - design[i as usize]).length();
+        let most = ids.iter().copied().max_by(|&a, &b| drift(a).total_cmp(&drift(b))).unwrap();
+        let (worst, at) = (drift(most), &desc.nodes[most as usize].name);
         let broken = sim.beams.iter().filter(|b| b.broken).count();
         println!(
-            "{name}: parked 1 s, worst drift {:.2} mm, {broken} beams broken",
+            "{name}: parked 1 s, worst drift {:.2} mm ({at}), {broken} beams broken",
             worst * 1e3
         );
         assert!(
             worst <= 0.005,
-            "{name}: parked drift {:.2} mm (at most 5)",
+            "{name}: {at} drifted {:.2} mm parked (at most 5)",
             worst * 1e3
         );
         assert_eq!(broken, 0, "{name}: {broken} beams broken parked");

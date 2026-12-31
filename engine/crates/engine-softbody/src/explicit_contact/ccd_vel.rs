@@ -64,6 +64,8 @@ pub struct Warm {
     pub(super) require_deformable: bool,
     pub(super) failed_pass: Option<String>,
     pub precise: bool,
+    /// Solve a group of rows that the iterations leave unsettled directly (`ccd_exact`), as `DAT_EXACT=1` does.
+    pub exact: bool,
     pub zone_trace: Option<Vec<super::ZoneWork>>,
     pub unsettled: Vec<UnsettledRow>,
     // Experimental moving skin. The starting positions precede any
@@ -105,14 +107,23 @@ pub struct Warm {
 /// about 2 J a second of 200 kJ.
 pub(super) const PUSH_TOL: f32 = 1.0e-5;
 
+/// A measurement's switch, read from the environment once: these are asked for every row of every
+/// iteration, and reading the environment was a tenth of the solve.
+macro_rules! once {
+    ($t:ty, $read:expr) => {{
+        static READ: std::sync::OnceLock<$t> = std::sync::OnceLock::new();
+        *READ.get_or_init(|| $read)
+    }};
+}
+
 /// The settle test's closing slack, a share of what a row may close to (`DAT_GAP_SHARE`, a
 /// measurement; default [`ROW_GAP_SHARE`]): near 1 lets a row close nearly to the collision skin.
 fn gap_share() -> f32 {
-    std::env::var("DAT_GAP_SHARE").ok().and_then(|v| v.parse().ok()).unwrap_or(ROW_GAP_SHARE)
+    once!(f32, std::env::var("DAT_GAP_SHARE").ok().and_then(|v| v.parse().ok()).unwrap_or(ROW_GAP_SHARE))
 }
 
 fn push_tol() -> f32 {
-    std::env::var("DAT_PUSH_TOL").ok().and_then(|v| v.parse().ok()).unwrap_or(PUSH_TOL)
+    once!(f32, std::env::var("DAT_PUSH_TOL").ok().and_then(|v| v.parse().ok()).unwrap_or(PUSH_TOL))
 }
 
 /// A pair already a row is linearised again only when it ends closer than this share of what it
@@ -125,11 +136,11 @@ fn relin_share() -> f32 {
 /// Or a pushing row parts past its bound by at most this share of the bound's speed (`DAT_PUSH_SHARE`):
 /// the work bound alone asks a 55 m/s impact's row for 1e-6 m/s, below an f32's resolution there.
 fn push_share() -> f32 {
-    std::env::var("DAT_PUSH_SHARE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0e-5)
+    once!(f32, std::env::var("DAT_PUSH_SHARE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0e-5))
 }
 
 fn settle_sum() -> bool {
-    std::env::var("DAT_SETTLE").is_ok_and(|v| v == "sum")
+    once!(bool, std::env::var("DAT_SETTLE").is_ok_and(|v| v == "sum"))
 }
 
 fn lever() -> bool {
@@ -196,6 +207,9 @@ struct VRow {
     imp: bool,
 }
 
+#[path = "ccd_sum.rs"]
+mod sum;
+
 struct Ctx<'a> {
     precise: bool,
     pairs: &'a [CcdPair],
@@ -213,44 +227,6 @@ struct Ctx<'a> {
 impl Ctx<'_> {
     fn mi(&self, k: (usize, u32)) -> f32 {
         self.im[k.0][k.1 as usize]
-    }
-
-    /// vel = base + M⁻¹Jᵀ·(s·λ), the impulses summed per node in fixed point (the kernels'
-    /// scale, `VEL_FIXED`) as 64-bit integers: order free and exact, with no range to overflow.
-    /// (In 32 bits, ±476 m/s, the accelerated iterates of a 130 km/h head-on's impact rows,
-    /// many on one node, wrapped 902 times: 2026-11-27.) A term past 2⁶² units is counted.
-    fn velocities(&self, rows: &[VRow], l: &[f32], s: f32, base: &[Vec<Vec3>], vel: &mut [Vec<Vec3>]) {
-        if self.precise { return self.wide_velocities(rows, l, s, base, vel); }
-        let mut sums: Vec<Vec<[i64; 3]>> = base.iter().map(|x| vec![[0i64; 3]; x.len()]).collect();
-        for (r, &l) in rows.iter().zip(l) {
-            if l == 0.0 {
-                continue;
-            }
-            for j in 0..4 {
-                let m = self.mi(r.k[j]);
-                if m > 0.0 && r.w[j] != 0.0 {
-                    let d = r.n * (r.w[j] * if m < precise::HEAVY { 1.0 } else { m } * l * s);
-                    let e = &mut sums[r.k[j].0][r.k[j].1 as usize];
-                    for (k, c) in d.to_array().into_iter().enumerate() {
-                        let f = (c as f64 * VEL_FIXED as f64).round_ties_even();
-                        if !(f.abs() < 4.6e18) {
-                            super::ccd::FIXED_OVERFLOWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        }
-                        e[k] = e[k].wrapping_add(f.clamp(-4.6e18, 4.6e18) as i64);
-                    }
-                }
-            }
-        }
-        vel.clone_from_slice(base);
-        for (v, row) in sums.iter().enumerate() {
-            for (i, a) in row.iter().enumerate() {
-                if *a != [0; 3] {
-                    let sum = Vec3::new((a[0] as f64 / VEL_FIXED as f64) as f32, (a[1] as f64 / VEL_FIXED as f64) as f32, (a[2] as f64 / VEL_FIXED as f64) as f32);
-                    let m = self.im[v][i];
-                    vel[v][i] += if m < precise::HEAVY { sum * m } else { sum };
-                }
-            }
-        }
     }
 
     /// A row's closing speed J v (separating positive).
@@ -876,11 +852,11 @@ impl Ctx<'_> {
                     fresh += 1;
                 }
                 let s0: f32 = (0..4).map(|j| w[j] * n.dot(a[j])).sum();
-                // The bound on the end separation along n: close to the gap ξ and no further.
-                // (Measured from the step's start, as the CCD's paths are: the same bound taken
-                // from the rounds' start positions cut side 60's zones from 2,750 to 30 but let
-                // head 100 cross 7 times, 2026-11-27.)
+                // The bound on the end separation along n: close to the gap ξ and no further. (Measured from
+                // the step's start, as the CCD's paths are: the same bound taken from the rounds' start
+                // positions cut side 60's zones from 2,750 to 30 but let head 100 cross 7 times, 2026-11-27.)
                 let mut r = VRow { q, k: pr.k, w, n, b: (s0 - pr.xi).max(0.0) / self.h, l: warm.prev.get(&pr.k).copied().unwrap_or(0.0), s0, imp: false };
+                if !warm.laws() { self.touching_row(&mut r, a, at); }
                 let event = warm.laws() && old.is_some() && r.s0 <= 0. && self.event_row(&mut r, a, b);
                 self.fit_bound(&mut r, vpre, &vb, warm, old.map(|i| &rows[i]), st);
                 match old {
@@ -913,7 +889,7 @@ impl Ctx<'_> {
             if std::env::var("DAT_VDBG").is_ok() {
                 eprintln!("vdbg round {} in {round_no} hits {} fresh {} relin {} settled {} rows {}", st.rounds, hit.len(), fresh, relin, settled, rows.len());
             }
-            settled = self.solve_rows(&mut rows, &vb, vel, st, warm.laws(), round_no + 1 >= rounds, &mut wide);
+            settled = self.solve_rows(&mut rows, &vb, vel, st, warm.laws(), round_no + 1 >= rounds, &mut wide) || warm.exact && self.solve_left(&mut rows, &vb, vel, st);
             if warm.refine_rows(settled, round_no + 1 >= rounds) && self.pressed(&mut rows, &vb, vel, vpre, warm, st) {
                 settled = true;
                 wide = self.precise;

@@ -637,13 +637,16 @@ fn crash_metrics_crossings_of_two_meshes() {
     let mut x2 = x0.clone();
     x2.t = 0.008;
     near(&run(&t, &b, &[x0.clone(), x1.clone(), x2]), "pair.a_b.crossings_max", 2.0, 0.0);
-    // b's triangle torn (a beam along its edge broken, as the JBeam spawn lists them): its
-    // edges are out of the surface.
+    // b's triangle torn (beams along its edges broken, as the JBeam spawn lists them): each side
+    // whose own beam broke is open, and the others are whole metal, still through a. The first to
+    // break is the side above a, then the two that pass through it.
     let (t, mut b) = (t, b);
     b.fleet[1].tri_breaks = vec![[0, 1, 2, crate::explicit_jbeam_ext::NO_BEAM]];
-    let mut x3 = x1;
-    x3.beams[1][1].broken = true;
-    near(&run(&t, &b, &[x0, x3]), "pair.a_b.crossings_max", 0.0, 0.0);
+    let mut torn = x1;
+    for (beam, through) in [(1, 2.0), (0, 1.0), (2, 0.0)] {
+        torn.beams[1][beam].broken = true;
+        near(&run(&t, &b, &[x0.clone(), torn.clone()]), "pair.a_b.crossings_max", through, 0.0);
+    }
 }
 
 /// The FMVSS 214 barrier as the crash suite spawns it (`crash_rigs::mdb214_jbeam`, JBeam
@@ -994,3 +997,4 @@ fn crash_series_side_crush_in_the_fitted_frame() {
 
 // (Split out: this file is at the 1000-line limit.)
 mod com_order;
+mod free_parts;

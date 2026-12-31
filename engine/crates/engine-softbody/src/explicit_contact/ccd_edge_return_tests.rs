@@ -182,3 +182,32 @@ fn old_pressure_does_not_launch_free_edges() {
         }
     }
 }
+
+/// A 1 kg point 0.4998 mm over a face ends 4 mm under it. Refitted at the end, its row points down
+/// and counts the point as 4 mm clear. Only the path says it went through. Two Kit fronts met like
+/// this in one of eight 100 km/h starts. The control goes down past the rim, where there is no face.
+#[test]
+fn a_row_turned_round_by_a_crossing_does_not_pass_it() {
+    let pair = CcdPair { covered: 0, k: [(0, 0), (0, 1), (0, 2), (1, 0)], nn: 3, xi: 0.0005 };
+    let masses = [vec![1.; 3], vec![1.]];
+    for (x, through) in [(0., true), (0.5, false)] {
+        let (gap, under) = (0.0004998, 0.004);
+        let face = [Vec3::new(-0.1, -0.1, 0.), Vec3::new(0.1, -0.1, 0.), Vec3::new(0., 0.2, 0.)];
+        let (a, b) = ([face[0], face[1], face[2], Vec3::new(x, 0., gap)], [face[0], face[1], face[2], Vec3::new(x, 0., -under)]);
+        let start = [face.to_vec(), vec![a[3]]];
+        let ctx = Ctx {
+            pairs: std::slice::from_ref(&pair),
+            x0: &start,
+            im: &masses,
+            h: 0.0005,
+            iters: 32,
+            newton_e: 0.,
+            pressure: false,
+            precise: false,
+            first_sphere: None,
+        };
+        let row = VRow { q: 0, k: pair.k, n: -Vec3::Z, w: [-0.25, -0.25, -0.5, 1.], s0: -gap, b: 0., l: 0., imp: false };
+        assert_eq!(pair.crossing(a, b).is_some(), through);
+        assert_eq!(ctx.sweep_passes(&row, a, b, under, &Warm::default()), !through, "{x} m along");
+    }
+}

@@ -89,6 +89,9 @@ pub struct PartBudget {
     pub skin_none: bool,
     /// Body nodes past the count band, all the skin (rulebook 12.ai, `skin_fit`; 0: none).
     pub skin_extra: usize,
+    /// Nodes past the count band that the design itself puts at `local_points` (0: none).
+    #[serde(skip_serializing_if = "super::budget::none")]
+    pub local_extra: usize,
     /// Rules this part's count does not meet, with why.
     pub yields: Vec<String>,
 }
@@ -196,6 +199,11 @@ pub fn part(name: &str, kind: Kind, mass_kg: f64, samples: &[Sample]) -> PartBud
     };
     pb.count = n as usize;
     pb
+}
+
+/// Whether a count is nought (left out of the report).
+pub fn none(n: &usize) -> bool {
+    *n == 0
 }
 
 impl Budget {

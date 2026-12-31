@@ -20,7 +20,13 @@ use glam::Vec3;
 /// Tensile rupture uses break groups to release embedded ties with their
 /// sheet. Count these links as structure for seam and mounting metrics.
 pub(super) fn is_fastening(b: &Beam) -> bool {
-    b.group != 0 && !(b.kind == ExplicitKind::JbeamPlain && b.long_bound < 0.)
+    // (a sheet's tie has no force of its own to break at; a bolt that may also be drawn out has)
+    b.group != 0 && !(b.kind == ExplicitKind::JbeamPlain && b.long_bound < 0. && !(b.strength < 1e30))
+}
+
+/// A beam that can hold its two nodes back from each other: a stop only pushes.
+pub fn is_tie(k: ExplicitKind) -> bool {
+    is_link(k) && !matches!(k, ExplicitKind::Support | ExplicitKind::JbeamSupport)
 }
 
 /// A beam that is a length between two nodes (counted in the bent and broken fractions).

@@ -538,6 +538,14 @@ nothing tells that stretch from a real one.
 - **What a mount holds has a weight.** Each hinge plate gets 0.25 kg of its door or pillar. On a
   6 g plate a 35 kN hinge is a spring that no step can follow: it span up to 10,000 m/s and made half
   of a crash's energy out of nothing. The solver does not refuse such a model yet.
+- **A car that the Kit does not have** (`listed.rs`) comes as a list of its parts: `--example car -- 0.25 OUT from=LIST.json`.
+  Each part is a sheet by its triangles, a member by its path and outline, or a block, with its metal, gauge and
+  weight; then come the joints with their places, bare weights and what carries them, and the axles. It is cut to
+  cells like the Kit's car, and the solver sees no difference. A list that cannot be a car is refused with the
+  reason: a weld more than 8 cm from metal that it is to hold, a bolt or hinge more than 25, a name that is missing or there
+  twice, or a front axle that is not where `z` counts from (people sit, and poles strike, by that). `crash` puts two
+  people into a car as heavy as the Kit's; `all=KG` and `each=KG` say otherwise for another.
+  `tools/vehicle-kit/list_car.py` makes a node-beam car from the same list ([how, and how the two compare](vehicle-kit.md#a-new-vehicle-from-one-list)).
 - **The front subframe is a frame** (`cradle.rs`). The Kit has one solid block for it. As a block it
   hit the wall with 300 to 470 kN after 20 ms, where the real cars' load cells had 45 to 70, tore
   off all its bolts, and left nothing to push on the engine later. The Kit's own bolts, engine
@@ -823,6 +831,22 @@ once, and `tools/crash-replay/scene.js` moves it.
   of all the metal round its foot.
 - **Dents are round and folds sharp**: a corner turns with the triangles round it that have turned
   alike (all of it within 30 degrees, none beyond 70).
+- **Folds that the metal is too coarse to show** (`paint/crumple.rs`, the `fold` example, `folds.js`; only if asked for). A cell that
+  is longer than a fold [shortens inside itself](#the-parts) at the work real folds take. Paint laid flat on it shrank with it, which no steel does,
+  so a crushed hood looked like a pillow of plastic: at 56 km/h into a wall its outer sheet is 6.8 % shorter on average, over 15 % in a fifth of it, and nowhere
+  more than 0.2 % longer. So a finer sheet (2 cm) is laid over the cells of the skin after the crash, one way: it keeps its length, bends
+  at its own gauge until it yields and then for good, and lies on its cell as if on springs that make packed folds as long as the solver's.
+  No number is fitted to a picture. In its tests a panel pressed 3, 6 and 10 % shorter keeps its length within 2 %, its folds are within a factor of
+  two of the length and height that the energy foretells (longer by half: they keep the length that they had at first), a pulled one stays flat, and
+  78 % of the bend of steel stays when it is let go but 18 % of that of a bumper's plastic. It takes 15 s for a car and stands off by 30 mm at most.
+  The metal, its contact and its recording stay as they were; without folds in the recording the page draws what it did.
+  Where metal only bent (less than half a percent shorter) nothing is added: there the solver's flat triangles would show.
+- **Paint comes off creases of steel, and stays on plastic** (the same example and files). A crease of a crushed box rolls round 0.72 (C t²)^⅓
+  (Wierzbicki and Abramowicz 1983), 4 to 5 mm for a panel. That stretches its face by about a tenth, more than baked paint takes, over
+  that radius times the angle: 4 to 9 mm. So that share of the paint goes along a line that is bent for good by over a radian, none under 0.6 (both
+  assumed, from pictures of wrecks; I found no published test of a car's paint in such a bend). It goes in flakes of a few millimetres, primer at
+  their rims and bare metal inside. Bumper covers keep theirs: their paint is
+  [mixed with a flex additive](https://msp.images.akzonobel.com/prd/dh/nusbav/documents/27/f2/26/bc/tds_sikkens_lv_eoa_english.pdf) and they bow rather than crease.
 - **Slimmed** from 1.16 million triangles to 528,000, by taking out corners whose surface moves by less than
   0.4 mm, and leaving no edge over 50 mm. Collision uses the solver's own mesh, whole.
 - **What it cannot show**: a thing drawn without metal of its own (the steering wheel, a seat's back)
@@ -847,7 +871,8 @@ once, and `tools/crash-replay/scene.js` moves it.
   2.5 or 5 cm grid and drew the grid's staircase; `kit/drawn.rs` now smooths the outline of every closure's inner panel. The
   physics files are the same bytes.
 - **Tried and rejected**: sharper folds (all of it within 12 degrees, none beyond 40, or less). Hoods look less like pillows, but the
-  drawing's triangles do not follow the metal's edges, so each fold becomes a ragged line.
+  drawing's triangles do not follow the metal's edges, so each fold becomes a ragged line. Also a bed for the folds above that is as stiff as elastic
+  bending asks for: once steel yields it bends fifteen times as easily, and the folds then got shorter the finer the sheet was.
 - **Still wrong**, by cause, from a review of stills and sequences of eight crashes:
   - *Mesh and step*: the trunk ripples too much. Part of it was ours: the builder threw away metal and holds where parts
     overlapped (see [the car](#the-car-from-the-kit)). With those kept, the outer lid's faces turn by 3.4 degrees instead of 4.7
@@ -875,6 +900,8 @@ cargo run --locked --profile fast -p engine-softbody-lab --example vehicle_gen_r
 cargo run --release -p engine-crash-lab --example car -- 0.25 out/crash
 cargo run --release -p engine-crash-lab --example paint -- out/crash/kit.model.json out/gen/kit_midsize_new/kit_midsize/kit_midsize.glb out/crash/car.json
 cargo run --release -p engine-crash-lab --example crash -- out/crash/kit.model.json headon speed=100 ms=9000 rest=1 tow=1 check=320 out=out/crash
+# To see folds: paint with `folds=1` at its end, which keeps the skin's triangles under 2 cm, and then put them into the recording.
+cargo run --release -p engine-crash-lab --example fold -- out/crash/headon-100.json out/crash/kit.model.json
 node tools/crash-replay/stills.mjs out/crash/headon-100.json out/crash/still.png car=out/crash/car.json at=0,0.1,0.3,1
 ```
 

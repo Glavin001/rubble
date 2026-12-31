@@ -1,5 +1,5 @@
-//! Builds the Kit's car, reports what it is made of, and saves it as a model for the other
-//! examples: `car [CELL] [OUT] [parts=1]`.
+//! Builds the Kit's car, or one from a list of parts, reports what it is made of, and saves it as a
+//! model for the other examples: `car [CELL] [OUT] [kit=kit_midsize] [parts=1] [from=LIST.json]`.
 use engine_crash::{crossing::standing, model::SKIN, Sim};
 use engine_crash_lab::{car, record::Recording};
 use glam::DVec3;
@@ -13,7 +13,14 @@ fn main() {
     let cell: f64 = plain.first().map_or(car::CELL, |s| s.parse().unwrap());
     let out = PathBuf::from(plain.get(1).map_or("out/crash-replay", |s| s));
     let t = Instant::now();
-    let (m, report) = car::kit("kit_midsize", cell).unwrap();
+    let from = args.iter().find_map(|a| a.strip_prefix("from="));
+    let (m, report) = match from {
+        Some(list) => car::listed(&std::fs::read(list).unwrap(), cell).unwrap(),
+        None => {
+            let name = args.iter().find_map(|a| a.strip_prefix("kit="));
+            car::kit(name.unwrap_or("kit_midsize"), cell).unwrap()
+        }
+    };
     println!(
         "built in {:.1} s: {:.3?}, {} moved, {} dropped, off by {:.3}",
         t.elapsed().as_secs_f64(),
@@ -72,7 +79,11 @@ fn main() {
     serde_json::to_writer(std::io::BufWriter::new(file), &m).unwrap();
     // Two frames, as the page needs.
     let mut s = Sim::new(&m);
-    let mut r = Recording::new("The Kit's midsize car", "As the solver has it", &m);
+    let mut r = Recording::new(
+        from.map_or("The Kit's midsize car", |_| "A car"),
+        "As the solver has it",
+        &m,
+    );
     r.paint_cars();
     r.car(&(0..m.points.len()));
     r.frame(&s);

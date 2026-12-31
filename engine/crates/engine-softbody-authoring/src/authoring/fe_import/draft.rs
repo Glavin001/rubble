@@ -223,6 +223,7 @@ impl Draft {
             gauges,
             expect: Expect { total_mass: 0.0 },
             tri_aero: None,
+            friction: None,
             visual: None,
         };
         car.expect.total_mass = car.total_mass();

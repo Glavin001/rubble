@@ -122,6 +122,11 @@ impl Build<'_> {
             return Anchor::Body(b);
         }
         let point = self.held[h];
+        // The plate of a joint close by may have it already.
+        if let Some(b) = self.m.ties.iter().find(|t| t.point == point) {
+            self.holds.all[h].body = Some(b.body);
+            return Anchor::Body(b.body);
+        }
         let b = self.body(self.m.points[point as usize].into());
         let x = |i: u32| DVec3::from(self.m.points[i as usize]);
         let free = |i: u32| self.m.ties.iter().all(|t| t.point != i);

@@ -107,7 +107,8 @@ pub const RIGID_LEAN: f64 = 0.58;
 
 /// Each closure's and bumper's rigidifiers (rulebook B15): 0.22-0.40 m behind its skin, toward
 /// the car, at the centroids of its nodes' two halves (front and rear for a door, left and
-/// right for the rest); a mirrored door's are its twin's mirrored.
+/// right for the rest); a mirrored door's are its twin's mirrored. Where the car leaves one no room
+/// there, the hints' `depth_shift` moves it along the panel.
 fn rigidifiers(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<(), String> {
     let web = switch("FE_BUMPER_WEB", false);
     if switch("FE_STEEL_FACE", false) { super::bumper::steel::fit(s, cls, d, web)?; }
@@ -158,7 +159,8 @@ fn rigidifiers(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<(), S
             let hc0 = h.iter().copied().sum::<DVec3>() / h.len() as f64;
             let r_max = h.iter().map(|p| { let v = *p - hc0; (v - inward * v.dot(inward)).length() }).fold(0.0, f64::max);
             let depth = (RIGID_LEAN * r_max).clamp(RIGID_DEPTH[0], RIGID_DEPTH[1]);
-            let hc = hc0 + depth * inward;
+            let shift = cls.depth_shift.get(&gr.name).map_or(DVec3::ZERO, |s| DVec3::from_array(*s));
+            let hc = hc0 + depth * inward + shift;
             k += 1;
             if gr.kind == Kind::Bumper {
                 // a bumper beam is one long horizontal box: its nodes and rigidifiers at its own
@@ -602,6 +604,11 @@ fn report_sag(car: &CoarseCar, rep: &mut report::Report) {
     rep.lump_sag = sags;
 }
 
+/// The parts whose `count` in the budget is not 0, with it.
+fn extra(budget: &Option<Budget>, count: impl Fn(&super::budget::PartBudget) -> usize) -> Vec<(String, usize)> {
+    budget.iter().flat_map(|b| b.parts.iter().flatten()).filter(|p| count(p) > 0).map(|p| (p.group.clone(), count(p))).collect()
+}
+
 pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     let mut cls = classify::classify(s, &o.hints)?;
     let sites = hardware::sites(s, &cls);
@@ -633,7 +640,9 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
             tags[g].push("beam front wall".into());
         }
     }
+    let locals = super::local_points::of(s, &cls);
     let need = |g: usize, have: &[DVec3]| -> usize {
+        let have = &super::local_points::others(&locals, g, have)[..];
         let sym = cls.groups[g].kind != Kind::Door;
         let at = if o.shell_skin && matches!(cls.groups[g].kind, Kind::Body | Kind::Frame) { super::skin_snap::predict(have, &low[g], &fixed[g]) } else { have.to_vec() };
         let pts = skin_surface::surface_nodes(&surface.0[g], &at, &cls, g, sym, draft::MIN_BEAM, nodes::GROUND_CLEAR, nodes::SNAP);
@@ -687,7 +696,7 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     // add() also counts existing nodes snapped to the surface. Record the
     // boundary explicitly so only newly allocated nodes get a second pass.
     let first_skin = d.nodes.len();
-    let added = skin_nodes::add(&mut d, &cls, &surface, &budget, &cands);
+    let added = skin_nodes::add(&mut d, &cls, &surface, &budget, &cands, &locals);
     let corner = hood::corner::fit(o.hood_corner.as_deref(), &cls, &mut d)?;
     log_body_degree(&d, "skin nodes");
     if added > 0 || corner.is_some() {
@@ -782,6 +791,8 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     rep.rules.extend(super::wheels::reach_rules(s, &cls, &d));
     rep.rules.extend(strength_wire::rules(&srep, &cls));
     rep.rules.push(super::mount_check::rule(&cls, &d));
+    let judged = engine_vehiclegen::kit::wholes::judged(&s.model.name);
+    rep.rules.extend(super::member_gaps::rules(&super::member_gaps::gaps(s, &cls, &d), judged));
     report_sag(&car, &mut rep);
     if srep.enabled {
         rep.substitutions.retain(|x| !x.starts_with("yield:"));
@@ -791,8 +802,8 @@ pub fn reduce_once(s: &Summary, o: &Options) -> Result<Reduced, String> {
     rep.front = Some(front);
     rep.budget = Some(budget);
     rep.node_use = node_use;
-    let fitted: Vec<(String, usize)> = rep.budget.iter().flat_map(|b| b.parts.iter().flatten()).filter(|p| p.skin_extra > 0).map(|p| (p.group.clone(), p.skin_extra)).collect();
-    super::skin_fit::count_rules(&mut rep.rules, &fitted);
+    super::skin_fit::count_rules(&mut rep.rules, &extra(&rep.budget, |p| p.skin_extra));
+    super::local_points::count_rules(&mut rep.rules, &extra(&rep.budget, |p| p.local_extra));
     let (failed, waived) = super::rule_gate::judge(&rep.rules, &o.hints.waive)?;
     rep.waived = waived.into_iter().map(|(r, why)| (r.id, r.quantity, r.value, r.band, why)).collect();
     rep.failed = failed.into_iter().map(|r| format!("{} {}: {} (band {})", r.id, r.quantity, r.value, r.band)).collect();

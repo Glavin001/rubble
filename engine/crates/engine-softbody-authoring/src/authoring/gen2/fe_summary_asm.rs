@@ -166,6 +166,9 @@ fn wheel_of(w: &Tri) -> Option<(engine_vehiclegen::mesh::Mesh, engine_vehiclegen
 /// rest bare metal), which `tools/fe-import/gen_visual.py` reads before it guesses by name.
 fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[Piece], dir: &std::path::Path, frozen: bool) -> Result<Option<crate::glb::Glb>, String> {
     use engine_vehiclegen::mesh::{Mat, Mesh};
+    if a.name == engine_vehiclegen::kit::rally::NAME {
+        return write_drawing(name, &engine_vehiclegen::kit::rally::draw::drawing(a), dir).map(|()| None);
+    }
     let mut parts = Vec::new();
     let mut looks = serde_json::Map::new();
     // (a riding mass's box only carries its mass to the body round it: it stands for seats and
@@ -298,6 +301,26 @@ fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[P
     std::fs::write(vis.join(format!("{name}.glb")), glb).map_err(|e| e.to_string())?;
     std::fs::write(vis.join("looks.json"), serde_json::to_vec_pretty(&Value::Object(looks)).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     Ok(openings)
+}
+
+/// A car that draws itself: `visual/<name>.glb` and `visual/looks.json` as its design has them.
+fn write_drawing(name: &str, d: &engine_vehiclegen::kit::rally::draw::Drawing, dir: &std::path::Path) -> Result<(), String> {
+    let vis = dir.join("visual");
+    std::fs::create_dir_all(&vis).map_err(|e| e.to_string())?;
+    let mut glb = crate::glb::read(&engine_vehiclegen::export::glb_of(&d.parts, &[], d.materials.clone()))?;
+    // (as written, a mesh's materials share all its corners: here each has its own only)
+    for p in glb.meshes.iter_mut().flat_map(|m| &mut m.prims) {
+        let mut used = p.idx.clone();
+        used.sort_unstable();
+        used.dedup();
+        let keep = |v: &[[f32; 3]]| -> Vec<[f32; 3]> { used.iter().filter_map(|&i| v.get(i as usize).copied()).collect() };
+        (p.pos, p.nrm, p.col) = (keep(&p.pos), keep(&p.nrm), keep(&p.col));
+        p.uv = vec![[0.0; 2]; p.pos.len()];
+        p.idx.iter_mut().for_each(|i| *i = used.binary_search(i).expect("a corner in use") as u32);
+    }
+    std::fs::write(vis.join(format!("{name}.glb")), crate::glb::write(&glb)).map_err(|e| e.to_string())?;
+    let looks: serde_json::Map<String, Value> = d.looks.iter().map(|(n, l)| (n.clone(), json!(l))).collect();
+    std::fs::write(vis.join("looks.json"), serde_json::to_vec_pretty(&Value::Object(looks)).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

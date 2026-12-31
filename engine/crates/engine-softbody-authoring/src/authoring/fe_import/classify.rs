@@ -174,6 +174,12 @@ pub struct Classification {
     pub riding: Vec<Riding>,
     /// The hints' `tyre_stops`.
     pub tyre_stops: bool,
+    /// The hints' `sheet_shear`.
+    pub sheet_shear: bool,
+    /// The hints' `lump_half`.
+    pub lump_half: BTreeMap<String, [f64; 3]>,
+    /// The hints' `depth_shift`.
+    pub depth_shift: BTreeMap<String, [f64; 3]>,
 }
 
 /// A light lump that rides as mass (rulebook P17): its FE parts (now its carrier's trim), the
@@ -246,6 +252,18 @@ pub struct Hints {
     /// built with it carries it here, so its conversion does not depend on the environment.
     #[serde(default)]
     pub tyre_stops: bool,
+    /// The beams of the body's panels carry their sheet's shear (`strength_wire::sheet_shear`; off by
+    /// default, and `FE_SHEET_SHEAR` overrides it).
+    #[serde(default)]
+    pub sheet_shear: bool,
+    /// The most a lump's frame may reach from its centre (m, half extents by lump group), where the
+    /// car leaves it no more room (`mass::lump_frame`; none by default).
+    #[serde(default)]
+    pub lump_half: BTreeMap<String, [f64; 3]>,
+    /// How far a panel's rigidifiers stand from their halves' middles, along the panel (m, by group, +x
+    /// outward on both sides; `reduce::rigidifiers`; none by default).
+    #[serde(default)]
+    pub depth_shift: BTreeMap<String, [f64; 3]>,
     /// Each reflected bumper fastening releases with its own side. Enabled for
     /// kit assemblies, overridable for comparisons with FE_LOCAL_BUMPER_GROUPS.
     #[serde(default)]
@@ -372,6 +390,9 @@ pub fn classify(s: &Summary, hints: &Hints) -> Result<Classification, String> {
         g.joined.extend(hinted);
     }
     out.tyre_stops = hints.tyre_stops;
+    out.sheet_shear = hints.sheet_shear;
+    out.lump_half = hints.lump_half.clone();
+    out.depth_shift = hints.depth_shift.clone();
     Ok(out)
 }
 

@@ -42,6 +42,7 @@ RUN_SECONDS = {
     ("engine-softbody-authoring", "test", "kit_designs"): 159,
     ("engine-softbody-authoring", "test", "crash_invariants"): 117,
     ("engine-softbody-authoring", "test", "every_design"): 102,
+    ("engine-softbody-authoring", "test", "kit_breakaway"): 100,
     ("engine-softbody-authoring", "test", "generated_vehicle_lint"): 96,
     ("engine-softbody-authoring", "test", "skin_lint"): 94,
     ("engine-softbody-authoring", "test", "sedan_energy"): 92,

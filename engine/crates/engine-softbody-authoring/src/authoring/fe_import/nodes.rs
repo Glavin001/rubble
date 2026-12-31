@@ -546,6 +546,7 @@ pub fn place(s: &Summary, cls: &Classification, seeds: &[Vec<DVec3>], budget: &m
                     (b.structure, b.skin) = (st, sk);
                 }
                 super::seed_cut::set_current(None);
+                super::local_points::number_last(s, cls, g, &mut pts);
                 super::place_dump::record(&gr.name, &pts, &seeds[g], &c);
                 for (k, p) in pts.iter().enumerate() {
                     if !sym {

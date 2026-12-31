@@ -236,21 +236,31 @@ pub fn fit(s: &Summary, o: &Options) -> Result<Reduced, String> {
 /// count): the bands count a shell and its panels, and the fitted nodes stand for what a
 /// converted part carries besides (§12.ai).
 pub fn count_rules(rules: &mut [Rule], fitted: &[(String, usize)]) {
-    let all: usize = fitted.iter().map(|x| x.1).sum();
+    count_without(rules, fitted, "skin nodes fitted to C1, rulebook 12.ai");
+}
+
+/// N1 and each named part's N2 or N3 judged without `apart` of its nodes, which `why` says what they are. A count
+/// that another call has taken nodes from already is taken from again.
+pub fn count_without(rules: &mut [Rule], apart: &[(String, usize)], why: &str) {
+    let all: usize = apart.iter().map(|x| x.1).sum();
     for r in rules.iter_mut() {
         let extra = if r.id == "N1" {
             all
         } else if r.id == "N2" || r.id == "N3" {
-            fitted.iter().find(|f| r.quantity == format!("{} nodes", f.0)).map_or(0, |f| f.1)
+            apart.iter().find(|f| r.quantity == format!("{} nodes", f.0)).map_or(0, |f| f.1)
         } else {
             0
         };
         if extra == 0 {
             continue;
         }
-        let (Ok(c), Some((Ok(lo), Ok(hi)))) = (r.value.parse::<f64>(), r.band.split_once('-').map(|(a, b)| (a.parse::<f64>(), b.parse::<f64>()))) else { continue };
+        let (first, rest) = r.value.split_once(" (").map_or((r.value.clone(), None), |(a, b)| (a.to_string(), b.strip_suffix(')').map(str::to_string)));
+        let (Ok(c), Some((Ok(lo), Ok(hi)))) = (first.parse::<f64>(), r.band.split_once('-').map(|(a, b)| (a.parse::<f64>(), b.parse::<f64>()))) else { continue };
         let own = c - extra as f64;
         r.pass = Some(own >= lo && own <= hi);
-        r.value = format!("{own} (and {extra} skin nodes fitted to C1, rulebook 12.ai: {c})");
+        r.value = match rest {
+            Some(rest) => format!("{own} (and {extra} {why}, {rest})"),
+            None => format!("{own} (and {extra} {why}: {c})"),
+        };
     }
 }

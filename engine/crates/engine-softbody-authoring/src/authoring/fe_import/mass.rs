@@ -24,6 +24,8 @@
 //! symmetry. Eight equal corners alone fit three ratios σ_k / a_k only when they are equal,
 //! hence the axis nodes; an axis whose corners at σ_j / √ρ* lie within [`AXIS_TOL`] beyond its
 //! extent takes that place instead (no axis nodes). The centre is interior (no contact).
+//! A frame with less room than that in the car (the hints' `lump_half`) takes the room's `a_k`:
+//! `ρ_k` and the masses follow, so the mass, centre and moments stay exact.
 
 use super::classify::{Classification, Host, Kind};
 use super::draft::Draft;
@@ -353,9 +355,11 @@ pub fn lump_frame(s: &Summary, cls: &Classification, g: usize) -> Option<LumpFra
     super::kit_car::contact_skin::fit::battery_bay(s, cls, g, c, sig2, &mut a);
     let seat = super::kit_car::contact_skin::fit::seat_limit(s, &cls.groups[g], c.y, sig2[1].sqrt());
     let runner = super::kit_car::contact_skin::fit::runner_limit(s, &cls.groups[g], c, a, sig2[2].sqrt());
-    let limit = [f64::INFINITY, seat, runner];
-    a[1] = a[1].min(seat);
-    a[2] = a[2].min(runner);
+    let mut limit = [f64::INFINITY, seat, runner];
+    if let Some(room) = cls.lump_half.get(&cls.groups[g].name) {
+        limit = std::array::from_fn(|k| limit[k].min(room[k]));
+    }
+    a = std::array::from_fn(|k| a[k].min(limit[k]));
     loop {
         let rho: Vec<f64> = (0..3).map(|k| sig2[k] / (a[k] * a[k])).collect();
         let rs = rho.iter().copied().fold(f64::MAX, f64::min);

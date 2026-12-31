@@ -38,6 +38,31 @@ pub fn remesh(from: &Mesh, held: &[DVec3], size: f64) -> (Mesh, Vec<u32>) {
     (mesh, held)
 }
 
+/// A mesh with every side halved that is longer than `size`, the longest first, and laid evenly. Its
+/// surface and outline stay what they are.
+pub fn finer(from: &Mesh, size: f64) -> Mesh {
+    let mut net = Net::new(from, size);
+    loop {
+        let mut long: Vec<_> = net
+            .edges()
+            .into_iter()
+            .map(|e| (net.length(e), e))
+            .collect();
+        long.retain(|l| l.0 > size);
+        if long.is_empty() {
+            return net.done().0;
+        }
+        long.sort_by(|a, b| b.0.total_cmp(&a.0));
+        // Those much shorter than the longest are halves of what is still to come.
+        let least = 0.7 * long[0].0;
+        for (_, e) in long.into_iter().take_while(|l| l.0 > least) {
+            let mid = (net.x[e[0] as usize] + net.x[e[1] as usize]) / 2.0;
+            net.cut(e, mid);
+        }
+        lay(&mut net, size);
+    }
+}
+
 /// Puts a point that will stay where it is on the mesh at the place nearest `p`.
 fn hold(net: &mut Net, p: DVec3) -> u32 {
     let (q, k) = {

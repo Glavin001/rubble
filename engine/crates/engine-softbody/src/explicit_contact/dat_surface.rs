@@ -2,7 +2,9 @@ use super::{ExplicitBeams, Vec3};
 use crate::{explicit_beams::NODE_CONTACTER, explicit_surface::segment_kind};
 
 /// A vehicle's live collision surface: its triangles (not torn, not anti-clip only) and
-/// their edges, each once.
+/// their edges, each once, with the sides of its torn triangles that still hold
+/// ([`ExplicitBeams::torn_strips`]): a tear takes the face away, not the metal beside it. Such a
+/// side was an edge of the face the step before, so nothing lies across it.
 pub(crate) struct Surface {
     pub tris: Vec<[u32; 3]>,
     pub edges: Vec<[u32; 2]>,
@@ -17,21 +19,23 @@ pub(crate) struct Surface {
 }
 
 pub(crate) fn surface(v: &ExplicitBeams) -> Surface {
-    let mut tris = Vec::new();
-    for (t, tri) in v.triangles.iter().enumerate() {
-        let dead = v.tri_torn(t) || v.tri_anti_only(t);
-        if !dead && !tri.nodes.iter().any(|&i| v.is_retired(i as usize)) {
+    let (mut tris, mut strips) = (Vec::new(), Vec::new());
+    for (t, tri) in v.triangles.iter().enumerate().filter(|&(t, _)| !v.tri_anti_only(t)) {
+        if v.tri_torn(t) {
+            strips.extend(v.torn_strips(t).filter(|e| !e.iter().any(|&i| v.is_retired(i as usize))));
+        } else if !tri.nodes.iter().any(|&i| v.is_retired(i as usize)) {
             tris.push(tri.nodes);
         }
     }
     let mut edges: Vec<[u32; 2]> = tris
         .iter()
         .flat_map(|t| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]])
+        .chain(strips)
         .map(|[a, b]| [a.min(b), a.max(b)])
         .collect();
     edges.sort_unstable();
     edges.dedup();
-    let mut nodes: Vec<u32> = tris.iter().flatten().copied().collect();
+    let mut nodes: Vec<u32> = tris.iter().flatten().chain(edges.iter().flatten()).copied().collect();
     nodes.sort_unstable();
     nodes.dedup();
     // An unskinned truss has no triangle edges. Its explicitly contacting
@@ -105,17 +109,21 @@ impl Surface {
     }
 }
 
-/// The unbroken beams between two contact points of `v`, at least one of them off its skin.
+/// The unbroken beams between two contact points of `v`, at least one of them on none of its live
+/// triangles, but for those that are edges already (a torn triangle's strips).
 /// Such a point is stopped by another body's panel. If the panel's edge could pass through the
 /// point's own beams, the panel would end up behind it and hold the bodies together.
 fn internal_members(v: &ExplicitBeams, s: &Surface) -> Vec<[u32; 2]> {
     let on = |list: &[u32], i: u32| list.binary_search(&i).is_ok();
+    let mut skin: Vec<u32> = s.tris.iter().flatten().copied().collect();
+    skin.sort_unstable();
     let mut members: Vec<[u32; 2]> = v
         .beams
         .iter()
         .filter(|b| !b.broken && b.a != b.b && segment_kind(b.kind))
-        .filter(|b| on(&s.external, b.a) && on(&s.external, b.b) && !(on(&s.nodes, b.a) && on(&s.nodes, b.b)))
+        .filter(|b| on(&s.external, b.a) && on(&s.external, b.b) && !(on(&skin, b.a) && on(&skin, b.b)))
         .map(|b| [b.a.min(b.b), b.a.max(b.b)])
+        .filter(|m| s.edges.binary_search(m).is_err())
         .collect();
     members.sort_unstable();
     members.dedup();
@@ -124,7 +132,7 @@ fn internal_members(v: &ExplicitBeams, s: &Surface) -> Vec<[u32; 2]> {
 
 pub(super) fn world_surfaces(vehicles: &[ExplicitBeams], dat: &super::Dat) -> Vec<Surface> {
     let mut surf: Vec<Surface> = vehicles.iter().map(surface).collect();
-    for (s, v) in surf.iter_mut().zip(vehicles) {
+    for (k, (s, v)) in surf.iter_mut().zip(vehicles).enumerate() {
         // A projected envelope and its internal construction nodes
         // must not both resist the same impact. Keep mixed worlds
         // per body. An explicit full-contact request takes priority.
@@ -146,13 +154,42 @@ pub(super) fn world_surfaces(vehicles: &[ExplicitBeams], dat: &super::Dat) -> Ve
         s.external.sort_unstable();
         s.external.dedup();
         if dat.laws() && !v.triangles.is_empty() {
-            let members = internal_members(v, s);
+            let mut members = internal_members(v, s);
+            if let Some(guarded) = dat.guarded.get(k) {
+                members.retain(|m| guarded.contains(m));
+            }
             if !members.is_empty() {
                 s.outer = s.edges.iter().copied().chain(members).collect();
             }
         }
     }
     surf
+}
+
+/// The step's surfaces from its start positions `x`, after admitting new internal members.
+///
+/// Contact prevents a crossing, it cannot repair one. A link between two skin points carries no
+/// contact of its own, so another body's panel may already lie across it when a tear takes the
+/// skin off one of its ends. Such a link is guarded from the first step that starts clear of it.
+pub(super) fn surfaces_at(vehicles: &[ExplicitBeams], dat: &mut super::Dat, x: &[Vec<Vec3>]) -> Vec<Surface> {
+    if dat.laws() {
+        let before = std::mem::take(&mut dat.guarded);
+        let all = world_surfaces(vehicles, dat);
+        dat.guarded = (0..all.len())
+            .map(|a| {
+                let crossed = |[p, q]: [u32; 2]| {
+                    let (p, q) = (x[a][p as usize], x[a][q as usize]);
+                    all.iter().enumerate().any(|(b, s)| b != a && s.tris.iter().any(|t| {
+                        let [i, j, k] = t.map(|i| x[b][i as usize]);
+                        seg_crosses(p, q, i, j, k)
+                    }))
+                };
+                let members = all[a].outer.iter().skip(all[a].edges.len()).copied();
+                members.filter(|&m| before.get(a).is_some_and(|g| g.contains(&m)) || !crossed(m)).collect()
+            })
+            .collect();
+    }
+    world_surfaces(vehicles, dat)
 }
 
 /// Whether segment `p q` passes through triangle `a b c` (signed volumes in f64).

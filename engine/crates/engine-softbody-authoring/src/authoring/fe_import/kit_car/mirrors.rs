@@ -29,6 +29,8 @@ const FACES: [[usize; 3]; 8] = [
 const MASS: f64 = 1.2;
 const PIN_N: f64 = 2000.;
 const DETENT_N: f64 = 1100.;
+/// The housing, 3 mm of plastic (25 MPa) round 0.15 m, folds at this along its length.
+const HOUSING_N: f64 = engine_vehiclegen::kit::loose::crush(3.0e-3, 25e6, 3.68);
 
 fn link(
     part: &str,
@@ -159,6 +161,8 @@ pub(super) fn apply(car: &mut CoarseCar, notes: &mut Vec<String>) -> Result<(), 
         stop.k = Some(20_000.);
         stop.precompression = Some(0.74);
         car.beams.push(stop);
+        let (nodes, links) = super::loose::gives::frame_of(car, &part);
+        super::loose::gives::give(car, &nodes, &links, HOUSING_N);
         notes.push(format!("{part}: transferred {MASS} kg from {door} trim to six collidable points after reduction"));
     }
     car.validate()

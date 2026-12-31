@@ -207,6 +207,12 @@ fn mirror_posts(offsets: &[f32], scrape: bool) {
         let hull = (0..6)
             .map(|i| id(format!("m{side}{i}")))
             .collect::<Vec<_>>();
+        // The middle of the housing, for a loose one tumbles: any one point of it can swing past the door.
+        let away = |c: &ExplicitBeams| {
+            let middle = hull.iter().map(|&i| c.nodes[i].pos).sum::<Vec3>() / hull.len() as f32;
+            middle.distance(c.nodes[door].pos)
+        };
+        let built = away(&car);
         let mut clearance = f32::MAX;
         let mut min_gap = [f32::MAX; 2];
         let mut other = f32::MAX;
@@ -260,7 +266,7 @@ fn mirror_posts(offsets: &[f32], scrape: bool) {
                 })
                 .collect::<Vec<_>>()
         });
-        let e = world.ledger.unwrap();
+        let e = world.ledger.as_ref().unwrap();
         println!("post={x} min_gap={min_gap:?} other={other} first={first:?} broken={broken:?} selfJ={} staticAndGroundJ={} shiftJ={}",e.w_self_contact,e.w_ground_vertical+e.w_ground_horizontal,e.w_contact_shift+e.w_ground_shift);
         // The static surface pass acts inside the exported collision range.
         // Requiring a point to reach the cylinder itself would require it
@@ -283,13 +289,23 @@ fn mirror_posts(offsets: &[f32], scrape: bool) {
             println!("post={x} clearance={clearance} released={released} tip distance={distance} m peak fold={} deg", rearward.to_degrees());
             if clearance > c.collision_range {
                 assert_eq!(released, 0, "mirror came loose without a post strike");
+                assert!(away(c) < 1.25 * built, "whole mounts let the housing go");
                 continue;
             }
             engaged[near] = true;
             if released == mounts.len() {
-                assert!(distance > 0.40, "released housing still tethered");
+                // Nothing holds it, so it falls behind and down: 0.4 s more bring it clear.
+                (0..800).for_each(|_| world.step());
+                let c = &world.vehicles[0];
+                let (middle, tip) = (away(c), c.nodes[tip].pos.distance(c.nodes[door].pos));
+                println!("post={x} 0.4 s later middle={middle} built={built} tip={tip}");
+                assert!(
+                    middle > 2. * built && tip > 0.40,
+                    "released housing still tethered"
+                );
                 detached = true;
             } else {
+                assert!(away(c) < 1.25 * built, "held housing far from its door");
                 assert!(
                     released > 0 && rearward.to_degrees() > 2.,
                     "no rearward fold"

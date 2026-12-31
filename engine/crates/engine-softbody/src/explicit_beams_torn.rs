@@ -112,4 +112,13 @@ impl ExplicitBeams {
         self.tri_dead.get(t).copied().unwrap_or(false)
             || self.tri_breaks.get(t).is_some_and(|l| l.iter().any(|&j| j != crate::explicit_jbeam_ext::NO_BEAM && self.torn.now.get(j as usize).copied().unwrap_or(false)))
     }
+
+    /// The sides of torn collision triangle `t` whose own beam still holds, as node pairs: strips
+    /// of its sheet. A tear parts the metal where a beam broke; the rest is still there.
+    pub fn torn_strips(&self, t: usize) -> impl Iterator<Item = [u32; 2]> + '_ {
+        use crate::explicit_jbeam_ext::NO_BEAM;
+        let broken = |j: u32| self.torn.now.get(j as usize).copied().unwrap_or(self.beams[j as usize].broken);
+        let (n, l) = (self.triangles[t].nodes, self.tri_breaks.get(t).copied().unwrap_or([NO_BEAM; 4]));
+        (0..3).filter(move |&k| l[k] != NO_BEAM && !broken(l[k])).map(move |k| [n[k], n[(k + 1) % 3]])
+    }
 }

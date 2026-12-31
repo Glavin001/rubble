@@ -135,7 +135,9 @@ softer, not more detailed (Lessons §3). Spacing sets how a car deforms, never w
 | B12 | Kinds: NORMAL for structure (83–92 % of beams); SUPPORT 6–15 % (all between parts, 36–46 % precompressed at 0.5–0.95); BOUNDED 1.7–2.4 % for rubber mounts and dampers | B | Study §3.6, §11; lint `support_share` 10–17 % (§11) | SUPPORT at every shut line and engine stop (§5) |
 | B13 | A stop is SUPPORT with rest length = the length it engages at; never a spring-less BOUNDED beam | H | Lessons §14; lint `bound_wall`, `tether` | — |
 | B14 | A part's mount holds it in all three directions (not only in a plane) | H (via B1) | Lessons §23 | brackets fore and aft between stations |
-| B15 | Each closure and fender has 1–3 rigidifier nodes 0.2–0.4 m behind its skin (the builder uses 0.22 m), non-colliding, beamed to ≥ half its nodes with beams yielding below the surface beams | H | Study rule 20, §5.1; `zones.rs:278` | the inner panel's FE nodes or the door's intrusion beam give the depth |
+| B15 | Each closure and fender has 1–3 rigidifier nodes 0.2–0.4 m behind its skin (the builder uses 0.22 m), non-colliding (in a design with a `Breakaway` they meet walls and other cars: 0.41 m into a wall at 200 km/h before), beamed to ≥ half its nodes with beams yielding below the surface beams | H | Study rule 20, §5.1; `zones.rs:278` | the inner panel's FE nodes or the door's intrusion beam give the depth |
+| B16 | No body is held together by links that can neither yield nor break: engine, tank, wheels and loose parts give at what their own section holds | H | a slow press: `tests/kit_press.rs` | `kit_car::loose::gives`; judged for a design with a `Breakaway`, as every shipped one has |
+| B17 | Every yielding link in sheet, bar and moulding tears at its own steel's elongation at fracture, scaled to its length (Barba); castings, solids and wheels are left out and counted | H | a low bar: `tests/kit_low_bar.rs` | `kit_car::tear`; judged for every shipped design |
 
 ## 3. Stiffness and damping at 2 kHz
 
@@ -239,7 +241,7 @@ crash box: three M10 10.9 bolts' proof load, 144 kN (estimate; front-load-path.m
 | C8 | Slivers (height < 0.1 × longest edge) 0; no edge on three or more triangles | B | `lint_skin.rs:12`, `skin_manifold`; `lint.rs` `sliver_tris` | — |
 | C9 | Collision triangles 519–611; edge p50 0.36–0.54 m; one per 2–3 of a panel's nodes, on the part's own nodes | B | `lint.rs:887`, `lint.rs:900`; Census §4 | hard cap: no number in the sources |
 | C10 | Skin from surface nodes only (\|sdf\| < 3 cm); a triangle judged by its cells' area-weighted normal; both triangles per quad; seam bridges owned by the moving part; a cone per wheel | H (builder) | GenV "What the rigger builds"; Lessons §4 | the FE outer surface is the sdf's surface |
-| C11 | Interior solids (seats, panel, engine, tank, radiator) get faces on their own nodes (hulls), inner faces with `dragCoef` 0; sills, floor, tunnel, firewall faces on the shell | B | GenV "Parts collide inside one car"; Lessons §15 | — |
+| C11 | Interior solids (seats, panel, engine, tank, radiator) get faces on their own nodes (hulls), inner faces with `dragCoef` 0; the hull of an engine, tank or differential is closed: `contact_skin/solid.rs` fits it between its neighbours, and an open one fails the Kit's lint; sills, floor, tunnel, firewall faces on the shell | B | GenV "Parts collide inside one car"; Lessons §15 | the solids: H (`contact_skin::solid::rule`) |
 | C12 | Contacters 85–90 % of nodes, engine and suspension nodes included | B | Census "Authoring rules" | — |
 | C13 | Self-collision: a pair inside 2 cm at spawn never collides; real shut lines are 4–6 mm, so neighbouring panels' edge nodes never collide with each other | Fact (solver) | GenV "Parts collide"; Lessons §15 | BeamNG's 3 cm (3.5 cm flexible) spawn clearance is [Doc], unmeasured (Study §1.7, §12) |
 | C14 | Triangle aero only (no per-node drag): `dragCoef` sized so the skin drags ½ρ·C_d·A·v² head on | H (builder) | GenV "What the rigger builds"; Lessons §9 | frontal area rasterised from the FE outer surface; C_d from the source car |
@@ -308,6 +310,7 @@ no tolerance. No number in the sources.
 | N7 | panel nodes within 4 cm of a crease or edge | no pass share in the sources | B | new check |
 | N8 | boxed members with nodes on two faces | all | B | new check |
 | N9 | spacing along members; NN p50 | 0.25–0.50 m; 0.16–0.22 m | B | new check |
+| N9 | longest run of a member with no node on it (nodes a design adds for this, `local_points`, are counted apart in N1 and N2) | 0.50 m on a bumper bar, 0.70 m on any other | B | `fe_import::member_gaps`, along each part's own steel; other members are judged for a design with a `Breakaway`, as every shipped one has |
 | N10 | mount node mass / shell median | ≥ 1.3 | H | new check (study rule 11 not built) |
 | N11 | edge node tie spread | ≥ 0.05 | H | builder (`EDGE_SPREAD`); new check on output |
 | N12 | hardware within reach of markers | 0.15 m | H | `lint::lint` `hardware` |
@@ -327,6 +330,10 @@ no tolerance. No number in the sources.
 | B10 | beams under 0.1 m; hardware under 0.12 m | 0; 0 | H | new check (builder rules `HINGE_MIN_LEN`, `MOUNT_MIN_LEN`) |
 | B12 | SUPPORT share; share precompressed | 7–11 % (§11); 36–46 % | B | `lint::lint` `support_share` (band 10–17 %) |
 | B13 | spring-less BOUNDED stops | 0 | H | `lint::energy_bombs` (`bound_wall`, `tether`) |
+| B16 | bodies held by links that never give | 0 | H | `kit_car::loose::gives::rule` |
+| B16 | the most a body of its own holds, whichever way it is pressed | 1,868 kN, a press that cracks bare engines | H | `kit_car::loose::gives::strongest` |
+| B17 | links in sheet that stretch for ever | 0 | H | `kit_car::tear::rules` |
+| B17 | faces of sheet that would bridge a tear (fewer than two sides linked) | reported | B | `kit_car::tear::rules` |
 | B15 | rigidifiers per closure and fender | 1–3 at 0.2–0.4 m | H | new check (builder places them) |
 | S1 | Σk/m max; p50 | ≤ 8.5e6; ≥ 6.5e6 | H / B | `Report::failures` (rule 9, shell only); new check for the whole car |
 | S2 | whole-car ω·h | ≤ 1.92 pass, > 2.0 fail; target 1.85 | H | `lint::omega_h` (`stability`) |
@@ -345,6 +352,7 @@ no tolerance. No number in the sources.
 | P1 | separate parts present | §5 P1 list | H | new check |
 | P2 | parts with a breakable named mount; groups over 16 beams | all; 0 (subframes excepted) | H | new check (study rule 18 not built) |
 | P3 | bolt-on groups and strengths | §5 P3 | B | new check |
+| P3 | what one fastening of a bumper cover holds in all | 12 kN, judged for designs that say how they come apart (every shipped one), reported for the rest | B | `kit_car/loose.rs` `clip_rule` |
 | P4 | door hinge groups | ≥ 2 of 4–14 beams | B | `lint::lint` `hinges` |
 | P5 | latch couplers | door 35–85 kN | B | `lint::lint` `latch` (doors only); new for hood and lid |
 | P6 | door seals | 4–30 | B | `lint::lint` `seals_support` |
@@ -352,6 +360,7 @@ no tolerance. No number in the sources.
 | P9 | bound walls; tethers | ≤ 1 zone a step; 0 | H | `lint::energy_bombs` |
 | P10 | ledger rise in tear-off and fling | ≤ 2 % | H | `tests/sedan_energy.rs` (sedan only); new for a converted car |
 | P11 | failure ladder ordered | ordered | H | `engine-vehiclegen/tests/mechanical.rs` `each_hub_is_held_by_six_members_and_the_ladder_is_ordered` (definitions); new on the rigged car |
+| P11 | what one joint of a wheel's knuckle holds in all | 168 kN (the ladder's "wheel leaves"), judged for designs that say how they come apart, reported for the rest | H | `kit_car/loose.rs` `clip_rule` |
 | P14 | parked drift; broken; bent; lowest point | ≤ 5 mm; 0; 0; ≤ 30 mm | H | `tests/every_design.rs` (registry designs); new for a converted car |
 | C1 | coverage p99 | ≤ 0.127 m | H | `lint::lint` `skin_coverage` |
 | C2–C6 | winding, facing, crossing, clearance, holes | 0 each | H | `lint::collision_skin` (`skin_winding`, `skin_facing`, `skin_self_crossing`, `skin_clearance`, `skin_holes`) |
@@ -1325,7 +1334,9 @@ between the firewall and the rear bulkhead; every other member crushes
 (`strength_cabin::CabinBounds`). Each boundary is the area-weighted centroid z of the body's
 largest steel panel lying across the car: its normal within 45° of the car's axis, at least
 0.4 of the car's width across, 0.3 m tall and 0.1 m² of steel (a dash panel, a seat-back
-panel, a cab's back wall; not a floor's kick-up). The firewall is the largest such panel
+panel, a cab's back wall; not a floor's kick-up) that fills at least 0.3 of its outline seen
+along the car (2026-12-29: a roll hoop's tube fills 0.2, and had been taken for the rear bulkhead,
+which left the whole tail at P_m). The firewall is the largest such panel
 between the front axle and mid-wheelbase, the rear bulkhead the largest between mid-wheelbase
 and 0.3 m behind the rear axle. With no such panel the boundary is the zones' own
 (`connect::zone_at`: front axle - 0.45 m, rear axle + 0.2 m), and the report says so. A cut
@@ -2594,6 +2605,24 @@ off and require a fresh export.
   tension too clamps a long strip of sheet to the carrier. The remaining
   links share one site's force and stiffness allowances, including their
   mirrors. Generation fails if no retaining link survives.
+* `FE_CLOSURE_SECTION=1` reads a bonnet or a boot lid as a sheet of its own.
+  Y1's weakest section and Y3's share of the braces are taken from its own
+  steel, not the whole car's, and a beam that passes over a row of its nodes
+  counts as a brace. Pushed end-on by itself the midsize's bonnet then takes
+  2.2 kJ over 0.4 m, 1.5 with the local latch, where it took 3.7 and the crash
+  solver's sheet takes 0.36 to 0.42 (`tools/vehicle-kit/bonnet_push.py`,
+  `engine-crash-lab`'s `bonnet`). Doors are left out: they are boxes with a
+  beam inside, and read this way a door's rear edge came open in the wall.
+* `sheet_shear` (a hint, on for the stock midsize and `kit_rally`; `FE_SHEET_SHEAR=1` or `0`
+  overrides it) lets the beams inside a panel of the body (its roof,
+  its floor) carry the shear of its sheet. Y1 cuts the car across, which tells
+  what a sheet holds pressed end-on: a buckled roof 1 m wide 17 kN, shared by
+  twelve beams. What ties its middle to its edges is shear, which it goes on
+  carrying once it has buckled (EN 1993-1-5 §5.3, a square bay for every two
+  triangles of nodes). The roof's middle beams go from 0.6 to 0.9 kN to 17 to
+  20 kN. A side of the panel that has no beam gets one first, with a yield by
+  the rules that all beams have. The windscreen's header had none from its
+  corner to its middle. It raises yields only, and none along a panel's rim.
 * `FE_HOUSING_DEPTH=1` places the two lamp bracing points on the source
   housing together with the seven existing surface samples. All nine
   participate in contact. The search keeps the minimum node spacing and

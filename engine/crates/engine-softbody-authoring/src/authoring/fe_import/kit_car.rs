@@ -14,6 +14,8 @@ mod grips;
 mod hood_seals;
 mod lamp;
 mod liners;
+mod loose;
+mod tear;
 mod mirrors;
 mod rail_stop;
 use super::bind::MeshInfo;
@@ -35,7 +37,8 @@ pub struct KitCar {
 /// (on a short-nosed car the classifier read it as a door by its place), hosted in the body's
 /// group while placing the frame. The stock midsize then gives the fenders and headlamps
 /// their own nodes and fasteners. A closure may weigh 0.2 of the welded steel (it carries its own trim, glass and
-/// mirror); the tyre is a solid the crushed structure meets (`wheels::tyre_stops`).
+/// mirror); the tyre is a solid the crushed structure meets (`wheels::tyre_stops`). The stock
+/// midsize's and the rally car's roof and floor carry their sheet's shear (`strength_wire::sheet_shear`).
 pub fn hints(s: &Summary) -> Hints {
     hints_for(s, s.model.name == "kit_midsize")
 }
@@ -45,6 +48,7 @@ fn hints_for(s: &Summary, stock: bool) -> Hints {
         closure_share: Some(0.2),
         body_host: true,
         tyre_stops: true,
+        sheet_shear: stock || s.model.name == "kit_rally",
         local_bumper_groups: true,
         front_cover_sites: stock,
         lens_span: stock
@@ -59,6 +63,15 @@ fn hints_for(s: &Summary, stock: bool) -> Hints {
         reach_surface: true,
         ..Hints::default()
     };
+    if s.model.name == "kit_midsize" {
+        // Its engine, battery, tank and rack stand 0.02 to 0.1 m into the body's panels at rest.
+        h.waive.push(super::rule_gate::Waiver {
+            rule: "C11".into(),
+            quantity: "solids".into(),
+            at: Vec::new(),
+            reason: "the benchmark car as approved: fitting its blocks changes every crash recorded on it, and its wrecks part by themselves".into(),
+        });
+    }
     // Other kit layouts can opt in once their mounting and skin checks pass.
     let enabled = |key| std::env::var(key).map_or(stock, |v| v == "1");
     let fenders = enabled("KIT_FENDERS");
@@ -299,8 +312,8 @@ pub fn build(name: &str, params: &str, work: &Path) -> Result<KitCar, String> {
 
 // The experimental front assembly has its own contact controls. Neither
 // a replay directory nor the runner's wall flags select a design.
-fn contact_profile(hints: &Hints, stock_inserts: bool) -> ContactProfile {
-    if hints.lens_span && stock_inserts && std::env::var_os("FE_LAMP_TIP").is_none() {
+fn contact_profile(hints: &Hints, stock_inserts: bool, solid: bool) -> ContactProfile {
+    if solid || hints.lens_span && stock_inserts && std::env::var_os("FE_LAMP_TIP").is_none() {
         ContactProfile::WallContact
     } else {
         ContactProfile::Default
@@ -347,19 +360,19 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
     } else {
         None
     };
-    let o = reduce::Options {
+    let mut o = reduce::Options {
         hood_corner,
         name: Some(name.to_string()),
         hints: hints_for(&s, stock),
         skin_fit: true,
-        body_skin_extra: 0,
+        body_skin_extra: engine_vehiclegen::kit::wholes::whole(name).and_then(|w| w.breakaway).map_or(0, |b| b.bend_nodes),
         part_skin_extra: Vec::new(),
         ..reduce::Options::default()
     };
     if std::env::var("FE_FITTED_COVER").as_deref() == Ok("1") && o.hints.front_panels.is_empty() {
         return Err("FE_FITTED_COVER requires independently mounted fenders (KIT_FENDERS=1)".into());
     }
-    let mut r = reduce::reduce(&s, &o)?;
+    let mut r = contact_skin::solid::reduced(&s, &mut o, name, stock)?;
     if std::env::var("FE_RAIL_FOOTPRINT").as_deref() == Ok("1")
         && super::super::gen2::fe_summary::stock_midsize(name, params)
     {
@@ -396,7 +409,7 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         r.car.validate()?;
     }
 
-    let host = r
+    let mut host: std::collections::HashMap<String, String> = r
         .report
         .decisions
         .iter()
@@ -438,14 +451,15 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         mirrors::apply(&mut r.car, &mut r.report.substitutions)?;
         groups.extend(r.car.parts[before..].iter().map(|p| p.name.clone()));
     }
-    if std::env::var("FE_LINERS").as_deref() == Ok("1")
-        && super::super::gen2::fe_summary::stock_midsize(name, params)
-    {
+    if std::env::var("FE_LINERS").as_deref() == Ok("1") && stock {
         let before = r.car.parts.len();
         liners::apply(&mut r.car, &glb, &mut r.report.substitutions)?;
         groups.extend(r.car.parts[before..].iter().map(|p| p.name.clone()));
     }
     contact_skin::generate(&mut r.car, super::super::gen2::fe_summary::stock_midsize(name, params))?;
+    // What the design says comes off, each a body of its own that its drawing goes with.
+    let loosened = loose::of_design(name, &mut r.car, &s, &glb, &mut host, &mut groups, &mut r.report)?;
+    tear::of_design(name, &mut r.car, &s, &mut r.report)?;
     if o.hints.lens_span {
         lamp::verify_span(&r.car, &glb, &mut r.report.substitutions)?;
     }
@@ -462,11 +476,14 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         prepare_coachwork(&mut glb);
     }
     let stock_inserts = openings.is_some() && std::env::var("KIT_IMPACT_BIND").as_deref() != Ok("0");
-    let info = if stock_inserts {
+    let mut info = if stock_inserts {
         visual_meshes_with_inserts(&names, &groups, &host, &looks, true)
     } else {
         visual_meshes(&names, &groups, &host, &looks)
     };
+    for m in info.iter_mut().filter(|m| loosened.meshes.contains(&m.name)) {
+        (m.part, m.rigid) = (host[&m.name].clone(), true);
+    }
     let mut drawing = super::bind::DrawOpts::of(&o.hints);
     drawing.convex_reinforcement = openings.is_some();
     drawing.front_fascia = stock_inserts;
@@ -475,9 +492,9 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
         Some((&glb, &info[..])),
         &drawing,
         openings.as_ref(),
-        contact_profile(&o.hints, stock_inserts),
+        contact_profile(&o.hints, stock_inserts, loosened.tyres),
     )?;
-    contact_skin::verify(&c.car, &c.gate.desc)?;
+    contact_skin::verify(&c.car, &c.gate.desc, &loosened.points)?;
     if std::env::var("FE_COVER_WRAP").as_deref() == Ok("1") {
         contact_skin::verify_grips(&c.car, &c.gate.desc)?;
     }

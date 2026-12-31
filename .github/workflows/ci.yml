@@ -259,7 +259,7 @@ jobs:
         working-directory: engine/crates/engine-webgpu
         run: npx --no-install tsc -p tsconfig.types.json
       - name: JS tests (WebGPU host, vehicle and fracture modules)
-        run: node --test engine/crates/engine-webgpu/tests/*.test.mjs engine/crates/engine-webgpu/fracture/*.test.mjs
+        run: node --test engine/crates/engine-webgpu/tests/*.test.mjs engine/crates/engine-webgpu/fracture/*.test.mjs engine/tools/crash-replay/*.test.mjs
       - name: Upload the site
         uses: actions/upload-artifact@v4
         with:

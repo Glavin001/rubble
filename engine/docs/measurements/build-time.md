@@ -176,6 +176,32 @@ vehicle-lab.html (the generated sedan driving) run from it; with the pane hidden
 this build and the same build with embedded kernels step once a second (the browser's
 throttling), so the page's speed is the same. Release (Vercel, CI) embeds as before.
 
+## 2026-12-30: the site's host tools without link-time optimisation
+
+The website's builds had begun to run into Vercel's 45 minutes, on every branch. Two causes:
+
+- `vehicle_gen_rig` and the Physics Lab's recorder were two release builds, each compiling
+  engine-softbody and engine-softbody-authoring for itself, to run once. Now one build with
+  `--profile fast`. From nothing, on two cores (`taskset -c 0,1`, Linux):
+
+  | | before (`--release`) s | now s |
+  |---|---|---|
+  | vehicle_gen_rig | 334 | 227 for both |
+  | the Physics Lab's recorder | 326 | |
+
+  The generator itself runs 10 to 20 % slower this way (the rally car, one core: 32.3 and
+  34.6 s in release, 35.4 and 41.3 s now), well under a minute over all the designs.
+  Every file of the ten generated designs and the Physics Lab's page are the same bytes
+  either way. `scene_export` stays a release build: without link-time optimisation one
+  value of `motorfield10k.bin`, the same in 5,000 places, differs in its last bit.
+- Rust 1.100 lays cargo's target directory out differently (`build/NAME/HASH/`, no `deps/`),
+  and `trim-cargo-target.mjs` found nothing to remove in it (0 MB), so the build cache could
+  only grow past what Vercel keeps. It now removes the workspace's crates in both layouts
+  (535 MB of a 706 MB directory of host tools), and an old layout's leftovers.
+
+The first Vercel build with both took about 36 minutes; the seven before it, on three
+branches, had all failed at about 45.
+
 ## Where the time still goes
 
 - An explicit kernel edit is slangc: 143 modules of distinct defines in the fast loop,

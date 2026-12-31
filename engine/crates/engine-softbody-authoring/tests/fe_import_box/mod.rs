@@ -458,6 +458,7 @@ pub fn box_car() -> CoarseCar {
             gauges: Vec::new(),
             expect: Expect { total_mass: 0.0 },
             tri_aero: None,
+            friction: None,
             visual: None,
         },
     };

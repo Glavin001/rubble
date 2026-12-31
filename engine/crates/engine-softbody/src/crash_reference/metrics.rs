@@ -38,6 +38,7 @@
 //! | `gauge.length.*`, `gauge.length_left.*`, `gauge.length_right.*`, `gauge.height.*` | the same for robust extents in the body's fitted frame ([`robust_extent`]: end to end over the attached nodes, those in its heaviest part of unbroken bonds now, less any run of them cut off by a gap along the axis over max(0.25 m, 1.5 × the body's widest gap along it at the first sample)): along its fitted forward (the fit's rotation of its first heading) over all of them, over its left half and over its right half (by the node's side at rest, centre-line nodes in both), and along its fitted up without wheel hubs |
 //! | `detached_parts` | connected parts of its unbroken bonds at the end minus at the start |
 //! | `detached_mass` | kg outside its heaviest part at the end |
+//! | `free_parts`, `free_mass` | the same with its stops left out, which push and never hold: what has come off, though it lies against a stop |
 //! | `all.finite` | 1 when every sampled value was finite |
 //! | `all.ke_start_j`, `all.ke_end_j`, `all.ke_lost_j` | kinetic energy of every node, and start − end |
 //! | `all.momentum_{x,z}_{start,end}` | linear momentum of every body (kg m/s) |
@@ -931,5 +932,13 @@ fn body_metrics(m: &mut BTreeMap<String, f64>, b: &BodyRec, last: &Sample, k: us
     let (label, count) = b.parts(st, pos.len());
     put("detached_parts", count as f64 - b.parts0 as f64);
     put("detached_mass", graph::detached_mass(&label, count, &b.mass));
+    // Free to leave: the same with the stops left out, which push and never hold.
+    let ties = |broken: &dyn Fn(usize) -> bool| {
+        let links = b.fleet.beams.iter().enumerate().filter(|(j, x)| !broken(*j) && beams::is_tie(x.kind)).map(|(_, x)| (x.a, x.b));
+        graph::components(pos.len(), links)
+    };
+    let (label, count) = ties(&|j| st[j].broken);
+    put("free_parts", count as f64 - ties(&|_| false).1 as f64);
+    put("free_mass", graph::detached_mass(&label, count, &b.mass));
     total
 }

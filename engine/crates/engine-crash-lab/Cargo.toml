@@ -7,6 +7,7 @@ description = "Builds things for engine-crash to break, checks the result agains
 
 [dependencies]
 engine-crash.workspace = true
+engine-drape.workspace = true
 glam.workspace = true
 serde.workspace = true
 serde_json.workspace = true
