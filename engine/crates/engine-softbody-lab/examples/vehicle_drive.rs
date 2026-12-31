@@ -1,13 +1,12 @@
 //! A rigged design driven on the CPU reference: raycast wheels (direct drive)
 //! on flat ground, full throttle until the speed stops rising, then a
 //! coast-down. Prints speed against time, the top speed, the drive's own
-//! limit, and the coast-down's drag against ½ρ·Cd·A·v² (the triangle
-//! aerodynamics, no per-node drag).
+//! limit, and total coast-down resistance including tyre losses.
 //!
 //! ```bash
 //! cargo run --release -p engine-softbody-lab --example vehicle_drive -- [design] [seconds]
 //! ```
-use engine_softbody_authoring::authoring::rig;
+
 use engine_softbody::explicit_beams::ExplicitBeams;
 use engine_softbody::explicit_drive::DriveInput;
 use engine_softbody_authoring::vehicle_compare::settings;
@@ -22,22 +21,9 @@ fn com(s: &ExplicitBeams) -> (Vec3, Vec3, f32) {
 
 fn main() -> Result<(), String> {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    let design = a.first().cloned().unwrap_or_else(|| "sedan".into());
+    let design = a.first().cloned().unwrap_or_else(|| "kit_midsize".into());
     let secs: usize = a.get(1).and_then(|s| s.parse().ok()).unwrap_or(60);
-    let car = rig::rig_vehicle(&design, None, None)?;
-    let files = rig::mod_files(&car);
-    let text: Vec<(String, String)> = files
-        .iter()
-        .filter(|(p, _)| p.ends_with(".jbeam") || p.ends_with(".pc"))
-        .map(|(p, b)| (p.clone(), String::from_utf8_lossy(b).into_owned()))
-        .collect();
-    let refs: Vec<(&str, &str)> = text
-        .iter()
-        .filter(|(p, _)| p.ends_with(".jbeam"))
-        .map(|(p, t)| (p.as_str(), t.as_str()))
-        .collect();
-    let pc = text.iter().find(|(p, _)| p.ends_with(".pc")).map(|(_, t)| t.as_str());
-    let desc = engine_softbody::jbeam::load_jbeam(&refs, pc)?;
+    let desc = engine_softbody_authoring::crash_templates::template(&design)?.desc;
     let (mut s, _) =
         ExplicitBeams::from_desc_jbeam_raycast(&desc, Vec3::ZERO, Vec3::ZERO, settings())?;
     let cfg = s.drive.as_ref().ok_or("no raycast drive")?.config.clone();
@@ -84,14 +70,11 @@ fn main() -> Result<(), String> {
     let v1 = com(&s).1.dot(fw);
     let decel = (v0 - v1) / 2.0;
     let vm = 0.5 * (v0 + v1);
-    let cd = car.input.physics.drag_cd;
-    println!(
-        "coast-down at {:.1} km/h: {:.3} m/s² → {:.0} N on {m:.0} kg (rolling and tyre losses included); ½ρ·Cd·v² = {:.0} N per m² of frontal area at Cd {cd}",
-        vm * 3.6,
-        decel,
-        decel * m,
-        0.5 * 1.225 * cd * vm * vm
-    );
+    println!("coast-down at {:.1} km/h: {:.3} m/s² → {:.0} N on {m:.0} kg (including tyre and rolling losses)", vm * 3.6, decel, decel*m);
+    if !engine_vehiclegen::kit::wholes::SHIPPED.contains(&design.as_str()) {
+        let cd = engine_softbody_authoring::authoring::rig::DesignInput::find(&design, None, None)?.physics.drag_cd;
+        println!("½ρ·Cd·v² = {:.0} N per m² of frontal area at Cd {cd}", 0.5 * 1.225 * cd * vm * vm);
+    }
     let _ = v;
     Ok(())
 }

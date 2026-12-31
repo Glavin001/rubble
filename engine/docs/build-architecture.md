@@ -16,6 +16,8 @@ engine-kernel-manifest     which kernels exist: names, entries, defines, sources
 engine-slang-build         slangc / nvcc driver and the per-compile cache
 engine-schema              layouts, units, commands (leaf)
 engine-softbody            the soft-body runtime model (explicit_*, jbeam, truck, ...)
+engine-crash               the CPU crash solver (sheet metal, members, contact); glam and serde only
+engine-crash-lab           builds things for it to break, checks and records them (tools and tests only)
 engine-softbody-authoring  the generated cars, visual meshes (flexmesh, glb), comparisons
 engine-exec                the plans (rigid, explicit, terrain), built on the runtime model
 engine-webgpu / -metal / -cuda   executors; their build scripts compile the kernels

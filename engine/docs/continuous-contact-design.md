@@ -1,5 +1,7 @@
 # Intersection-free contact for node-beam bodies (design, 2026-11-26; revised from the literature)
 
+See the [CPU elastic impact results](lab-impact.md) for the updated bar tests and the limits of that response.
+
 > **Revision (after `contact-literature.md`):** the guarantee comes from Planar Divide and Truncate
 > (Chen, Hsu, Ayman, Macklin, SIGGRAPH 2026, arXiv:2604.15513; in NVIDIA's open-source Newton engine),
 > not from CCD rounds and impact zones. Per step:
@@ -52,9 +54,34 @@ more is.
 Edge against face reduces to these two. Face against face does too: it is a set of point-face
 and edge-edge contacts.
 
-The surface is the **contact surface**: the collision triangles pushed out to the paint
-(`contact_offset`), so what you see is what touches. The same machinery serves a car against
-another car and a car against itself. Self pairs that share a node are excluded; nothing else is.
+The two-car point list includes every vertex of a live collision triangle
+and every non-retired intervehicle contact point (`ExplicitBeams::finish_contact`).
+A JBeam node with collision enabled can hit the other vehicle even if it has no
+triangle of its own, or its last triangle has already torn. Both the vehicle
+bounds and the motion used to select nearby pairs cover this union. Missing
+a point from either test can let it cross a face before the solver sees it.
+
+Self CCD still uses the live triangle vertices and edges. It requires clearance
+at spawn for pairs with no shared node. Interior mass and brace points can lie
+next to their own panel without that clearance. Give a component that must
+stop its own cover a real collision skin, even if it already has intervehicle
+contact points. Contact offsets can improve the fit to the drawing. Check the
+drawing separately because it can still extend beyond these primitives.
+
+Regression tests are `engine-softbody --test continuous_points` and
+`engine-webgpu --test explicit_contact_gpu continuous_intervehicle_point_without_a_face`.
+The point in these tests supplies both the overlap of the two vehicle bounds and
+the motion that brings the pair together.
+
+Set `DAT_ENERGY=1` before creating the CPU world to record impulse work for
+both response modes. In a `crash_ref` run, `all.dat_impulse_work_j` uses the
+same sign and velocities as the paired WebGPU trace's `workJ`. Negative work
+means energy removed. Older position-mode runs omitted the starting velocities
+and reported zero work even on an impact. Keep `all.dat_mechanical_change_j`
+beside it. Impulse work alone misses work from changing positions independently
+of velocity, while the raw mechanical change includes changes in elastic
+energy when a pressed contact stops a beam from unloading. Neither quantity
+alone certifies energy conservation.
 
 ## Each step (explicit, 2 kHz)
 
@@ -706,9 +733,7 @@ Open:
   The default mode's speculative pass held the half the CCD's half-gap left. Velocity contact
   has no speculative pass, so with the half gap the paint stood 107 mm into the other car at
   head 100. With the full gap it is 0.8 mm.
-- **Spheres as bodies.** A rigid proxy's sphere joins the solve as a body of its own: its centre
-  against the car's collision triangles, the gap grown by its radius. The node pass's and
-  surface contact's rules for it are off. Ball 100: paint 139 → 44 mm during the hit, 0 after.
+- **Spheres as bodies.** On CPU a centred moving sphere enters velocity contact as an extra point body. List each triangle first and its sphere centre last (three vertices against one). The reverse order used to run the segment–segment query and miss a direct face hit. Keep the search allowance in candidate selection only. The physical distance is the sphere radius. Enforce normal velocity to rounding because a fraction of the radius can exceed a slow tap’s entire travel. For a fresh closing hit, solve compression to zero relative speed before restitution. The ordinary node and surface passes skip the sphere. After relisting, accumulate the resolved momentum change on its source shape, including its moment about the window start. The body already received the velocity change. No second force is due. See [X1-2](v1-acceptance.md#rail-and-support) for the CPU controls. The measurements below predate this correction.
 
 **Acceptance suite** (8 runs a scene, generated sedan, e = 1). Every scene has 0 crossings.
 
@@ -2166,3 +2191,93 @@ Schur complement. At the measured skeleton (7.8 µs a change) the hardest pass w
 measured): 2.7-4× under the iterative solve, still about 2-3× over the about 80 µs the hardest
 step leaves contact. Next: measure the batched kernel, then the phases' fixed cost (about 1-1.5 µs
 a barrier-separated phase with reads on the M3 Max), which is now what sets the floor.
+
+## Torn sheet keeps the sides that hold (2026-12-30)
+
+**Seen.** In the Kit rally car's 100 km/h head-on the ripped hoods lay through each other. When a
+beam along one side of a collision triangle broke, or its break group went, the triangle left the
+contact with all three sides. Metal that was still whole stopped colliding.
+
+**Rule.** The triangle's face still goes. Each side whose own beam holds stays a colliding edge,
+and its two nodes stay on the surface. A side whose beam broke is open. The side was an edge of
+the live triangle one step before, so nothing lies across it when it is listed: no side is
+guessed, nothing is pushed out, and no face is put back over a hole. `ExplicitBeams::torn_strips`
+on the CPU, `ccStrip` in `explicit_beams_split_cc.slang` on the GPU, with no new buffer.
+
+**Known answers.** `dat_torn_tests` drops a strip on each side of a torn triangle. At a side that
+holds, two equal masses at 5 m/s must both leave at 2.5 m/s, and contact must remove 12.5 J. At
+the broken side the strip must pass at 5 m/s. Without the rule both pass. The GPU's
+`continuous_torn_sheet_keeps_its_whole_sides` runs five such cases beside the CPU (within
+5.4e-10 m).
+
+**Two rally cars head on, 1.3 s, velocity contact on the CPU.** The deepest strip of one car
+through a triangle of the other, sampled:
+
+| triangle of the other car | 100 km/h before | after | 56 km/h before | after |
+|---|---|---|---|---|
+| whole | 15.2 cm | **0** | 16.5 cm | **0** |
+| torn, two sides hold | 37.6 cm | 6.0 cm | 4.4 cm | 1.2 cm |
+| torn, one side holds | 29.7 cm | 13.5 cm | 16.4 cm | **0** |
+| torn, no side holds | 9.1 cm | 15.4 cm | 0 | 0 |
+
+What is left at 100 km/h goes through real holes. `examples/torn_faces.rs` prints this table.
+
+**Ten crashes.** Half wall 56, T-bone 56, pole 32, a rigid wall at 64 and the wall at 40 and 56 km/h
+are the same to the last bit. The wall at 100 and 190 km/h and both head-ons change. The strips add
+contacts: the 56 km/h head-on's median step went from 2.4 to 5.2 ms on one CPU core and the 100 km/h
+one's from 3.3 to 3.5 ms (four cores busy, so only the ratio counts).
+
+**A crossing this found, also in contact without the rule.** In one start of eight at 100 km/h a
+hood node went 4 mm through the other hood. The sweep saw it. The pair's contact row had been
+fitted again at the end of the step, on the far side, so its direction had turned round and it
+counted the node as 4 mm clear. Strict mode already refused a row whose pair crosses on the way.
+Every mode does now (`sweep_passes`, test `a_row_turned_round_by_a_crossing_does_not_pass_it`).
+Eight starts each at 100 and 56 km/h: 0 crossings during the crash and 0 after 1 s in reverse.
+
+**The wrecks hooked together (fixed 2026-12-31).** After 1 s in full reverse the cars had parted by
+over 1 m in 2 of 8 starts at 100 km/h and 6 of 8 at 56 km/h. `examples/hooked.rs` lists the contacts
+that hold a pair. The other car's frame sat inside the engine, behind its front faces. The engine's
+hull lay within 2 mm of other parts at rest, and the generator then left those faces out without a
+word. So a solid block was an open box. Rule C11 now checks that every solid is closed, and
+`contact_skin/solid.rs` makes the hull smaller, about the same mass, centre and inertia, until it
+fits. Bent metal may still hold two cars together; an open engine may not.
+
+| parted by 1 m or more after 1 s in reverse | before | after |
+|---|---|---|
+| 56 km/h each | 6 of 8 | 8 of 8 |
+| 90 km/h each | 4 of 8 | 7 of 8 |
+| 100 km/h each | 2 of 8 | 8 of 8 |
+| 110 km/h each | 3 of 8 | 6 of 8 |
+
+The three that still hook hold by a tyre's strip faces or a bumper cover. All 32 runs have 0 crossings.
+
+**Two crossings this found in velocity contact.** Both were there before; the closed engine met them.
+
+- *Two edges along each other.* Rounds that do not settle a pair move it as one rigid body
+  (Bridson's impact zone). Two bonnet edges half a millimetre apart, 1° from parallel, are nearly a
+  line, and what is left of their speeds spins them about it at over a radian a step. Such a zone was
+  not moved and not counted, so the edges passed. It now moves as the free rigid body it is, with
+  momentum, spin and energy those of the projection (`turning_zone`). One that cannot be moved is
+  counted as unresolved.
+- *A node on a large flat plate.* Nearer than the gap contact keeps, a step from 0.05 mm on one
+  side to 0.05 mm on the other was not seen as a hit, since only strict contact tested for the
+  change of side. Velocity contact now does too.
+  In the slow press a cover node had gone 113 mm past the plate.
+
+Both have a test that fails without its fix. Strict contact, the default position response and the
+GPU are unchanged.
+
+**Which way a touching pair pushes (tried, not kept).** Metal pressed for hundreds of steps ends 0.3 µm apart, a few
+roundings of a position. The vector between the closest points then points anywhere, and the slow press's plate went
+through the car. Pushing such a pair along the features' own normal cured it before velocity contact took strict
+contact's laws. With those laws the press crosses nothing without the change, so it is not in. The cause was the test's
+rig: it set the plate's speed anew every step, past any contact. It now pushes the plate with a force.
+
+**Hooked pairs.** A pair that bent metal holds is allowed, one that contact holds is not. `velocity_contact_shifts`
+tells them apart: cars still together after a second in reverse are pulled apart with a force that grows to 90 kN, a
+heavy recovery winch. At 60 km/h and 0.9 m offset, 1 of 12 starts hooks: a bumper beam behind the other car's radiator
+support, which starts to give at 27 kN and is free at 90, with 0 crossings and no energy added.
+
+**Open.** A strip can pass through a hole. A broken side has no lip of its own beyond its two
+nodes. The GPU has only the position response, so the crossing fix is for the CPU's velocity
+contact.

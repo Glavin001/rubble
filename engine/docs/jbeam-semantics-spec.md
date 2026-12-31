@@ -790,7 +790,9 @@ beams read their index. Fields:
 
 * E0: feature mask, deform groups 1 and 2 (slot + 1, 0 none), `deformationTriggerRatio`;
 * E1, E2: the kind's parameters (§19–§22);
-* E3: the precompression ramp (§23) and the extra break groups 2 and 3 (§17).
+* E3 holds the precompression ramp (§23) and two inline group IDs. For
+  longer passive lists flag 64 replaces EXT_GROUPS on upload and E3.zw
+  holds a half-open range relative to extIndex, past all beam indices.
 
 ## 17. Several break groups per element [B], [T]
 
@@ -809,8 +811,13 @@ breaks, and it triggers breaking in all of them."
   group (a member broken by g₁ does not set off g₂) does **not** propagate: the
   docs give a beam's own break as the trigger.
 * A passive member (type 1) is broken by any of its groups and sets off none.
-* At most three groups per beam (the first three; a warning names more). Neither the
-  BX nor the legocar uses tables; the Astral R uses 75.
+* Active beams still use the first three groups and warn on additional
+  names. A passive JBeam link follows all distinct supporting groups.
+  A virtual brace can span multiple tear paths on the same physical
+  panel. Store its first group on the beam and consult every remaining
+  membership for the earliest active break in beam order. Offsets are
+  global in the upload and group IDs remain vehicle-local. The trigger
+  releases a brace even if its own length is still within limits.
 * Triangles with several groups: §18 lists up to one group per triangle (the first;
   warning).
 
@@ -2856,8 +2863,19 @@ switches off nothing changes, bit for bit.
   moves a pressed node on, a little each step; nothing stopped it at the face (four runs of one
   car: 225 to 302 node-steps over 0.5 mm inside the wall, the deepest 12 mm). In the node pass,
   a node that is outside every static slot and whose step (h·v′ and its position step) would
-  end inside one has the part of that motion that closes on the slot's nearest face taken out;
+  end inside one has the part of that motion that closes on the face it enters by taken out;
   the same for the centred damping's correction (§39), which moves a node after the node pass.
+  The face is the last plane the move crosses on its way in, not the one nearest its end
+  (changed 2026-12-22: beside a wall's edge the nearest face is the side, and a node pressed at
+  13 m/s went through the front). A box, a turned box or a hull is asked about the whole
+  straight move, so a node cannot cut a corner or jump a thin wall; a round shape at its end. The World's fixed bodies, which reach a vehicle as rigid
+  proxies with no inverse mass and no velocity, are guarded the same and take the reaction;
+  moving bodies are not. Continuous contact's response is held to the same solids: each round
+  of it is followed by the guard until neither changes a velocity. Strict contact
+  (`Dat::require_deformable`) also sweeps the boxes' edges and corners against the vehicle's
+  edges and triangles (`dat_wall_edges.rs`), and gives no position step at a fixed box.
+  **CPU only so far:** the kernels still use the nearest face and leave the World's bodies out,
+  so near a box's edge the GPU does not match the CPU, and the lab page still lets nodes in.
   It removes closing speed only and makes none; a node already inside is left to node contact.
   Without surface contact the guard does nothing: there a node's contact with a shape begins
   once it is inside (node contact, a thin box's entry depth), by design.
@@ -2878,7 +2896,8 @@ switches off nothing changes, bit for bit.
   Vehicle contact's shares (§37, the sub-bodies' on purpose) are not changed.
 
 Tests: `engine-softbody` host `explicit_shift` (structures of our own: the pressed node and
-its marginal hit; the guard; the 17-hit budget).
+its marginal hit; the guard and its entry face; the 17-hit budget), `dat_static` (contact
+against a wall, the World's bodies), `half_wall_entry` (the lab's half wall, whole car).
 
 ## 39. Centred damping (2026-11-06)
 

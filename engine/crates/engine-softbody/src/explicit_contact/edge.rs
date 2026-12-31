@@ -648,6 +648,10 @@ pub fn contact_surface_positions(v: &ExplicitBeams) -> Vec<Vec3> {
 }
 
 pub(crate) fn contact_offset_vectors(v: &ExplicitBeams) -> Vec<Vec3> {
+    contact_offsets_at(v, |i| v.nodes[i].pos)
+}
+
+pub(super) fn contact_offsets_at(v: &ExplicitBeams, pos: impl Fn(usize) -> Vec3) -> Vec<Vec3> {
     if v.contact_offset.is_empty() {
         return Vec::new();
     }
@@ -656,7 +660,7 @@ pub(crate) fn contact_offset_vectors(v: &ExplicitBeams) -> Vec<Vec3> {
         if v.tri_dead.get(t).copied().unwrap_or(false) || v.tri_anti_only(t) || !v.tri_outer.get(t).copied().unwrap_or(true) {
             continue;
         }
-        let [a, b, c] = tri.nodes.map(|i| v.nodes[i as usize].pos);
+        let [a, b, c] = tri.nodes.map(|i| pos(i as usize));
         let nn = (b - a).cross(c - a).normalize_or_zero();
         for &i in &tri.nodes {
             n[i as usize] += nn;
@@ -664,7 +668,14 @@ pub(crate) fn contact_offset_vectors(v: &ExplicitBeams) -> Vec<Vec3> {
     }
     n.iter()
         .enumerate()
-        .map(|(i, s)| s.normalize_or_zero() * v.contact_offset.get(i).copied().unwrap_or(0.0))
+        .map(|(i, s)| {
+            if let Some(bind) = v.skin_binding(i as u32) {
+                if let Some(d) = bind.offset(|k| pos(k as usize).as_dvec3()) {
+                    return d.as_vec3();
+                }
+            }
+            s.normalize_or_zero() * v.contact_offset.get(i).copied().unwrap_or(0.0)
+        })
         .collect()
 }
 

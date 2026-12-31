@@ -1,3 +1,4 @@
+import { applyKit } from './vehicle-default.mjs';
 // What the crash lab page's URL asks for (crash-lab.html): a reference crash or scenario
 // family (?crashRef=, ?crashFamily=, their ?f.<key>= values, ?run=, ?contact=), a one-click
 // preset (?preset=), an explicit scene (?xscene=, or a soft scene's name in ?scene=) and its
@@ -8,11 +9,12 @@
 
 import { crashReferenceRegistry, crashReferenceScenario, crashLabCatalog } from './rubble-world.mjs';
 import { crashRefFolders } from './crash-ref.mjs';
-import { labTables, crashRefParams } from './crash-lab-scene.mjs';
+import { labTables, crashRefParams, vehicleMenusReady } from './crash-lab-scene.mjs';
 
 // What a scene or preset change keeps: the vehicle (built-in car, .truck, imported mod and
 // configuration, wheels, JBeam mode) and the view and contact options.
-const KEEP_KEYS = ['car', 'style', 'res', 'truck', 'mod', 'pc', 'wheels', 'jbeamMode', 'tyres', 'drag', 'lab', 'drive', 'tex', 'skin', 'surfaceContact', 'fullContact', 'centredDamping', 'wheelBoxes'];
+const RENDER_KEYS = ['facility', 'carShadow', 'optics', 'lamps', 'finish', 'opticsDebug', 'glassOrder', 'labReflect'];
+const KEEP_KEYS = [...RENDER_KEYS, 'car', 'style', 'res', 'truck', 'mod', 'pc', 'wheels', 'jbeamMode', 'tyres', 'drag', 'lab', 'drive', 'tex', 'skin', 'surfaceContact', 'fullContact', 'centredDamping', 'wheelBoxes'];
 // The soft solver's scene names (?scene=, as softbody.html's links write them), each mapped
 // to the nearest explicit scene.
 const XMAP = { yard: 'yard', crates: 'idle', traffic: 'traffic', drop: 'drop', crusher: 'idle', ramp: 'coast', rollover: 'coast',
@@ -39,7 +41,7 @@ export async function readConfig(page) {
   // The lab's panels from the first paint (built by crash-lab.html's first module).
   page.shell = window.__labShell ?? null;
   // The lab's own scenes and presets: Rust's catalogue (engine-world-wasm lab_scenes.rs).
-  const catalog = await crashLabCatalog();
+  const [catalog] = await Promise.all([crashLabCatalog(), vehicleMenusReady]);
   if (refId || family) {
     qs.set('wheels', 'raycast'); qs.set('xscene', 'idle');
     for (const k of ['preset', 'truck', 'mod', 'pc', 'car']) qs.delete(k);
@@ -66,6 +68,7 @@ export async function readConfig(page) {
     qs.set('xscene', p.xscene);
     for (const [k, v] of Object.entries(p.params)) if (!qs.has(k)) qs.set(k, String(v));
   }
+  if (!page.crash) applyKit(qs);
   // The soft scene's name (?scene=: its spawn offsets and the World's scene), and the
   // explicit scene: ?xscene=, else the soft scene's nearest.
   const scene = qs.get('scene') || 'yard';
@@ -133,7 +136,7 @@ function urlBuilders(page, keepVehicle) {
     s.set('crashRef', id);
     const keep = { run: page.crash?.scenario.id === id ? String(page.crash.run) : null, contact: page.crash?.contact ?? 'edge', ...change };
     for (const [k, v] of Object.entries(keep)) if (v != null && !(k === 'run' && v === '0')) s.set(k, v);
-    for (const k of ['skin3', 'color', 'skeleton', 'nodes']) if (qs.has(k)) s.set(k, qs.get(k));
+    for (const k of [...RENDER_KEYS, 'skin3', 'color', 'skeleton', 'nodes']) if (qs.has(k)) s.set(k, qs.get(k));
     if (page.crash?.sel.id === id) for (const [k, v] of qs) if (k.startsWith('f.')) s.set(k, v);
     return here(s);
   };

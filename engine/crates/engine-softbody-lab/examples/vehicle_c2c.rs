@@ -10,7 +10,7 @@
 //! ```bash
 //! cargo run --release -p engine-softbody-lab --example vehicle_c2c -- [design] [km/h] [seconds]
 //! ```
-use engine_softbody_authoring::authoring::rig;
+
 use engine_softbody::desc::SoftVehicleDesc;
 use engine_softbody::explicit_beams::ExplicitBeams;
 use engine_softbody::explicit_contact::ExplicitBeamsWorld;
@@ -19,23 +19,10 @@ use glam::Vec3;
 
 fn main() -> Result<(), String> {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    let design = a.first().cloned().unwrap_or_else(|| "sedan".into());
+    let design = a.first().cloned().unwrap_or_else(|| "kit_midsize".into());
     let kmh: f32 = a.get(1).and_then(|s| s.parse().ok()).unwrap_or(50.0);
     let secs: f32 = a.get(2).and_then(|s| s.parse().ok()).unwrap_or(1.0);
-    let car = rig::rig_vehicle(&design, None, None)?;
-    let files = rig::mod_files(&car);
-    let text: Vec<(String, String)> = files
-        .iter()
-        .filter(|(p, _)| p.ends_with(".jbeam") || p.ends_with(".pc"))
-        .map(|(p, b)| (p.clone(), String::from_utf8_lossy(b).into_owned()))
-        .collect();
-    let refs: Vec<(&str, &str)> = text
-        .iter()
-        .filter(|(p, _)| p.ends_with(".jbeam"))
-        .map(|(p, t)| (p.as_str(), t.as_str()))
-        .collect();
-    let pc = text.iter().find(|(p, _)| p.ends_with(".pc")).map(|(_, t)| t.as_str());
-    let desc = engine_softbody::jbeam::load_jbeam(&refs, pc)?;
+    let desc = engine_softbody_authoring::crash_templates::template(&design)?.desc;
     // The second car turned about +Y (Rubble frame: +Z forward).
     let mut turned: SoftVehicleDesc = desc.clone();
     for n in &mut turned.nodes {
@@ -49,7 +36,11 @@ fn main() -> Result<(), String> {
     // Noses 5 cm apart: car A's nose at z = −0.025 (its front-most node at
     // the desc's max z), car B's at +0.025.
     let zmax = desc.nodes.iter().map(|n| n.position[2]).fold(f32::MIN, f32::max);
-    let lift = 0.02 - desc.nodes.iter().map(|n| n.position[1]).fold(f32::MAX, f32::min);
+    let bottom = desc.wheels.iter().map(|w| {
+        let y = |i:u32| desc.nodes[i as usize].position[1];
+        0.5*(y(w.node1)+y(w.node2))-w.radius
+    }).fold(f32::MAX,f32::min);
+    let lift = 0.02 - desc.nodes.iter().map(|n| n.position[1]).fold(bottom, f32::min);
     let pa = Vec3::new(0.0, lift, -0.025 - zmax);
     let pb = Vec3::new(0.0, lift, 0.025 + zmax);
     let (mut sa, _) = ExplicitBeams::from_desc_jbeam_raycast(&desc, pa, Vec3::Z * v, settings())?;
@@ -57,12 +48,22 @@ fn main() -> Result<(), String> {
         ExplicitBeams::from_desc_jbeam_raycast(&turned, pb, -Vec3::Z * v, settings())?;
     sa.surface_contact = true;
     sb.surface_contact = true;
+    sa.edge_contact = true;
+    sb.edge_contact = true;
     sa.finish();
     sb.finish();
     let idx = |n: &str| desc.nodes.iter().position(|x| x.name == n).ok_or(format!("no node {n}"));
-    let (front, back) = (idx("bf_b02")?, idx("tn2")?);
-    let cabin: Vec<usize> = (0..5).filter_map(|k| idx(&format!("tn{k}")).ok()).collect();
+    let (front, back, cabin) = if design == "kit_midsize" {
+        // Exported front-overhang gauge and paired cabin-width landmarks.
+        (idx("b7c")?,idx("bs18l")?,vec![idx("b2l")?,idx("b2r")?])
+    } else {
+        (idx("bf_b02")?,idx("tn2")?,(0..5).filter_map(|k|idx(&format!("tn{k}")).ok()).collect())
+    };
     let mut w = ExplicitBeamsWorld::new(vec![sa, sb]);
+    let mut dat = engine_softbody::explicit_contact::Dat::new(0.08, 0.85);
+    dat.measure_energy = true;
+    dat.velocity = true;
+    w.continuous = Some(dat);
     let pos = |s: &ExplicitBeams, i: usize| s.origin + s.nodes[i].pos;
     let l0 = |s: &ExplicitBeams| (pos(s, front) - pos(s, back)).length();
     let base = [l0(&w.vehicles[0]), l0(&w.vehicles[1])];
@@ -85,8 +86,13 @@ fn main() -> Result<(), String> {
     let mut crush_max = [0.0f32; 2];
     let mut hist: [Vec<f32>; 2] = [Vec::new(), Vec::new()];
     let steps = (secs / 0.0005).round() as usize;
+    let mut peak = 0.0_f64;
+    let mut work = 0.0;
     for k in 0..steps {
         w.step();
+        let next = w.continuous.as_ref().unwrap().total.contact_work;
+        peak = peak.max(next - work);
+        work = next;
         if k % 10 == 0 {
             for (c, fw) in [(0usize, 1.0f32), (1, -1.0)] {
                 let s = &w.vehicles[c];
@@ -118,6 +124,7 @@ fn main() -> Result<(), String> {
             groups.len()
         );
     }
+    println!("  contact work {work:+.5} J, largest step gain {peak:.6} J");
     let p1 = mom(&w);
     println!(
         "  momentum {:.1} → {:.1} N·s (|Δ| {:.2}); kinetic energy {:.1} → {:.1} kJ",

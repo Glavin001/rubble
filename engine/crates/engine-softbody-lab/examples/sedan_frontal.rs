@@ -1,3 +1,4 @@
+//! Legacy gen2 shell gauges (sh_c1 and sh_b2). Use sedan_crush for stock kit measurements.
 //! Where a frontal crash's load goes in a rigged design (CPU reference, no
 //! skin binding: about a second to rig, a few to run).
 //!

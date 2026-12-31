@@ -18,6 +18,9 @@ struct Gpu {
 }
 
 impl Sim for Gpu {
+    fn check_status(&self) {
+        self.g.kernel_status().expect("GPU step incomplete");
+    }
     fn steps(&mut self, n: u32) {
         self.g.frame(n);
     }
@@ -211,4 +214,21 @@ fn latch_release_gpu() {
         pass,
     );
     assert!(pass);
+}
+
+/// Explicit qualification must fail when the requested hardware is unavailable.
+#[test]
+#[ignore = "requires a GPU, run the Physics Lab backend check"]
+fn shared_lab() {
+    let (info, device, queue) = default_device().expect("Physics Lab needs a GPU adapter");
+    assert_ne!(info.device_type, wgpu::DeviceType::Cpu, "software adapter");
+    let backend = format!("Rubble wgpu · {} · {:?}", info.name, info.backend);
+    let make = |s: ExplicitBeams| -> Option<Box<dyn Sim>> {
+        let g = ExplicitBeamsGpu::new(&device, &queue, std::slice::from_ref(&s));
+        Some(Box::new(Gpu {
+            g,
+            _dev: (device.clone(), queue.clone()),
+        }))
+    };
+    lab::run(&make, &backend, None);
 }

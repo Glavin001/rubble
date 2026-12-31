@@ -68,3 +68,99 @@ fn a_vehicle_with_no_mesh_draws_its_collision_triangles() {
         assert!(a.distance(Vec3::from_array(*b)) < 1e-5);
     }
 }
+
+#[test]
+fn lamps_fail_independently_and_only_lenses_supply_shards() {
+    let jbeam = r#"{ "toy": { "slotType":"main", "information":{"name":"toy"},
+        "flexbodies":[["mesh","[group]:","nonFlexMaterials"],
+          ["lamp_l",["box"],[],{"deformGroup":"left"}],
+          ["lamp_r",["box"],[],{"deformGroup":"right"}]],
+        "nodes":[["id","posX","posY","posZ"],{"group":"box"},
+          ["a",0,0,0],["b",1,0,0],["c",0,1,0],["d",0,0,1]],
+        "beams":[["id1:","id2:"],
+          ["a","b",{"deformGroup":"left","deformationTriggerRatio":0.03}],
+          ["c","d",{"deformGroup":"right","deformationTriggerRatio":0.03}],
+          ["a","c"],["b","c"],["a","d"],["b","d"]],
+        "triangles":[["id1:","id2:","id3:"],["a","b","c"]] } }"#;
+    let files = [("toy.jbeam", jbeam)];
+    let desc = engine_softbody::jbeam::load_jbeam(&files, None).unwrap();
+    let flex = engine_softbody::jbeam::assembled_rows(&files, None, "flexbodies").unwrap();
+    let sim = engine_softbody::explicit_beams::ExplicitBeams::new(&desc, Vec3::ZERO, Vec3::ZERO, Default::default());
+    let meshes = ["lamp_l", "lamp_r"].map(|name| DaeMesh {
+        name: name.into(),
+        pos: vec![Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z, Vec3::X, Vec3::Y],
+        nrm: vec![Vec3::Z; 6],
+        tris: vec![[0, 1, 2], [3, 4, 5]],
+        tri_mat: vec![0, 1],
+        materials: vec!["lamp_lens".into(), "chrome".into()],
+        ..Default::default()
+    });
+    let (v, _) = jbeam_visual(&flex, &[], &desc, &sim, &meshes, &HashMap::new(), [0.5; 3]).unwrap();
+    use crate::authoring::skin::{self, BeamState};
+    assert_eq!(v.units.len(), 2);
+    for (i, u) in v.units.iter().enumerate() {
+        assert_eq!(u.kind, skin::unit_kind::LAMP);
+        assert_eq!(u.beams.len(), 1, "an aero triangle must not trigger a lamp");
+        assert_eq!(u.strain, skin::LENS_BREAK_STRAIN);
+        assert!(u.shards > 0);
+        let start = i * 6 + 3;
+        assert_eq!(&v.unit[start..start + 3], &[u32::MAX; 3]);
+        assert_eq!(&v.shard[start..start + 3], &[0; 3]);
+    }
+    let mut states: Vec<_> = v.beam_rest0.iter().map(|&rest| BeamState { rest, broken: false }).collect();
+    let left = v.units[0].beams[0] as usize;
+    states[left].rest *= 0.98;
+    assert!(skin::unit_states(&v, &states).iter().all(|s| !s.broken));
+    states[left].rest *= 0.98;
+    let units = skin::unit_states(&v, &states);
+    assert!(units[0].broken && !units[1].broken);
+    let nodes: Vec<_> = sim.nodes.iter().map(|n| n.pos).collect();
+    let (p, _) = skin::deform_with(&v, &nodes, Some(&units));
+    assert!(p[..3].iter().all(|p| p.is_nan()));
+    assert!(p[3..].iter().all(|p| p.is_finite()));
+}
+
+#[test]
+fn a_livery_keeps_its_own_colours_and_plain_paint_takes_the_callers() {
+    use crate::glb::{Glb, Material, Mesh, Prim};
+    let (cream, green, paint) = ([0.7, 0.7, 0.6], [0.0, 0.1, 0.05], [0.5, 0.0, 0.0]);
+    let material = |name: &str| Material {
+        name: name.into(),
+        base: [1.0; 4],
+        metallic: 0.0,
+        roughness: 0.5,
+        blend: false,
+        emissive: [0.0; 3],
+        clearcoat: 0.0,
+        clearcoat_roughness: 0.0,
+    };
+    let glb = Glb { materials: vec![material("paint"), material("chrome")], ..Default::default() };
+    let jbeam = r#"{ "toy": { "slotType":"main", "information":{"name":"toy"},
+        "flexbodies":[["mesh","[group]:","nonFlexMaterials"], ["door",["box"],[]]],
+        "nodes":[["id","posX","posY","posZ"],{"group":"box"},
+          ["a",0,0,0],["b",1,0,0],["c",0,1,0],["d",0,0,1]],
+        "beams":[["id1:","id2:"],["a","b"],["c","d"],["a","c"],["b","c"],["a","d"],["b","d"]],
+        "triangles":[["id1:","id2:","id3:"],["a","b","c"]] } }"#;
+    let files = [("toy.jbeam", jbeam)];
+    let desc = engine_softbody::jbeam::load_jbeam(&files, None).unwrap();
+    let flex = engine_softbody::jbeam::assembled_rows(&files, None, "flexbodies").unwrap();
+    let sim = engine_softbody::explicit_beams::ExplicitBeams::new(&desc, Vec3::ZERO, Vec3::ZERO, Default::default());
+    let colors = |col: Vec<[f32; 3]>| {
+        let prim = |material, col| Prim {
+            material,
+            pos: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]],
+            nrm: vec![[0.0, 1.0, 0.0]; 3],
+            col,
+            uv: vec![[0.0; 2]; 3],
+            idx: vec![0, 1, 2],
+        };
+        let door = Mesh { name: "door".into(), prims: vec![prim(0, col.clone()), prim(1, col)], ..Default::default() };
+        let mesh = crate::flexskin::glb_mesh(&glb, &door);
+        jbeam_visual(&flex, &[], &desc, &sim, &[mesh], &HashMap::new(), paint).unwrap().0.colors
+    };
+    let plain = colors(Vec::new());
+    let liveried = colors(vec![cream, green, cream]);
+    assert_eq!(plain[..3], [paint; 3]);
+    assert_eq!(liveried[..3], [cream, green, cream]);
+    assert_eq!(liveried[3..], plain[3..], "chrome is chrome");
+}

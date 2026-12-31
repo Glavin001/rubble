@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Section capacity · Rubble Physics Lab</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f7f6;color:#122f36;font:16px/1.45 system-ui;margin:0 auto;padding:24px 3vw;max-width:1300px}
+h1{font-size:clamp(24px,3vw,38px);letter-spacing:-.04em;margin:6px 0}p{margin:6px 0 16px}small{letter-spacing:.12em;font-weight:700;color:#43646c}
+main{background:#102931;color:#eefafa;border-radius:18px;padding:18px}
+nav,header,footer,aside{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button,select{background:#203e48;border:1px solid #55747b;border-radius:8px;color:inherit;font:inherit;padding:6px 12px;cursor:pointer}
+#play,button:hover{background:#87ebd2;color:#0d2930}
+output{margin-left:auto;font:bold 18px monospace;color:#87ebd2}
+input{width:100%;margin:16px 0;accent-color:#87ebd2}
+section{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+article{background:#1b3842;border-radius:10px;overflow:hidden}
+header,footer{padding:9px 14px;justify-content:space-between;font-weight:600}
+footer{font:14px monospace;color:#c5d9dc}
+svg{display:block;width:100%;font:14px system-ui}
+aside{gap:6px 24px;color:#c1d3d8;margin:14px 0 0;font-size:14px}
+#note{margin:12px 0 0}#plot{overflow:auto}#plot svg{min-width:650px}
+@media(max-width:760px){body{padding:12px}section{grid-template-columns:1fr}article svg{max-height:260px}}
+</style>
+<small>RUBBLE &nbsp; / &nbsp; PHYSICS LAB &nbsp; / &nbsp; B4 &nbsp; · &nbsp; CPU REPLAY</small>
+<h1>What breaks first under the same load?</h1>
+<p id="intro"></p>
+<main>
+<nav>
+<button id="play">▶ Play</button><button id="start">Before</button>
+<button id="event">First failure</button><button id="finish">End</button>
+<select id="mode" aria-label="Test">
+<option value="0">Pull · 2 mm glass</option><option value="1">Pull · 8 mm glass</option>
+<option value="2">Pressure · Three positions</option></select>
+<output></output></nav>
+<input aria-label="Frame" type="range" min="0">
+<section></section>
+<aside><span style="color:#87ebd2">● Connected</span><span style="color:#ffb36c">× Broken</span>
+<span id="scale"></span></aside>
+<p id="note"></p>
+</main>
+<p id="why"></p>
+<p>The imported boxes have six collision faces each. The check also compares their masses, anchors and joint identities against the authored sections.</p>
+<script>
+const runs=__FACADE__, $=s=>document.querySelector(s), slider=$('input');
+const label=(x,y,t,c='white')=>`<text x="${x}" y="${y}" fill="${c}" text-anchor="middle">${t}</text>`;
+const rect=(x,y,w,h,c)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="${c}" stroke="#112931"/>`;
+const color=held=>held?'#87ebd2':'#ffb36c';
+let selection,pressure,steps,first,timer;
+function pull(f,k){
+  const [p,v,held]=f.active[k];
+  const force=f.force[k]/1000;
+  const extension=(p[2]-.2)*1000;
+  const y=169-extension*120;
+  const name=['Glass','Brick','Steel'][k], thickness=[selection?8:2,160,4][k];
+  const capacity=[selection?32:8,16,142][k];
+  const fill=['#83c7eb','#ca785c','#a2acb6'][k];
+  let svg=rect(132,171,120,71,fill)+rect(132,y-71,120,71,fill);
+  svg+=rect(102,243,180,16,'#587782');
+  for(const x of [143,241]){
+    svg+=held?rect(x-3,y-5,6,182-y,color(held)):label(x,177,'✕',color(held));
+  }
+  if(force>0){
+    const end=y-86-force*2.6;
+    svg+=`<path d="M192 ${y-73}V${end}m-7 7l7 -7l7 7" fill="none" stroke="#f9d777" stroke-width="4"/>`;
+  }
+  svg+=label(192,17,'Pull · '+force.toFixed(2)+' kN','#f9d777');
+  svg+=label(192,y-30,held?'Held':'Free','#122833');
+  svg+=label(64,170,held?'Joint':'Broken',color(held));
+  svg+=label(192,285,'Tensile capacity · '+capacity+' kN');
+  return `<article><header>${name} · ${thickness} mm<span style="color:${color(held)}">${held?'Connected':'Released'}</span></header>
+    <svg viewBox="0 0 384 300">${svg}</svg><footer>Extension <b>${extension.toFixed(4)} mm</b></footer></article>`;
+}
+function exposure(r,k,n){
+  const f=r.frames.findLast(f=>f.step<=n);
+  let svg='';
+  for(const i of [0,1]){
+    const [p,v,held]=f.active[i];
+    const x=94+196*i;
+    svg+=rect(x-38,176,76,62,'#556e76');
+    svg+=rect(x-38+2170*p[1],112-2200*(p[2]-.2),76,62,'#ca785c');
+    svg+=label(x,181,held?'●':'✕',color(held));
+    svg+=label(x,265,held?'Supported':'Released',color(held));
+    svg+=label(x,287,f.impulse[i].toFixed(2)+' N·s');
+    svg+=label(x,22,i?'Right':'Left');
+    if(n>=r.arrival[i])svg+=label(x,48,'Pulse arrived','#f9d777');
+  }
+  return `<article><header>${['Near left','Near right','Distant'][k]}</header><svg viewBox="0 0 384 300">${svg}</svg></article>`;
+}
+function draw(j){
+  slider.value=j;
+  const n=steps[j];
+  $('output').textContent=(n/(pressure?100:1000)).toFixed(3)+' ms';
+  $('section').innerHTML=pressure?runs.slice(2).map((r,i)=>exposure(r,i,n)).join(''):
+    [0,1,2].map(i=>pull(runs[selection].frames[j],i)).join('');
+  $('#note').textContent=pressure?(j<first?'Compare pulse arrival at each connection.':n<runs[4].arrival[0]?'The near joint fails first. Watch for the pulse reaching the distant pair.':'Only the exposed connection fails. The distant pulse reaches both panels and both stay attached.'):
+    j<first?'The force on all three upper halves increases at the same rate.':
+    selection?'The thicker glass holds. Only the brick separates.':'The thin glass releases first. The brick has twice its tensile capacity. The steel stays connected.';
+}
+function stop(){clearInterval(timer);timer=null;$('#play').textContent='▶ Play'}
+function choose(){
+  stop();
+  selection=+$('#mode').value;
+  pressure=selection===2;
+  const r=runs[selection];
+  steps=r.frames.map(f=>f.step);
+  first=r.frames.findIndex(f=>f.active.some(c=>!c[2]));
+  slider.max=steps.length-1;
+  $('#intro').textContent=pressure?'Two identical masonry sections sit on fixed bases. The same pulse moves from left to right, then farther away. Each panel is shown from the side.':
+    'The rig pulls up on three 100 mm wide strips. The bottom halves stay fixed. Each grip stops pulling when its joint separates.';
+  $('#scale').textContent=pressure?'Centre motion ×7 · Impulse into each upper block':'Schematic sections · Extension ×338';
+  $('#why').textContent=pressure?'The solver computes pressure at each exposed face. The check compares arrival order, mirrored impulses and the joints that actually separated.':
+    'Capacity equals tensile strength times cross-sectional area. The thin glass has less area than the brick. Switch to thicker glass to reverse the outcome. A damped spring calculation predicts the first failure step under the rising load.';
+  draw(steps.length-1);
+}
+$('#play').onclick=()=>{
+  if(timer)return stop();
+  if(+slider.value===steps.length-1)draw(0);
+  $('#play').textContent='Pause';
+  timer=setInterval(()=>{
+    draw(+slider.value+1);
+    if(+slider.value===steps.length-1)stop();
+  },24);
+};
+slider.oninput=()=>{stop();draw(+slider.value)};
+$('#mode').onchange=choose;
+for(const [id,jump] of Object.entries({start:()=>0,event:()=>first,finish:()=>steps.length-1}))
+  $('#'+id).onclick=()=>{stop();draw(jump())};
+choose();
+</script>
+</html>

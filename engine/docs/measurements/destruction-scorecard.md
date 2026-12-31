@@ -952,3 +952,438 @@ end-of-frame row). Passage only (these lines carry no damage class). Kept as mea
 | | blast_gpu_section | through | 40.1 (+4.5) | 886 (+1.02) | 313 (+1.99) | 6.9 / 69.4 / 8.1 | 89 |
 | | threshold_ccd | **stops** | 2.5 (-33.1) | 9 (-5.45) | 3 (-4.30) | 3.5 / 97.6 / 4.2 | 4 |
 | | impact_local_ccd | **stops** | 2.5 (-33.1) | 9 (-5.45) | 3 (-4.30) | 2.7 / 96.6 / 3.8 | 4 |
+
+## B2 CPU addendum · compressed joints after a breach
+
+This 2026-12-18 investigation concerns the explicit `stress-ref` CPU reference.
+It does not change the historical GPU scores above. **B2 remains open.**
+
+The held-out wall is 2.76 m tall, with a tied lintel above two lanes. A 1,000 kg
+ram strikes the left lane at 24 m/s. The player tries to cross at 400–800 ms
+and again at 2,600–3,000 ms. A separate geometry check reconstructs the support
+graph and tests independent loose blocks at recorded poses from 400 ms onward.
+The largest translation needed to separate two blocks and the deepest centre
+inside a neighbour can occur on different pairs. The reader samples every
+millisecond during each attempt and every 50 ms between attempts.
+
+| Historical contact method at `9775bd62c` | Player attempts | Peak box overlap | Deepest centre intrusion | Contact dissipation through 3 s |
+|---|---|---|---|---|
+| Default | Clear, then blocked by 33 at 2,940 ms | 207.76 mm, 15 and 33 at 637 ms | 69.04 mm, 31 into 26 at 2,915 ms | 300.08 kJ |
+| Finite crush on fresh pairs only | Both clear | 213.70 mm, 22 and 28 at 2,300 ms | 90.26 mm, 22 into 28 at 2,300 ms | 297.25 kJ |
+
+The fresh-pair change reduced the overlap of 15 and 33 at 637 ms to 1.69 mm.
+It left a failure in a different pair. The joint between 22 and 28 was broken
+by 10 ms. Their recorded overlap reached 22.57 mm at 400 ms and 111.04 mm at
+2,000 ms. Their first recorded separation was at 2,919 ms. An exemption
+lasting until separation can therefore leave the entire crossing unprotected.
+The lintel stayed supported in both runs. The work totals include the fall
+under gravity after the initial 288 kJ strike.
+
+### Component checks for the revised opt-in method
+
+The finite crush law now carries the joint's permanent indentation into
+contact. A rocking edge can close on a wedge. Use the original joint area
+times the material's crush travel as a limit on the volume of overlap during
+surface collapse. When that limit is reached, further compression loads the
+elastic bulk. A smaller patch cannot reset an exhausted surface during the
+same contact. This is a model for the compressed layer. It does not resolve
+individual concrete chips or track wear across separation and a fresh strike.
+
+- In the [press test](../../stress-oracle/crates/stress-ref/tests/crushed_contact.rs),
+  two 200 mm concrete cubes start bonded. The bottom is fixed. Normal loading
+  breaks the joint at 1.335 mm travel. The predicted fracture travel is
+  `2 Gc / fc = 1.333 mm` and the joint dissipates `Gc A = 800 J`.
+  The old exemption allowed more than 4 mm travel by 1.2952 ms.
+- With the revised method, 45 and 7.5 MPa holds give 1.632 and 1.385 mm total
+  closure. Both the support reaction and an independent integral of the
+  compressed square sections match the applied force within 0.1% over the
+  final 0.5 ms of each hold. At 45 MPa again, the original 1.632 mm
+  closure returns and the joint's fracture work stays at 800 J. The damped
+  contact reports 1,482.08 J of dissipation over the 12 ms press cycle.
+  Set `RUBBLE_LAB_OUT` to a fresh absolute directory on the first command
+  below to save a self-contained replay in `index.html` and the force,
+  travel and energy samples in `press.json`.
+- A triangular wedge of width `L`, depth `h` and slope `s` has volume
+  `L h² / (2s)`. The [rocking test](../../stress-oracle/crates/stress-ref/src/world.rs)
+  checks the onset of bulk resistance within one depth increment and reloads
+  the same edge. Simply limiting the deepest corner to the axial travel
+  failed the high-pressure panel calibration. Its fragment speed was
+  2.052 m/s. The area-aware method gave 2.653 m/s against 3.453 m/s in
+  OpenCourant, within the existing 30% band.
+
+Run the short checks from `engine/`.
+
+```sh
+export CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0
+cargo test --locked --offline --manifest-path stress-oracle/Cargo.toml -p stress-ref --test crushed_contact -- --nocapture
+cargo test --locked --offline --manifest-path stress-oracle/Cargo.toml -p stress-ref --lib a_rocking_edge_has_one_finite_crush_budget
+STRESS_METHODS=finite_surface_crush cargo test --locked --offline --manifest-path stress-oracle/Cargo.toml -p stress-ref --test goldens pressure_panel_matches_opencourant -- --nocapture
+```
+
+To reproduce the historical table use revision `9775bd62c` and the
+[single-lane trace command](../v1-acceptance.md#compressed-joints-after-failure)
+in separate output directories with `STRESS_METHODS` unset and with
+`STRESS_METHODS=finite_surface_crush`. Use the reader's `--json` option for
+the deepest centre. Repeat on the new revision to assess the revised method.
+The full wall and the complete B2 controls have yet to qualify this change.
+
+### B2 · the first crossing with finite-volume bearing
+
+A rotating block can rock back onto a larger part of an already crushed
+joint. A single indentation depth remembered from the corner can then let
+the whole face sink. Both 3 s shots with `finite_surface_crush` cleared both
+crossings, but the worst broken joints ended at about 4.9 mm and 4.8 mm
+of overlap volume divided by original area. The concrete has only
+1.333 mm of permanent crush travel. Any additional compression needs
+elastic work. The opt-in [volume bearing law](../../stress-oracle/crates/stress-ref/src/world_crush.rs)
+adds resistance when the existing contact field cannot supply that work.
+It preserves the closure already present at fracture and takes the greater
+of the two stored energies to avoid double counting.
+
+**Run the short mechanical check first.** The [loaded wall test](../../stress-oracle/crates/stress-ref/tests/wall_lanes.rs)
+uses the actual 2.76 m wall and both 24 m/s strikes. It follows blocks
+21 and 27 on the left shot and 20 and 26 on the mirror. It checks 81–100 ms,
+when the missing resistance already shows up. The [reader](../../stress-oracle/crates/stress-ref/tests/wall_lanes/volume.rs)
+uses the stronger of two lower bounds on volume when the forces were
+evaluated. The first shrinks each isolated box by the maximum substep
+motion. The second accounts for translation exactly and bounds the error
+of estimating the start orientation from the final spin. This avoids
+mistaking motion of both blocks together for a gap at their joint.
+The transported-box test checks every corner against a known starting
+pose under constant angular momentum. Given overlap volume V, original
+area A, travel d, block diagonal L and plane-strain modulus E′, uniform
+compression requires at least
+`½ (E′ A / L) max(V/A − d, 0)²` joules. A single joint cannot require
+more than the elastic energy stored by **all** contacts combined.
+
+Surface-only bearing exceeded the available energy by up to 1,907 J on
+the left and 3,550 J on the right. The earlier bound alone detected
+1,838 and 3,469 J. Volume bearing passed all 40 samples
+and exercised the bulk on both sides. This necessary condition catches
+gross sinking. The isolated [loaded and freely rotating cases](../../stress-oracle/crates/stress-ref/src/world_crush_settlement.rs)
+check reaction and recovery more directly. The unchanged OpenCourant pressure
+panel calibration passed all eight low and high load checks. High-load
+fragment speed was 2.843 m/s versus 3.453 m/s, a 17.67% difference.
+The previous volume method at `cc69e5ff5` gave 2.663 m/s. Peak centre
+displacement error increased from 7.80% to 14.22% on that same high load.
+
+| CPU method and lane | Mean closure of tracked joint at 800 ms | Peak loose box overlap, 400–800 ms | Contact dissipation through 800 ms |
+|---|---:|---:|---:|
+| Surface · left | 2.898 mm | 10.540 mm | 277.28 kJ |
+| Volume at `cc69e5ff5` · left | 1.334 mm | 7.603 mm | 272.52 kJ |
+| Surface · right | 3.629 mm | 7.574 mm | 273.49 kJ |
+| Volume at `cc69e5ff5` · right | 1.336 mm | 5.270 mm | 269.93 kJ |
+| Volume with rocking coupling · left | 1.334 mm | 12.721 mm | 267.37 kJ |
+| Volume with rocking coupling · right | 1.339 mm | 10.744 mm | 267.38 kJ |
+
+In all six runs through 800 ms, the player cleared all 400 movement intervals, the
+adjacent lane stayed blocked and the lintel stayed supported. No sampled
+loose centre entered another loose component. Peak overlap is the shortest
+translation separating a pair, including compressed corners. Its worst
+pair can differ from the tracked bed joint.
+
+Both corrected shots had a minimum separating-axis margin of 20 mm. Corner overlap
+**increased**. At the left peak (24 and 30, 648 ms), overlap volume divided
+by original area was 1.190 mm. At the right peak (29 and 35, 647 ms) it
+was 1.339 mm. The revised left shot retained eleven supported wall blocks
+above ground. The right retained just the six lintel blocks. A
+blocked adjacent lane can consist of loose debris. At 800 ms the two
+corrected runs still had 21.83 and 21.38 kJ of kinetic energy. **Settlement and the
+second crossing remain unverified for this method.** The other wall
+heights, weak and overload controls, and production backends still need
+the same checks before adopting a default.
+
+Run from `engine/`. The first command after setup compares both methods
+in one run. The trace commands record only the first crossing. Repeat
+with `finite_surface_crush` and a fresh directory to compare. For existing
+3 s traces the same reader accepts `lintel.json` and `lintel-right.json`.
+
+```sh
+export CARGO_INCREMENTAL=0
+cargo test --release --locked --offline --manifest-path stress-oracle/Cargo.toml -p stress-ref --test wall_lanes loaded_bearing_early -- --ignored --nocapture
+STRESS_METHODS=finite_volume_crush cargo test --release --locked --offline --manifest-path stress-oracle/Cargo.toml -p stress-ref --test goldens pressure_panel_matches_opencourant -- --nocapture
+mkdir -p out
+export RUBBLE_LAB_OUT="$(mktemp -d "$PWD/out/b2-bearing-XXXXXXXX")"
+STRESS_METHODS=finite_volume_crush cargo test --release --locked --offline --manifest-path stress-oracle/Cargo.toml -p stress-ref --test wall_lanes first_bearing_ -- --ignored --test-threads=2 --nocapture
+cargo test --release --locked --offline --manifest-path stress-oracle/Cargo.toml -p stress-ref --test wall_lanes measure_first_crossings -- --ignored --nocapture
+for trace in "$RUBBLE_LAB_OUT"/first-*.json; do
+  python3 -B tools/acceptance/debris.py "$trace" --json
+done
+```
+
+### B2 · rocking and late motion
+
+The [tilted release](../../stress-oracle/crates/stress-ref/src/world_crush_settlement.rs)
+starts with a broken, inclined joint under its own weight. At `a6662982e`
+the gravity work bound held for all 300,000 steps. During 2.6–3.0 s, the
+centre moved at most 0.01790 mm from its first position in the window.
+The relative vertical reaction error was at most 1.97 × 10⁻⁷. The
+block still rolled. Peak centre speed was
+0.0600 mm/s against the 0.001477 mm/s guard used for this block
+(0.1% of its elastic displacement times natural angular frequency).
+**The late speed check failed.** The run dissipated 2.208 J in contact.
+The three-second test is explicit and writes `rocking.json` before the
+settlement assertions when given a fresh `RUBBLE_LAB_OUT` directory.
+
+One independent defect emerged from this investigation. The overlap in a
+tipped joint is wedge-shaped. Its volume centre lies one third of the
+way along the wedge, but the centre of the rectangular pressure patch
+lies halfway along. A uniform normal dashpot load must therefore also
+apply a torque. Integrating velocity over the patch requires the same
+offset in the net force from rotation. At `a4da96428` failed joints in
+`finite_volume_crush` use both terms. The default method is unchanged.
+
+The [wedge test](../../stress-oracle/crates/stress-ref/src/world_crush_wedge.rs)
+integrates force, moment and dissipated work analytically. At 0.2 m/s
+closing speed with a 300 × 200 mm patch, the previously missing moment
+is 33.378 N·m. Mirroring the wedge reverses the sign and a symmetric
+footprint gives zero. Pure rotation, mixed motion and release are controls.
+At 100 ms the tilted release gave 1.333704 mm average closure with the
+correction, against 1.333889 mm previously. The three-second result below still fails the speed check.
+
+Run the fast geometry and force checks first, then the separate long
+settlement diagnostic from `engine/`.
+
+```sh
+cargo test --release --locked --offline --manifest-path stress-oracle/Cargo.toml -p stress-ref --test wall_lanes transported_core
+cargo test --release --locked --offline --manifest-path stress-oracle/Cargo.toml -p stress-ref --lib world::crush -- --nocapture
+mkdir -p out
+RUBBLE_LAB_OUT="$(mktemp -d "$PWD/out/b2-late-XXXXXXXX")" cargo test --release --locked --offline --manifest-path stress-oracle/Cargo.toml -p stress-ref --lib falling_corner_late_settlement -- --ignored --nocapture
+```
+
+### B2 · Free rocking after the bearing takes load
+
+The revised distributed law and a test-only alternative ran the same
+three-second tilted release. The checks cover every 10 µs step from 2.6 to
+3.0 s. The weight is 866.4192 N. The final column is the solver's cumulative
+contact dissipation over the whole run.
+
+| Pressure damping | Max drift (mm) | Max relative load error | Max speed (mm/s) | Contact (J) |
+|---|---:|---:|---:|---:|
+| Limits | 1 | 0.001 | 0.001477 | — |
+| Distributed with centroid terms | 0.001741 | 3.03e−9 | 0.006929 | 2.213 |
+| Uniform, volume rate only | 11.445 | 0.422 | 116.54 | 1.248 |
+
+**The distributed bearing still fails on speed.** At 2.6 s nearly all
+the motion is horizontal. Its speed divided by its spin is 0.229 m,
+close to the half-height of 0.230 m expected for rolling without slip.
+[B2-17](../../stress-oracle/crates/stress-ref/src/world_crush_wedge.rs)
+isolates that moment on the centred 400 × 200 mm footprint. The distributed
+law passes the 4:1 torque ratio, absolute torque, weight and power checks
+under pure and combined rotations, including a rotated footprint. The
+next question is how the real contact patch changes as the block rolls.
+The centred calculation cannot determine that transient.
+
+The scalar alternative asks whether uniform compression alone can stop
+rocking. Elastic bulk energy scales with squared excess volume, so a
+dashpot in that same coordinate has no resistance to rotation at constant
+volume. Mirrored wedges verify the analytical pressure, torque, work and
+release without tension. The resulting free block fails all three settling
+limits. This alternative is available only in tests. To reproduce it, use
+the long command above with `bulk_pressure_late_settlement` in place of
+`falling_corner_late_settlement`. It writes `pressure-rate.json`.
+
+The [release test](../../stress-oracle/crates/stress-ref/src/world_crush_settlement.rs)
+also checks that translation, rotation and minimum elastic bulk energy
+together never exceed the gravitational work since release. Both methods
+passed at every step through 100 ms. The bound held for all 3,000 saved
+millisecond samples in each long run and every step of the scalar run.
+This necessary bound omits stored shear and irreversible losses, so it
+cannot certify a complete energy balance or a stable wall.
+
+### B2 · Why adjusting rolling damping is insufficient
+
+The [tilted release](../../stress-oracle/crates/stress-ref/src/world_crush_settlement.rs)
+now separates pressure, friction and rolling resistance. At 100 ms, projected
+onto the actual roll axis, the distributed model gives +69.080 N·m from
+pressure, −0.017 from normal drag, −2.480 from friction and −67.271 from
+rolling drag. Integrating the pressure over the opposite body's faces and
+subtracting the two force moments from the measured torque recovers the
+predicted rolling resistance within 0.000001 N·m.
+
+A [moving-edge control](../../stress-oracle/crates/stress-ref/src/world_crush_wedge.rs)
+uses a shallow wedge of width w, length L and slope s. At constant compressed
+volume w s L²/2, the pressure centre moves by L/(4s) per unit slope in
+magnitude. A load F therefore gives a geometric tangent F L/(4s). For the
+390 mm patch at slope 0.007 and 0.00003 rad/s, distributing the reduced
+mass over that patch predicts 0.002248 N·m damping. Using the uncrushed
+normal stiffness gave 0.143901 N·m. The test-only experiment applies the
+wedge approximation to the zero-mean rocking component and includes the
+block's inertia about the instantaneous support point in the free release.
+From 2.6 to 3.0 seconds it drifts 0.938 mm. Peak speed is 2.678 mm/s
+against the 0.001477 mm/s limit, despite worst relative load error of
+0.00000694. The contact ledger records 2.220 J dissipated by 3 s.
+This result came from the free run before adding the independent torque
+audit, which was then checked at 100 ms. Keep the alternative test-only.
+
+**A separate static counterexample isolates the pressure law.** A 400 × 200 ×
+460 mm block rests on a wider fixed pedestal. For a fully engaged footprint,
+half-height h, mean overlap d and tilt θ, the centre height is (h−d)cos θ.
+The uniform upward reaction F acts at a horizontal offset −(h−d)sin θ.
+At ±0.002 rad the computed torque is ±0.396242509 N·m, in the direction
+of tilt. At zero tilt it vanishes. Every velocity is zero, so no choice
+of damping can reverse that torque. The test verifies this limitation of
+the volume potential. A replacement must check the **restoring** moment of
+a flat, uniformly seated bearing separately from the free tilted trial.
+
+Run the fast `world::crush` command above for these controls. To reproduce
+the test-only free release, substitute `geometric_late_settlement` in the
+long command. The next model should retain where the joint actually crushed,
+so the newly loaded part of the footprint carries its own pressure.
+
+### B2 · spatial pressure on a broken joint
+
+The experimental CPU switch `spatial_bearing` keeps the original volume
+limit and tracks which edge of a box carries compression. It applies to
+fractured joints while the blocks remain in contact. Compound shapes and
+convex hulls retain the scalar model. Defaults are unchanged.
+
+**Prediction.** Each block supplies four nonnegative weights 1 ± u and
+1 ± v, where u and v are normalized transverse coordinates. Integrating
+one weight over the overlap and dividing by the original area gives a
+weighted depth. Each depth has a floor given by the greatest of the nominal
+stroke, inherited mean closure and inherited weighted closure. If x is the
+positive excess and k the axial stiffness, sum k x²/16 over the eight
+weights. Uniform compression recovers k x²/2. Keep the largest of this
+energy, the volume bound and the resolved contact energy to avoid counting
+one deformation twice. This approximation retains first moments of overlap.
+It does not resolve a local fracture field or calibrate a concrete mix.
+
+**Static and dynamic controls.** At ±0.002 rad the [pedestal
+integral](../../stress-oracle/crates/stress-ref/src/world_crush_pedestal.rs)
+predicts 7,277.112591 N·m opposing the tilt. The large moment comes from
+compressing a stiff, seated edge at fixed centre height. It is a test of
+the chosen material law. Differentiating its stored energy numerically
+recovers all six force and moment components. Swapping the bodies or moving
+the frame preserves the result. The inherited pressure field adds zero
+energy at handover. With flat reloading, 200 mm cubes peak at 1.667 and
+2.000 mm. The 160 mm variation peaks at 1.833 mm. The original work
+quadrature and step refinement checks still apply.
+
+The [moving-away case in Jolt](https://github.com/jrouwe/JoltPhysics/blob/master/UnitTests/Physics/PhysicsTests.cpp#L1122)
+suggested an unloaded control. B2-26 starts at half the spent stroke. The
+opening pair must separate without doing work. The stationary pair retains
+contact history without loading. For closing speed v, the first loaded step
+is ceil(gap / (v Δt)) + 1 because force is evaluated before integration.
+Check the spring impulse, stored energy and both velocities again under a
+common translation. No external engine supplies reference values.
+
+**Free tilted release.** A trial requiring the mean closure to exceed
+1.333333 mm in 100 ms failed. The mean reached only 0.815160 mm, while
+the maximum edge-weighted depth reached 1.336936 mm. The spatial model
+supports the edge first. Require that early local engagement and reduction
+in tilt, plus whole-face engagement in the complete run. Preserve the
+original uniform-pressure controls. A trial with a scalar rate damper
+drifted 1.849 mm in the late window, exceeding the 1 mm limit. It was
+discarded.
+
+With distributed damping the block carried 866.419 N at 1.333556 mm
+after 3 s. Across 300,000 steps kinetic plus reconstructed compression
+energy stayed within gravity work. This is a necessary energy bound.
+Contact dissipated 2.23754 J of 2.23835 J gravity work. From 2.6 to 3 s,
+centre drift was below 10⁻¹² mm, relative load error below 3 × 10⁻¹² and
+the point speed bound below 4 × 10⁻¹⁰ mm/s. The replay displays 1 ms
+samples. The audit includes every step. The run reached 52,437 shear
+cohorts in one contact, a scaling risk for the reference model.
+
+**Full wall.** At 81–100 ms both strikes passed all 20 sampled energy
+bounds on the actual broken joint (21–27 left, 20–26 right). Using only
+that joint's normal strain energy prevents an unrelated contact from masking
+a deficit. The older surface law misses by up to 1,909 and 3,553 J under
+this stricter check. At 400 ms the rigid wall strikes had dissipated
+244.69 and 241.08 kJ in contact out of 288 kJ incident. This is a large
+loss requiring separate review. The component result cannot qualify
+player passage, settled debris or production performance.
+
+From `engine/`, run the registered controls and inspect the two recordings
+in the printed directory.
+
+```sh
+python3 -B tools/acceptance/cpu.py B2 --only B2-9 B2-21 B2-22 B2-23 B2-24 B2-25 B2-26
+```
+
+Open `B2-9/index.html` for the two pressure laws and `B2-24/index.html`
+for the free tilted release.
+
+### B2 · Spatial pressure in the 2.76 m breach
+
+Both reinforced lanes ran for 3 s at 1 ms per step. The same grader as B2-4
+checked all loose pieces and the player at 2 m/s. The recording tests
+succeeded. The route requirement failed in three windows.
+
+| Shot | Player at 400–800 ms | Player at 2,600–3,000 ms | Greatest sampled overlap between loose pieces | Cumulative contact dissipation at 3 s |
+|---|---|---|---|---|
+| Left | Block 8 at 728 ms | Block 8 at 2,929 ms | 7.70 mm at 710 ms | 295.44 kJ |
+| Right | Clear, but the ram occupies the route through 469 ms | Clear, route open | 6.10 mm at 730 ms | 291.81 kJ |
+
+No loose centre entered another independent loose piece in 837 sampled
+frames per shot. This leaves shallow overlaps and intervals between
+samples unqualified. Final maximum compressed volume per original area
+was 1.315 and 1.322 mm against a nominal 1.333 mm stroke. Left kinetic
+energy was still 3.395 J at 3 s. The dissipation totals include the falling
+wall. Comparing them with only the 288 kJ launch cannot establish the
+energy balance. Keep this law experimental.
+
+Reproduce with the [long diagnostic](../v1-acceptance.md#compressed-joints-after-failure)
+using `STRESS_METHODS=spatial_bearing`. The grade includes the whole
+corridor and the moving player. A loose block on a route can be a physical
+obstruction even with correct contact. Trace block 8's initial release,
+collisions and final support before changing any joint strengths.
+
+#### B2 · First divergence between mirrored spatial bearings
+
+Before running both three-second crossings again, compare the first ten
+frames of the same 24 m/s, 2.76 m tied wall from `engine/`.
+
+```sh
+cargo test --release --locked --manifest-path stress-oracle/Cargo.toml -p stress-ref --test wall_lanes mirrored_release -- --ignored --nocapture
+```
+
+The diagnostic checks the reflected initial centres, dimensions,
+anchorage and 93 joint pairs. It maps the right shot into left-shot
+chunk numbers before comparing positions and broken joints. The printout
+uses body.chunk, with body 0 for the wall and 1 for the ram.
+
+The largest centre difference grew from 0.23 nm at 2 ms to 10.49 µm
+at 3 ms on chunk 27. Both shots still had the same 35 broken joints.
+At 5 ms the right shot had four extra breaks along a column boundary
+(12–13, 18–19, 24–25 and 30–31). The left caught up at 6 ms.
+At 7 ms joint 12–18 broke on the left only and remained the sole
+difference through 10 ms. In the longer recordings the left block 8
+and its mirror 9 reached 0.713 and 1.402 m along the strike axis at
+728 ms. Only the first blocked the player then.
+
+This localizes the next investigation to contact and joint loads in
+the third millisecond. The diagnostic checks the input symmetry and
+reports the subsequent differences. It does not establish which
+trajectory is correct, or that any specific early difference causes
+the late obstruction. Keep the B2-4 route and intrusion checks.
+
+#### B2 · Force at recession and onset
+
+The experimental CPU switch `bearing_onset` clears the local force field
+when recession exactly consumes its deepest point. Re-clipping a nominally
+empty field could leave enough residual area to apply damping over the
+original patch. For a closing bulk gap the switch integrates damping only
+over the predicted loaded fraction. The rate comes from the moving faces
+of the intersection at the current pose, including rotation. This is a
+first-order rate prediction. The default methods remain unchanged.
+
+From `engine/`, run the small rotated tip and flat plate controls with
+`cargo test --release --locked --manifest-path stress-oracle/Cargo.toml -p stress-ref --lib`.
+The tests include a zero-load tip, loaded controls, fractional engagement,
+and bounds on mechanical energy during a tilted release. Also run
+
+```sh
+cargo test --release --locked --manifest-path stress-oracle/Cargo.toml -p stress-ref --lib spatial_corner_onset_work -- --ignored --nocapture
+STRESS_METHODS=spatial_bearing,bearing_onset cargo test --release --locked --manifest-path stress-oracle/Cargo.toml -p stress-ref --test wall_lanes mirrored_release -- --ignored --nocapture
+cargo test --release --locked --manifest-path stress-oracle/Cargo.toml -p stress-ref --test wall_lanes bearing_onset_early -- --ignored --nocapture
+```
+
+The spatial corner first loads locally, then seats by 3 s. At 10 ms the
+mirrored shots had 54 matching breaks and a largest reflected centre
+difference of 0.283 µm. **The last command fails.** The monitored joint on
+the left never reaches bulk bearing in the 81–100 ms window. Zero recorded
+deficit there gives no evidence of correct behaviour under load. Trace the
+load path on the other joints and retain the original control and B2-4
+route requirements before promoting this candidate.

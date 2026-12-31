@@ -98,6 +98,21 @@ fn with(s: &Summary, o: &Options, body: &str, extra: &std::collections::BTreeMap
 /// C1 and C9 pass. When no round passes, the car is as built: the fit never trades one failing
 /// rule for another.
 pub fn fit(s: &Summary, o: &Options) -> Result<Reduced, String> {
+    if !o.hints.front_panels.is_empty() && o.skin_fit && o.body_skin_extra == 0 && o.part_skin_extra.is_empty() {
+        // The skin solver measures the whole vehicle. Adding a lamp or fender
+        // can otherwise remove nodes from unrelated panels (including the
+        // opposite doors) when their combined coverage first reaches C1.
+        // Keep the original carrier's fitted counts, then check the assembled
+        // vehicle against every rule again with the panels attached.
+        let mut frame = o.clone();
+        frame.hints.front_panels.clear();
+        let baseline = fit(s, &frame)?;
+        let body = baseline.report.groups.iter().find(|g| g.kind == super::classify::Kind::Body)
+            .ok_or("front panels need a body")?;
+        let extra = baseline.report.budget.iter().flat_map(|b| b.parts.iter().flatten())
+            .filter(|p| p.skin_extra > 0).map(|p| (p.src.clone(),p.skin_extra)).collect();
+        return with(s, o, &body.name, &extra);
+    }
     let mut first = reduce_once(s, o)?;
     if o.body_skin_extra != 0 || !o.part_skin_extra.is_empty() || skin_fails(&first) == 0 {
         return Ok(first);
@@ -221,21 +236,31 @@ pub fn fit(s: &Summary, o: &Options) -> Result<Reduced, String> {
 /// count): the bands count a shell and its panels, and the fitted nodes stand for what a
 /// converted part carries besides (§12.ai).
 pub fn count_rules(rules: &mut [Rule], fitted: &[(String, usize)]) {
-    let all: usize = fitted.iter().map(|x| x.1).sum();
+    count_without(rules, fitted, "skin nodes fitted to C1, rulebook 12.ai");
+}
+
+/// N1 and each named part's N2 or N3 judged without `apart` of its nodes, which `why` says what they are. A count
+/// that another call has taken nodes from already is taken from again.
+pub fn count_without(rules: &mut [Rule], apart: &[(String, usize)], why: &str) {
+    let all: usize = apart.iter().map(|x| x.1).sum();
     for r in rules.iter_mut() {
         let extra = if r.id == "N1" {
             all
         } else if r.id == "N2" || r.id == "N3" {
-            fitted.iter().find(|f| r.quantity == format!("{} nodes", f.0)).map_or(0, |f| f.1)
+            apart.iter().find(|f| r.quantity == format!("{} nodes", f.0)).map_or(0, |f| f.1)
         } else {
             0
         };
         if extra == 0 {
             continue;
         }
-        let (Ok(c), Some((Ok(lo), Ok(hi)))) = (r.value.parse::<f64>(), r.band.split_once('-').map(|(a, b)| (a.parse::<f64>(), b.parse::<f64>()))) else { continue };
+        let (first, rest) = r.value.split_once(" (").map_or((r.value.clone(), None), |(a, b)| (a.to_string(), b.strip_suffix(')').map(str::to_string)));
+        let (Ok(c), Some((Ok(lo), Ok(hi)))) = (first.parse::<f64>(), r.band.split_once('-').map(|(a, b)| (a.parse::<f64>(), b.parse::<f64>()))) else { continue };
         let own = c - extra as f64;
         r.pass = Some(own >= lo && own <= hi);
-        r.value = format!("{own} (and {extra} skin nodes fitted to C1, rulebook 12.ai: {c})");
+        r.value = match rest {
+            Some(rest) => format!("{own} (and {extra} {why}, {rest})"),
+            None => format!("{own} (and {extra} {why}: {c})"),
+        };
     }
 }

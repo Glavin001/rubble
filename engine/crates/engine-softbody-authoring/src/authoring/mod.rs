@@ -23,6 +23,7 @@ pub mod hatchback;
 pub mod material;
 pub mod members;
 pub mod node_frames;
+pub mod panel_export;
 pub mod parts;
 pub mod rig;
 pub mod sedan;

@@ -244,3 +244,180 @@ fn a_node_outside_a_wall_does_not_end_a_step_inside_it() {
         assert!(speed < 0.5, "{push} kN: the guarded node is left at {speed} m/s");
     }
 }
+
+/// A 0.5 ms mixed surface contact like the S01 battery corner. Start just
+/// across the plane to isolate the work budget when a contact already
+/// exists. Two triangles and six independent beam segments meet the wall
+/// with almost all their weight on a single light node.
+fn corner_step(weighted: bool, budgeted: bool, moving_base: bool) -> (f64, f64, f64, f32) {
+    use engine_softbody::explicit_beams::{Beam, ExplicitKind, ExplicitType, Node, Triangle};
+
+    let mut s = ExplicitBeams::empty(QUIET);
+    s.boxes.extend(wall());
+    s.ground = -100.;
+    s.two_body_contact = true;
+    s.fixed_contact = true;
+    s.dissipative_contact = true;
+    s.surface_contact = true;
+    s.collision_range = 0.025;
+    s.static_guard = false;
+    s.weighted_split = weighted;
+    s.budgeted_shift = budgeted;
+    let tip = Vec3::new(0., 2., WALL_Z + 0.002);
+    let node = |pos| Node {
+        pos,
+        vel: Vec3::ZERO,
+        force: Vec3::ZERO,
+        mass: 1.33,
+        flags: 0,
+        friction: 1.,
+    };
+    s.nodes.push(node(tip));
+    for i in 1..=9 {
+        let (sn, cs) = (std::f32::consts::TAU * i as f32 / 9.).sin_cos();
+        let p = tip + Vec3::new(0.1 * cs, 0.1 * sn, -0.2);
+        s.nodes.push(node(p));
+        s.beams.push(Beam::new(
+            0,
+            i,
+            ExplicitKind::JbeamPlain,
+            ExplicitType::Deformable,
+            1e6,
+            0.,
+            p.distance(tip),
+            f32::INFINITY,
+            f32::INFINITY,
+            0.,
+        ));
+    }
+    s.nodes[0].vel.z = 0.2;
+    if moving_base {
+        for n in &mut s.nodes[1..] {
+            n.vel.z = 0.2;
+        }
+    }
+    for nodes in [[0, 1, 2], [0, 2, 3]] {
+        s.triangles.push(Triangle {
+            nodes,
+            wait: 0,
+            idle: 0,
+        });
+    }
+    s.finish();
+    // The beams start relaxed. No gravity impulse or displacement along
+    // gravity in this step. Measure the actual spring storage, including
+    // the quadratic term invisible to the initial force times motion.
+    let kinetic = |s: &ExplicitBeams| {
+        s.nodes
+            .iter()
+            .map(|n| 0.5 * f64::from(n.mass) * n.vel.as_dvec3().length_squared())
+            .sum::<f64>()
+    };
+    let start = kinetic(&s);
+    let rest: Vec<_> = s.nodes.iter().map(|n| n.pos).collect();
+    s.surface_pass();
+    assert_eq!(s.surface_last, 8);
+    s.step_nodes();
+    // Isolate the shift from the original relaxed state. Integrating
+    // velocity can also compress the springs if
+    // the far ends keep moving while the corner stops.
+    let springs = |p: &dyn Fn(usize) -> Vec3| {
+        s.beams
+            .iter()
+            .map(|b| {
+                let len = p(b.a as usize).distance(p(b.b as usize));
+                0.5 * f64::from(b.k) * f64::from(len - b.rest).powi(2)
+            })
+            .sum::<f64>()
+    };
+    let shift_j = springs(&|i| rest[i] + s.shift_applied[i]);
+    let total_j = springs(&|i| s.nodes[i].pos);
+    (start - kinetic(&s), shift_j, total_j, s.shift_applied[0].z)
+}
+
+#[test]
+fn mixed_wall_hits_share_a_single_shift_budget_at_2khz() {
+    assert_eq!(STEP, 0.0005);
+    let (removed, shift, _, dz) = corner_step(false, false, false);
+    // Negative control. Each of eight hits independently moves the
+    // corner about 5 mm, storing kilojoules from millijoules of closing.
+    assert!(removed > 0. && dz < -0.039 && shift > 1000.);
+    for weighted in [false, true] {
+        let (removed, shift, total, dz) = corner_step(weighted, true, false);
+        assert!(dz < 0. && shift > 0. && shift <= removed);
+        assert!(total <= removed, "stored {total} J after removing {removed} J");
+    }
+}
+
+#[test]
+fn moving_beam_ends_still_limit_the_wall_shift_to_its_budget() {
+    // The shift rule bounds its own contribution. It does not bound
+    // the additional transient storage from explicit velocity integration
+    // when the rest of the assembly keeps moving after the tip stops.
+    for weighted in [false, true] {
+        let (removed, shift, total, dz) = corner_step(weighted, true, true);
+        println!("weighted={weighted} dz={dz} m, removed={removed} J, shift={shift} J, final springs={total} J");
+        assert!(dz < 0. && shift > 0. && shift <= removed);
+        assert!(total.is_finite());
+    }
+}
+
+/// Reduced from the lab's half wall at 108 km/h: a pressed node 0.8 mm before the front
+/// face and 2.6 mm inside the wall's side edge, 13 m/s forward. The front is the face it
+/// crosses; at the step's end the side is nearer.
+#[test]
+fn the_guard_stops_a_node_at_the_face_it_crosses_not_the_nearest_one() {
+    use engine_softbody::explicit_beams::StaticShape;
+    use glam::Quat;
+    let half = Vec3::new(2.4, 1.25, 0.5);
+    let at = Vec3::new(2.5884e-3 - half.x, 0.48953 - half.y, -0.8416e-3 - half.z);
+    let (u, d) = (Vec3::new(4.1088, 3.1786, 13.2568), Vec3::new(-0.7131e-3, 0.117e-3, -0.7079e-3));
+    let solid = StaticBox::centered(Vec3::ZERO, half);
+    let (v, _) = guard(&[solid], &[], &[], at, u, d, STEP);
+    assert_eq!(v, Vec3::new(u.x, u.y, 0.0), "only the motion into the front is taken out");
+    // The same wall turned: its own axes, the same answer.
+    let turn = Quat::from_rotation_y(0.7);
+    let shape = StaticShape::oriented_box(Vec3::ZERO, half, turn);
+    let (v, moved) = guard(&[], &[shape], &[shape.bounds()], turn * at, turn * u, turn * d, STEP);
+    assert!((v - turn * Vec3::new(u.x, u.y, 0.0)).length() < 1e-4, "{v}");
+    let end = turn.inverse() * (turn * at + STEP * v + moved);
+    assert!(end.z < -half.z + 1e-6, "{end}");
+    // Coming from the side it is the side that stops it.
+    let beside = Vec3::new(-half.x - 0.001, 0.0, 0.003 - half.z);
+    let (v, _) = guard(&[solid], &[], &[], beside, Vec3::new(10.0, 0.0, 2.0), Vec3::ZERO, STEP);
+    assert_eq!(v, Vec3::new(0.0, 0.0, 2.0));
+    // A post's top, near its rim: over it at the start, so its cap.
+    let post = StaticShape::cylinder(Vec3::ZERO, 0.127, 1.5);
+    let (v, _) = guard(&[], &[post], &[post.bounds()], Vec3::new(0.125, 1.5005, 0.0), Vec3::new(0.0, -10.0, 0.0), Vec3::ZERO, STEP);
+    assert_eq!(v, Vec3::ZERO);
+}
+
+/// The whole path counts, not only its end: a node on the face near the edge may not cut the
+/// corner to a place beside the wall (the Kit's node 452, step 236 of a 40 % overlap crash at
+/// 108 km/h), nor may one jump a thin wall. A path that misses the wall is left alone.
+#[test]
+fn the_guard_stops_a_node_that_would_pass_through() {
+    use engine_softbody::explicit_beams::StaticShape;
+    use glam::Quat;
+    let half = Vec3::new(2.4, 1.25, 0.5);
+    let wall = StaticBox::centered(Vec3::ZERO, half);
+    let (at, u) = (Vec3::new(1.08e-3 - half.x, 0.0, -half.z), Vec3::new(-3.034, 0.0, 8.379));
+    assert_eq!(guard(&[wall], &[], &[], at, u, Vec3::ZERO, STEP).0, Vec3::new(u.x, 0.0, 0.0));
+    let turn = Quat::from_rotation_y(0.7);
+    let shape = StaticShape::oriented_box(Vec3::ZERO, half, turn);
+    let off = at - 1e-6 * Vec3::Z;
+    let (v, _) = guard(&[], &[shape], &[shape.bounds()], turn * off, turn * u, Vec3::ZERO, STEP);
+    assert!((v - turn * Vec3::new(u.x, 0.0, 0.0)).length() < 1e-4, "{v}");
+    // A 5 mm sheet, 15 mm a step.
+    let sheet = StaticBox::centered(Vec3::ZERO, Vec3::new(1.0, 1.0, 0.0025));
+    let (v, _) = guard(&[sheet], &[], &[], Vec3::new(0.0, 0.0, -0.005), Vec3::new(1.0, 0.0, 30.0), Vec3::ZERO, STEP);
+    assert_eq!(v, Vec3::X);
+    // Round the edge without touching it, along the face, and away.
+    for (at, u) in [
+        (Vec3::new(0.2e-3 - half.x, 0.0, -0.002 - half.z), Vec3::new(-3.0, 0.0, 8.0)),
+        (at, Vec3::new(-3.0, 1.0, 0.0)),
+        (at, Vec3::new(3.0, 0.0, -8.0)),
+    ] {
+        assert_eq!(guard(&[wall], &[], &[], at, u, Vec3::ZERO, STEP).0, u);
+    }
+}

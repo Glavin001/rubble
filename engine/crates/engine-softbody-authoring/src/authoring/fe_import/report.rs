@@ -173,12 +173,17 @@ pub fn report(
     counts.insert("rigidifiers".into(), d.rigid.len());
     let mut rules = rules(cls, d, car, sites, &mass, &topology, cands);
     rules.extend(skin_rules(&skin));
+    let physical_braces = d.rigid.iter().filter(|&&i| d.nodes[i].contact).count();
     let mut subs = vec![
         "wheels: raycast wheels at the summary's axles (centres symmetric per axle) with the FE tyres' and rims' mass, on 4-node hubs held by 8 links (rulebook: 6 named members)".to_string(),
         format!("collision skin: {} (one patch per part on the FE outer surface; glass stands in as skin; open underneath)", skin.method),
         "yield: a placeholder by group and zone (connect::yield_for) until the strength module sets each member's from its section".into(),
         "hardware strengths: the rulebook's defaults (the FE models give none)".into(),
-        format!("rigidifiers: {} nodes 0.22 m behind the closures' and bumpers' skin carry {:.1} kg taken from their groups' nodes", d.rigid.len(), mass.rigidifier_kg),
+        if physical_braces == 0 {
+            format!("rigidifiers: {} nodes 0.22 m behind the closures' and bumpers' skin carry {:.1} kg taken from their groups' nodes", d.rigid.len(), mass.rigidifier_kg)
+        } else {
+            format!("rigidifiers: {} nodes carry {:.1} kg from their groups, including {physical_braces} colliding braces on the reinforcement's rear wall", d.rigid.len(), mass.rigidifier_kg)
+        },
         "trim (interior, glass, seats' foam, wiring ...): mass only, on the nodes of the group it is joined to".into(),
         "lumps: 8 nodes at the centroid ± the standard deviation of their FE nodes; lumps joined together are one".into(),
     ];

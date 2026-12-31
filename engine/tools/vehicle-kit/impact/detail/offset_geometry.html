@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hood geometry at first contact · NHTSA 7371</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#0b121b;--fg:#edf5fc;--quiet:#acbfd2;--teal:#84e5d3;--orange:#ffb16b;--yellow:#ffdf7d}
+body{background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif;margin:0 auto;max-width:1420px;padding:20px}
+h1{font-size:clamp(24px,3vw,36px);letter-spacing:-.04em;margin:4px 0} h2{font-size:18px;margin:0}
+.row,nav{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.row{justify-content:space-between}
+nav{margin:14px 0}p{margin:.5em 0;color:var(--quiet)}a{color:var(--teal)}
+button,select{font:inherit;font-weight:620;color:var(--fg);background:#182433;border:1px solid #3b5066;padding:7px 12px;border-radius:8px;cursor:pointer}
+button[aria-pressed=true]{background:var(--teal);color:#13232c}button:hover,select:hover{border-color:var(--teal)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+article{background:#121e2a;border-radius:14px;overflow:hidden;border:1px solid #263848}
+article .row{padding:10px 14px}
+.frame{display:block;width:100%;background:#182534}
+#legend{font-weight:600;gap:18px;margin:14px 0 8px}
+#legend span:before{content:'━ ';font-size:1.15em}
+small,.muted,summary{color:var(--quiet);font-weight:500}
+table{border-collapse:collapse;width:100%;text-align:right;font-variant-numeric:tabular-nums}
+th,td{padding:7px 12px;border-bottom:1px solid #263848}
+th{font-size:13px;color:var(--quiet);font-weight:600}
+th:first-child,td:first-child{text-align:left}
+.teal{color:var(--teal)}.orange{color:var(--orange)}.yellow{color:var(--yellow)}
+details{margin:14px 0}summary{cursor:pointer}b{font-weight:630}
+#finding{padding:12px 16px;border-left:3px solid var(--teal);background:#152434;border-radius:4px;margin-top:12px}
+#finding p{margin:0}
+@media(max-width:830px){.grid{grid-template-columns:1fr}body{padding:10px;font-size:14px}th,td{padding:6px}}
+</style>
+<main>
+<div class="row"><small>NHTSA 7371　/　15° OFFSET　/　0 MS</small><a href="geometry.json" download>Measurements ↓</a></div>
+<h1>How much hood is there to fold?</h1>
+<p>Compare both centre strips at first contact. A approaches from the left. B starts at rest.</p>
+<nav><button id="closeup">Contact · C010</button><button id="overhead">Overhead · C009</button>
+<select id="trial" aria-label="Vehicle and measured bumper overlap"></select>
+<button id="lines">Measurements</button><button id="full">Full frame</button></nav>
+<div id="legend" class="row" style="justify-content:flex-start"><span class="teal">Hood from cowl to lip</span><span class="orange">Lip to nose</span><span class="yellow">Survey disks</span><small>All distances in mm</small></div>
+<div class="grid">
+<article><div class="row"><h2>NHTSA · 2010 Yaris</h2><small id="filmInfo"></small></div><div id="filmView"></div></article>
+<article><div class="row"><h2 id="simLabel"></h2><small id="simInfo"></small></div><div id="simView"></div></article>
+</div>
+<div id="finding"></div>
+<details open><summary>How the measurements compare</summary>
+<p id="method"></p>
+<p>Film lengths are local plan estimates. The cyan segment runs from the rear hood boundary to the lip. Orange ends at the visible nose in the film and at the foremost central bumper cover node in Rubble. Different heights, lens distortion, hidden parts and perspective can shift those endpoints. The two camera estimates are a cross-check. A difference in starting length changes the percentage remaining even when both hoods shorten by the same distance.</p>
+<p>Rubble uses the projected skin in three views to recover both hood endpoints in 3D, then measures their horizontal separation. The gold disks mark different positions on each body. Midsize disks are spaced 445 mm apart in the original paint coordinates. Compact shows one disk per hood. Neither supplies a scale for the real car.</p>
+<p id="details"></p>
+</details>
+</main>
+<script>
+'use strict';
+const report=/*REPORT*/;
+const el=id=>document.getElementById(id), fmt=Math.round;
+let cam='010', show=true, full=false;
+const runs=report.runs;
+runs.forEach((r,i)=>el('trial').add(new Option(r.label+' · '+r.coverPct+'% cover overlap',i)));
+function frame(row,scale,mc,side){
+ const [w,h]=row.size;
+ const [a,b]=row.cars.map(c=>c.line[1]);
+ const mx=(a[0]+b[0])/2, my=(a[1]+b[1])/2;
+ const vw=full?Math.max(w,h*1.5):2.51*scale,vh=vw/1.5;
+ const x=full?(w-vw)/2:mx-vw/2,y=full?(h-vh)/2:my-vh/2;
+ const size=vw/650;
+ const markup=row.cars.map(({line,markers},i)=>{
+   const pts=line.map(([u,v])=>[(u-x)/size,(v-y)/size]);
+   const [c,l,n]=pts,dir=i?-1:1;
+   const dx=l[0]-c[0],dy=l[1]-c[1],len=Math.hypot(dx,dy);
+   const tx=dir*dy/len*42,ty=-dir*dx/len*42;
+   const labelX=(c[0]+l[0])/2+tx,labelY=(c[1]+l[1])/2+ty;
+   const d=fmt(mc[i].mm[0]);
+   const poly=(p,q,color)=>`<path d="M${p}L${q}" stroke="#0b121b" stroke-width="6"/><path d="M${p}L${q}" stroke="${color}" stroke-width="3"/>`;
+   const ring=(p,r,color)=>`<circle cx="${p[0]}" cy="${p[1]}" r="${r}" fill="none" stroke="#111921" stroke-width="4"/><circle cx="${p[0]}" cy="${p[1]}" r="${r}" fill="none" stroke="${color}" stroke-width="2"/>`;
+   return poly(c,l,'#84e5d3')+poly(l,n,'#ffb16b')+ring(c,4,'#84e5d3')+ring(l,4,'#fff')+ring(n,4,'#ffb16b')+
+     markers.map(([u,v])=>ring([(u-x)/size,(v-y)/size],7,'#ffdf7d')).join('')+
+     poly([(c[0]+l[0])/2,(c[1]+l[1])/2],[labelX,labelY],'#84e5d3')+
+     `<g transform="translate(${labelX},${labelY})"><rect x="-45" y="-14" width="90" height="28" rx="7" fill="#0b121b"/><text y="6" font-size="17" fill="#84e5d3" font-weight="700" text-anchor="middle">${i?'B':'A'} · ${d}</text></g>`;
+ }).join('');
+ return `<svg class="frame" role="img" aria-label="${side} hood and bumper measurements" viewBox="0 0 650 ${650/1.5}"><image href="${row.src}" x="${-x/size}" y="${-y/size}" width="${w/size}" height="${h/size}"/>${show?markup:''}</svg>`;
+}
+function table(rows,film){
+ return '<table><thead><tr><th>Car</th><th>Hood</th><th>Setback</th><th>Disk spacing</th></tr></thead><tbody>'+rows.map((r,i)=>
+  `<tr><td>${i?'B · Target':'A · Striker'}</td><td class="teal">${fmt(r.mm[0])}</td><td class="orange">${fmt(r.mm[1])}</td><td class="yellow">${film?fmt(r.mm[2]):(r.markers.length===1?'One disk':'445 nominal')}</td></tr>`).join('')+'</tbody></table>';
+}
+function render(){
+ const run=runs[Number(el('trial').value)], sim=run.images[cam], film=report.film[cam];
+ const rows=run.cars.map((r,i)=>({...r,...sim.cars[i]}));
+ const scale=rows.reduce((s,c)=>s+Math.hypot(...c.line[0].map((x,j)=>x-c.line[1][j]))*500/c.mm[0],0);
+ el('filmInfo').textContent='112.7 km/h · '+film.stamps[1]+' ms';
+ el('simLabel').textContent='Rubble · '+run.label;
+ el('simInfo').textContent=run.approachKmh+' km/h · First impulse';
+ el('filmView').innerHTML=frame(film,film.pxPerM,film.cars,'NHTSA')+table(film.cars,true);
+ el('simView').innerHTML=frame(sim,scale,rows,'Rubble')+table(rows,false);
+ const delta=fmt(rows[1].mm[0]-film.cars[1].mm[0]);
+ const [lo,hi]=film.cars[1].rangeMm[0], measured=rows[1].mm[0];
+ const msg=measured>=lo && measured<=hi?'The target hood length falls within the film’s sensitivity range.':
+  'The target hood starts about '+Math.abs(delta)+' mm '+(delta>0?'longer':'shorter')+' in Rubble.';
+ const [f,g]=film.offsetsMm.map(fmt), [a,b,c]=run.offsetsMm.map(fmt);
+ el('finding').innerHTML=`<b>${msg}</b><p>Along A’s path, the centre lips are ${f} mm apart in the film and ${a} mm in Rubble. Across the path, they are ${g} and ${b} mm apart. B’s simulated lip is ${Math.abs(c)} mm ${c>0?'higher':'lower'} than A’s. The film cannot establish that height difference.</p>`;
+ el('method').innerHTML=`At 112.7 km/h, A’s front disk travels ${film.travelPx} pixels from <a href="${film.before}">${film.stamps[0]} ms</a> to <a href="${film.src}">${film.stamps[1]} ms</a>. This gives about ${fmt(film.pxPerM)} px/m. Varying each hand pick by ±${film.pickPx} px and each calibration disk by ±1 px gives these sensitivity ranges for hood length and setback. ${film.cars.map((r,i)=>['A','B'][i]+'　'+r.rangeMm.slice(0,2).map(pair=>pair.map(fmt).join('–')+' mm').join(' and ')).join('. ')}. These are not statistical confidence intervals.`;
+ el('details').textContent=`The cropped views use approximately equal local scale. Full frame shows the original fields of view. Rubble’s 115 km/h launch uses the first opposed 5 N·s impulse for zero, step ${run.step} of ${run.folder}. A 1 ms timing difference shifts longitudinal placement by about 31 mm. Cover overlap is a launch measurement, independent of hood spacing.`;
+ for(const [id,v] of Object.entries({closeup:cam==='010',overhead:cam==='009',lines:show,full}))el(id).setAttribute('aria-pressed',String(v));
+}
+el('closeup').onclick=()=>{cam='010';render()};
+el('overhead').onclick=()=>{cam='009';render()};
+el('trial').onchange=render;
+el('lines').onclick=()=>{show=!show;render()};
+el('full').onclick=()=>{full=!full;render()};
+render();
+</script>
+</html>

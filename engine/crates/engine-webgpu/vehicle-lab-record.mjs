@@ -4,7 +4,7 @@
 // 1/60 s at a time; slow motion as the scenario's `slow` events say): a clip and a stats
 // JSON per run, stills at a few times of each.
 //
-//   node vehicle-lab-record.mjs [--out dir] [--query 'car=sedan'] name[:query] …
+//   node vehicle-lab-record.mjs [--out dir] [--query 'car=kit_midsize'] name[:query] …
 //     name: a scenario of vehicle-lab-scripts/ (shoot-box, compactor-top, mountain, …); or
 //     with a query, the lab's own state for --secs seconds (`crash-offset:mode=crash&kmh=56`).
 //   node vehicle-lab-record.mjs --probe [--secs 10] name[:query] …
@@ -30,11 +30,13 @@
 // Needs Chrome and ffmpeg (record), the World wasm (CONTRIBUTING.md). Run it as the
 // machine's one GPU job: engine/scripts/with-gpu-lock.py --limit 900 -- node …
 // A hard time limit (--limit, minutes) bounds every run.
+import { createHash } from 'node:crypto';
+import { pairNames } from './vehicle-lab-pair.mjs';
 import { createServer } from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, statSync, realpathSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, extname, join, normalize } from 'node:path';
+import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -61,6 +63,17 @@ const PROFILE_AB = opt('--abProfile', null);
 // A/B, the samples only: two page runs' states compared natively, fast-check.sh's --compare.)
 const SAVE_ALL = args.includes('--abSaveAll'), TAG = SAVE_ALL ? opt('--abSaveAll', '') : '';
 const AB_OUT = opt('--abOut', join(ROOT, '..', '..', 'out', 'chrome-ab'));
+// Review a fresh export without replacing the lab's installed car.
+const kitRoot = opt('--kitRig', null);
+const kitPrefix = /^\/__mods\/kit_midsize(?:_new)?\//;
+const served = new Map();
+function rigDigest() {
+  const entries = [...served].sort(([a], [b]) => a.localeCompare(b));
+  for (const ext of ['.jbeam', '.rskin']) {
+    if (!entries.some(([path]) => path.endsWith(ext))) throw new Error(`Missing ${ext} from --kitRig. Check the selected car and visual mode.`);
+  }
+  return createHash('sha256').update(JSON.stringify(entries)).digest('hex');
+}
 const server = createServer((req, res) => {
   const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   // (--ab: the page's saved state, POSTed to /__ab/<name>.fx.)
@@ -70,11 +83,15 @@ const server = createServer((req, res) => {
     req.on('end', () => { mkdirSync(AB_OUT, { recursive: true }); writeFileSync(join(AB_OUT, p.slice(5)), Buffer.concat(parts)); res.writeHead(200).end(); });
     return;
   }
-  const path = normalize(join(ROOT, p));
-  if (!path.startsWith(ROOT) || !existsSync(path) || statSync(path).isDirectory()) { res.writeHead(404).end(); return; }
+  const override = kitRoot && kitPrefix.test(p);
+  const root = override ? resolve(kitRoot) : ROOT;
+  const path = normalize(join(root, override ? p.replace(kitPrefix, '') : p));
+  if (!path.startsWith(root + sep) || !existsSync(path) || statSync(path).isDirectory()) { res.writeHead(404).end(); return; }
   res.writeHead(200, { 'content-type': TYPES[extname(path)] || 'application/octet-stream', 'cache-control': 'no-store' });
   if (req.method === 'HEAD') { res.end(); return; }
-  res.end(readFileSync(realpathSync(path)));
+  const bytes = readFileSync(realpathSync(path));
+  if (override) served.set(p.replace(kitPrefix, ''), createHash('sha256').update(bytes).digest('hex'));
+  res.end(bytes);
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -300,6 +317,53 @@ if (PROBE) {
   process.exit(0);
 }
 
+if (opt('--offsetCpu', null)) {
+  if (EXTRA || !kitRoot) throw Error('CPU review requires --kitRig and an unmodified launch');
+  const { renderCpu } = await import('./vehicle-lab-offset-cpu.mjs');
+  await renderCpu(opt('--offsetCpu'), OUT, { open, evaluate, rigDigest, grabTo });
+  failOnErrors('CPU review');
+  process.exit(0);
+}
+
+if (opt('--offsetTrial', null)) {
+  if (EXTRA) throw Error('Trial uses the recorded launch query');
+  const { captureTrial, rimOverride } = await import('./vehicle-lab-offset-trial.mjs');
+  await captureTrial(opt('--offsetTrial'), OUT, { open, evaluate, rigDigest, grabTo,
+    rolling: args.includes('--rollingPair'), intact: args.includes('--intactSurvey'), pairX: opt('--pairX', null), noses: args.includes('--noseViews'),
+    rimTear: rimOverride(args), hoodRim: rimOverride(args, 'hoodRim') });
+  failOnErrors('offset trial');
+  process.exit(0);
+}
+
+if (opt('--releaseViews', null)) {
+  const { captureRelease } = await import('./vehicle-lab-release.mjs');
+  await captureRelease(opt('--releaseViews'), OUT, Number(opt('--releaseCar', 1)), { open, evaluate, rigDigest, grabTo });
+  failOnErrors('offset release');
+  process.exit(0);
+}
+
+if (opt('--aftermath', null)) {
+  const { captureAftermath } = await import('./vehicle-lab-offset-views.mjs');
+  await captureAftermath(opt('--aftermath'), OUT, { open, evaluate, rigDigest, grabTo });
+  failOnErrors('offset aftermath');
+  process.exit(0);
+}
+
+if (opt('--offsetFilm', null)) {
+  const { captureOffsetFilm } = await import('./vehicle-lab-offset-views.mjs');
+  await captureOffsetFilm(opt('--offsetFilm'), OUT, { open, evaluate, rigDigest, grabTo },
+    Number(opt('--impactStep', NaN)), Number(opt('--lastMs', 300)), process.argv.includes('--hoodTrack'), process.argv.includes('--loadTrack'), process.argv.includes('--opposedClock'));
+  failOnErrors('offset film');
+  process.exit(0);
+}
+
+if (opt('--offsetViews', null)) {
+  const { captureOffsetViews } = await import('./vehicle-lab-offset-views.mjs');
+  await captureOffsetViews(opt('--offsetViews'), OUT, { open, evaluate, rigDigest, grabTo });
+  failOnErrors('offset views');
+  process.exit(0);
+}
+
 const FPS = 60;
 for (const run of runs.length ? runs : ['shoot-box']) {
   const { name, query, scripted } = parse(run);
@@ -307,20 +371,87 @@ for (const run of runs.length ? runs : ['shoot-box']) {
   const frameDir = mkdtempSync(join(OUT, 'frames', `${name}-`));
   let frameNo = 0;
   const rec = (expr) => evaluate(`(async () => { const R = window.__rec; return ${expr}; })()`);
+  served.clear();
   await open(`${query}&record=1&clean=1`);
   if (opt('--eval', null)) await evaluate(readFileSync(opt('--eval'), 'utf8'));
   const secs = Number(opt('--secs', '0'));
+  const trace = [], failedUnits = new Set();
+  const options = new URLSearchParams(`${query}&${EXTRA}`);
+  const review = options.get('review') === '1';
+  const nodeTrace = review && options.get('nodeTrace') === '1' ? [] : null;
+  const paired = options.get('mode') === 'drive' && !options.get('script') && pairNames.has(options.get('pairTest'));
+  const contact = options.get('ccTrace') === '1' ? [] : null;
+  const selected = (options.get('ccNodes') || '').split(',').filter(Boolean).map(Number);
+  if (contact && (!nodeTrace || !paired || options.get('continuous') !== '1' ||
+      selected.some(n => !Number.isSafeInteger(n) || n < 0 || n >= 2**32) ||
+      new Set(selected).size !== selected.length)) throw Error('ccTrace requires continuous paired nodeTrace and valid ccNodes');
+  async function sampleNodes(t) {
+    const sample = await evaluate(paired ? 'window.__pairSample' : 'window.__nodeSample');
+    const cars = paired ? sample?.cars : [sample];
+    if (!sample || Math.abs(sample.t - t) > 1e-6 || cars?.length !== (paired ? 2 : 1) ||
+        cars.some(c => !c.n.every(Number.isFinite))) {
+      throw new Error(`${name}: missing, stale or non-finite node data at ${t} s`);
+    }
+    nodeTrace.push(sample);
+  }
+  if (nodeTrace) await sampleNodes(0);
   // Stills: a few video times through the clip (--stills '1.2,2.5,…' video seconds).
   const stillAt = (opt('--stills', '') || '').split(',').filter(Boolean).map(Number);
   let st = null, still = 0;
   const maxFrames = Number(opt('--maxSecs', '150')) * FPS;
   while (frameNo < maxFrames) {
-    st = await rec('R.frame(60)');
+    st = await rec(review ? 'R.frame(R.rate)' : 'R.frame(60)');
     if (st.failed) throw new Error(`${name}: ${st.failed}`);
+    if (review) {
+      if (nodeTrace) await sampleNodes(st.t);
+      if (contact) {
+        const steps = await evaluate('window.__contactSteps');
+        if (!steps?.length) throw Error('Missing CC substeps. Rebuild the World WASM.');
+        for (const s of steps) {
+          if (s.step !== contact.length+1 || s.cars?.length !== 2 ||
+              s.cars.some(c => !Number.isFinite(c.deltaJ) || c.after?.length !== selected.length*3))
+            throw Error('Invalid CC substep ' + (contact.length+1));
+          contact.push(s);
+        }
+      }
+      const car = await evaluate('window.__stats().car');
+      if (car.nonFinite) throw new Error(`${name}: non-finite vehicle at ${st.t}`);
+      const row = { frame: frameNo, t: st.t, kmh: car.kmh, velocity: car.velocity, beams: car.beams, retention: car.retention };
+      if (kitRoot && (frameNo === 0 || frameNo % 6 === 5 || (secs && st.t >= secs))) {
+        const damage = await evaluate('window.__damageSnapshot()');
+        // Keep same-frame optical evidence with the nodes. Absent samples
+        // remain unknown. Reuse the review readback without another GPU copy.
+        if (nodeTrace) (paired ? nodeTrace.at(-1).cars[0] : nodeTrace.at(-1)).lamps = damage.units.filter(u => u.kind === 'lamp');
+        for (const unit of damage.units) {
+          if (unit.broken) failedUnits.add(unit.name);
+          else if (failedUnits.has(unit.name)) damage.issues.push(unit.name + ' healed');
+        }
+        row.damage = damage;
+      }
+      trace.push(row);
+    }
     await grabTo(join(frameDir, `f${String(frameNo++).padStart(6, '0')}.jpg`));
     const video = frameNo / FPS;
     if (stillAt.length ? (still < stillAt.length && video >= stillAt[still]) : frameNo % (3 * FPS) === 0) { await grabTo(join(OUT, 'stills', `${name}-${String(still++).padStart(2, '0')}.jpg`), 85); }
     if (secs ? st.t >= secs : scripted && st.done) break;
+  }
+  if (review) {
+    if (!trace.length || trace.some(row => !row.beams || !Number.isFinite(row.t))) throw new Error(`${name}: incomplete trace`);
+    const meta = { query: [query, EXTRA].filter(Boolean).join('&'), rigDigest: kitRoot ? rigDigest() : undefined };
+    writeFileSync(join(OUT, `${name}.trace.json`), JSON.stringify({ ...meta, frames: trace }));
+    if (contact) {
+      const schedule = await evaluate('window.__stats().continuousSchedule');
+      if (!contact.length || contact.length !== schedule.scheduledSteps || contact.length !== schedule.requestedSteps)
+        throw Error('Incomplete continuous-response ledger');
+      const sum = key => contact.reduce((total, s) => total+s.cars[0][key]+s.cars[1][key], 0);
+      const ledger = { scope: 'continuous response only (both cars, self and inter-car)', hz: 2000,
+        deltaJ: sum('deltaJ'), workJ: sum('workJ'), kineticJ: sum('kineticJ'), gravityJ: sum('gravityJ'), storedJ: sum('storedJ') };
+      writeFileSync(join(OUT, name + '.contact.json'), JSON.stringify({ ...meta, selected, ledger, steps: contact }));
+      console.log(name, contact.length, 'continuous steps, net impulse work removed (J)', -ledger.workJ, 'raw mechanical delta (J)', ledger.deltaJ);
+    }
+    if (nodeTrace) writeFileSync(join(OUT, `${name}.nodes.json`), JSON.stringify({ ...meta, data: nodeTrace }));
+    const issues = trace.flatMap(row => row.damage?.issues.map(s => 'frame ' + row.frame + ' ' + s) || []);
+    if (issues.length) throw new Error(`${name}: ${issues.join(', ')}`);
   }
   await grabTo(join(OUT, 'stills', `${name}-end.jpg`), 85);
   const stats = await evaluate('window.__stats()');
@@ -329,6 +460,32 @@ for (const run of runs.length ? runs : ['shoot-box']) {
   const derby = await evaluate('window.__derby?.() ? { ...window.__derby(), log: window.__abLog ?? null } : null');
   writeFileSync(join(OUT, `${name}.stats.json`), JSON.stringify({ name, query, videoSeconds: frameNo / FPS, simulatedSeconds: st.t, stats, ...(derby ? { derby } : {}) }, null, 1));
   writeFileSync(join(OUT, `${name}.table.txt`), await evaluate('window.__table()'));
+  if (paired && review) {
+    const views = [];
+    await evaluate('window.__hold(true)');
+    for (const index of [0, 1]) {
+      await evaluate(`window.__inspectCar(${index})`);
+      await rec('R.frame(R.rate)');
+      await rec('R.frame(R.rate)');
+      const direction = await evaluate('window.__inspection().heading');
+      const heading = Math.atan2(direction[0], direction[2]);
+      for (const [angle, yaw] of [['front', .78], ['left', 1.57], ['right', -1.57]]) {
+        await evaluate(`window.__inspectCar(${index}, { yaw: ${heading + yaw}, pitch: .29, dist: 5.45 })`);
+        let camera;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          await rec('R.frame(R.rate)');
+          camera = await evaluate('window.__inspection()');
+          if (camera.ready) break;
+        }
+        if (!camera.ready || camera.index !== index || !camera.paused || camera.t !== st.t)
+          throw Error('Failed to inspect each vehicle on the same paused step');
+        const image = `${name}-car${index + 1}-${angle}.jpg`;
+        await grabTo(join(OUT, image), 94);
+        views.push({ ...camera, image });
+      }
+    }
+    writeFileSync(join(OUT, name + '.inspection.json'), JSON.stringify(views, null, 2));
+  }
   const file = join(OUT, `vehicle-lab-${name}.mp4`);
   const enc = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-framerate', String(FPS), '-i', join(frameDir, 'f%06d.jpg'),
     '-c:v', 'libx264', '-preset', 'medium', '-crf', '22', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', file], { stdio: 'inherit' });

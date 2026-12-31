@@ -1,0 +1,33 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Second strike · exported windshield</title>
+<style>
+body{font:16px/1.45 system-ui;color:#15353b;background:#edf4f3;margin:0 auto;padding:24px;max-width:1050px}
+p{max-width:84ch}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:14px}
+article{border-radius:14px;background:white;padding:18px}h2{font-size:1em;margin:0 0 10px}
+svg{width:100%;display:block;background:#102730}text{fill:white;font:14px system-ui}
+b{color:#a84221}a{color:#00695d}
+</style>
+<h1>Does cracked glass still block a second strike?</h1>
+<p>A 5 or 20 kg point strikes the export at 25 m/s. A separate 5 g point starts 200 mm away on the opposite side of the centreline, also at 25 m/s. The <strong>green line</strong> tracks the second point’s clearance from the moving windshield. Orange marks the kit’s crack signal. The diamond marks the measured impact.</p>
+<p>Both points must leave the glass. The crack signal comes from permanent changes in beam length. This test checks contact on retained glass. It cannot prove that fragments detach correctly.</p>
+<main></main>
+<p>Contact work uses the whole step’s mean velocity. The kinetic change compares against a matching run where the second point flies away. The second strike must stay within 0.10 mJ of zero contact work and 0.001 mJ of zero kinetic change.</p>
+<a href="damaged.json">Download measurements</a>
+<script>
+const records=__DATA__;
+const x=t=>52+t*21,y=m=>214-800*m;
+document.querySelector('main').innerHTML=records.map(r=>`<article>
+<h2>${r.mass} kg · first strike at ${r.sign*240} mm</h2>
+<svg viewBox="0 0 464 250" role="img" aria-label="Second projectile clearance in millimetres by time">
+${[0,50,100,150,200].map(n=>`<path d="M52 ${y(n/1000)}H430" stroke="#436370"/><text x="40" y="${y(n/1000)+5}" text-anchor="end">${n}</text>`).join('')}
+<text x="10" y="24">mm</text>
+${[0,3,6,9,12,15,18].map(n=>`<text x="${x(n)}" y="237" text-anchor="middle">${n}</text>`).join('')}
+<text x="438" y="237">ms</text>
+${r.crack?`<path d="M${x(r.crack)} 22V214" stroke="#ffae71"/>`:''}
+<polyline points="${r.path.map(p=>[x(p.ms),y(p.gap)]).join(' ')}" fill="none" stroke="#59e4c6" stroke-width="3"/>
+${r.impact?`<path d="M${x(r.impact)} 208l6 6-6 6-6-6z" fill="white"/>`:''}
+</svg>
+<p>${r.crack?'Crack at '+r.crack+' ms':'No crack before second strike'} · ${r.impact?'Hit at '+r.impact.toFixed(3)+' ms':'Miss'}<br>
+<b>Second contact work ${(r.work*1000).toFixed(3)} mJ</b><br>Kinetic change ${(r.kinetic*1000).toFixed(4)} mJ</p>
+</article>`).join('');
+</script>

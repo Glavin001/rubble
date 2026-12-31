@@ -804,6 +804,7 @@ fn a_block_above_the_friction_angle_slides_at_the_coulomb_acceleration() {
             let delta = b.h - z;
             let (mut worst, mut bound_used) = (0.0f64, 0.0f64);
             let mut prev: Option<(f64, f64)> = None;
+            let mut samples = 0;
             while w.solver.time < s.sim.duration - 0.5 * s.sim.frame_dt {
                 w.step_frame();
                 let v = w.solver.chunk_velocity(0, 0).0.x;
@@ -811,6 +812,8 @@ fn a_block_above_the_friction_angle_slides_at_the_coulomb_acceleration() {
                     if let Some((t0, v0)) = prev {
                         let a = (v - v0) / (w.solver.time - t0);
                         let bound = mu * G * slope.cos() * 4.0 * ulp(z) / delta + 2.0 * ulp(v) / dt;
+                        assert!(a.is_finite() && bound.is_finite() && bound > 0.0);
+                        samples += 1;
                         if (a - expected).abs() / bound > worst / bound_used.max(1e-300) {
                             worst = (a - expected).abs();
                             bound_used = bound;
@@ -819,6 +822,7 @@ fn a_block_above_the_friction_angle_slides_at_the_coulomb_acceleration() {
                     prev = Some((w.solver.time, v));
                 }
             }
+            assert!(samples > 0, "no post-settling acceleration interval");
             println!("density {density}, safety {safety}: after {start:.3} s, |a - Coulomb| up to {worst:.2e} m/s2 (bound {bound_used:.2e}; Coulomb {expected:.6})");
             if worst > bound_used {
                 failures.push(format!("density {density} kg/m3, safety {safety}: a off Coulomb's by {worst:.2e} m/s2 (bound {bound_used:.2e})"));
@@ -864,14 +868,20 @@ fn a_sliding_block_stops_after_the_coulomb_distance() {
             let k_turn = (speed / (a * dt)).floor();
             let (mut k, mut x_sum, mut worst_v, mut worst_x, mut stop) = (0.0, 0.0, 0.0f64, 0.0f64, None);
             let per_step = mu * G * 4.0 * ulp(z) / delta * dt;
+            let mut last_forward = 0.0;
             while stop.is_none() && k < k_turn + 2.0 {
                 w.step_frame();
                 k += 1.0;
                 let (v, x) = (w.solver.chunk_velocity(0, 0).0.x, w.solver.chunk_position(0, 0).x - x0);
+                assert!(v.is_finite() && x.is_finite());
                 if v <= 0.0 {
-                    stop = Some((k, x_sum, w.solver.time));
+                    // Compare the actual last forward position with the continuum
+                    // solution. The discrete reference sum is only a predictor.
+                    assert!(last_forward > 0.0);
+                    stop = Some((k, last_forward, w.solver.time));
                     break;
                 }
+                last_forward = x;
                 let v_exact = speed - k * a * dt;
                 x_sum += v_exact * dt;
                 // Rounding: each substep adds the friction's and the velocity's own.

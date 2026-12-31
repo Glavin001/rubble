@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V3 · Front cover release</title>
+<style>
+body{margin:3vh auto;padding:0 14px;max-width:890px;font:17px/1.45 system-ui;background:#f3f7f6;color:#173436}
+nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}small{color:#336666;letter-spacing:.08em;font-weight:bold}
+h1{margin:.15em 0;font-size:clamp(24px,4vw,40px)}
+button,select{border:1px solid #819eaa;border-radius:8px;background:white;padding:6px 10px;font:inherit;cursor:pointer}
+button:hover,#play{background:#77efcf}
+main{background:#112e37;color:#e8f5fc;padding:15px;border-radius:16px;margin-top:14px}
+svg,input{display:block;width:100%;accent-color:#76efcf;overflow:hidden}
+output{margin-left:auto;font:bold 17px monospace;color:#8affda}input{margin:14px 0}
+#status{color:#85f2da}a{color:#005957}
+</style>
+<small>V3 · KIT MIDSIZE / CPU · 2,000 STEPS PER SECOND</small>
+<h1>Do the bumper clips release one at a time?</h1>
+<p>Pull one corner of the front cover, then try the whole cover. The green links attach it to the body, the violet ones to other parts. Gold dots mark tool grips. White dots are anchors. Blue triangles are live collision faces.</p>
+<nav><select id="case" aria-label="Pull fixture"><option>No pull</option><option>Short · left</option><option>Short · right</option><option selected>Peel · left</option><option>Peel · right</option><option>Whole cover · forward</option></select>
+<select id="camera" aria-label="View"><option>Overhead</option><option>Front</option></select>
+<label><input id="fit" style="display:inline;width:auto" type="checkbox"> Fit all travel</label></nav>
+<main>
+<nav><button id="play">Play ⅒×</button><button id="prev">−</button><button id="next">+</button><output id="ms"></output></nav>
+<svg role="img" aria-label="Housing, live clip links and anchors" viewBox="0 0 850 350"></svg>
+<div id="status"></div><input id="step" type="range" min="0" max="400" aria-label="Physics step">
+<nav id="stages"></nav>
+<p id="load"></p><div id="summary"></div>
+</main>
+<p>These are fixture strokes, not real crash distances. Each grip pulls through a spring for 100 ms, then releases. A broken clip removes a connecting line. A torn panel can lose collision coverage. The area readout uses original triangle dimensions. Compression stops cannot hold the cover in tension and are omitted. <a href="bumper_mounts.json">Raw motion</a></p>
+<script>
+const runs=__RUNS__,el=id=>document.getElementById(id),step=el('step'),play=el('play');
+let run,timer=0;
+function draw(j){
+ step.value=j;
+ const f=run.frames[j],k=el('camera').selectedIndex?1:2;
+ let xmin=Infinity,xmax=-Infinity,ymin=Infinity,ymax=-Infinity;
+ for(const {p} of (el('fit').checked?run.frames:[run.frames[0],f]))for(const v of p){
+   xmin=Math.min(xmin,v[0]);xmax=Math.max(xmax,v[0]);ymin=Math.min(ymin,v[k]);ymax=Math.max(ymax,v[k]);
+ }
+ const s=Math.min(800/(xmax-xmin),300/(ymax-ymin));
+ const pts=f.p.map(v=>[425-s*(v[0]-(xmin+xmax)/2),175-s*(v[k]-(ymin+ymax)/2)]);
+ let html='',live=0;
+ run.faces.forEach((face,i)=>{
+   if(!f.lost.includes(i))html+='<polygon points="'+face.map(n=>pts[n]).join(' ')+'" fill="#318acc99" stroke="#94d4ff"/>';
+ });
+ run.links.forEach(({ends:[a,b],body,support},i)=>{
+   if(b>=run.cover&&!support&&!f.broken.includes(i)){
+     live++;html+='<polyline points="'+pts[a]+' '+pts[b]+'" stroke="'+(body?'#7df2c8':'#ceadff')+'" stroke-width="2.5"/>';
+   }
+ });
+ pts.forEach(([x,y],i)=>{
+   const tool=run.grip.includes(i)&&run.stroke&&j<=200;
+   html+='<circle cx="'+x+'" cy="'+y+'" r="'+(tool?6:3)+'" fill="'+(tool?'#ffcc59':i>=run.cover?'white':'#7cc1ed')+'"/>';
+ });
+ document.querySelector('svg').innerHTML=html;
+ const sum=a=>a.reduce((x,y)=>x+y,0),area=100*(1-sum(f.lost.map(i=>run.areas[i]))/sum(run.areas));
+ el('ms').textContent=(j/2).toFixed(1)+' ms';
+ el('status').textContent=live+' tensile links live · '+(run.faces.length-f.lost.length)+' faces · '+area.toFixed(2)+'% original area';
+ el('load').textContent=(!run.stroke?'No tool':j>200?'Free response':run.grip.length+' grips · '+Math.round(run.stroke*5*j)+' mm travel')+' · '+sum(f.forces.map(v=>Math.hypot(...v))).toFixed(1)+' N summed grip force';
+}
+function pause(){cancelAnimationFrame(timer);timer=0;play.textContent='Play ⅒×'}
+function jump(j){pause();draw(Math.max(0,Math.min(400,j)))}
+function setup(){
+ run=runs[el('case').selectedIndex];el('stages').replaceChildren();
+ const add=(name,j)=>{const b=document.createElement('button');b.textContent=name;b.onclick=()=>jump(j);el('stages').append(b)};
+ add('Start',0);
+ const events=[...new Set(Object.values(run.sites))].sort((a,b)=>a-b);
+ events.forEach(j=>add('Clip · '+j/2+' ms',j));
+ const lost=run.frames.findIndex(f=>f.lost.length);if(lost>=0)add('Face loss',lost);
+ add('Release tool',201);add('End',400);
+ el('summary').textContent=run.issues.join(' · ')||(run.side==='all'?'All attachments released. The sheet kept its area.':run.stroke<1?'No attachment or sheet failure.':'A loaded path remained after the first clip released. The opposite side held.');
+ jump(events[0]||0);
+}
+play.onclick=()=>{
+ if(timer)return pause();
+ const start=performance.now(),j=+step.value%400;
+ function tick(t){const n=Math.min(400,j+Math.max(0,Math.floor((t-start)/5)));draw(n);if(n===400)pause();else timer=requestAnimationFrame(tick)}
+ timer=requestAnimationFrame(tick);
+};
+el('prev').onclick=()=>jump(+step.value-1);el('next').onclick=()=>jump(+step.value+1);
+step.oninput=el('fit').onchange=el('camera').onchange=()=>jump(+step.value);
+el('case').onchange=setup;setup();
+</script></html>

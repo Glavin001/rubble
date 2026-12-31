@@ -35,6 +35,8 @@ pub const RHO_STEEL: f64 = 7850.0;
 pub enum Grade {
     /// drawing steel: outer panels, floor, firewall
     Mild,
+    /// bake-hardening panel steel: the skins of closures (the back-end route's, lessons §30.7)
+    Bh,
     /// high-strength low-alloy: rails, sills, crash boxes
     Hsla,
     /// dual phase: pillars, roof rails, towers
@@ -47,6 +49,7 @@ impl Grade {
     pub fn yield_pa(self) -> f64 {
         match self {
             Grade::Mild => 180e6,
+            Grade::Bh => 240e6,
             Grade::Hsla => 340e6,
             Grade::Dp600 => 380e6,
             Grade::Boron => 1000e6,
@@ -55,6 +58,7 @@ impl Grade {
     pub fn ultimate_pa(self) -> f64 {
         match self {
             Grade::Mild => 300e6,
+            Grade::Bh => 360e6,
             Grade::Hsla => 450e6,
             Grade::Dp600 => 600e6,
             Grade::Boron => 1400e6,
@@ -67,6 +71,7 @@ impl Grade {
     pub fn name(self) -> &'static str {
         match self {
             Grade::Mild => "mild",
+            Grade::Bh => "bh",
             Grade::Hsla => "hsla",
             Grade::Dp600 => "dp600",
             Grade::Boron => "boron",

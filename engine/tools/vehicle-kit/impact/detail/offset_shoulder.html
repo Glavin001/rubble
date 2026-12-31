@@ -1,0 +1,47 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hood shoulder · Rubble</title>
+<style>
+*{box-sizing:border-box}body{background:#0b111a;color:#eef4ff;font:17px system-ui;margin:3vw auto;width:min(94%,1400px)}header,nav,section{display:flex;align-items:center;justify-content:space-between;gap:16px}header,nav{flex-wrap:wrap}h1,h2,p{margin:6px 0}h1{font-size:34px;letter-spacing:-1px}h2{font-size:22px}p{color:#bccadc;line-height:1.55}button{font:inherit;background:#182436;border:1px solid #384459;padding:10px 16px;color:inherit;border-radius:8px;cursor:pointer}button[aria-pressed=true]{color:#092027;background:#82e5d2}section{align-items:stretch}article{padding:20px;background:#121d2b;border-radius:14px;flex:1;min-width:0}nav{margin:22px 0}.paint{color:#f8bc78}.edge{color:#79e7d6}strong{color:#fff;font-size:28px}svg{width:100%;display:block;margin:14px 0}text{font:14px system-ui;fill:#aebfd3}input{width:100%;accent-color:#79e7d6}footer{margin-top:20px;font-size:15px}output{font-variant-numeric:tabular-nums;color:white}@media(max-width:850px){section{display:block}article{margin-bottom:16px}}
+</style>
+<header><div><h1>Where the hood meets the lamp</h1><p>Fitted compact sedan · undamaged geometry · measurements in mm</p></div>
+<div><button id="left">Left</button> <button id="right">Right</button></div></header>
+<nav><div><span class="paint">━━  Painted edge</span>　<span class="edge">●━━●  Collision edge</span>　<span>┆ Sample</span></div>
+<div><button id="topView">From above</button> <button id="frontView">From the front</button></div></nav>
+<section></section>
+<footer><label>Distance from centreline　<output></output><input aria-label="Distance from centreline" type="range" min="0" max="160" value="138"></label>
+<p>Both panels sample 161 positions along the lip. The largest gap includes height and depth at the same lateral position. The dotted line shows the selected position. This checks the shape before impact. It cannot establish how the panels will fold.</p></footer>
+<script>
+const data=/*DATA*/;
+let side=0,axis=2;
+const slider=document.querySelector("input");
+function measure(p,[a,k,b]){
+ const [u,v]=p[0]<k[0]?[a,k]:[k,b], t=(p[0]-u[0])/(v[0]-u[0]);
+ const q=u.map((x,i)=>x+(v[i]-x)*t);
+ return {q,d:Math.hypot(q[1]-p[1],q[2]-p[2])}
+}
+function draw(){
+ const sets=data.map(v=>v[side]),i=+slider.value;
+ const pts=sets.flatMap(v=>[...v.edge,...v.paint]);
+ const X=p=>38+(p[0]-minX)*514/(maxX-minX),Y=p=>50+(maxY-p[axis])*276/(maxY-minY);
+ const minX=Math.min(...pts.map(p=>p[0])),maxX=Math.max(...pts.map(p=>p[0]));
+ const minY=Math.min(...pts.map(p=>p[axis])),maxY=Math.max(...pts.map(p=>p[axis]));
+ const poly=ps=>ps.map(p=>X(p)+','+Y(p)).join(' ');
+ const dot=(p,c)=>'<circle cx="'+X(p)+'" cy="'+Y(p)+'" r="6" fill="'+c+'" stroke="#121d2b" stroke-width="2"/>';
+ const paint='#f8bc78',edge='#79e7d6';
+ document.querySelector('section').innerHTML=sets.map(({edge:e,paint:p},j)=>{
+ const {q}=measure(p[i],e),x=X(p[i]);
+ const peak=Math.max(...p.map(u=>measure(u,e).d));
+ return '<article><h2>'+['Original shoulder','Refitted shoulder'][j]+'</h2><p><strong>'+peak.toFixed(1)+' mm</strong>　largest gap</p><svg viewBox="0 0 590 365">'+
+ Array.from({length:5},(_,i)=>'<path d="M38 '+(50+i*69)+'h514" stroke="#293a50"/><text x="1" y="'+(55+i*69)+'">'+Math.round(maxY-i*(maxY-minY)/4)+'</text>').join('')+
+ '<text x="40" y="22">'+(axis===2?'↑ Forward':'↑ Height')+'</text><text x="540" text-anchor="end" y="356">Toward fender →</text>'+
+ '<path d="M'+x+' 35V330" stroke="white" stroke-dasharray="4 5"/>'+
+ '<polyline points="'+poly(p)+'" fill="none" stroke="'+paint+'" stroke-width="4"/>'+
+ '<polyline points="'+poly(e)+'" fill="none" stroke="'+edge+'" stroke-width="3"/>'+
+ e.map(u=>dot(u,edge)).join('')+'<polyline points="'+poly([p[i],q])+'" stroke="white" stroke-width="3"/>'+dot(p[i],paint)+dot(q,edge)+
+ '</svg><p>At sample　<output>'+Math.abs(q[axis]-p[i][axis]).toFixed(1)+' mm '+(axis===2?(q[2]<p[i][2]?'behind':'ahead of'):(q[1]<p[i][1]?'below':'above'))+' paint</output></p></article>';
+ }).join('');
+ document.querySelector('footer output').value=sets.map(v=>v.paint[i][0].toFixed(1)).filter((x,i,a)=>a.indexOf(x)===i).join(' / ')+' mm';
+ [left,right,topView,frontView].forEach((b,i)=>b.setAttribute('aria-pressed',[!side,!!side,axis===2,axis===1][i]));
+}
+left.onclick=()=>{side=0;draw()};right.onclick=()=>{side=1;draw()};topView.onclick=()=>{axis=2;draw()};frontView.onclick=()=>{axis=1;draw()};slider.oninput=draw;draw();
+</script></html>

@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Front bumper · release across a tear</title>
+<style>
+*{box-sizing:border-box}
+body{background:#09111a;color:#f1f6ff;font:16px/1.45 system-ui,sans-serif;margin:24px auto;padding:0 2%;max-width:1580px}
+h1{font-size:clamp(23px,2.2vw,34px);margin:4px 0}
+header,nav,section,footer{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
+header,section,footer{justify-content:space-between}
+header{color:#a4bcd0;letter-spacing:.12em;font-weight:700;font-size:13px;text-transform:uppercase}
+nav{margin:14px 0}
+button,select{font:inherit;font-weight:600;padding:7px 13px;border-radius:8px;background:#142335;color:#dae9fa;border:1px solid #37516c;cursor:pointer}
+button:hover,select:hover{border-color:white}
+button[aria-pressed=true]{color:#06282a;background:#88e6d5;border-color:transparent}
+main{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:16px 0}
+article{background:#111f2e;border-radius:12px;overflow:hidden;min-width:0}
+section{padding:10px 14px;font-weight:650}
+b{font-size:22px;font-variant-numeric:tabular-nums}
+svg{display:block;background:#040a10;width:100%;aspect-ratio:1.55}
+p{margin:8px 0;color:#c1d4e5}
+small{display:block;padding:10px 14px;color:#acc4da}
+i{display:inline-block;width:22px;border-top:4px solid;margin-right:8px;vertical-align:middle}
+a{color:#8be5d5}
+@media(max-width:850px){main{grid-template-columns:1fr}body{margin:12px auto}}
+</style>
+<header><span>Vehicle Kit &nbsp; / &nbsp; Front bumper cover</span><span id="meta"></span></header>
+<h1>What still connects the two sides of a tear?</h1>
+<nav>
+<select id="car" aria-label="Vehicle"><option value="1">B · Struck car</option><option value="0">A · Striker</option></select>
+<select id="camera" aria-label="Camera"><option value="010">Contact close-up</option><option value="009">Overhead</option><option value="004">Side</option></select>
+<button id="overlay" aria-pressed="true">X-ray</button>
+<button id="focus" aria-pressed="true">Zoom</button>
+<span style="color:#ff9660"><i></i>Surviving braces across tear</span>
+<span style="color:#65ffdf"><i></i>Largest patch</span>
+<span style="color:#d8afff"><i></i>Other patches</span>
+</nav>
+<nav id="times" aria-label="Milliseconds from contact"></nav>
+<main></main>
+<footer><strong id="result">Loading matched frames…</strong><a href="braces.json" download>Save measurements ↓</a></footer>
+<p>Each colour follows collision triangles still joined at one or more nodes. Orange lines show internal supports with ends on separate patches. These can carry load even when the plastic between them has torn.</p>
+<p>X-ray includes hidden surfaces. A zero count still allows real strips and clips to hold the bumper. Contact work covers both cars through +300 ms, including self-contact.</p>
+<script type="module">
+const $=s=>document.querySelector(s), ns='http://www.w3.org/2000/svg';
+const cars=$('#car'), views=$('#camera'), params=new URLSearchParams(location.search);
+for(const [control,key] of [[cars,'car'],[views,'view']]){
+  if([...control.options].some(o=>o.value===params.get(key)))control.value=params.get(key)
+}
+const pressed=b=>b.getAttribute('aria-pressed')==='true';
+function element(name,attrs,parent){
+  const e=document.createElementNS(ns,name);
+  for(const [k,v] of Object.entries(attrs)) e.setAttribute(k,v);
+  parent.append(e);
+  return e
+}
+const runs=await fetch('braces.json').then(r=>r.json());
+const times=runs[0].rows.map(r=>r.ms);
+let t=times.indexOf(Number(params.get('ms')??20)), version=0;
+if(t<0)t=0;
+$('#meta').textContent='Chrome WebGPU · '+new URLSearchParams(runs[0].launch).get('startKmh')+' km/h launch · 2,000 steps/s';
+for(const [i,ms] of times.entries()){
+  const b=document.createElement('button');
+  b.textContent=ms?'+'+ms+' ms':'Impact';
+  b.onclick=()=>{t=i;draw()};
+  $('#times').append(b);
+}
+for(const id of ['overlay','focus']){
+  const b=$('#'+id);
+  b.onclick=()=>{b.setAttribute('aria-pressed',!pressed(b));draw()};
+}
+cars.onchange=views.onchange=draw;
+function draw(){
+  const serial=++version, v=views.value;
+  const rows=runs.map(r=>r.rows[t]), pair=rows.map(r=>r.cars[+cars.value]);
+  const patches=pair.map(c=>new Set(c.live.map(f=>f.group)).size);
+  const pts=pair.flatMap(c=>Object.values(c.points[v]));
+  const range=i=>[Math.min(...pts.map(p=>p[i])),Math.max(...pts.map(p=>p[i]))];
+  const [x,X]=range(0), [y,Y]=range(1);
+  const w=pressed($('#focus'))?Math.min(1152,Math.max(220,1.18*(X-x),1.8*(Y-y))):1152,h=w/1.55;
+  const left=Math.max(0,Math.min(1152-w,(X+x-w)/2)), top=Math.max(0,Math.min(768-h,(Y+y-h)/2));
+  const main=$('main');
+  main.removeAttribute('id');
+  main.replaceChildren();
+  [...$('#times').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===t));
+  const state=new URLSearchParams({ms:times[t],car:cars.value,view:v});
+  history.replaceState(null,'','?'+state);
+  let loaded=0;
+  for(const [i,c] of pair.entries()){
+    const card=document.createElement('article'), work=runs[i].work;
+    const header=document.createElement('section'), count=c.crossing.length;
+    header.textContent=i?'Revised · Release across the cut':'Before · Limited release';
+    const label=document.createElement('b');
+    label.style.color=count?'#ffac76':'#86e7d7';
+    label.textContent=count+' crossing brace'+(count===1?'':'s');
+    header.append(label);
+    card.append(header);
+    const svg=element('svg',{viewBox:[left,top,w,h].join(' '),role:'img','aria-label':header.textContent},card);
+    const img=element('image',{width:1152,height:768},svg);
+    img.onload=()=>{if(serial===version&&++loaded===2)main.id='ready'};
+    img.setAttribute('href',rows[i].images[v]);
+    const p=c.points[v];
+    if(pressed($('#overlay'))){
+      for(const {face,group} of c.live){
+        const color=group?'#ca8cff':'#4affdf';
+        element('polygon',{points:face.map(n=>p[n].join(',')).join(' '),fill:color,'fill-opacity':.26,stroke:color,'stroke-width':w/500},svg);
+      }
+      for(const outline of [true,false])for(const [a,b] of c.crossing){
+        const path=element('line',{x1:p[a][0],y1:p[a][1],x2:p[b][0],y2:p[b][1],stroke:outline?'#41120b':'#ff8a40','stroke-width':w/(outline?138:260),'stroke-linecap':'round'},svg);
+        element('title',{},path).textContent=a+' – '+b;
+      }
+    }
+    const note=document.createElement('small');
+    note.textContent=patches[i]+' patch'+(patches[i]===1?'':'es')+' · '+c.live.length+' faces · Contact work '+work.total.toFixed(2)+' kJ ('+work.ordinary.toFixed(2)+' ordinary, '+work.continuous.toFixed(2)+' continuous)';
+    card.append(note);
+    main.append(card);
+  }
+  $('#result').textContent=patches.some(n=>n<2)?'Fewer than two surviving patches in at least one run. Compare later frames.':
+      pair[1].crossing.length?'The revised cover still has braces across the tear.':
+      pair[0].crossing.length?'The revised cover releases every virtual brace spanning these patches.':'Neither cover has virtual braces spanning these patches.';
+}
+draw();
+</script>
+</html>

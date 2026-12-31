@@ -9,7 +9,7 @@
 //   cargo run --release -p engine-webgpu --no-default-features --bin wgsl_export
 //   wasm-pack build crates/engine-world-wasm --release --target web \
 //     --out-dir ../engine-webgpu/generated/world-wasm --no-typescript
-//   node --experimental-websocket drive-record.mjs [--car sedan|showcase|showcase1|hires] [--size 1280x720] [--out file.mp4]
+//   node --experimental-websocket drive-record.mjs [--car kit_midsize|sedan|showcase|showcase1|hires] [--size 1280x720] [--out file.mp4]
 //
 // Needs Chrome and ffmpeg.
 import { createServer } from 'node:http';
@@ -25,14 +25,14 @@ const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
 const OUT_FILE = opt('--out', join(ROOT, 'recordings', 'drive', 'drive.mp4'));
 const OUT = dirname(OUT_FILE);
-const CAR = opt('--car', 'showcase');
+const CAR = opt('--car', 'kit_midsize');
 // --size WxH: the window (screenshots) size; 1280x720 by default.
 const [W, H] = opt('--size', '1920x1080').split('x').map(Number);
 const only = args.filter((a, i) => !a.startsWith('--') && !args[i - 1]?.startsWith('--'));
 const CHROME = process.env.CHROME || (process.platform === 'darwin'
   ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome');
 mkdirSync(OUT, { recursive: true });
-const CARS = { sedan: 'car=sedan', showcase: 'car=showcase', showcase1: 'car=showcase&style=sedan1', hires: 'car=hires', e36: 'truck=/__local/E36Sedan.truck', viper: 'truck=/__local/ViperGTS.car',
+const CARS = { kit_midsize: 'car=kit_midsize', sedan: 'car=sedan', showcase: 'car=showcase', showcase1: 'car=showcase&style=sedan1', hires: 'car=hires', e36: 'truck=/__local/E36Sedan.truck', viper: 'truck=/__local/ViperGTS.car',
   mustang: 'truck=/__local/1982-Ford-Mustang-GT-351W.truck', agora: 'truck=/__local/95bbUID-agoras.truck' };
 if (!CARS[CAR]) throw new Error(`--car: one of ${Object.keys(CARS).join(', ')}`);
 const carFile = CARS[CAR].startsWith('truck=') ? join(LOCAL, CARS[CAR].split('/__local/')[1]) : null;

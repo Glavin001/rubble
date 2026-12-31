@@ -1,0 +1,10 @@
+[package]
+name = "engine-drape"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The panels that a node-beam car is drawn with: thin sheets of real metal that crease and tear, and that the physics never sees"
+
+[dependencies]
+glam = { workspace = true, features = ["serde"] }
+serde.workspace = true

@@ -67,6 +67,10 @@ jobs:
       - name: Check the rules
         working-directory: engine
         run: python3 tools/build-time/check.py
+      - name: Challenge the destruction acceptance checks and verify roadmap coverage
+        run: python3 -B -m unittest discover -s engine/tools/acceptance
+      - name: Check Vehicle Kit fixture routing and stale exports
+        run: python3 -B engine/tools/scenario-matrix/test_kit.py
 
   # One slangc compile of the kernels for the three web builds and the Linux C library. When the kernels
   # changed, each of them (and each C library job) ran its own: the same 5-8 minutes of
@@ -255,7 +259,7 @@ jobs:
         working-directory: engine/crates/engine-webgpu
         run: npx --no-install tsc -p tsconfig.types.json
       - name: JS tests (WebGPU host, vehicle and fracture modules)
-        run: node --test engine/crates/engine-webgpu/tests/*.test.mjs engine/crates/engine-webgpu/fracture/*.test.mjs
+        run: node --test engine/crates/engine-webgpu/tests/*.test.mjs engine/crates/engine-webgpu/fracture/*.test.mjs engine/tools/crash-replay/*.test.mjs
       - name: Upload the site
         uses: actions/upload-artifact@v4
         with:
@@ -287,6 +291,7 @@ jobs:
           - { name: softbody 4/6, id: softbody-4, args: softbody 4 6 }
           - { name: softbody 5/6, id: softbody-5, args: softbody 5 6 }
           - { name: softbody 6/6, id: softbody-6, args: softbody 6 6 }
+          - { name: crash solver, id: crash, args: crash }
     defaults:
       run:
         working-directory: engine
@@ -346,8 +351,8 @@ jobs:
             echo "::error::A host test job failed or did not finish (${{ needs.engine-host-shard.result }}): see the 'Engine host tests, ...' jobs."
           fi
           ls host-logs
-          if [[ "$(ls -d host-logs/host-tests-* | wc -l)" -ne 7 ]]; then
-            echo "::error::Expected the logs of 7 host test jobs."
+          if [[ "$(ls -d host-logs/host-tests-* | wc -l)" -ne 8 ]]; then
+            echo "::error::Expected the logs of 8 host test jobs."
             exit 1
           fi
           code=0

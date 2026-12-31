@@ -18,9 +18,9 @@ git -C "$HERE" show "$BASE:engine/crates/engine-webgpu/showcase-car-render.mjs" 
   | sed "s#from './#from '../../#" > "$WEB/generated/skin-ref/showcase-car-render.mjs"
 query() {
   case "$1" in
-    derby4) echo "mode=derby&car=gen&surface=0&derbyCars=4&timing=step" ;;
-    derby8) echo "mode=derby&car=gen&surface=0&derbyCars=8&timing=step" ;;
-    mountain8) echo "mode=mountain&car=gen&cars=8&timing=step" ;;
+    derby4) echo "mode=derby&car=kit_midsize&surface=0&derbyCars=4&timing=step" ;;
+    derby8) echo "mode=derby&car=kit_midsize&surface=0&derbyCars=8&timing=step" ;;
+    mountain8) echo "mode=mountain&car=kit_midsize&cars=8&timing=step" ;;
     *) echo "unknown scene $1" >&2; exit 1 ;;
   esac
 }

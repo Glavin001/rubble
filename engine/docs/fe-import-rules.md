@@ -135,7 +135,9 @@ softer, not more detailed (Lessons §3). Spacing sets how a car deforms, never w
 | B12 | Kinds: NORMAL for structure (83–92 % of beams); SUPPORT 6–15 % (all between parts, 36–46 % precompressed at 0.5–0.95); BOUNDED 1.7–2.4 % for rubber mounts and dampers | B | Study §3.6, §11; lint `support_share` 10–17 % (§11) | SUPPORT at every shut line and engine stop (§5) |
 | B13 | A stop is SUPPORT with rest length = the length it engages at; never a spring-less BOUNDED beam | H | Lessons §14; lint `bound_wall`, `tether` | — |
 | B14 | A part's mount holds it in all three directions (not only in a plane) | H (via B1) | Lessons §23 | brackets fore and aft between stations |
-| B15 | Each closure and fender has 1–3 rigidifier nodes 0.2–0.4 m behind its skin (the builder uses 0.22 m), non-colliding, beamed to ≥ half its nodes with beams yielding below the surface beams | H | Study rule 20, §5.1; `zones.rs:278` | the inner panel's FE nodes or the door's intrusion beam give the depth |
+| B15 | Each closure and fender has 1–3 rigidifier nodes 0.2–0.4 m behind its skin (the builder uses 0.22 m), non-colliding (in a design with a `Breakaway` they meet walls and other cars: 0.41 m into a wall at 200 km/h before), beamed to ≥ half its nodes with beams yielding below the surface beams | H | Study rule 20, §5.1; `zones.rs:278` | the inner panel's FE nodes or the door's intrusion beam give the depth |
+| B16 | No body is held together by links that can neither yield nor break: engine, tank, wheels and loose parts give at what their own section holds | H | a slow press: `tests/kit_press.rs` | `kit_car::loose::gives`; judged for a design with a `Breakaway`, as every shipped one has |
+| B17 | Every yielding link in sheet, bar and moulding tears at its own steel's elongation at fracture, scaled to its length (Barba); castings, solids and wheels are left out and counted | H | a low bar: `tests/kit_low_bar.rs` | `kit_car::tear`; judged for every shipped design |
 
 ## 3. Stiffness and damping at 2 kHz
 
@@ -239,7 +241,7 @@ crash box: three M10 10.9 bolts' proof load, 144 kN (estimate; front-load-path.m
 | C8 | Slivers (height < 0.1 × longest edge) 0; no edge on three or more triangles | B | `lint_skin.rs:12`, `skin_manifold`; `lint.rs` `sliver_tris` | — |
 | C9 | Collision triangles 519–611; edge p50 0.36–0.54 m; one per 2–3 of a panel's nodes, on the part's own nodes | B | `lint.rs:887`, `lint.rs:900`; Census §4 | hard cap: no number in the sources |
 | C10 | Skin from surface nodes only (\|sdf\| < 3 cm); a triangle judged by its cells' area-weighted normal; both triangles per quad; seam bridges owned by the moving part; a cone per wheel | H (builder) | GenV "What the rigger builds"; Lessons §4 | the FE outer surface is the sdf's surface |
-| C11 | Interior solids (seats, panel, engine, tank, radiator) get faces on their own nodes (hulls), inner faces with `dragCoef` 0; sills, floor, tunnel, firewall faces on the shell | B | GenV "Parts collide inside one car"; Lessons §15 | — |
+| C11 | Interior solids (seats, panel, engine, tank, radiator) get faces on their own nodes (hulls), inner faces with `dragCoef` 0; the hull of an engine, tank or differential is closed: `contact_skin/solid.rs` fits it between its neighbours, and an open one fails the Kit's lint; sills, floor, tunnel, firewall faces on the shell | B | GenV "Parts collide inside one car"; Lessons §15 | the solids: H (`contact_skin::solid::rule`) |
 | C12 | Contacters 85–90 % of nodes, engine and suspension nodes included | B | Census "Authoring rules" | — |
 | C13 | Self-collision: a pair inside 2 cm at spawn never collides; real shut lines are 4–6 mm, so neighbouring panels' edge nodes never collide with each other | Fact (solver) | GenV "Parts collide"; Lessons §15 | BeamNG's 3 cm (3.5 cm flexible) spawn clearance is [Doc], unmeasured (Study §1.7, §12) |
 | C14 | Triangle aero only (no per-node drag): `dragCoef` sized so the skin drags ½ρ·C_d·A·v² head on | H (builder) | GenV "What the rigger builds"; Lessons §9 | frontal area rasterised from the FE outer surface; C_d from the source car |
@@ -308,6 +310,7 @@ no tolerance. No number in the sources.
 | N7 | panel nodes within 4 cm of a crease or edge | no pass share in the sources | B | new check |
 | N8 | boxed members with nodes on two faces | all | B | new check |
 | N9 | spacing along members; NN p50 | 0.25–0.50 m; 0.16–0.22 m | B | new check |
+| N9 | longest run of a member with no node on it (nodes a design adds for this, `local_points`, are counted apart in N1 and N2) | 0.50 m on a bumper bar, 0.70 m on any other | B | `fe_import::member_gaps`, along each part's own steel; other members are judged for a design with a `Breakaway`, as every shipped one has |
 | N10 | mount node mass / shell median | ≥ 1.3 | H | new check (study rule 11 not built) |
 | N11 | edge node tie spread | ≥ 0.05 | H | builder (`EDGE_SPREAD`); new check on output |
 | N12 | hardware within reach of markers | 0.15 m | H | `lint::lint` `hardware` |
@@ -327,6 +330,10 @@ no tolerance. No number in the sources.
 | B10 | beams under 0.1 m; hardware under 0.12 m | 0; 0 | H | new check (builder rules `HINGE_MIN_LEN`, `MOUNT_MIN_LEN`) |
 | B12 | SUPPORT share; share precompressed | 7–11 % (§11); 36–46 % | B | `lint::lint` `support_share` (band 10–17 %) |
 | B13 | spring-less BOUNDED stops | 0 | H | `lint::energy_bombs` (`bound_wall`, `tether`) |
+| B16 | bodies held by links that never give | 0 | H | `kit_car::loose::gives::rule` |
+| B16 | the most a body of its own holds, whichever way it is pressed | 1,868 kN, a press that cracks bare engines | H | `kit_car::loose::gives::strongest` |
+| B17 | links in sheet that stretch for ever | 0 | H | `kit_car::tear::rules` |
+| B17 | faces of sheet that would bridge a tear (fewer than two sides linked) | reported | B | `kit_car::tear::rules` |
 | B15 | rigidifiers per closure and fender | 1–3 at 0.2–0.4 m | H | new check (builder places them) |
 | S1 | Σk/m max; p50 | ≤ 8.5e6; ≥ 6.5e6 | H / B | `Report::failures` (rule 9, shell only); new check for the whole car |
 | S2 | whole-car ω·h | ≤ 1.92 pass, > 2.0 fail; target 1.85 | H | `lint::omega_h` (`stability`) |
@@ -345,6 +352,7 @@ no tolerance. No number in the sources.
 | P1 | separate parts present | §5 P1 list | H | new check |
 | P2 | parts with a breakable named mount; groups over 16 beams | all; 0 (subframes excepted) | H | new check (study rule 18 not built) |
 | P3 | bolt-on groups and strengths | §5 P3 | B | new check |
+| P3 | what one fastening of a bumper cover holds in all | 12 kN, judged for designs that say how they come apart (every shipped one), reported for the rest | B | `kit_car/loose.rs` `clip_rule` |
 | P4 | door hinge groups | ≥ 2 of 4–14 beams | B | `lint::lint` `hinges` |
 | P5 | latch couplers | door 35–85 kN | B | `lint::lint` `latch` (doors only); new for hood and lid |
 | P6 | door seals | 4–30 | B | `lint::lint` `seals_support` |
@@ -352,6 +360,7 @@ no tolerance. No number in the sources.
 | P9 | bound walls; tethers | ≤ 1 zone a step; 0 | H | `lint::energy_bombs` |
 | P10 | ledger rise in tear-off and fling | ≤ 2 % | H | `tests/sedan_energy.rs` (sedan only); new for a converted car |
 | P11 | failure ladder ordered | ordered | H | `engine-vehiclegen/tests/mechanical.rs` `each_hub_is_held_by_six_members_and_the_ladder_is_ordered` (definitions); new on the rigged car |
+| P11 | what one joint of a wheel's knuckle holds in all | 168 kN (the ladder's "wheel leaves"), judged for designs that say how they come apart, reported for the rest | H | `kit_car/loose.rs` `clip_rule` |
 | P14 | parked drift; broken; bent; lowest point | ≤ 5 mm; 0; 0; ≤ 30 mm | H | `tests/every_design.rs` (registry designs); new for a converted car |
 | C1 | coverage p99 | ≤ 0.127 m | H | `lint::lint` `skin_coverage` |
 | C2–C6 | winding, facing, crossing, clearance, holes | 0 each | H | `lint::collision_skin` (`skin_winding`, `skin_facing`, `skin_self_crossing`, `skin_clearance`, `skin_holes`) |
@@ -1325,7 +1334,9 @@ between the firewall and the rear bulkhead; every other member crushes
 (`strength_cabin::CabinBounds`). Each boundary is the area-weighted centroid z of the body's
 largest steel panel lying across the car: its normal within 45° of the car's axis, at least
 0.4 of the car's width across, 0.3 m tall and 0.1 m² of steel (a dash panel, a seat-back
-panel, a cab's back wall; not a floor's kick-up). The firewall is the largest such panel
+panel, a cab's back wall; not a floor's kick-up) that fills at least 0.3 of its outline seen
+along the car (2026-12-29: a roll hoop's tube fills 0.2, and had been taken for the rear bulkhead,
+which left the whole tail at P_m). The firewall is the largest such panel
 between the front axle and mid-wheelbase, the rear bulkhead the largest between mid-wheelbase
 and 0.3 m behind the rear axle. With no such panel the boundary is the zones' own
 (`connect::zone_at`: front axle - 0.45 m, rear axle + 0.2 m), and the report says so. A cut
@@ -1357,16 +1368,15 @@ unchanged (it sets the crash zones in `crash.json` and the placeholder yields).
 - Crush members keep P_m for cells and both-edges-supported strips (their values unchanged
   byte for byte: `FE_CABIN_MEASURE=crush` gives the old yields, for measuring only).
 
-**Tension (fault b2): not changed, the beam model does not allow it here.** The explicit
-solver's beam has separate compression and tension thresholds (Tc, Tt, `explicit_beams.rs`),
-but the converter writes JBeam, and JBeam's NORMAL beam has one `beamDeform` for both. Tt alone
-is reachable only through `rubbleTensionYield`, which is read with the crush law
-(`rubbleCrushPlateau`, `explicit_crush.rs`): that law changes the compressive rule (return
-mapping, peak then plateau) and is CPU reference only (`assert_cpu_only` refuses a GPU upload).
-The `.truck` format's `rubble_tension_yield` sets Tt alone but is not the converter's format.
-Tension at σ_y A needs either a JBeam key for Tt on the JBeam rule that every backend reads, or
-the crush law on the GPU: a solver decision, not this converter's. Holding members now yield in
-tension at their collapse force too (at most the squash load σ_y A: within their steel).
+**Tension (fault b2).** The Y5 measurements used `beamDeform` for both directions.
+A two-way NORMAL JBeam can now specify `rubbleTensionYield` as a positive finite number in
+newtons. Use the tensile proof load σ_y A where the full section carries tension while
+`beamDeform` describes a lower buckling load in compression. The explicit solver keeps these
+thresholds separate on load reversal. Omitting the key preserves the symmetric initial yield.
+The shared `beamStrength` still limits both directions. `rubbleBreakAtExpansion` still acts on
+plastic extension from the spawn rest length. This uses the ordinary CPU and GPU beam fields
+(see `jbeam_tension.rs` for CPU controls). Adding `rubbleCrushPlateau` instead selects the
+separate CPU-only law in `explicit_crush.rs`, which retains its own tensile setting.
 
 **Rule Y5, rewritten.** The changed band (each model's own real ratio x 0.75-1.25) is reverted:
 on mean crush forces the real ratio came out 0.28-1.21 only because the cabin was measured by a
@@ -2514,3 +2524,230 @@ source's, the count rules are judged without them), `engine-softbody` host `expl
 old rule with both wheels down; a landing switches nothing on, against the old rule's 1,147 N
 and 36 J at once; ground under a hanging wheel is no landing, whatever the damper's load; the bar lifts a
 lightly loaded wheel; the force is the energy's derivative).
+
+### Experimental front bumper rear web (B2, B3, B10, B15, Y4)
+
+Set `FE_BUMPER_WEB=1` during generation to test the rear wall of the kit
+midsize's pressed front reinforcement. **Leave it off for release builds.**
+The normal model uses four non-contact B15 points. In S01 run 5 a yielded
+upper brace (`bpbeam_frg1l`) swung ahead of the reinforcement. At 144 ms
+the brace was 50.54 mm inside the block in continuous contact while the
+reinforcement's nearest contact node was still 35.6 mm clear. At that sample
+the drawn reinforcement had 78 mm clearance. Enabling collision on an
+off-surface brace would place material outside the source section.
+
+The experiment keeps the centre and outboard anchors and the same 15 nodes.
+The four internal braces take positions on the rear wall and participate in
+contact. The front points and rear points alternate between the upper and
+lower flanges. At about 60 mm deep by 110 mm high, a rectangular section
+with coincident stations cannot carry a 120 mm minimum beam between its
+walls. The staggered layout has 124 mm minimum beam length and at least
+0.033 direction spread on this fit. Every point has at least five neighbours
+and belongs to a non-flat tetrahedron. There are no extra skin triangles.
+The source must contain the pressed section and a counterpart at every
+mirrored station. The existing section calculation sets Y4 strength.
+
+The CPU reference using series bars and eight matched variations exposes
+a trade-off. In S01 maximum depth over all nodes fell to 0.12 mm with
+continuous contact (13.41 mm with edge contact). Maximum recorded CCD
+energy removal was 316 J, compared with 323 J before the change. The median
+peak change in left door gauge increased from 107 to 120 mm and cabin
+width change increased from 39 to 45 mm. In S11 median dynamic crush at
+the reference location increased from 592 to 608 mm. Rebound fell from
+4.39 to 4.07 m/s, but peak CFC60 deceleration rose from 54 to 66 g. The
+CCD removal channel reported 0 J for this S11 candidate.
+
+**Known failure.** At 108 km/h against the half-width wall the edge-contact
+guard found the colliding cover node `bpfs3l` 7.16 mm inside the wall at
+32 ms after impact. The limit is 1 mm. That runner does not expose contact
+work. Keep the guard unchanged and investigate contact and section response
+before adopting the experiment. Also inspect the visual ownership audit.
+The experimental closer web nodes can attract the ends of both front
+rails (`front_rail_l_s4` and `front_rail_r_s4`) to the reinforcement.
+Their intended structural owner remains the body.
+
+Run the topology and parked checks from `engine/`. The last command
+reproduces the outstanding wall failure.
+
+```sh
+FE_BUMPER_WEB=1 cargo test --profile fast -p engine-softbody-authoring --test kit_panels -- --ignored
+FE_BUMPER_WEB=1 cargo test --profile fast -p engine-softbody-authoring --test kit_designs
+FE_BUMPER_WEB=1 cargo test --profile fast -p engine-softbody-authoring --test kit_bumper -- --nocapture
+```
+
+### Sharing front reinforcement brace strength
+
+During generation, `FE_BUMPER_BRACE=1` limits the combined yield of links
+from a physical face node to the upper and lower virtual points at one
+station. Both links represent the same section. Count only the links
+actually present and divide the Y3 brace allowance between them. Retain
+any lower yield already set by Y4. This leaves material chords, contact
+nodes and the drawn reinforcement unchanged. The allowance is an estimate.
+
+Run `FE_BUMPER_BRACE=1 cargo test --profile fast -p engine-softbody-authoring
+--test kit_bumper -- --nocapture` from `engine/` to check S01 variation 5
+in continuous and edge modes and the 108 km/h half-wall regression.
+The S01 check includes virtual points. Check the other variations with
+`tools/vehicle-kit/front_check.py` on the exported rig. A passing
+reinforcement check does not establish clearance of other assemblies
+across speeds or approach angles.
+
+### Experimental hood striker and lamp housing
+
+The front corner has two separate load paths to check after changing the
+reinforcement. A closure must rotate about its hardware. A detached lamp
+must still have a physical back wall. These generator switches default
+off and require a fresh export.
+
+* `FE_LOCAL_HOOD_LATCH=1` limits tensile attachment on the hood side of a
+  source latch to the existing 150 mm hardware reach. A more distant row
+  may rest on the local receiver in compression. Holding that row in
+  tension too clamps a long strip of sheet to the carrier. The remaining
+  links share one site's force and stiffness allowances, including their
+  mirrors. Generation fails if no retaining link survives.
+* `FE_CLOSURE_SECTION=1` reads a bonnet or a boot lid as a sheet of its own.
+  Y1's weakest section and Y3's share of the braces are taken from its own
+  steel, not the whole car's, and a beam that passes over a row of its nodes
+  counts as a brace. Pushed end-on by itself the midsize's bonnet then takes
+  2.2 kJ over 0.4 m, 1.5 with the local latch, where it took 3.7 and the crash
+  solver's sheet takes 0.36 to 0.42 (`tools/vehicle-kit/bonnet_push.py`,
+  `engine-crash-lab`'s `bonnet`). Doors are left out: they are boxes with a
+  beam inside, and read this way a door's rear edge came open in the wall.
+* `sheet_shear` (a hint, on for the stock midsize and `kit_rally`; `FE_SHEET_SHEAR=1` or `0`
+  overrides it) lets the beams inside a panel of the body (its roof,
+  its floor) carry the shear of its sheet. Y1 cuts the car across, which tells
+  what a sheet holds pressed end-on: a buckled roof 1 m wide 17 kN, shared by
+  twelve beams. What ties its middle to its edges is shear, which it goes on
+  carrying once it has buckled (EN 1993-1-5 §5.3, a square bay for every two
+  triangles of nodes). The roof's middle beams go from 0.6 to 0.9 kN to 17 to
+  20 kN. A side of the panel that has no beam gets one first, with a yield by
+  the rules that all beams have. The windscreen's header had none from its
+  corner to its middle. It raises yields only, and none along a panel's rim.
+* `FE_HOUSING_DEPTH=1` places the two lamp bracing points on the source
+  housing together with the seven existing surface samples. All nine
+  participate in contact. The search keeps the minimum node spacing and
+  rejects a housing with insufficient depth for B3. On this surface-only
+  layout the optical layers blend over twice the regularisation length
+  to avoid a sharp weight transition between walls. They stay bound to
+  their own housing through separation.
+
+Run the combined regression from `engine/` with
+
+```sh
+FE_BUMPER_BRACE=1 FE_LOCAL_HOOD_LATCH=1 FE_HOUSING_DEPTH=1 \
+  cargo test --profile fast -p engine-softbody-authoring --test kit_bumper -- --nocapture
+
+FE_BUMPER_BRACE=1 FE_LOCAL_HOOD_LATCH=1 FE_HOUSING_DEPTH=1 \
+  cargo run --profile fast -p engine-softbody-lab --example vehicle_gen_rig -- \
+  kit_midsize --out "$PWD/out/front-trial" --audit
+```
+
+The test checks lamp ownership and clearance at 108 km/h with eight
+approaches to the half wall. It evaluates the full drawing on approach
+zero. Look for buried noncontact points separately from contact-node
+depth. A change to the hood alone can bury an internal lamp brace.
+Also check full frontal rebound, cabin loads and continuous contact work
+on the exported rig before promoting a combination. The site ratings
+are estimates. A passing clearance test does not calibrate them.
+
+Use `tools/vehicle-lab/kit-hood.py RIG TRACE` on matched recordings.
+Compare the three physical segment lengths, overall chord and crest
+relative to the rear edge with the bow of the same tracked paint
+vertices. A shorter chord with preserved segments suggests a fold.
+A short first segment can instead mean the first bay collapsed axially.
+The bow is measured relative to the moving chord. It can increase with
+little change to the height of the crest above the cowl.
+
+The ordinary recorder samples at 4 ms intervals. To identify a particular
+node and catch peaks between samples, run the CPU diagnostic from `engine/`
+on that same export. Keep the preset even when overriding speed and
+overlap. S01 uses a 2 m block and S11 uses a 4 m wall, with different
+recording durations.
+
+```sh
+RUBBLE_LOCAL_MODS="$PWD/out" RUBBLE_SERIES_BAR=1 \
+  cargo run --profile fast -p engine-softbody-lab --example wall_depth -- \
+  S01 local:front-trial/kit_midsize/kit_midsize.pc 64 0.4 continuous 8
+RUBBLE_LOCAL_MODS="$PWD/out" RUBBLE_SERIES_BAR=1 \
+  cargo run --profile fast -p engine-softbody-lab --example wall_depth -- \
+  S11 local:front-trial/kit_midsize/kit_midsize.pc 108 0.5 edge 8
+```
+
+Each JSON line lists nodes with positive centre depth, deepest first.
+Compare `peak_mm` at every step with `recorder_peak_mm` on the usual
+cadence. `longest_inside_ms` counts consecutive inside samples times the
+step length. `collision` distinguishes contact nodes from virtual supports.
+The CCD counter excludes static wall work. A null counter is unavailable.
+
+### Experimental tensile failure of a closure
+
+Y10 still limits finite **force** cutoffs in the main body. The stock generated
+midsize also accepts `FE_HOOD_FRACTURE=1` during kit export. Only the hood's
+internal yielding links, including the braces, then carry the separate JBeam
+flag `rubbleBreakAtExpansion: true`. Each link fails independently when its
+unconstrained plastic rest length would grow beyond its initial length times
+`1 + deformLimitExpansion`. Compression still folds the metal. An expansion
+limit alone retains its usual capping behavior. Hardware retains its own
+break forces and groups. No scenario outcome is prescribed.
+
+The outer sheet and light inner frame use their grade elongations as provisional
+strain limits. Test-specimen elongation is a proxy on long reduced links.
+Validation against measured tears and sensitivity to link length remain open.
+The model does not accumulate cyclic damage or resolve cracks within a face.
+
+The exporter checks that each hood face has at least two tearable sides.
+The explicit solver retires a face after a supporting side fails. Check the
+ordinary CPU regressions and the isolated component pull from `engine/` with
+
+```sh
+HOOD_JBEAM=/absolute/path/to/kit_midsize_hood.jbeam \
+  cargo test -p engine-softbody --test hood_rupture -- --include-ignored --nocapture
+```
+
+The component test applies balanced opposing loads to a free hood until the
+two loaded regions separate. It checks that surviving collision faces stay on
+one side. This is an extreme mechanical test with the hardware removed.
+
+Set `HOOD_PULL_JSON` to an absolute output filename to record the physical
+positions before loading, at the first failure, at separation and one free
+step later (`before`, `first`, `release`, `after`). Coordinates are world metres
+in node order. Faces index that order. Beam endpoints are node names.
+The per-step `history` counts failures, links still carrying load across the
+two regions and disabled faces. Multiply step numbers by `dt` for seconds.
+Each entry in `failures` records the node positions, cumulative broken links and
+disabled faces at the end of a step in which links failed. Face invalidation
+takes effect on the next step. Use the final `dead` mask for the released part.
+
+### Experimental local support for virtual sheet ties
+
+The reduced hood has long stabilization ties as well as actual surface
+edges. In the isolated tensile pull some long ties kept loading the local
+edges after the surface had torn. Deleting fewer collision triangles would
+have spanned real openings with stretched faces.
+
+Run `FE_HOOD_PATCHES=1 HOOD_REQUIRE_PATCHES=1 bash tools/vehicle-kit/hood-trial.sh out/patches`
+from `engine/` to export and check this variant. The trial enables
+`FE_HOOD_FRACTURE=1`, a prerequisite. On an existing export rerun the
+generated hood pull with `HOOD_REQUIRE_PATCHES=1` to require passive
+supports and retention of a majority of the original collision area
+on each side. Faces crossing the split are excluded. The JSON
+`coverage` rows use areas at rest, independent of how far the surviving
+triangles stretch.
+
+Each supported triangle edge has an independent active break group.
+An embedded tie subscribes passively to the two end supports and the
+longest intervening span along the shortest path on the sheet. For a
+given strain this span opens the furthest. Inner reinforcement projects
+to the nearest supported node. A tie local to one node keeps its own
+rupture law alone. This is a three-site approximation. Longer paths
+can survive an unsampled intermediate break until a site or the tie
+itself fails. The audit lists the actual `sheet_sites` and `sheet_ties`
+separately from attachment hardware. Passive release uses the native
+JBeam `breakGroupType=1` mechanism, with up to three sites per tie.
+
+Coverage on an individual side is different from global connectivity.
+The severe tensile test can release one- and two-node pieces retaining
+point contact only. It stops applying load at separation, which occurs
+at different times for different configurations. Verify ordinary impacts
+separately. The rule does not calibrate fracture energy or resolve cracks
+inside a triangle.

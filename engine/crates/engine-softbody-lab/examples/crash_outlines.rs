@@ -2,7 +2,7 @@
 //! with the reference footage (`engine_softbody::crash_reference::outline`,
 //! `engine/tools/crash-reference/outlines.py`).
 //!
-//! `crash_outlines -- ID [--contact edge] [--size 1280x720] [--out DIR] [--no-render] [--cameras FILE] [--params design=FILE]`
+//! `crash_outlines -- ID [--contact edge] [--size 1280x720] [--out DIR] [--no-render] [--cameras FILE] [--params design=FILE] [--set key=value ...] [--reverse MS]`
 //!
 //! Runs scenario ID (run 0, nominal) to each of its moments (ms after first contact, at the
 //! exact solver step the web recorder stops on) and writes `DIR/outlines.json`: per moment,
@@ -16,6 +16,7 @@
 //! `--cameras FILE` adds explicit cameras (a JSON list of `outline::FreeCamera` with an
 //! optional `width` and `height` of the image they apply to): each is projected and
 //! rendered like a scenario camera, under its own name.
+//! `--reverse MS`: every vehicle in full reverse from then on (ms after first contact), to see whether wrecks part.
 //! The census of a design's parts: `crash_outlines -- --census sedan`.
 
 use engine_softbody::crash_reference::outline::{self, BodyParts, View};
@@ -198,6 +199,22 @@ fn census(design: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The step from which `--reverse MS` holds, `impact` being the step of first contact.
+fn reverse_at(ms: Option<String>, impact: i64) -> Result<Option<u32>, String> {
+    let ms = ms.map(|x| x.parse::<f64>().map_err(|e| format!("--reverse: {e}"))).transpose()?;
+    Ok(ms.map(|ms| (impact + (ms * 2.0).round() as i64).max(0) as u32))
+}
+
+/// Puts every vehicle in full reverse once `back` lies before `step`; the step the run is at then.
+fn reverse_from(runner: &mut CpuRunner, back: &mut Option<u32>, at: u32, step: u32) -> Result<u32, String> {
+    let Some(from) = back.take_if(|from| *from < step) else { return Ok(at) };
+    runner.frame(from.saturating_sub(at))?;
+    for v in &mut runner.0.vehicles {
+        v.set_drive_input(engine_softbody::explicit_drive::DriveInput { forward: -1.0, ..Default::default() });
+    }
+    Ok(at.max(from))
+}
+
 fn main() -> Result<(), String> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let flag = |k: &str| {
@@ -223,6 +240,20 @@ fn main() -> Result<(), String> {
             cr::get(id).ok_or(format!("no scenario {id}"))?
         }
     };
+    // `--set key=value` (repeatable): the scenario's own parameters, as `crash_ref` takes
+    // them (`--set car=local:camry/car.pc --set speed=80`, with RUBBLE_LOCAL_MODS).
+    let sets: Vec<(String, String)> = a.windows(2).filter(|w| w[0] == "--set").filter_map(|w| w[1].split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let mut s = if sets.is_empty() {
+        s
+    } else {
+        let (f, base) = s.family().ok_or_else(|| format!("{} has no family", s.id))?;
+        s.with_values(&f.parse_onto(base, &sets)?)?
+    };
+    // `--moments 0,20,40`: these moments (ms after first contact, named `tN`) in place of the
+    // scenario's, for time histories of positions with `--positions`.
+    if let Some(list) = flag("--moments") {
+        s.moments = list.split(',').map(|x| x.trim().parse::<f32>().map(|t| cr::Moment { name: format!("t{t}"), after_impact_ms: t })).collect::<Result<_, _>>().map_err(|e| format!("--moments: {e}"))?;
+    }
     let contact = flag("--contact").map_or(Ok(Contact::Edge), |x| {
         Contact::from_name(&x).ok_or(format!("no contact setting {x}"))
     })?;
@@ -287,9 +318,10 @@ fn main() -> Result<(), String> {
         })
         .collect();
     moments.sort_by_key(|m| m.1);
-    let mut at = 0u32;
+    let (mut at, mut back) = (0u32, reverse_at(flag("--reverse"), impact)?);
     let mut out_moments = Vec::new();
     for (m, step) in moments {
+        at = reverse_from(&mut runner, &mut back, at, step)?;
         if step > at {
             runner.frame(step - at)?;
             at = step;
@@ -338,15 +370,42 @@ fn main() -> Result<(), String> {
             }
         }
         eprintln!("  {} ({} ms, step {step})", m.name, m.after_impact_ms);
-        out_moments.push(json!({ "name": m.name, "after_impact_ms": m.after_impact_ms, "step": step, "t": step as f32 * DT, "bodies": jb }));
+        let mut mo = json!({ "name": m.name, "after_impact_ms": m.after_impact_ms, "step": step, "t": step as f32 * DT, "bodies": jb });
+        // (--positions: every body's node positions in the world frame, for gauges of one's own)
+        if a.iter().any(|x| x == "--positions") {
+            mo["positions"] = json!(sample.pos.iter().map(|b| b.iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>()).collect::<Vec<_>>());
+        }
+        out_moments.push(mo);
     }
-    let doc = json!({
+    let mut doc = json!({
         "scenario": s.id, "title": s.title, "contact": contact.name(), "run": 0,
         "projection": { "width": w, "height": h, "fov_y_deg": outline::FOV_Y_DEG, "up": "+Y", "pixels": "x right, y down, from the top-left corner" },
         "car_frame": "x along the car's current heading (horizontal, its rear's turn), y up, metres; origin the rear axle's centre on the ground (y = 0)",
         "ghost": "rest shape carried rigidly with the cabin and rear (mass-weighted robust fit over cabin and rear section nodes)",
         "cameras": s.cameras, "explicit_cameras": extra, "moments": out_moments,
     });
+    // (--positions: each body's node names, in the order of its positions: the spawned
+    // design's, which is not the reduced car's `coarse.json` order)
+    if a.iter().any(|x| x == "--positions") {
+        doc["node_names"] = json!(built.layout.bodies.iter().map(|b| templates[&b.design].desc.nodes.iter().map(|n| n.name.as_str()).collect::<Vec<_>>()).collect::<Vec<_>>());
+        // the static boxes (centre, half extents) and each body's collision triangles with their group, to draw the positions
+        doc["boxes"] = json!(built.layout.boxes.iter().map(|(c, hh)| [[c.x, c.y, c.z], [hh.x, hh.y, hh.z]]).collect::<Vec<_>>());
+        doc["triangles"] = json!(bodies
+            .iter()
+            .zip(&built.fleet)
+            .map(|(bp, f)| {
+                let mut owner = vec![""; f.nodes.len()];
+                for g in &bp.parts.groups {
+                    for &i in &g.nodes {
+                        if owner[i].is_empty() || owner[i] == "greenhouse" {
+                            owner[i] = g.name.as_str();
+                        }
+                    }
+                }
+                (0..f.triangles.len()).filter(|t| !f.tri_anti_only(*t)).map(|t| f.triangles[t].nodes.map(|i| i as usize)).map(|ids| json!([ids[0], ids[1], ids[2], if ids.iter().all(|&i| owner[i] == owner[ids[0]]) { owner[ids[0]] } else { "" }])).collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>());
+    }
     let path = format!("{out}/outlines.json");
     std::fs::write(
         &path,

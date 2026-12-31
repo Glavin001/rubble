@@ -3,18 +3,18 @@
 #   engine/tools/dawn/run.sh [--web DIR --car DIR | --bundle NAME] [--tag T] -- [world_ab.mjs args]
 #
 # By default this worktree's code is built on Modal's CPUs (remote_build.sh --web: the
-# release web build's kernels and World parts, kernels embedded, and the generated sedan
+# release web build's kernels and World parts, kernels embedded, and the Vehicle Kit midsize sedan
 # from this code), so this machine compiles nothing, and the bundle stays on Modal.
 #   --web DIR   instead, pack an existing release web build (an engine/crates/engine-webgpu
 #               directory with generated/world-wasm) ...
-#   --car DIR   ... and this generated sedan export (files.json, JBeam, .pc)
+#   --car DIR   ... and this Vehicle Kit midsize sedan export (files.json, JBeam, .pc)
 #   --bundle NAME  run a bundle already on the Volume (a build.json's "bundle": another
 #               tree's build, for a two-build comparison) without building
 #   --build-only  build (or find) this tree's bundle, print its name, run nothing
 #   --tag T     this run's files: engine/out/dawn/T.json (RESULT) and spec-T.json, so runs
 #               can go in parallel (default: last.json)
 #   args        world_ab.mjs's options (its header): --page lab|derby|ring, --cars N,
-#               --car gen|sedan, --at STEPS, --ab, --ab2, --ab-sched, --ab-cpl-bits, --hash, ...
+#               --car kit_midsize|sedan, --at STEPS, --ab, --ab2, --ab-sched, --ab-cpl-bits, --hash, ...
 #
 # Prints the harness's output live (each kernel's compile as the lab reports it) and its
 # RESULT (engine/out/dawn/last.json). DAWN_NODE (default 22) picks Node's version;
@@ -45,7 +45,7 @@ elif [ -z "$web" ]; then
   bundle_path=""
 else
   [ -f "$web/generated/world-wasm/engine_world_wasm_bg.wasm" ] || { echo "dawn/run.sh: no World wasm in $web/generated/world-wasm" >&2; exit 2; }
-  [ -n "$car" ] && [ -f "$car/files.json" ] || { echo "dawn/run.sh: --web needs --car DIR (a generated sedan export)" >&2; exit 2; }
+  [ -n "$car" ] && [ -f "$car/files.json" ] || { echo "dawn/run.sh: --web needs --car DIR (a Vehicle Kit midsize sedan export)" >&2; exit 2; }
   stage="$out/stage"
   rm -rf "$stage"
   mkdir -p "$stage/bundle/fracture" "$stage/bundle/generated" "$stage/car"

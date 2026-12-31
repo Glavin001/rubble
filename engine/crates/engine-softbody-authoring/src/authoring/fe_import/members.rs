@@ -120,6 +120,10 @@ impl Member {
     pub fn length(&self) -> f64 {
         self.cells.last().map_or(0.0, |c| c.s) - self.cells.first().map_or(0.0, |c| c.s)
     }
+    /// Its section's box at each cut: where along the axis, and its least and most corner.
+    pub fn boxes(&self) -> impl Iterator<Item = (f64, DVec3, DVec3)> + '_ {
+        self.cells.iter().map(|c| (c.s, c.lo, c.hi))
+    }
     fn at(&self, s: f64) -> Cell {
         *self.cells.iter().min_by(|a, b| (a.s - s).abs().total_cmp(&(b.s - s).abs())).unwrap()
     }

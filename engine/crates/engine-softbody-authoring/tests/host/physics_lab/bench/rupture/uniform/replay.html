@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V7 · Uniform sheet impact</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#08131d;color:#edf5fa;font:16px system-ui}
+main{width:min(96vw,142vh,1360px);margin:2vh auto}header,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(20px,2vw,30px);margin:2px 0 6px;letter-spacing:-.02em}
+small{color:#76e3d0;letter-spacing:.13em;font-weight:700}#time{margin-left:auto;font:600 22px ui-monospace,monospace;color:#9df6df}
+canvas{display:block;width:100%;margin:12px 0 14px}button,a{font:600 15px system-ui;color:#e9f5ff;background:#182e40;border:1px solid #456074;border-radius:8px;padding:9px 13px;cursor:pointer;text-decoration:none}
+#play{background:#8ce5d2;color:#08262b;min-width:90px}input{accent-color:#90e4d1;flex:auto;min-width:130px}
+button:disabled{opacity:.4;cursor:auto}p{color:#aac1d0;font-size:14px;margin:10px 0}
+</style>
+<main>
+<header><div><small>RUBBLE &nbsp; / &nbsp; V7 &nbsp; / &nbsp; CPU EXPERIMENT</small><h1>Where does a uniform sheet tear?</h1></div><div id="time"></div></header>
+<canvas width="2720" height="1360" aria-label="Two mirrored sheet impacts with position, link failures and cumulative contact work"></canvas>
+<nav>
+<button id="play">▶ Play</button><button id="prev">−1 step</button><button id="next">+1 step</button>
+<input type="range" id="seek" aria-label="Recorded step" min="0" value="0">
+<button id="hit">Impact</button><button id="limit">Historical 5%</button><button id="tear">First tear</button><a href="trial.json" download>Save data ↓</a>
+</nav>
+<p>Two independent launches on identical 600 × 600 mm clamped sheets. The punch travels freely after launch. Its links stay visible through the sheet. The side view projects all nodes onto the X–Z plane. Synthetic material law, no calibrated steel perforation claim.</p>
+</main>
+<script>
+const data=__TRIAL__, lanes=data.lanes, $=id=>document.getElementById(id);
+const g=document.querySelector('canvas').getContext('2d');
+g.scale(2,2); g.lineJoin='round';g.lineCap='round';
+const white='#edf6ff',grey='#aec5d6',mint='#7be9d2',gold='#ffca6d',red='#ff8e83',blue='#8bc8ff';
+const last=Math.max(...lanes.map(r=>r.frames.length))-1;
+function text(s,x,y,c=white,size=17,align='left'){
+  g.fillStyle=c;g.font='600 '+size+'px system-ui';g.textAlign=align;g.fillText(s,x,y)
+}
+function rect(x,y,w,h,c,r=10){g.fillStyle=c;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()}
+function line(points,c,w=2,dash=[]){
+  g.beginPath();g.strokeStyle=c;g.lineWidth=w;g.setLineDash(dash);
+  for(const p of points)g.lineTo(...p);
+  g.stroke();g.setLineDash([])
+}
+function dot(p,r,c,outline=false){
+  g.beginPath();g.arc(...p,r,0,2*Math.PI);
+  if(outline){g.lineWidth=3;g.strokeStyle=c;g.stroke()}else{g.fillStyle=c;g.fill()}
+}
+const at=(r,k)=>r.frames[Math.min(k,r.frames.length-1)];
+const first=test=>Array.from({length:last+1},(_,i)=>i).find(i=>lanes.some(r=>test(at(r,i))));
+const impact=first(f=>f.hits>0), breach=first(f=>-f.work_j>data.budget_j), rupture=first(f=>f.breaks.length>0);
+function specimen(r,f,project,profile) {
+  const {edges,truss,anchors,triangles}=r.geometry;
+  const p=f.sheet.map(project),q=f.tool.map(project),fixed=anchors.map(i=>p[i]);
+  function face(t,lip){
+    g.beginPath();for(const v of t)g.lineTo(...v);
+    g.fillStyle=lip?'#277676':'#234f6b';g.fill();
+    g.lineWidth=1;g.strokeStyle=lip?mint:'#476b81';g.stroke()
+  }
+  if(!profile){
+    for(const i of f.skin.paint)face(triangles[i].map(j=>p[j]),false);
+    for(const release of f.skin.sectors||[])for(const t of release.triangles)face(t.map(project),true)
+  }
+  for(const [i,[a,b]] of edges.entries()){
+    if(!f.breaks.includes(i))line([p[a],p[b]],profile?'#38617e':'#6495b5',profile?1:1.5)
+  }
+  for(const [i,[a,b]] of edges.entries()){
+    if(!f.breaks.includes(i)&&f.plastic[i]>1e-5)line([p[a],p[b]],gold,1.5+4*f.plastic[i]/0.32)
+  }
+  for(const h of fixed)rect(h[0]-3,h[1]-3,6,6,white,1);
+  for(const [a,b] of truss)line([q[a],q[b]],'#0b1726',6);
+  for(const [a,b] of truss)line([q[a],q[b]],mint,2.7);
+  for(const v of q)dot(v,3.8,mint);
+  dot(q[0],7,'#0b1726');dot(q[0],4.5,white);
+  for(const hit of f.strikes)dot(project(hit.point),9,white,true);
+  for(const i of f.breaks){
+    const [a,b]=edges[i],middle=p[a].map((z,j)=>(z+p[b][j])/2);
+    dot(p[a],5,red);dot(p[b],5,red);dot(middle,11,red,true)
+  }
+}
+function lane(r,index,k){
+  g.save();g.translate(688*index,0);rect(0,0,672,475,'#102434');
+  const f=at(r,k),done=f.step===r.frames.length-1,cut=f.breaks.length;
+  const status=f.strikes.length?'Torn sheet contact':cut?'Tensile break':Math.max(...f.plastic)>1e-5?'Plastic stretch':f.hits?'Contact':'Free flight';
+  text((index?'Right':'Left')+' lane   '+(r.lane>0?'+':'')+Math.round(1000*r.lane)+' mm',22,36,white,23);
+  text(status,650,36,cut?red:f.hits?gold:mint,20,'right');
+  text('FRONT',22,72,grey,14);text('SIDE  ·  DEPTH',356,72,grey,14);
+  const front=([x,y])=>[175+x*467,227-y*467],profile=([x,y,z])=>[497+x*467,227-z*467];
+  line([[340,64],[340,375]],'#2a4354',1);
+  line([[353,227],[641,227]],'#afc7da',1,[4,4]);
+  specimen(r,f,front,false);specimen(r,f,profile,true);
+  if(!f.hits){
+    const [x,y]=profile(f.tool[0]);
+    line([[x,y+9],[x,218]],mint,2,[4,5]);line([[x-6,211],[x,218],[x+6,211]],mint);
+  }
+  text('Tip Z   '+(1000*f.tool[0][2]).toFixed(1)+' mm',356,364,white,16);
+  text('Set   '+(100*Math.max(...f.plastic)).toFixed(1)+'%',642,364,gold,16,'right');
+  text('Kept   '+(100*f.skin.kept_mm2/r.frames[0].skin.kept_mm2).toFixed(1)+'%',22,401,mint);
+  text('Work   '+f.work_j.toFixed(4)+' J',650,401,blue,18,'right');
+  const issue=done && r.stop;
+  rect(14,414,644,47,issue?'#432b2c':'#1b3446',8);
+  const links=f.breaks.map(i=>r.geometry.edges[i].join('–')).join(', ');
+  const hit=f.strikes[0];
+  text(hit?'Face '+hit.face+' · '+hit.impulse_ns.toFixed(3)+' N·s · ΔK '+hit.kinetic_j.toFixed(3)+' J':cut?'Broken links   '+links:'Peak plastic extension   '+(100*Math.max(...f.plastic)).toFixed(2)+'%',26,444,cut?red:grey,16);
+  if(issue)text('Stopped before step '+(f.step+1),638,444,red,16,'right');
+  else text('Step '+f.step,638,444,white,16,'right');
+  g.restore()
+}
+function work(k){
+  rect(0,488,1360,128,'#102434');
+  const bound=Math.max(data.budget_j,...lanes.flatMap(r=>r.frames.map(f=>-f.work_j)))*1.16;
+  const x=i=>316+1014*i/last,y=j=>507-j*88/bound;
+  text('Contact work',22,522,white,19); text('Historical 5%   −'+data.budget_j.toFixed(3)+' J',22,550,white,16);
+  text('Left',22,589,blue);text('Right',89,589,gold);text('0 J',302,513,grey,14,'right');
+  line([[x(0),507],[x(last),507]],'#456074',1);
+  line([[x(0),y(-data.budget_j)],[x(last),y(-data.budget_j)]],white,1.8,[6,6]);
+  for(const [i,r] of lanes.entries()){
+    const c=i?gold:blue,points=r.frames.map(f=>[x(f.step),y(f.work_j)]);
+    line(points,c+'4d',i?2:4,i?[6,6]:[]);
+    line(points.slice(0,k+1),c,i?2:4,i?[6,6]:[]);
+    dot(points[Math.min(points.length-1,k)],i?3:6,c)
+  }
+  line([[x(k),500],[x(k),595]],white,1.5);
+  for(const n of [0,impact,breach,last])if(n!=null)text((n*data.step_ms).toFixed(1)+' ms',x(n),607,grey,14,'center')
+}
+let current=0,timer;
+function render(k){
+  current=k;$('seek').value=k;$('time').textContent=(k*data.step_ms).toFixed(1)+' ms   ·   '+k+' / '+last;
+  g.clearRect(0,0,1360,680);lanes.forEach((r,i)=>lane(r,i,k));work(k);
+  const stop=lanes.find(r=>r.stop&&k>=r.frames.length-1);
+  if(stop){
+    text('Last supported frame',16,657,red,20);
+    text(stop.stop.split(' at step')[0]+'. The rejected step is excluded.',275,657,white,18)
+  }else{
+    const spec=lanes[0].geometry;
+    text(spec.tool_kg.toFixed(0)+' kg punch   ·   '+data.speed+' m/s   ·   '+Math.round(spec.tip_kg*1000)+' g tip',16,657,mint,19);
+    text('■   Clamp',462,657,grey);text('━   Plastic extension',640,657,gold);text('○   Broken link',900,657,red);
+    text('32% rupture limit',1334,657,grey,17,'right')
+  }
+}
+function pause(){clearInterval(timer);timer=undefined;$('play').textContent='▶ Play'}
+function seek(k){pause();render(Math.max(0,Math.min(last,k)))}
+$('play').onclick=()=>{
+  if(timer)return pause();
+  if(current===last)render(0);
+  $('play').textContent='Ⅱ Pause';timer=setInterval(()=>{render(current+1);if(current===last)pause()},100)
+};
+$('seek').max=last;$('seek').oninput=e=>seek(+e.target.value);
+$('prev').onclick=()=>seek(current-1);$('next').onclick=()=>seek(current+1);
+for(const [id,i] of [['hit',impact],['limit',breach],['tear',rupture]]){
+  $(id).disabled=i==null;$(id).onclick=()=>seek(i)
+}
+// Repeat actual samples for slow motion. Hold on the final supported frame.
+window.rubbleFilm={count:(last+1)*3+30,show:i=>seek(Math.floor(i/3))};
+seek(last)
+</script>
+</html>

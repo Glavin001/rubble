@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hood deformation · NHTSA 7371</title>
+<style>
+:root{color-scheme:dark;background:#0a111a;color:#b7c7d8;font:15px/1.42 system-ui;font-variant-numeric:tabular-nums;--A:#ffbd75;--B:#6bede0}
+body{margin:0 auto;max-width:2200px;padding:clamp(10px,1.5vw,32px)}h1{margin:0;color:white;font-size:clamp(23px,2.2vw,38px);letter-spacing:-.04em}
+header,nav,section,figcaption,.row{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+header,figcaption,.row{justify-content:space-between}
+button,select{background:#182533;color:#e5eef7;font:inherit;font-weight:600;border:1px solid #3d4e64;border-radius:8px;padding:7px 12px}
+button,select,svg.chart{cursor:pointer}button:hover,select:hover{border-color:var(--B)}
+button[aria-pressed=true]{color:#071e24;background:#96ede1}a,output{color:var(--B)}a{margin-left:14px}
+nav{margin:12px 0;gap:8px 16px}output{font-weight:750;margin-left:auto;font-size:19px}
+main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
+figure{margin:0;min-width:0}figcaption{min-height:39px;font-size:15px;margin:0 0 6px}
+strong,b{color:#f1f6fc}small{font-size:13px;color:#99b0c7}
+.photo{aspect-ratio:3/2;overflow:hidden;background:#152537;position:relative;border-radius:10px;cursor:zoom-in}
+.square .photo{aspect-ratio:1}
+img,.photo svg{width:100%;height:100%;position:absolute;inset:0;transform-origin:var(--focus)}
+.zoom img,.zoom .photo svg{transform:scale(2)}.zoom .photo{cursor:crosshair}
+.readout{display:flex;justify-content:space-around;padding:8px 0;background:#101d29;border-radius:0 0 10px 10px}
+.readout b{font-size:17px}.readout span{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;justify-content:center}
+article{background:#111f2d;border-radius:12px;padding:12px 16px;min-width:0}
+h2{font-size:17px;margin:0;color:#ebf4fb}
+#score{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px}
+svg.chart{width:100%;display:block;margin-top:7px}.chart text{fill:#9eb6cb;font:12px system-ui}
+table{width:100%;text-align:right;border-collapse:collapse}td,th{padding:4px 0}
+td:first-child,th:first-child{text-align:left}th{font-size:13px;color:#99b0c7}
+tr{border-top:1px solid #29394b}td button{font-size:13px;padding:3px 8px}td:first-child{font-weight:600}
+p{margin:6px 0 10px}footer{font-size:14px;color:#a9bed2;margin-top:14px}li{margin-top:4px}
+@media(max-width:930px){main{grid-template-columns:1fr}button,select{padding:6px 9px}}
+</style>
+<header><h1>How the two hoods fold</h1><div><a href="../road-poses/">Road clearance ↗</a><a id="save" download="7371-hood.json">Save measurements ↓</a></div></header>
+<p>15° offset · Film at 112.7 km/h against CPU poses launched at 115 km/h. Compare the measured edges at the same time after contact.</p>
+<nav><section id="camera"></section><select id="metric" aria-label="Measurement"></select><section id="roles"></section><output id="stamp"></output></nav>
+<nav><section id="times"></section><section id="tools"></section></nav>
+<main id="panes"></main>
+<div class="row"><h2 id="title"></h2><small>← → Step through samples · Click a photo to recenter all three</small></div>
+<p id="description"></p>
+<div id="score"></div>
+<footer><p>Dashed lines trace visible film edges. Dotted outlines indicate interpolation. Solid outlines follow projected CPU collision faces through any overlapping parts. White marks identify the measurement. Select a chart point to inspect that time.</p>
+<details><summary>Measurement limits and trial settings</summary><ul id="caveats"></ul></details></footer>
+<script type="application/json" id="data">__REPORT__</script>
+<script>
+const $=id=>document.getElementById(id);
+const data=JSON.parse($('data').textContent),{times,runs}=data;
+const roles=['striker','target'],colours=['#ffbd75','#6bede0'],names=['A · Striker','B · Target'];
+const tags=runs.map(r=>({base:'Original',joint:'Coupled',round16:'Round 16',round32:'Round 32',edge2:'Two sweeps + reversal check'})[r.tag]||r.tag);
+const views={'009':['topSpanPct'],'004':['sideCrestRisePx','sideNearSpanPct','sideSpanPct'],'010':['closeLipTravelPx']};
+const descriptions={
+ topSpanPct:['Hood span remaining','The white bar crosses the struck half. A shorter bar means less projected width. Each view starts at 100% of its own initial width.'],
+ sideCrestRisePx:['Crest rise','The white dot follows the highest point since contact. Body pitch and hidden faces affect projected rise. Positive is up.'],
+ sideNearSpanPct:['Near-side span remaining','The ruler spans the initially camera-facing half of each CPU hood, including its centreline. Film uses the visible edge.'],
+ sideSpanPct:['Full span remaining','The ruler includes hidden CPU faces. Turning can widen this span even while metal folds.'],
+ closeLipTravelPx:['Front lip travel','The dot follows the first point of the partial film seam and the front centre CPU node. Positive is rightward. The traces end at +70 ms.']
+};
+let cam='009',metric=views[cam][0],i=times.indexOf(94),role=2,zoom=true,guide=true,mesh=false,revision=0;
+const picks=[0,runs.length-1],series=['#eef4ff','#a999ff','#80d6ff'];
+const enabled=j=>role===2||role===j;
+const score=(r,j,k)=>runs[r].cars[roles[j]].rows[k];
+const pct=()=>metric.endsWith('Pct');
+const unit=()=>pct()?'%':' px';
+const diff=()=>pct()?' pp':' px';
+const fmt=(v,d=false)=>v==null?'—':(d&&v>0?'+':'')+v.toFixed(1)+(d?diff():unit());
+function buttons(id,labels,current,choose){
+  $(id).replaceChildren(...labels.map((s,k)=>{
+    const b=document.createElement('button');
+    b.textContent=s;b.setAttribute('aria-pressed',current(k));b.onclick=()=>{choose(k);show()};return b;
+  }));
+}
+function controls(){
+  buttons('camera',['Overhead','Side','Close-up'],k=>Object.keys(views)[k]===cam,k=>{
+    cam=Object.keys(views)[k];metric=views[cam][0];zoom=cam!=='010';
+  });
+  $('metric').hidden=views[cam].length===1;
+  $('metric').replaceChildren(...views[cam].map(m=>new Option(descriptions[m][0],m,false,m===metric)));
+  $('metric').onchange=()=>{metric=$('metric').value;show()};
+  buttons('roles',[...names,'Both'],k=>k===role,k=>role=k);
+  buttons('times',times.map(t=>t?'+'+t:'Contact'),k=>i===k,k=>i=k);
+  buttons('tools',['Guides','Mesh','Zoom ×2'],k=>[guide,mesh,zoom][k],k=>{
+    if(!k)guide=!guide;else if(k===1)mesh=!mesh;else zoom=!zoom;
+  });
+}
+function annotation(view,run,j){
+  const real=run==null;
+  if(!view||!enabled(j))return '';
+  const pts=view.points,colour=colours[j];
+  const mapped=p=>(cam==='010'?960:1152)*p[0]+' '+(cam==='010'?960:768)*p[1];
+  const line=e=>'M'+mapped(pts[e[0]])+'L'+mapped(pts[e[1]]);
+  const path=real?'M'+pts.map(mapped).join('L')+(cam==='009'?'Z':''):view.edges.map(line).join('');
+  const dash=real?(view.key?'7 4':'2 5'):'none';
+  const stroke=(d,c,w,pattern='none')=>'<path d="'+d+'" fill="none" stroke="'+c+'" stroke-dasharray="'+pattern+'" stroke-width="'+w+'" vector-effect="non-scaling-stroke"/>';
+  let ink=!real&&mesh?stroke(view.interior.map(line).join(''),'#efebff',.8):'';
+  if(!guide)return ink;
+  ink+=stroke(path,'#142337',4,dash)+stroke(path,colour,2,dash);
+  const mark=view.marks[metric],sample=score(run??0,j,i)[metric];
+  if(!mark||sample[real?'film':'cpu']==null)return ink;
+  const d='M'+mark.map(mapped).join('L');
+  if(mark.length===2)ink+=stroke(d,'#05121e',5)+stroke(d,'white',2.5);
+  for(const p of mark)ink+='<circle transform="translate('+mapped(p)+')" r="'+(zoom?4:8)+'" fill="white" stroke="#071923" stroke-width="2" vector-effect="non-scaling-stroke"/>';
+  return ink;
+}
+function readout(run){
+  const real=run==null;
+  return roles.map((r,j)=>{
+    if(!enabled(j))return '';
+    const row=score(run??0,j,i),v=row[metric];
+    const note=real?({key:'traced',interpolated:'interpolated',missing:'untraced'})[row.film[cam]]:fmt(v.delta,true);
+    return '<span style="color:'+colours[j]+'">'+(j?'B':'A')+' <b>'+fmt(real?v.film:v.cpu)+'</b><small>'+note+'</small></span>';
+  }).join('');
+}
+function pane(n){
+  const real=n<0,r=real?null:picks[n],v=(real?data.film:runs[r].views)[cam][i];
+  const fig=document.createElement('figure');
+  fig.innerHTML='<figcaption></figcaption><div class="photo"></div><div class="readout"></div>';
+  const cap=fig.firstChild,box=fig.children[1];
+  if(real)cap.innerHTML='<strong>NHTSA 7371</strong><small>Film · C'+cam+'</small>';
+  else{
+    const sel=document.createElement('select');
+    sel.setAttribute('aria-label','CPU trial '+(n+1));
+    sel.style.color=series[n+1];
+    tags.forEach((tag,k)=>sel.add(new Option(tag,k,false,r===k)));
+    sel.onchange=()=>{const k=Number(sel.value);if(k===picks[1-n])picks[1-n]=r;picks[n]=k;show()};
+    const text=document.createElement('small');
+    text.textContent=v.photo?'CPU · Chrome WebGPU':'CPU · geometry only';
+    cap.append(sel,text);
+  }
+  if(v.photo){
+    const img=new Image();img.src=v.photo;img.alt=(real?'Film':tags[r])+' · C'+cam+' · +'+times[i]+' ms';box.append(img);
+  }
+  const size=cam==='010'?'960 960':'1152 768';
+  box.insertAdjacentHTML('beforeend','<svg viewBox="0 0 '+size+'" stroke-linecap="round" stroke-linejoin="round">'+v.cars.map((car,j)=>annotation(car,r,j)).join('')+'</svg>');
+  box.onclick=e=>{
+    const rect=box.querySelector('svg').getBoundingClientRect();
+    const pos=f=>Math.max(0,Math.min(100,f*200-50))+'%';
+    zoom=true;show(pos((e.clientX-rect.left)/rect.width)+' '+pos((e.clientY-rect.top)/rect.height));
+  };
+  fig.lastChild.innerHTML=readout(r);
+  return fig;
+}
+function chart(j){
+  const rows=[null,...picks].map(r=>times.map((_,k)=>score(r??0,j,k)[metric][r==null?'film':'cpu']));
+  const vals=rows.flat().filter(v=>v!=null),max=Math.max(1,Math.ceil(Math.max(...vals)/10)*10),min=Math.min(0,Math.floor(Math.min(...vals)/10)*10);
+  const x=k=>48+500*times[k]/300,y=v=>13+84*(max-v)/(max-min);
+  let svg='<svg class="chart" viewBox="0 0 570 122">';
+  for(const v of [min,(min+max)/2,max])svg+='<text x="39" y="'+(y(v)+4)+'" text-anchor="end">'+v+'</text><path stroke="#304454" d="M48 '+y(v)+'h500"/>';
+  for(const k of [0,2,4,7,8,9])svg+='<text x="'+x(k)+'" y="116" text-anchor="middle">'+times[k]+'</text>';
+  svg+='<path d="M'+x(i)+' 6V102" stroke="#98aab9"/>';
+  rows.forEach((samples,n)=>{
+    let d='',marks='';
+    samples.forEach((v,k)=>{
+      if(v==null)return;
+      d+=(samples[k-1]==null?'M':'L')+x(k)+' '+y(v);
+      const key=n||score(0,j,k).film[cam]==='key';
+      marks+='<circle cx="'+x(k)+'" cy="'+y(v)+'" r="'+(k===i?4:2.6)+'" fill="'+(key?series[n]:'#111f2d')+'" stroke="'+series[n]+'"/>';
+    });
+    svg+='<path d="'+d+'" fill="none" stroke="'+series[n]+'" stroke-width="2" stroke-dasharray="'+(n?'none':'5 4')+'"/>'+marks;
+  });
+  const box=document.createElement('article');
+  const s=score(0,j,i);
+  const table=runs.map((r,k)=>{
+    const v=score(k,j,i)[metric],summary=r.cars[roles[j]].summary[metric];
+    return '<tr><td style="color:'+(series[picks.indexOf(k)+1]||'#a7bbce')+'">'+tags[k]+'</td><td>'+fmt(v.cpu)+'</td><td>'+fmt(v.delta,true)+'</td><td title="'+summary.keys.join(', ')+' ms">'+(summary.meanAbsoluteGap==null?'—':summary.meanAbsoluteGap.toFixed(1)+diff()+' · '+summary.keys.length)+'</td></tr>';
+  }).join('');
+  box.innerHTML='<div class="row"><h2 style="color:'+colours[j]+'">'+names[j]+'</h2><small>Film ┄ '+fmt(s[metric].film)+' · '+s.film[cam]+'</small></div>'+svg+'</svg><table><thead><tr><th>CPU trial</th><th>+'+times[i]+' ms</th><th>Δ vs film</th><th>Mean |Δ| · frames</th></tr></thead><tbody>'+table+'</tbody></table>';
+  box.querySelector('svg').onclick=e=>{
+    const r=e.currentTarget.getBoundingClientRect(),u=570*(e.clientX-r.left)/r.width;
+    i=times.reduce((best,t,k)=>Math.abs(x(k)-u)<Math.abs(x(best)-u)?k:best,0);show();
+  };
+  return box;
+}
+async function show(custom){
+  const ticket=++revision,ms=times[i];
+  controls();
+  $('stamp').textContent='Loading…';
+  const panes=[-1,0,1].map(pane);
+  try{
+    await Promise.all(panes.flatMap(fig=>Array.from(fig.querySelectorAll('img'),img=>img.decode())));
+  }catch{
+    if(ticket===revision){$('stamp').textContent='Missing frame';$('panes').replaceChildren();$('score').replaceChildren()}
+    return;
+  }
+  if(ticket!==revision)return;
+  const origin=cam==='004'?(ms>=250?'0% 62%':ms>=134?'14% 62%':ms>=64?'32% 62%':'50% 62%'):cam==='009'?(ms>=134?'100% 34%':ms>=64?'80% 34%':'46% 42%'):'50% 50%';
+  $('panes').style.setProperty('--focus',custom||origin);
+  $('panes').className=(zoom?'zoom ':'')+(cam==='010'?'square':'');
+  $('panes').replaceChildren(...panes);
+  $('stamp').textContent='C'+cam+' · +'+ms+' ms';
+  $('title').textContent=descriptions[metric][0]+' · '+(pct()?'%':'px');
+  $('description').textContent=descriptions[metric][1]+' Δ = CPU minus film. Means use paired hand-traced frames after impact only.';
+  $('score').replaceChildren(...[0,1].filter(enabled).map(chart));
+}
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='SELECT'||!['ArrowLeft','ArrowRight'].includes(e.key))return;
+  e.preventDefault();i=Math.max(0,Math.min(times.length-1,i+(e.key==='ArrowLeft'?-1:1)));show();
+});
+$('save').href=URL.createObjectURL(new Blob([$('data').textContent],{type:'application/json'}));
+for(const text of [...data.notes,'CPU snapshots are drawn in Chrome WebGPU. Wheel spin, loose debris and paint history may differ from playback. Trial names are capture labels.',...runs.map(r=>r.tag+' · body guard '+(r.groundGuard?'on':'off')+' · rim guard '+(r.rimGuard?'on':'off')+' · pose '+r.source.slice(0,12))]){
+  const li=document.createElement('li');li.textContent=text;$('caveats').append(li);
+}
+show();
+</script>
+</html>

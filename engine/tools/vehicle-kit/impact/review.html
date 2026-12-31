@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rubble · Impact studies</title>
+<style>
+:root{color-scheme:dark;--bg:#101315;--panel:#191e21;--hair:#30383d;--grey:#a6b3bd;--mint:#86e7cf;--gold:#ffc270;--muted:#87969f;--mono:ui-monospace,"SFMono-Regular",Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f1f4f5;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}button,select,a{font:inherit;color:inherit;cursor:pointer}button,select{border:0;border-radius:5px;background:none;transition:.12s;background-color .15s}button{padding:8px 13px}button:hover{background:#30393e}button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible,canvas:focus-visible{outline:2px solid var(--mint);outline-offset:2px}button:disabled{cursor:default;opacity:.36}
+main{width:min(1520px,96vw);margin:auto;padding:22px 0 24px}header,.bar,.controls,.flex,.layers,.top,.pair,.mark,nav{display:flex;align-items:center}header,.bar,.top,.pair{justify-content:space-between;gap:12px}.brand{font-weight:750;letter-spacing:.16em;font-size:16px}.mark{gap:13px}.mark svg{color:var(--mint)}.label,small,.badge{font:11px/1.4 var(--mono);text-transform:uppercase;letter-spacing:.09em;color:var(--grey)}.badge{letter-spacing:.05em}.brand small{margin-left:12px;padding-left:17px;border-left:1px solid var(--hair)}nav{gap:6px;flex-wrap:wrap}nav button{font-weight:550;color:var(--grey);border:1px solid var(--hair);background:#15191c}nav button[aria-pressed=true]{background:#283136;border-color:#71808a;color:white}nav button span{font:12px var(--mono);margin-left:9px;color:var(--mint)}
+section{display:grid;grid-template-columns:minmax(0,1fr) 302px;gap:15px;margin:20px 0 14px}article,aside,details{background:var(--panel);border:1px solid var(--hair);border-radius:10px;min-width:0}article{overflow:hidden;display:flex;flex-direction:column}button[aria-pressed=true]{color:var(--mint);background:#293c3b}.bar{padding:9px 13px;font-size:13px;min-height:51px}.layers{gap:3px;color:#c4cdd3}.layers button{padding:6px 11px;font-weight:500}.bar select{color:#d5dde2}.bar .badge{padding-right:4px}.stage{position:relative;background:#101419;aspect-ratio:16/9;isolation:isolate;overflow:hidden}.stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}canvas{display:block}.stage canvas{touch-action:none}.stage.orbit canvas{cursor:grab}.stage.orbit canvas:active{cursor:grabbing}.stage.orbit video{opacity:0}.stage.orbit{background:radial-gradient(ellipse at 50% 80%,#26323b,#10151a 80%)}.stage.overlay video{opacity:.55}.stage .stamp,.stage .key,.stage #hint{position:absolute;pointer-events:none;background:#0e151ddd;backdrop-filter:blur(8px);border-radius:4px;font:12px var(--mono);padding:7px 10px}.stamp{top:14px;left:14px}.stage #hint{top:14px;right:14px;color:#d9e6eb;font-size:11px}.key{bottom:14px;left:14px}.key span{margin:0 6px}.key span:first-child{color:var(--mint)}.key span:last-child{color:var(--gold)}.stage #reset{position:absolute;right:12px;bottom:12px;background:#18242c;box-shadow:0 0 0 1px #40525f;font-size:12px}
+.controls{margin-top:auto;gap:4px;padding:12px 15px}.controls button{display:flex;align-items:center;justify-content:center;width:32px;height:34px;padding:4px}.controls #play{width:38px;height:38px;background:var(--mint);color:#10241f;border-radius:50%;margin-right:4px}.controls svg{width:18px;height:18px;fill:currentColor}.controls input{min-width:40px;flex:1;margin:0 12px;cursor:pointer;accent-color:var(--mint)}.controls select{background:#2b3439;padding:6px 7px;font:12px var(--mono)}output{font:13px var(--mono);color:var(--mint);min-width:70px;text-align:center}
+aside{padding:19px 21px;display:flex;flex-direction:column}h1,h2,p{margin:0}h1{font-size:25px;letter-spacing:-.035em;font-weight:610}p{color:var(--grey);line-height:1.55}aside .desc{font-size:13px;margin:4px 0 15px}.split{display:grid;grid-template-columns:1fr 1fr;gap:20px}h2{font-weight:550;font-size:14px}.n{font:500 25px/1.4 var(--mono);letter-spacing:-.04em;display:block}i{font:12px var(--mono);color:var(--grey);letter-spacing:0;margin-left:4px}.read{font:14px var(--mono);letter-spacing:-.02em}.pair{color:#b3c0c8;font-size:13px;padding:4px 0}.pair .read{color:#eef5f7;text-align:right}.pair .read.live{color:var(--gold)}hr{border:0;border-top:1px solid var(--hair);margin:15px 0;width:100%}.chart{width:100%;height:86px;touch-action:none;cursor:crosshair;margin:6px 0}.top .read{color:var(--mint)}.flag{padding-top:14px}.flag button{width:100%;display:flex;text-align:left;align-items:center;justify-content:space-between;font-size:12px;background:#273636;color:var(--mint);padding:11px}.flag .warn{background:#392e23;color:var(--gold)}.flag button:hover{filter:brightness(1.2)}.pair button{padding:3px 0;text-align:right;font:13px var(--mono);color:var(--mint)}.pair button:hover{text-decoration:underline}.notes{display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px;padding:0 20px 20px}.notes p{font-size:13px;margin:4px 0 0}.notes h2{margin-bottom:6px}.notes b{color:white;font-weight:500}summary{padding:13px 19px;color:#c9d4db;font-size:13px;cursor:pointer}
+footer{margin-top:15px;display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px}footer a{color:#bccbd4;text-decoration:none;margin-right:16px}footer a:hover{color:var(--mint)}.error{color:var(--gold);padding:12px} [hidden]{display:none!important}
+@media(min-width:1120px) and (max-height:900px){main{max-width:calc(146vh + 160px);padding-top:14px}section{margin-top:14px}}
+@media(max-width:1070px){section{grid-template-columns:1fr}aside{display:grid;grid-template-columns:1fr 1fr;gap:12px 28px}hr{display:none}aside .desc{margin-bottom:8px}.flag{padding-top:0;align-self:center;margin:0}.chart{height:62px}.notes{grid-template-columns:1fr 1fr}article{display:block}}
+@media(max-width:730px){main{padding-top:12px;width:96vw}header{align-items:stretch;flex-direction:column}.brand small{font-size:10px}nav button{font-size:12px;padding:9px 8px;flex:auto}nav button span{font-size:11px;margin-left:5px}.bar{flex-wrap:wrap;padding:6px 7px;gap:3px;min-height:0}.layers{gap:0;flex-wrap:wrap}.layers button{font-size:12px;padding:7px 6px}.bar .badge{display:none}.bar select{font-size:12px}section{margin-top:10px;gap:10px}.stage .stamp,.stage .key,.stage #hint{font-size:10px;padding:4px 6px;left:8px}.stage .stamp{top:8px}.stage .key{bottom:8px}.stage #hint{left:auto;top:8px;right:8px}.controls{padding:8px 6px;gap:1px}.controls #play{width:32px;height:32px}.controls button{width:26px}.controls input{margin:0 6px}output{font-size:11px;min-width:56px}.controls select{font-size:11px;padding:5px 1px}.notes,aside{grid-template-columns:1fr}aside{padding:16px}.notes{gap:12px}h1{font-size:21px}aside .desc{margin-bottom:0}.split{grid-template-columns:1fr 1fr}.pair{padding:2px 0}footer{padding:0 5px}}
+#inspect{border-top:1px solid var(--hair);padding:10px 16px 14px;font-size:12px}
+#inspect .filters{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+#inspect select,#inspect button{padding:6px 8px;border:1px solid var(--hair);max-width:100%}
+#inspect .stats{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:13px 0 3px}
+#inspect strong{display:block;font:14px var(--mono);color:var(--mint);margin-top:3px}
+#counts{color:var(--grey);margin-left:auto}
+#inspect p{font-size:12px;margin-top:10px}
+@media(max-width:830px){#inspect .stats{grid-template-columns:repeat(3,1fr)}#counts{margin-left:0}}
+</style></head>
+<body><main>
+<header>
+<div class="mark"><svg width="31" height="26" viewBox="0 0 31 26" fill="currentColor" aria-hidden="true"><path d="M0 23 10 3h6L6 23zm9 0L19 3h5L15 23zm9 0 7-14 5 10-2 4z"/></svg><div class="brand">RUBBLE<small>Impact studies</small></div></div>
+<nav id="cases" aria-label="Recorded tests"></nav></header>
+<section>
+<article>
+<div class="bar"><div class="layers" id="layers" role="group" aria-label="Representation">
+<button data-layer="film">Film</button><button data-layer="overlay">Overlay</button><button data-layer="beams">Beams</button><button data-layer="skin">Collision skin</button>
+</div><span class="badge" id="tag"></span><select aria-label="Camera" id="angle" hidden></select></div>
+<div class="stage" id="stage">
+<video id="clip" playsinline muted preload="auto"></video>
+<canvas id="plot" aria-label="Projected vehicle structure"></canvas>
+<div class="stamp" id="stamp"></div><div class="key" id="key" hidden></div>
+<div id="hint" hidden>Drag to orbit</div><button id="reset" hidden>Reset view</button>
+</div>
+<div id="error" class="error" role="alert" hidden></div>
+<div class="controls">
+<button id="play" aria-label="Play"><svg viewBox="0 0 20 20"><path id="icon" d="M5 2 18 10 5 18Z"/></svg></button>
+<button id="prev" aria-label="Previous frame" title="Previous sample (←)"><svg viewBox="0 0 20 20"><path d="M3 3h2v14H3zm14 0L6 10l11 7z"/></svg></button>
+<button id="next" aria-label="Next frame" title="Next sample (→)"><svg viewBox="0 0 20 20"><path d="M15 3h2v14h-2zM3 3l11 7-11 7z"/></svg></button>
+<input type="range" id="cursor" min="0" value="0" aria-label="Simulation time" step="1">
+<output id="clock"></output>
+<select id="speed" aria-label="Playback speed"><option value=".5">0.05×</option><option value="1" selected>0.1×</option><option value="2.5">0.25×</option><option value="5">0.5×</option><option value="10">1×</option></select>
+<button id="loop" aria-pressed="true" aria-label="Loop" title="Loop"><svg viewBox="0 0 20 20"><path d="M4 4h9V1l5 4-5 4V6H5a2 2 0 0 0-2 2v3H1V8a4 4 0 0 1 3-4zm12 12H7v3l-5-4 5-4v3h8a2 2 0 0 0 2-2V9h2v3a4 4 0 0 1-3 4z"/></svg></button>
+</div>
+<div id="inspect" hidden>
+<div class="filters"><select id="group" aria-label="Assembly"></select>
+<select id="subset" aria-label="Beam type">
+<option value="all">All length beams</option><option value="finite">Finite break force</option>
+<option value="internal">Within assembly</option><option value="cross">Between assemblies</option>
+</select>
+<select id="member" aria-label="Beam"></select>
+<button id="jumpSet" title="Seek the largest change in rest length in this selection">Peak set ↗</button>
+<span id="counts"></span></div>
+<div class="stats">
+<div>Beam<strong id="linkName"></strong></div><div>Rest length Δ<strong id="delta"></strong></div>
+<div>Stiffness<strong id="stiffness"></strong></div><div>Yield · compression<strong id="yieldN"></strong></div><div>Break force<strong id="strength"></strong></div>
+</div>
+<p id="groupInfo"></p>
+</div>
+</article>
+<aside>
+<div><small id="id"></small><h1 id="title"></h1><p class="desc" id="subtitle"></p>
+<div class="split"><div><small id="crushName"></small><span class="n" id="crush"></span></div><div><small>Residual</small><span class="n" id="residual"></span></div></div></div>
+<hr>
+<div><div class="top"><h2>Force estimate</h2><span class="read" id="force"></span></div>
+<canvas class="chart" id="graph" aria-label="Force along the impact axis. Select a time to seek."></canvas>
+<div class="pair"><span>Peak force</span><button id="peak" title="Jump to peak force"></button></div></div>
+<hr>
+<div><div class="pair">Bent beams<span id="bent" class="read live"></span></div>
+<div class="pair">Broken beams<span id="broken" class="read"></span></div>
+<div class="pair">Glass triggers<span id="glass" class="read"></span></div>
+<div class="pair">Visual overlap<span id="paint" class="read"></span></div>
+<div class="pair">Node overlap<span id="node" class="read"></span></div>
+<div class="pair" id="energyRow" hidden>Energy rise · 2 kHz<span id="gain" class="read"></span></div>
+</div><div class="flag"><button id="overlap" title="Jump to deepest visible intersection"></button></div>
+</aside>
+</section>
+<details><summary>Model, measurements and limitations</summary>
+<div class="notes">
+<div><h2>Recorded simulation</h2><p id="spec"></p><p id="ledger"></p></div>
+<div><h2>Interpreting the layers</h2><p>Orange marks length beams with over 0.1% permanent change in rest length. A broken beam leaves the network. Glass triggers are separate. Tempered windows disappear and the windshield gains a procedural crack texture. Trim follows its host. The cutaway hides panels and wheels. Orange marks rails and reinforcement, gold marks mechanical assemblies, and grey marks cabin trim. In Beams or Overlay, select an assembly or beam. White marks the inspected beam. Rest length Δ measures permanent change since spawn. Thresholds are initial values. A dash means no finite force threshold. The peak load ratio compares the trial force with current strength. The solver checks for a break after plastic relief. Support travel and group failure are separate.</p></div>
+<div><h2>Reading the traces</h2><p>Time is relative to nominal impact. Force is estimated from the change in momentum along the initial travel direction. Overlaps measure vertex and node depth inside the obstacle at each sample. They cannot rule out crossing between samples.</p><p id="caveat"></p></div>
+</div></details>
+<footer><div><a id="filmLink" download>Save film ↗</a><a id="csvLink" download>Save traces ↗</a></div><span>Space to play or pause &nbsp; • &nbsp; ← → to step &nbsp; • &nbsp; Select the graph to seek</span></footer>
+</main>
+<script id="data" type="application/json">/*DATA*/</script>
+<script>/*SCRIPT*/</script></body></html>

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A crushed wall joint under gravity · Rubble Physics Lab</title>
+<style>
+body{max-width:960px;margin:3vh auto;padding:0 3%;background:#eff5f4;color:#113338;font:16px/1.45 system-ui;font-variant-numeric:tabular-nums}
+header,footer{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+header{font-size:14px;font-weight:650;color:#48696b}
+a{color:#066755}h1{margin:.35em 0;line-height:1.2;font-size:clamp(23px,4vw,34px)}
+main{background:#0d2830;color:#e5f4f3;border-radius:15px;padding:2%}
+section{display:grid;grid-template-columns:1fr 1fr;gap:2%}
+article{background:#193942;border-radius:10px;padding:3%}
+h2{font-size:18px;margin:0 0 8px}
+svg{width:100%;display:block;text-anchor:middle;font-weight:600;fill:#e6f6f4}
+button,select{background:#20424b;border:1px solid #66888a;border-radius:7px;color:inherit;padding:7px 12px;font:inherit}
+button{cursor:pointer}
+input{width:100%;accent-color:#96ead4}
+b{color:#8fead4}article:first-child b{color:#ffaf89}
+#play{background:#8fead4;color:#122e36;font-weight:700}
+@media(max-width:630px){section{grid-template-columns:1fr;gap:6px}button,select{font-size:14px}}
+</style>
+<header>RUBBLE · CPU TEST · WALL BEARING <a href="settlement.json" download>Save observations ↓</a></header>
+<h1>How far does a damaged joint sink?</h1>
+<p>A corner was crushed deeper than the rest of the concrete face. Once the faces are flat, should the full block sink as far as that corner? Gravity supplies the only load.</p>
+<main>
+<footer><label>Load <select id="load"></select></label><span id="target"></span></footer>
+<p>The gauges magnify the closure of the bottom joint. The dotted line marks the predicted resting position.</p>
+<section></section>
+<p><input id="time" type="range" min="0" aria-label="Sample time"></p>
+<footer><button id="play">Replay</button><button id="start">Release</button><button id="strike">Largest closure</button><button id="end">End</button><output></output></footer>
+</main>
+<p id="verdict"></p>
+<details open>
+<summary>How this test works</summary>
+<p>Both models receive the same prescribed failure. The loaded edge was 4 mm deep, with the opposite edge clear. The two faces are placed level at the permanent travel of 1.333 mm before release. This isolates settlement. The test does not simulate the initial impact or the turn back to level.</p>
+<p>The volume model bears on the original area of 0.08 m² after the available crush volume is used. Additional compression is supported weight divided by bulk stiffness. The checks compare force, elastic travel and speed throughout the final two periods. The surface model is a comparison only.</p>
+</details>
+<script>
+const data=__TRACE__, $=id=>document.getElementById(id), time=$('time');
+let sample, timer;
+const sides=['surface','volume'];
+const colours=['#ffaf89','#8fead4'];
+function render(){
+  const i=Number(time.value), t=sample.volume.frames[i][0];
+  document.querySelector('output').textContent=t.toFixed(3)+' ms';
+  document.querySelector('section').innerHTML=sides.map((key,j)=>{
+    const run=sample[key], [,depth,force,speed]=run.frames[i];
+    const y=88+28*depth, ref=88+28*run.expected;
+    return `<article><h2>${j?'Volume limit':'Surface only'}</h2>
+    <b>${depth.toFixed(6)} mm</b> · ${(speed*1000).toFixed(3)} mm/s
+    <svg viewBox="0 0 390 275" aria-label="Magnified gauge of measured gap closure">
+    <rect x="24" y="88" width="232" height="159" rx="5" fill="#47626a"/>
+    <text x="140" y="260">Fixed support</text>
+    <rect x="24" y="${y-56}" width="232" height="56" rx="4" fill="${colours[j]}"/>
+    <text x="140" y="${y-23}" fill="#102e36">${run.courses} ${run.courses===1?'course':'courses'}</text>
+    <path d="M140 ${y-86}v27m-7-8 7 8 7-8" stroke="#ffcf82" fill="none" stroke-width="4"/>
+    <path d="M272 88v112" stroke="#a9bfc1"/>
+    ${[0,1,2,3,4].map(n=>`<path d="M272 ${88+n*28}h12" stroke="#a9bfc1"/><text x="330" y="${94+n*28}">${n} mm</text>`).join('')}
+    <path d="M12 ${ref}H290" stroke-dasharray="5 5" stroke="#ffdc9b" stroke-width="2"/>
+    <path d="M280 ${y}l-16 -7v14z" fill="${colours[j]}"/>
+    </svg>Upward reaction <b>${force.toFixed(2)} N</b></article>`;
+  }).join('')
+}
+function pause(){clearInterval(timer);timer=null;$('play').textContent='Replay'}
+function jump(i){pause();time.value=i;render()}
+function choose(){
+  sample=data[$('load').selectedIndex];
+  const r=sample.volume;
+  time.max=r.frames.length-1;
+  $('target').textContent='Weight '+r.load.toFixed(2)+' N · Expected '+r.expected.toFixed(6)+' mm';
+  $('verdict').textContent='For this load, the expected elastic travel beyond the permanent damage is '+((r.expected-r.stroke)*1e3).toFixed(3)+' µm. The large scale of the gauge hides this small difference. Use the numbers to check it.';
+  jump(time.max)
+}
+for(const {volume:r} of data)$('load').add(new Option(r.courses+' × '+Math.round(r.height*1000)+' mm'));
+$('load').onchange=choose;
+$('play').onclick=()=>{
+  if(timer){pause();return}
+  if(time.value===time.max)jump(0);
+  $('play').textContent='Pause';
+  timer=setInterval(()=>{time.value=Number(time.value)+3;render();if(time.value===time.max)pause()},20)
+};
+$('start').onclick=()=>jump(0);$('end').onclick=()=>jump(time.max);
+$('strike').onclick=()=>{const f=sample.surface.frames;jump(f.reduce((a,b,i)=>b[1]>f[a][1]?i:a,0))};
+time.oninput=()=>jump(time.value);choose()
+</script>
+</html>

@@ -14,11 +14,18 @@
 //! `FILM_KMH` sets `c2c`'s speed (each car), `FILM_OFFSET` its sideways offset (m),
 //! `FILM_FRAMES` the frame count, and `FILM_CONTINUOUS=1` turns on continuous contact with
 //! edge contact (`DAT_SOFT=N`: its non-rigid impact zones, `explicit_contact::ccd`).
+//! `FILM_LOOK=1` draws what broke as the renderer does (its beams part the skin, panes shatter:
+//! NaN) and writes how it looks beside it: `look.bin` (a vertex's material and damage unit) and per
+//! frame `look_NNNN.bin` (its normal and tear, i16, and then the units, 1 where broken).
+//! `FILM_LATE=0.3,0.02`: after 0.3 s a frame every 0.02 s. `FILM_REVERSE=2.8`: from then on the
+//! drivers reverse at full throttle. `scene.json` has every frame's time.
 //! Writes `mesh.bin` (vertex and triangle counts, colours, triangles),
 //! `frame_NNNN.bin` (positions, f32, Rubble's frame: +Y up, +Z forward) and
 //! `scene.json` (the static obstacles, the frame interval, the camera's hint).
-use engine_softbody_authoring::authoring::rig;
-use engine_softbody_authoring::authoring::skin::{deform, ShowcaseVisual};
+
+use engine_softbody_authoring::authoring::skin::{
+    deform, deform_beams, unit_states, vertex_tears, BeamState, ShowcaseVisual,
+};
 use engine_softbody::desc::SoftVehicleDesc;
 use engine_softbody::explicit_beams::{ExplicitBeams, StaticBox, StaticShape};
 use engine_softbody::explicit_contact::ExplicitBeamsWorld;
@@ -29,49 +36,8 @@ use serde_json::json;
 use std::io::Write;
 use std::path::Path;
 
-struct Loaded {
-    desc: SoftVehicleDesc,
-    refs: Vec<(String, String)>,
-    pc: Option<String>,
-    built: rig::RiggedVehicle,
-}
-
-fn load(design: &str) -> Result<Loaded, String> {
-    let built = rig::rig_vehicle(design, None, None)?;
-    let files = rig::mod_files(&built);
-    let refs: Vec<(String, String)> = files
-        .iter()
-        .filter(|(p, _)| p.ends_with(".jbeam"))
-        .map(|(p, b)| (p.clone(), String::from_utf8_lossy(b).into_owned()))
-        .collect();
-    let pc = files
-        .iter()
-        .find(|(p, _)| p.ends_with(".pc"))
-        .map(|(_, b)| String::from_utf8_lossy(b).into_owned());
-    let r: Vec<(&str, &str)> = refs.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
-    let desc = engine_softbody::jbeam::load_jbeam(&r, pc.as_deref())?;
-    Ok(Loaded { desc, refs, pc, built })
-}
-
-/// The skinned visual of a car spawned from `desc` (its nodes' indices).
-fn visual(l: &Loaded, desc: &SoftVehicleDesc, sim: &ExplicitBeams) -> Result<ShowcaseVisual, String> {
-    let r: Vec<(&str, &str)> = l.refs.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
-    let flex = engine_softbody::jbeam::assembled_rows(&r, l.pc.as_deref(), "flexbodies")?;
-    let g = &l.built.input.glb;
-    let meshes: Vec<_> = g.meshes.iter().map(|m| engine_softbody_authoring::flexskin::glb_mesh(g, m)).collect();
-    let paint = engine_softbody_authoring::glb::paint_of(g).unwrap_or([0.5, 0.05, 0.04]);
-    let (v, _) = engine_softbody_authoring::flexmesh::jbeam_visual_skinned(
-        &flex,
-        &[],
-        desc,
-        sim,
-        &meshes,
-        &Default::default(),
-        paint,
-        Some(&l.built.skin),
-    )?;
-    Ok(v)
-}
+mod stock;
+use stock::{load,visual};
 
 fn spawn(desc: &SoftVehicleDesc, at: Vec3, vel: Vec3) -> Result<ExplicitBeams, String> {
     // The lowest point: a node, or a raycast wheel's tyre (it has no nodes).
@@ -121,6 +87,42 @@ fn write_frame(dir: &Path, k: usize, w: &ExplicitBeamsWorld, vis: &[ShowcaseVisu
     std::fs::write(dir.join(format!("frame_{k:04}.bin")), buf)
 }
 
+/// As [`write_frame`], parted and shattered where beams broke, with how it looks.
+fn write_look(dir: &Path, k: usize, w: &ExplicitBeamsWorld, vis: &[ShowcaseVisual]) -> std::io::Result<()> {
+    let (mut at, mut look, mut broken) = (Vec::new(), Vec::new(), Vec::new());
+    for (s, v) in w.vehicles.iter().zip(vis) {
+        let now: Vec<Vec3> = s.nodes.iter().map(|n| n.pos).collect();
+        let beams: Vec<BeamState> = s.beams.iter().map(|b| BeamState { broken: b.broken, rest: b.rest }).collect();
+        let units = unit_states(v, &beams);
+        let (p, n) = deform_beams(v, &now, Some(&units), Some(&beams));
+        for q in &p {
+            at.extend((*q + s.origin).to_array().iter().flat_map(|c| c.to_le_bytes()));
+        }
+        for (n, tear) in n.iter().zip(vertex_tears(v, &now, Some(&beams), &p)) {
+            let all = n.extend(tear.clamp(0.0, 1.0)).to_array();
+            look.extend(all.iter().flat_map(|c| ((c * 32767.0) as i16).to_le_bytes()));
+        }
+        broken.extend(units.iter().map(|u| u.broken as u8));
+    }
+    look.extend(broken);
+    std::fs::write(dir.join(format!("frame_{k:04}.bin")), at)?;
+    std::fs::write(dir.join(format!("look_{k:04}.bin")), look)
+}
+
+/// Every vertex's material, and then the damage unit it is of among those of all cars.
+fn write_looks(dir: &Path, vis: &[ShowcaseVisual]) -> std::io::Result<()> {
+    let mut all: Vec<u8> = vis.iter().flat_map(|v| v.material.iter().copied()).collect();
+    let mut first = 0;
+    for v in vis {
+        for i in 0..v.positions.len() {
+            let u = v.unit.get(i).copied().filter(|u| *u != u32::MAX);
+            all.extend(u.map_or(u32::MAX, |u| u + first).to_le_bytes());
+        }
+        first += v.units.len() as u32;
+    }
+    std::fs::write(dir.join("look.bin"), all)
+}
+
 fn write_mesh(dir: &Path, vis: &[ShowcaseVisual]) -> std::io::Result<()> {
     let nv: usize = vis.iter().map(|v| v.positions.len()).sum();
     let nt: usize = vis.iter().map(|v| v.indices.len() / 3).sum();
@@ -148,7 +150,7 @@ fn main() -> Result<(), String> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let scene = a.first().cloned().unwrap_or_else(|| "wall".into());
     let out = std::path::PathBuf::from(a.get(1).cloned().unwrap_or_else(|| format!("out/film/{scene}")));
-    let design = a.get(2).cloned().unwrap_or_else(|| "sedan".into());
+    let design = a.get(2).cloned().unwrap_or_else(|| "kit_midsize".into());
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     let l = load(&design)?;
     let d = &l.desc;
@@ -157,11 +159,10 @@ fn main() -> Result<(), String> {
     let zmax = zs.iter().cloned().fold(f32::MIN, f32::max);
     let half_w = xs.iter().cloned().fold(0.0f32, |m, x| m.max(x.abs()));
     let mut obstacles = Vec::new();
-    let (mut sims, mut descs) = (Vec::new(), Vec::new());
+    let mut sims = Vec::new();
     let (dt, frames, camera): (f32, usize, &str) = match scene.as_str() {
         "drive" => {
             sims.push(spawn(d, Vec3::ZERO, Vec3::ZERO)?);
-            descs.push(d.clone());
             (1.0 / 30.0, 240, "chase")
         }
         "wall" => {
@@ -171,7 +172,6 @@ fn main() -> Result<(), String> {
             s.boxes.push(StaticBox::centered(Vec3::new(0.0, 1.0, wall_z + 0.5), Vec3::new(2.0, 1.0, 0.5)));
             obstacles.push(json!({"box": {"centre": [0.0, 1.0, wall_z + 0.5], "half": [2.0, 1.0, 0.5]}}));
             sims.push(s);
-            descs.push(d.clone());
             (0.004, 160, "side")
         }
         "polefront" => {
@@ -182,7 +182,6 @@ fn main() -> Result<(), String> {
             s.shapes.push(StaticShape::cylinder(centre, 0.127, 2.0));
             obstacles.push(json!({"cylinder": {"centre": centre.to_array(), "radius": 0.127, "half_height": 2.0}}));
             sims.push(s);
-            descs.push(d.clone());
             (0.004, 110, "side")
         }
         "offset" => {
@@ -196,7 +195,6 @@ fn main() -> Result<(), String> {
             s.boxes.push(StaticBox::centered(c, h));
             obstacles.push(json!({"box": {"centre": c.to_array(), "half": h.to_array()}}));
             sims.push(s);
-            descs.push(d.clone());
             (0.004, 110, "side")
         }
         "pole" => {
@@ -212,24 +210,23 @@ fn main() -> Result<(), String> {
             s.shapes.push(StaticShape::cylinder(centre, 0.127, 2.0));
             obstacles.push(json!({"cylinder": {"centre": centre.to_array(), "radius": 0.127, "half_height": 2.0}}));
             sims.push(s);
-            descs.push(t);
             (0.004, 160, "side")
         }
         "c2c" => {
             let env = |k: &str, d: f32| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
             let (v, off) = (env("FILM_KMH", 50.0) / 3.6, env("FILM_OFFSET", 0.0));
             sims.push(spawn(d, Vec3::new(0.0, 0.0, -0.025 - zmax), Vec3::Z * v)?);
-            descs.push(d.clone());
             let t = turned(d, 2);
             sims.push(spawn(&t, Vec3::new(off, 0.0, 0.025 + zmax), -Vec3::Z * v)?);
-            descs.push(t);
             (0.004, 160, "side")
         }
         _ => return Err(format!("unknown scene {scene}")),
     };
     let _ = half_w;
     let frames: usize = std::env::var("FILM_FRAMES").ok().and_then(|v| v.parse().ok()).unwrap_or(frames);
-    let continuous = std::env::var("FILM_CONTINUOUS").is_ok_and(|v| v == "1");
+    // (FILM_CONTINUOUS=strict: strict contact.)
+    let how = std::env::var("FILM_CONTINUOUS").unwrap_or_default();
+    let continuous = how == "1" || how == "strict";
     // (FILM_EDGE=1: edge contact without continuous contact, its discrete comparison.)
     if continuous || std::env::var("FILM_EDGE").is_ok_and(|v| v == "1") {
         for s in &mut sims {
@@ -239,23 +236,33 @@ fn main() -> Result<(), String> {
     }
     // Bound on a spawn at the desc's own positions (the loader matches the
     // skin's nodes by position); the same node order as the scene's spawn.
-    let vis: Vec<ShowcaseVisual> = descs
-        .iter()
-        .map(|dd| {
-            let (probe, _) =
-                ExplicitBeams::from_desc_jbeam_raycast(dd, Vec3::ZERO, Vec3::ZERO, settings())?;
-            visual(&l, dd, &probe)
-        })
-        .collect::<Result<_, String>>()?;
+    // Packed weights are keyed by unrotated model coordinates. All spawns
+    // preserve node order, including the opposing and sideways cars.
+    let (probe, _) = ExplicitBeams::from_desc_jbeam_raycast(d, Vec3::ZERO, Vec3::ZERO, settings())?;
+    let vis = vec![visual(&l, d, &probe)?; sims.len()];
     write_mesh(&out, &vis).map_err(|e| e.to_string())?;
     // Each car's length along its travel (z) at the start: its crush is how much it loses.
     let length = |s: &ExplicitBeams| s.nodes.iter().map(|n| n.pos.z).fold((f32::MAX, f32::MIN), |(a, b), z| (a.min(z), b.max(z)));
     let len0: Vec<f32> = sims.iter().map(|s| { let (a, b) = length(s); b - a }).collect();
     let mut w = ExplicitBeamsWorld::new(sims);
     if continuous {
-        w.continuous = Some(engine_softbody::explicit_contact::Dat::new(0.08, 0.85));
+        let mut dat = engine_softbody::explicit_contact::Dat::new(0.08, 0.85);
+        if how == "strict" {
+            (dat.velocity, dat.require_deformable) = (true, true);
+        }
+        w.continuous = Some(dat);
     }
-    let per = (dt / 0.0005).round() as usize;
+    let look = std::env::var("FILM_LOOK").is_ok_and(|v| v == "1");
+    if look {
+        write_looks(&out, &vis).map_err(|e| e.to_string())?;
+    }
+    let seconds = |k: &str| -> Vec<f32> {
+        let given = std::env::var(k).unwrap_or_default();
+        given.split(',').filter_map(|v| v.parse().ok()).collect()
+    };
+    let (late, reverse) = (seconds("FILM_LATE"), seconds("FILM_REVERSE"));
+    let steps = |s: f32| (s / 0.0005).round() as usize;
+    let (mut step, mut times) = (0, Vec::new());
     for k in 0..frames {
         if scene == "drive" {
             let t = k as f32 * dt;
@@ -266,9 +273,20 @@ fn main() -> Result<(), String> {
             };
             w.vehicles[0].set_drive_input(input);
         }
-        write_frame(&out, k, &w, &vis).map_err(|e| e.to_string())?;
-        for _ in 0..per {
+        if look { write_look(&out, k, &w, &vis) } else { write_frame(&out, k, &w, &vis) }.map_err(|e| e.to_string())?;
+        times.push(step as f32 * 0.0005);
+        let every = match late[..] {
+            [from, every] if step >= steps(from) => every,
+            _ => dt,
+        };
+        for _ in 0..steps(every) {
+            if reverse.first().is_some_and(|s| step == steps(*s)) {
+                for s in &mut w.vehicles {
+                    s.set_drive_input(DriveInput { forward: -1.0, ..Default::default() });
+                }
+            }
             w.step();
+            step += 1;
         }
     }
     let broken: Vec<usize> = w.vehicles.iter().map(|s| s.beams.iter().filter(|b| b.broken).count()).collect();
@@ -299,9 +317,9 @@ fn main() -> Result<(), String> {
     std::fs::write(
         out.join("scene.json"),
         serde_json::to_string_pretty(&json!({
-            "scene": scene, "design": design, "continuous": continuous, "dt": dt, "frames": frames, "camera": camera,
+            "scene": scene, "design": design, "continuous": continuous, "dt": dt, "frames": frames, "times": times, "camera": camera,
             "obstacles": obstacles, "broken": broken, "final_speed": speed,
-            "paint": engine_softbody_authoring::glb::paint_of(&l.built.input.glb),
+            "paint": engine_softbody_authoring::glb::paint_of(&l.glb),
         }))
         .unwrap(),
     )

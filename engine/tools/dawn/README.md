@@ -7,7 +7,7 @@ without its drawing:
 
 1. Build the page's World: the vehicle lab's mountain (`--page lab`), its demolition derby
    (`--page derby`), or the brick ring drive (`--page ring`: 110,440 bricks, the page's
-   scripted drive `?auto=1`), with the generated sedan (`--car gen`) or the authored one
+   scripted drive `?auto=1`), with the Vehicle Kit midsize sedan by default (`--car kit_midsize`) or the explicit authored regression
    (`--car sedan`), bit-exact results on (`--bit-exact 1`, the default; the pages ship 0).
 2. Step it through moments (`--at 400,800,1100`, World steps of 1/60 s).
 3. At each moment, same-state A/Bs (the vehicles' frames from one snapshot both ways, every
@@ -24,13 +24,16 @@ without its drawing:
 
 ```bash
 # one run (engine/out/dawn/TAG.json, log on stdout); --bundle reuses a built bundle
-engine/tools/dawn/run.sh --bundle 7ebce3e44c1d09bc428c6195.tar.gz --tag r1 -- \
-  --page ring --car gen --at 400,800,1100 --ab-sched wide --max-compile-s 60
+engine/tools/dawn/run.sh --tag r1 -- \
+  --page ring --car kit_midsize --at 400,800,1100 --ab-sched wide --max-compile-s 60
 # several runs at once, each in its own container, each capped (DAWN_CAP 590 s, alarm 660 s)
 engine/tools/dawn/batch.sh BUNDLE engine/tools/dawn/runs/alternate.txt [TAG_SUFFIX]
 # this tree's bundle name without running anything
 engine/tools/dawn/run.sh --build-only
 ```
+
+Use a fresh kit bundle for these runs. The former `--car gen` measurements
+below describe the earlier sedan. Keep them separate from current kit results.
 
 ### Timing a switch: alternate within one run
 
@@ -85,7 +88,7 @@ NVIDIA's Vulkan library needs `libx11-6 libxext6 libegl1` in the image.
 ## How a run works
 
 - **The build happens on Modal:** `remote_build.sh --web` (the release web build's kernels
-  and World parts, kernels embedded, as the pages ship), plus the generated sedan from the
+  and World parts, kernels embedded, as the pages ship), plus the Vehicle Kit midsize sedan from the
   tree's code.
   - The bundle is stored by content.
   - A web build whose sources and settings are unchanged is reused without a build call.

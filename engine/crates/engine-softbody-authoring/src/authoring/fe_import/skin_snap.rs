@@ -28,6 +28,26 @@ use glam::DVec3;
 /// 5-9 cm behind its cover, a door's hem 3-10 cm under its skin.
 pub const SNAP_REACH: f64 = 0.10;
 
+/// How near a declared reference node's place a node is held (m): placement takes the
+/// candidate nearest a seed, 3 cm voxels' centroids, within about this of it.
+pub const HELD_NEAR: f64 = 0.03;
+
+static HELD: std::sync::Mutex<Vec<DVec3>> = std::sync::Mutex::new(Vec::new());
+
+/// With `FE_DECLARED_STAY=1` (off by default): a twin's declared reference nodes
+/// (`declared_*` hard points) are held where placement put them, as a mount's node is. The
+/// snap onto the twin's own paint moved the subcompact twin's three sill-top nodes 9 cm down
+/// onto its rocker (the reference's paint runs elsewhere there), and its cabin carried about
+/// half the reference's strength at the sill's mid height. Set by the reduction before placing.
+pub fn set_held(s: &super::summary::Summary) {
+    let on = std::env::var("FE_DECLARED_STAY").is_ok_and(|v| v == "1");
+    *HELD.lock().unwrap() = if on { s.model.hard_points.iter().filter(|h| h.name.starts_with("declared_")).map(|h| DVec3::from_array(h.pos_m)).collect() } else { Vec::new() };
+}
+
+fn held(p: DVec3) -> bool {
+    HELD.lock().unwrap().iter().any(|h| h.distance(p) < HELD_NEAR || h.distance(flip(p)) < HELD_NEAR)
+}
+
 fn flip(p: DVec3) -> DVec3 {
     DVec3::new(-p.x, p.y, p.z)
 }
@@ -75,7 +95,7 @@ pub fn snap(d: &mut Draft, cls: &Classification, surface: &[Vec<Sample>], under:
                 continue;
             }
             let dbg = std::env::var("FE_SKIN_DEBUG").is_ok();
-            if foreign[i] {
+            if foreign[i] || held(p) {
                 why[0] += (gr.kind == Kind::Body && own.dist(p, SNAP_REACH) < SNAP_REACH) as usize;
                 if dbg {
                     let why: Vec<String> = d.beams.iter().filter(|b| (b.a == i || b.b == i) && d.nodes[b.a].group != d.nodes[b.b].group && b.kind != BeamKind::Support).map(|b| format!("{}-{} {:?} {:?} {:?}", d.nodes[b.a].name, d.nodes[b.b].name, b.kind, b.role, b.break_group)).collect();

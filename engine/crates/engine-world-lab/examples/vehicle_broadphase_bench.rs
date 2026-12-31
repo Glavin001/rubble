@@ -1,5 +1,5 @@
 //! The explicit vehicles' coupling plan and step against map size
-//! (`engine/docs/explicit-vehicles-in-world.md` §10): `cars` repo sedans (surface contact
+//! (`engine/docs/explicit-vehicles-in-world.md` §10): `cars` stock midsize cars (surface contact
 //! on) in lanes on a square map of side `side` m with `n` rigid bodies: half static posts
 //! (boxes and hulls), half boxes resting on the ground (they fall asleep), spread
 //! uniformly, plus a fixed cluster of 40 posts and 20 boxes around each car (the same
@@ -13,9 +13,10 @@
 //!
 //! ```text
 //! perl -e 'alarm 900; exec @ARGV' cargo run --release -p engine-world-lab --example \
-//!     vehicle_broadphase_bench -- --cars 1 --n 10000,30000,100000 [--side 1000]
+//!     vehicle_broadphase_bench -- --cars 1 --n 10000,30000,100000 [--side 1000] [--car kit_midsize|sedan]
 //! ```
 
+use engine_world_lab::vehicle;
 use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings};
 use glam::Vec3;
 use rubble::*;
@@ -27,12 +28,7 @@ fn arg(k: &str) -> Option<String> {
         .and_then(|i| a.get(i + 1).cloned())
 }
 
-fn sedan(at: Vec3, speed: f32) -> ExplicitBeams {
-    let text = std::fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../docs/explicit-beams-acceptance/vehicles/rubble_sedan_ror.truck"
-    ))
-    .expect("sedan");
+fn template() -> ExplicitBeams {
     let settings = ExplicitBeamsSettings {
         fast_inv_sqrt: true,
         drag: false,
@@ -41,7 +37,14 @@ fn sedan(at: Vec3, speed: f32) -> ExplicitBeams {
         centred_damping: false,
         centred_objective: false,
     };
-    let mut sim = ExplicitBeams::from_truck(&text, Vec3::ZERO, Vec3::ZERO, settings).unwrap();
+    match vehicle::car_arg().as_str() {
+        vehicle::STOCK => vehicle::stock(settings).expect("kit_midsize"),
+        "sedan" => vehicle::legacy_sedan(settings).expect("sedan"),
+        other => panic!("unknown --car {other} (kit_midsize or sedan)"),
+    }
+}
+
+fn place(mut sim: ExplicitBeams, at: Vec3, speed: f32) -> ExplicitBeams {
     let b = |s: &ExplicitBeams| {
         s.nodes.iter().fold((Vec3::MAX, Vec3::MIN), |(a, b), n| {
             (a.min(n.pos), b.max(n.pos))
@@ -81,7 +84,7 @@ fn median(mut v: Vec<f64>) -> f64 {
     v[v.len() / 2]
 }
 
-fn world(n: usize, cars: usize, side: f32) -> (World, Vec<ExplicitBeams>) {
+fn world(n: usize, cars: usize, side: f32, template: &ExplicitBeams) -> (World, Vec<ExplicitBeams>) {
     let cap = WorldCapacity {
         max_bodies: (n as u32 + 64 * cars as u32 + 64)
             .next_power_of_two()
@@ -194,7 +197,7 @@ fn world(n: usize, cars: usize, side: f32) -> (World, Vec<ExplicitBeams>) {
         w.create_box_shape(b, &ShapeDef::default(), [0.2, 0.2, 0.2])
             .unwrap();
     }
-    let fleet: Vec<ExplicitBeams> = car_at.iter().map(|&c| sedan(c, 0.5)).collect();
+    let fleet: Vec<ExplicitBeams> = car_at.iter().map(|&c| place(template.clone(), c, 0.5)).collect();
     (w, fleet)
 }
 
@@ -282,6 +285,7 @@ fn main() {
         // SAFETY: before any thread reads it (the device asks for timestamp queries).
         unsafe { std::env::set_var("RUBBLE_GPU_TIMING", "1") };
     }
+    let template = template();
     let cars: usize = arg("--cars").map_or(1, |s| s.parse().unwrap());
     let side: f32 = arg("--side").map_or(1000.0, |s| s.parse().unwrap());
     let reps: u32 = arg("--reps").map_or(20, |s| s.parse().unwrap());
@@ -293,7 +297,7 @@ fn main() {
     println!("| bodies | cars | plan, broadphase (ms) | plan, scan (ms) | step span, broadphase (ms) | step span, scan (ms) | proxy shapes (car 0) | settled awake |");
     println!("|---|---|---|---|---|---|---|---|");
     for &n in &ns {
-        let (mut w, fleet) = world(n, cars, side);
+        let (mut w, fleet) = world(n, cars, side, &template);
         let def = ExplicitVehiclesDef {
             capacity: engine_webgpu::CouplingCapacity {
                 bodies: 96,

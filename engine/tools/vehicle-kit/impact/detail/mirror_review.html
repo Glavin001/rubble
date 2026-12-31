@@ -1,0 +1,156 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rubble · Mirror response</title>
+<style>
+*{box-sizing:border-box}
+body{background:#0b121a;color:#eaf1fa;font:15px/1.45 system-ui,sans-serif;margin:0 auto;padding:24px;max-width:1370px}
+header,nav,.row,.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,.row{justify-content:space-between}
+h1{font-size:clamp(24px,3vw,36px);letter-spacing:-.045em;margin:0}
+small{letter-spacing:.16em;font-weight:bold;color:#92abc3}
+p,footer{color:#aec0d1;margin:9px 0}
+button{color:inherit;background:#182634;border:1px solid #33465b;border-radius:8px;font:600 14px system-ui;padding:8px 12px;cursor:pointer}
+button:hover{border-color:#72dfcf}
+button.on{color:#10202a;background:#86ebd9;border-color:transparent}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+article{border:1px solid #283747;border-radius:12px;overflow:hidden;background:#111c28;min-width:0}
+article .row,article .meta{padding:9px 13px}
+.window{aspect-ratio:2.5;overflow:hidden;display:grid;place-content:center;background:#060c12}
+video{width:100%;display:block;transform:scale(3.7);transform-origin:56% 50%}
+.wide .window{aspect-ratio:16/9}
+.wide video{transform:none}
+canvas{display:block;width:100%;background:#0c1722}
+b{color:#82ead9}
+article:first-child b,.warm{color:#ffb779}
+.hot{color:#ff7384}
+output, .meta{font-variant-numeric:tabular-nums}
+output{min-width:62px;font-size:17px;font-weight:700}
+.track{position:relative;flex:1;min-width:155px}
+input{width:100%;margin:0;accent-color:#83ebd8;cursor:ew-resize}
+#ticks{inset:-4px 8px auto;height:6px;position:absolute;pointer-events:none}
+#ticks i{position:absolute;height:5px;width:3px;background:#83ebd8}
+#events{margin:9px 0}
+#events button{font-size:13px;padding:5px 11px}
+footer{font-size:13px;max-width:115ch}
+@media(max-width:680px){body{padding:12px}.pair{gap:6px}article .row,article .meta{padding:7px;font-size:12px}.window{aspect-ratio:1.5}.bar{gap:5px}button{padding:6px 9px}small{font-size:10px}}
+</style>
+<header><div><small>RUBBLE / VEHICLE LAB · 50 KM/H</small><h1>What happens to the mirror?</h1></div>
+<nav><button id="corner">Corner strike</button><button id="clip">Mirror clip</button></nav></header>
+<p id="result"></p>
+<div class="bar"><button id="play">Play ¼×</button><button id="prev" aria-label="Previous frame">−1</button><button id="next" aria-label="Next frame">+1</button>
+<output id="time"></output><div class="track"><div id="ticks"></div><input aria-label="Simulation frame" type="range" id="frame" min="0" max="47"></div>
+<button id="zoom">Full view</button></div>
+<nav id="events"></nav>
+<section class="pair"></section>
+<div class="row"><nav><button id="topview">Top</button><button id="side">Side</button></nav>
+<span><b class="warm">●</b> <b>●</b> Housing　<b class="hot">● Inside post</b>　◇ Door anchors　● Mirror nodes　◯ Post</span></div>
+<footer>Chrome WebGPU · 2,000 physics steps/s · 48 samples at 60 fps · Time from launch. The diagrams use the same scale and follow the fixed post, widening together when the car moves away. The side view projects depth onto one plane. Red points are inside the 16-sided post in 3D. The dots show a subset of the packed paint vertices, including the deepest one. Measurements use all housing vertices and exclude the glass, trim and base. Zero sampled overlap cannot rule out contact between frames or along triangle edges. Release means the housing has lost its tensile path to the door. Swing is relative to the moving door anchors and includes any deformation there.
+<p id="ids"></p></footer>
+<script>
+const captures=/*CAPTURES*/;
+const $=id=>document.getElementById(id);
+let pair,frame=0,side=false,timer;
+const views=['Before · Door binding','After · Physical mount'].map((label,i)=>{
+ const a=document.createElement('article');
+ a.innerHTML='<div class="row"><b>'+label+'</b><span></span></div><div class="window"><video muted preload="auto" playsinline></video></div><canvas width="1200" height="405"></canvas><div class="meta"></div>';
+ document.querySelector('.pair').append(a);
+ return {video:a.querySelector('video'),ctx:a.querySelector('canvas').getContext('2d'),status:a.querySelector('span'),meta:a.querySelector('.meta')};
+});
+const ms=i=>Math.round((i+1)*1000/60)+' ms';
+const mm=x=>Number(x.toFixed(1))+' mm';
+const h=p=>side?970-p[1]:p[0];
+function plot(ctx,r,i,k,mid){
+ const x=p=>600-p[2]*k,y=p=>mid+h(p)*k;
+ ctx.clearRect(0,0,1200,405);
+ ctx.fillStyle='#233547';
+ const step=k>.12?100:500;
+ for(let a=600%(step*k);a<1200;a+=step*k)ctx.fillRect(a,0,1,405);
+ for(let a=mid%(step*k);a<405;a+=step*k)ctx.fillRect(0,a,1200,1);
+ ctx.fillStyle='#405268';ctx.strokeStyle='#8ca4b9';ctx.lineWidth=2;
+ ctx.beginPath();
+ if(side)ctx.rect(600-127*k,mid-2030*k,254*k,3000*k);
+ else for(let j=0;j<16;j++)ctx.lineTo(600+127*k*Math.cos(j*Math.PI/8),mid+127*k*Math.sin(j*Math.PI/8));
+ ctx.closePath();ctx.fill();ctx.stroke();
+ ctx.fillStyle='#c6d5e7';ctx.font='bold 23px system-ui';ctx.fillText('← Travel',22,35);
+ ctx.fillText('Grid '+step+' mm',994,35);
+ for(const p of r.door){
+  ctx.beginPath();ctx.moveTo(x(p),y(p)-10);ctx.lineTo(x(p)+10,y(p));ctx.lineTo(x(p),y(p)+10);ctx.lineTo(x(p)-10,y(p));ctx.closePath();ctx.stroke();
+ }
+ function dot(p,c,size){
+  ctx.fillStyle=c;ctx.beginPath();ctx.arc(x(p),y(p),size,0,7);ctx.fill();
+ }
+ r.paint.forEach((p,j)=>dot(p,r.inside[j]?'#ff536b':i?'#71ead6':'#ffb16a',3.5));
+ for(const p of r.physical){dot(p,'#07111d',10);dot(p,'white',6)}
+}
+function seek(v){
+ if(v.readyState>=1)v.currentTime=(frame+.5)/60;
+}
+function show(n){
+ frame=Math.max(0,Math.min(n,47));$('frame').value=frame;$('time').textContent=ms(frame);
+ const rows=pair.map(d=>d.frames[frame]);
+ let k=1.4,low=-127,high=127;
+ // Keep the entire post footprint, housing and colliders in both diagrams.
+ // Distant door braces can leave the close-up.
+ for(const r of rows)for(const p of [...r.paint,...r.physical]){
+   k=Math.min(k,530/Math.abs(p[2]));low=Math.min(low,h(p));high=Math.max(high,h(p));
+ }
+ k=Math.min(k,345/(high-low));
+ const mid=202.5-k*(high+low)/2;
+ views.forEach(({video,ctx,status,meta},i)=>{
+   seek(video);const r=rows[i],s=r.state;plot(ctx,r,i,k,mid);
+   status.textContent=r.depth>0?mm(r.depth)+' inside post':'No sampled paint inside';
+   status.classList.toggle('hot',r.depth>0);
+   meta.textContent=i? (s.detached_from_door?'Released':s.swing_deg===null?'Split':Math.abs(s.swing_deg).toFixed(1)+'° swing')+' · '+Object.entries(s.remaining).map(([name,count])=>name.replace('mirror_l_','')+' '+count+'/'+pair[1].groups[name]).join(' · ')
+      :'No mirror collider · Housing follows door nodes';
+ });
+ for(const b of $('events').children)b.classList.toggle('on',+b.value===frame);
+}
+function stop(){clearInterval(timer);timer=null;$('play').textContent='Play ¼×'}
+function load(index){
+ stop();pair=captures[index];
+ $('corner').classList.toggle('on',!index);$('clip').classList.toggle('on',!!index);
+ const [a,b]=pair;
+ $('result').textContent=(index?'1.12 m offset · ':'0.82 m offset · ')+'Peak sampled paint overlap '+mm(a.peak)+' → '+mm(b.peak)+'. '+(b.released===null?'The mirror stayed attached.':'The mirror came free by '+Math.round(b.released)+' ms.')+(b.swing===null?'':' Peak attached swing reached '+b.swing.toFixed(1)+'°.');
+ $('ids').textContent='Rig digests · '+a.digest.slice(0,12)+' → '+b.digest.slice(0,12)+' · Paint vertices '+a.vertices+' → '+b.vertices+' · Peak mirror node overlap '+mm(b.nodePeak);
+ const peak=a.frames.findIndex(x=>Math.abs(x.depth-a.peak)<.0001);
+ const markers=[[peak-4,'Approach'],[peak,'Peak overlap'],[peak+3,'Beyond post']];
+ for(const name of Object.keys(b.groups)){
+  const i=b.frames.findIndex(f=>f.state.remaining[name]===0);
+  if(i>=0)markers.push([i,name.replace('mirror_l_','')+' open']);
+ }
+ const release=b.frames.findIndex(f=>f.state.detached_from_door);
+ if(release>=0)markers.push([release,'Released']);
+ else markers.push([b.frames.findIndex(f=>Math.abs(f.state.swing_deg)===b.swing),'Peak swing']);
+ $('events').replaceChildren();$('ticks').replaceChildren();
+ const events=new Map();
+ for(const [i,name] of markers.sort((a,b)=>a[0]-b[0])){
+  if(i>=0&&i<48)events.set(i,[...(events.get(i)||[]),name]);
+ }
+ for(const [i,names] of events){
+  const button=document.createElement('button');button.textContent=names.join(' / ')+' · '+ms(i);button.value=i;
+  button.onclick=()=>{stop();show(i)};$('events').append(button);
+  const tick=document.createElement('i');tick.style.left=i/47*100+'%';$('ticks').append(tick);
+ }
+ views.forEach(({video},i)=>{
+  video.onloadedmetadata=()=>seek(video);video.src='data:video/mp4;base64,'+pair[i].video;
+ });
+ show(peak+3);
+}
+$('play').onclick=()=>{
+ if(timer)return stop();
+ if(frame===47)show(0);
+ $('play').textContent='Pause';
+ timer=setInterval(()=>{
+   if(views.some(v=>v.video.seeking||v.video.readyState<2))return;
+   if(frame===47)stop();else show(frame+1);
+ },1000/15);
+};
+$('frame').oninput=e=>{stop();show(+e.target.value)};
+$('prev').onclick=()=>{stop();show(frame-1)};
+$('next').onclick=()=>{stop();show(frame+1)};
+$('zoom').onclick=e=>{e.target.textContent=document.body.classList.toggle('wide')?'Post close-up':'Full view'};
+$('corner').onclick=()=>load(0);$('clip').onclick=()=>load(1);
+function projection(value){side=value;$('side').classList.toggle('on',value);$('topview').classList.toggle('on',!value);show(frame)}
+$('side').onclick=()=>projection(true);$('topview').onclick=()=>projection(false);
+load(0);projection(false);
+</script></html>

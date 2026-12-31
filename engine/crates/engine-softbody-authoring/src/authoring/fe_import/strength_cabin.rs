@@ -14,7 +14,8 @@ use serde::Serialize;
 /// §12.ab): the members between the firewall and the rear bulkhead hold ([`Measure::Collapse`]),
 /// the others crush ([`Measure::Crush`]). Each boundary is the area-weighted centroid z of the
 /// body's largest steel panel lying across the car (its normal within 45° of the car's axis,
-/// [`ACROSS_NORMAL_COS`]) at least [`ACROSS_SPAN`] of the car's width across and [`ACROSS_RISE`] tall: the firewall the
+/// [`ACROSS_NORMAL_COS`]) at least [`ACROSS_SPAN`] of the car's width across and [`ACROSS_RISE`] tall that is a wall and no
+/// frame ([`ACROSS_FILL`]): the firewall the
 /// largest such panel between the front axle and the wheelbase's middle (the dash panel), the
 /// rear bulkhead the largest between the middle and [`BULKHEAD_BEHIND`] behind the rear axle
 /// (a sedan's seat-back panel, a cab's back wall). With no such panel the boundary is the
@@ -48,6 +49,9 @@ pub const ACROSS_AREA: f64 = 0.1;
 /// A boundary panel stands at least this tall (m): a dash panel or a seat-back panel, a cab's back
 /// wall, not a floor's kick-up under the rear seat (0.1-0.2 m).
 pub const ACROSS_RISE: f64 = 0.3;
+/// A boundary panel fills at least this share of its outline, seen along the car: a wall does (a dash panel nearly all of
+/// it), and a roll hoop's tube does not (0.2), though it is as wide, as tall and has 0.44 m² of steel.
+pub const ACROSS_FILL: f64 = 0.3;
 /// The rear bulkhead may lie up to this far behind the rear axle (m); farther is the tail panel.
 pub const BULKHEAD_BEHIND: f64 = 0.3;
 
@@ -55,13 +59,15 @@ pub const BULKHEAD_BEHIND: f64 = 0.3;
 pub fn cabin_bounds(cls: &Classification, index: &CutIndex, body_mask: &[bool]) -> CabinBounds {
     let m = &index.mesh;
     let np = m.part_steel.len();
-    let (mut area, mut cz, mut xlo, mut xhi) = (vec![0.0f64; np], vec![0.0f64; np], vec![f64::MAX; np], vec![f64::MIN; np]);
+    let (mut area, mut seen, mut cz, mut xlo, mut xhi) = (vec![0.0f64; np], vec![0.0f64; np], vec![0.0f64; np], vec![f64::MAX; np], vec![f64::MIN; np]);
     let (mut ylo, mut yhi) = (vec![f64::MAX; np], vec![f64::MIN; np]);
     for (t, tri) in m.triangles.iter().enumerate() {
         let p = m.tri_part[t] as usize;
         let v = tri.map(|i| DVec3::from_array(m.positions[i as usize].map(f64::from)));
-        let a = 0.5 * (v[1] - v[0]).cross(v[2] - v[0]).length();
+        let n = 0.5 * (v[1] - v[0]).cross(v[2] - v[0]);
+        let a = n.length();
         area[p] += a;
+        seen[p] += n.z.abs();
         cz[p] += a * (v[0].z + v[1].z + v[2].z) / 3.0;
         for q in v {
             xlo[p] = xlo[p].min(q.x);
@@ -76,6 +82,7 @@ pub fn cabin_bounds(cls: &Classification, index: &CutIndex, body_mask: &[bool]) 
     let pick = |lo: f64, hi: f64| -> Option<(usize, f64, f64)> {
         (0..np)
             .filter(|&p| body_mask.get(p).copied().unwrap_or(false) && area[p] >= ACROSS_AREA && xhi[p] - xlo[p] >= ACROSS_SPAN * cls.width && yhi[p] - ylo[p] >= ACROSS_RISE)
+            .filter(|&p| seen[p] >= ACROSS_FILL * (xhi[p] - xlo[p]) * (yhi[p] - ylo[p]))
             .filter(|&p| matches!(shapes[p], PartShape::Panel(n) if n.z.abs() > ACROSS_NORMAL_COS))
             .map(|p| (p, cz[p] / area[p], area[p]))
             .filter(|&(_, z, _)| z > lo && z <= hi)

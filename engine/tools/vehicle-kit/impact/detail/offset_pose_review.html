@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Road contact · NHTSA 7371</title>
+<style>
+:root{color-scheme:dark;background:#09111a;color:#bdccdd;font:16px/1.45 system-ui;font-variant-numeric:tabular-nums}
+body{margin:0 auto;padding:clamp(12px,2vw,32px);max-width:2300px}
+header,nav,section,figcaption{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+header,figcaption{justify-content:space-between}
+h1{margin:0;font-size:clamp(22px,2vw,35px);color:#f6f9ff;letter-spacing:-.03em}
+a,output{color:#82e8d7}p{margin:5px 0 16px}nav{margin:10px 0}
+button{cursor:pointer;border:1px solid #364b62;background:#182534;padding:7px 13px;font:inherit;font-weight:600;border-radius:8px;color:#dfe9f7}
+button:hover{border-color:#81e9d8}button[aria-pressed=true]{color:#0c2630;background:#81e9d8}
+output{font-size:20px;font-weight:700;margin-left:auto}
+main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:18px 0}
+figure{margin:0;color:#f1f6fe}figure:nth-child(2){color:#ffb382}figure:last-child{color:#81e9d8}
+figcaption{font-size:clamp(14px,1.2vw,20px);font-weight:700;padding:5px 0}
+small,footer{font-size:14px;color:#a3b7cd;font-weight:500}
+.frame{position:relative;overflow:hidden;aspect-ratio:3/2;border-radius:10px;background:#142333;cursor:zoom-in}
+.square .frame{aspect-ratio:1}
+img{display:block;width:100%;height:100%;transform-origin:var(--focus)}
+.zoom img{transform:scale(2)}
+.zoom .frame{cursor:crosshair}
+[hidden]{display:none}
+svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#measure{margin-top:10px;color:#c8d4e2;font-size:14px}
+.readout{font-size:14px;margin:8px 0 0;color:#bed1e1}
+.line{display:flex;align-items:center;gap:5px 12px;flex-wrap:wrap;padding:5px 0}
+.line b{color:#eff8ff}.line b.below{color:#ff977d}
+.readout strong{min-width:78px}
+footer{padding-top:10px;border-top:1px solid #293b50}footer p{margin:4px 0}
+@media(max-width:850px){main{grid-template-columns:1fr}button{padding:5px 9px}nav,section{gap:5px}}
+</style>
+<header><h1>Road contact through the crash</h1><a href="../road-screen/">Body and rim clearance ↗</a></header>
+<p>15° offset · Follow the wheel centres, lower bumper edges and the gap beneath each car.</p>
+<nav aria-label="Camera">
+  <section id="cams"></section>
+  <button id="zoom" aria-pressed="true">Contact zoom ×2</button>
+  <output id="stamp" aria-live="polite"></output>
+</nav>
+<section id="times" aria-label="Milliseconds since contact"></section>
+<section id="measure" hidden aria-label="X-ray measurements">
+  <button id="xray" aria-pressed="false">Clearance X-ray</button>
+  <section id="roles" hidden aria-label="Show measurements for"></section>
+</section>
+<main id="photos"></main>
+<footer>
+  <p>Use ← → to step through the ten recorded poses. Click a photo to centre the same zoom on all three. Turn zoom off to see the full frame.</p>
+  <p>Film time follows the camera clock. CPU time starts with the first opposed impulse. Viewpoints are approximate and vehicle designs differ.
+  The side camera sees the striker moving from right to left.</p>
+  <p>Both CPU runs use the same launch and vehicle. The last run changes body and rim contact together.
+  Chrome WebGPU draws the locked CPU snapshots. Wheel spin, loose cosmetic debris and history-based paint effects may differ from live playback.</p>
+</footer>
+<script>
+const {times,photos,points}=__POSES__;
+const $=id=>document.getElementById(id);
+const cams={'004':'Side','009':'Overhead','010':'Contact close-up'};
+const labels=['NHTSA 7371','CPU · Original contact','CPU · Coupled body and rim'];
+let cam='004',i=times.indexOf(134),zoom=true,request=0;
+function select(group,keys,title,change){
+  for(const key of keys){
+    const button=document.createElement('button');
+    button.textContent=title(key);
+    button.onclick=()=>{change(key);show()};
+    button.dataset.key=key;
+    $(group).append(button);
+  }
+}
+select('cams',Object.keys(cams),c=>cams[c]+' · C'+c,c=>{if(c!==cam)zoom=c!=='010';cam=c});
+select('times',times,ms=>ms?'+'+ms+' ms':'Contact',ms=>i=times.indexOf(ms));
+let overlay=false,role='Both',focusPoint=[0,0];
+if(points){
+  $('measure').hidden=false;
+  select('roles',['Both','A · Striker','B · Target'],s=>s,s=>role=s);
+  $('xray').onclick=()=>{
+    overlay=!overlay;
+    $('roles').hidden=!overlay;
+    $('xray').setAttribute('aria-pressed',overlay);
+    show();
+  };
+}
+const colours=['#ff957d','#76deff'];
+function reading(mm){
+  if(!mm)return '0.0';
+  const magnitude=Math.abs(mm);
+  return (mm<0?'−':'+')+(magnitude<.05?magnitude.toPrecision(1):magnitude.toFixed(1));
+}
+function draw(fig,n){
+  if(!n){
+    fig.lastChild.innerHTML='CPU X-ray only · ● bumper cover (bpf3l) &nbsp; ◆ front-left metal rim &nbsp; ━ road directly below or above each point. Negative values lie below the road. Markers show through bodywork and the floor.'+
+      (cam==='004'?' The target’s left wheel is on the far side.':' Overhead projections can hide vertical gaps.');
+    return;
+  }
+  const width=cam==='010'?1024:1536;
+  const local=([x,y])=>[x/width,y/1024].map((v,j)=>zoom?2*v-focusPoint[j]:v);
+  const {width:w,height:h}=fig.querySelector('.frame').getBoundingClientRect();
+  let svg='',lines='';
+  points[cam][i][n-1].forEach((pair,j)=>{
+    const name=j?'B · Target':'A · Striker',colour=colours[j];
+    if(role!=='Both'&&role!==name)return;
+    let text='<strong style="color:'+colour+'">'+name+'</strong>';
+    pair.forEach(({uv,floor,mm},k)=>{
+      const [u,v]=local(uv),[a,b]=local(floor);
+      const x=u*w,y=v*h,g=a*w,t=b*h;
+      const outside=u<0||u>1||v<0||v>1;
+      const mark=k?'<path d="M0,-5L5,0L0,5L-5,0Z"/>':'<circle r="4"/>';
+      const line='M'+x+' '+y+'L'+g+' '+t;
+      const bar='M'+(g-8)+' '+t+'h16';
+      // Paint the floor tick first so a zero gap reads as a centred marker.
+      svg+='<path d="'+line+' '+bar+'" stroke="#07121c" stroke-width="4"/>'+
+           '<path d="'+line+'" stroke="'+colour+'" stroke-width="2"/>'+
+           '<path d="'+bar+'" stroke="white" stroke-width="2"/>'+
+           '<g transform="translate('+x+' '+y+')" fill="'+colour+'" stroke="#07121c" stroke-width="1.5">'+mark+'</g>';
+      text+='<span>'+(k?'◆ Rim':'● Cover')+' <b class="'+(mm<-.05?'below':'')+'">'+reading(mm)+' mm</b>'+(outside?' · off view':'')+'</span>';
+    });
+    lines+='<div class="line">'+text+'</div>';
+  });
+  fig.querySelector('svg').innerHTML=svg;
+  fig.lastChild.innerHTML=lines;
+}
+function refresh(){
+  if(overlay&&$('photos').dataset.token===String(request)){
+    Array.from($('photos').children).forEach(draw);
+  }
+}
+window.addEventListener('resize',refresh);
+function positionPhoto(position){
+  focusPoint=position.split(' ').map(s=>parseFloat(s)/100);
+  $('photos').style.setProperty('--focus',position);
+  $('photos').classList.toggle('zoom',zoom);
+  $('zoom').setAttribute('aria-pressed',zoom);
+  refresh();
+}
+function centre(){
+  const t=times[i];
+  const side=t>=250?'0% 65%':t>=134?'14% 65%':t>=64?'32% 65%':'50% 65%';
+  const overhead=t>=134?'100% 34%':t>=64?'80% 34%':'46% 42%';
+  positionPhoto(cam==='004'?side:cam==='009'?overhead:'50% 50%');
+}
+$('zoom').onclick=()=>{zoom=!zoom;centre()};
+document.addEventListener('keydown',event=>{
+  if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;
+  event.preventDefault();
+  i=Math.max(0,Math.min(times.length-1,i+(event.key==='ArrowLeft'?-1:1)));
+  show();
+});
+async function show(){
+  const token=++request;
+  const ms=times[i];
+  for(const b of document.querySelectorAll('section button')){
+    b.setAttribute('aria-pressed',b.dataset.key===(b.parentNode.id==='cams'?cam:b.parentNode.id==='roles'?role:String(ms)));
+  }
+  $('stamp').textContent='Loading…';
+  const figures=photos[cam][i].map((src,n)=>{
+    const fig=document.createElement('figure');
+    fig.innerHTML='<figcaption></figcaption><div class="frame"><img></div>';
+    if(overlay){
+      fig.querySelector('.frame').insertAdjacentHTML('beforeend','<svg aria-hidden="true"></svg>');
+      fig.insertAdjacentHTML('beforeend','<div class="readout"></div>');
+    }
+    const speed=document.createElement('small');
+    speed.textContent=n?'115 km/h launch':'112.7 km/h';
+    fig.firstChild.append(labels[n],speed);
+    const img=fig.querySelector('img');
+    img.alt=labels[n]+', '+cams[cam]+', +'+ms+' ms';
+    img.src=src;
+    img.onclick=e=>{
+      const r=img.getBoundingClientRect();
+      // At 2× the visible field spans half the image. Clamp to its edges.
+      const origin=u=>Math.min(100,Math.max(0,200*u-50))+'%';
+      zoom=true;
+      positionPhoto(origin((e.clientX-r.left)/r.width)+' '+origin((e.clientY-r.top)/r.height));
+    };
+    return fig;
+  });
+  try{
+    await Promise.all(figures.map(fig=>fig.querySelector('img').decode()));
+  }catch{
+    if(token===request){
+      $('stamp').textContent='Missing frame';
+      $('photos').replaceChildren();
+    }
+    return;
+  }
+  if(token!==request)return;
+  $('photos').classList.toggle('square',cam==='010');
+  $('photos').dataset.token=token;
+  $('photos').replaceChildren(...figures);
+  $('stamp').textContent='C'+cam+' · +'+ms+' ms';
+  centre();
+}
+show();
+</script>
+</html>

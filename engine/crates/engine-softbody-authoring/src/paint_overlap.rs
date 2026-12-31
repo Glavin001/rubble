@@ -409,6 +409,13 @@ pub fn crash_measuring(scene: &str, kmh: f32, secs: f32, runs: usize, edge: bool
 /// with `DAT_CHECK`; 0 otherwise).
 #[allow(clippy::too_many_arguments)]
 pub fn crash_mode(scene: &str, kmh: f32, secs: f32, runs: usize, edge: bool, press: bool, contact: bool, own_on: bool, line_on: bool, continuous: Option<bool>) -> Result<Vec<([f32; 13], usize, Option<engine_softbody::explicit_contact::DatStats>)>, String> {
+    crash_mode_with_witness(scene, kmh, secs, runs, edge, press, contact, own_on, line_on, continuous, None)
+}
+
+/// As [`crash_mode`], reporting the paint sample and nearby bindings for each
+/// new late maximum above a test's limit in metres. No repeat solve.
+#[allow(clippy::too_many_arguments)]
+pub fn crash_mode_with_witness(scene: &str, kmh: f32, secs: f32, runs: usize, edge: bool, press: bool, contact: bool, own_on: bool, line_on: bool, continuous: Option<bool>, late_limit: Option<f32>) -> Result<Vec<([f32; 13], usize, Option<engine_softbody::explicit_contact::DatStats>)>, String> {
     let built = rig::rig_vehicle("sedan", None, None)?;
     let files = rig::mod_files(&built);
     let txt: Vec<(String, String)> =
@@ -641,14 +648,21 @@ pub fn crash_mode(scene: &str, kmh: f32, secs: f32, runs: usize, edge: bool, pre
                 // (a car's own crossings past those it was built with: the sedan has none)
                 let own_x: usize = w.self_crossings().iter().zip(&self_x0).map(|(a, b)| a.saturating_sub(*b)).sum();
                 self_max = self_max.max(own_x);
-                if k == 0 && own_x > 0 && std::env::var("DAT_OWN").is_ok() {
+                let c = if pole { 0 } else { w.mesh_crossings() } + own_x;
+                let witness = late_limit.is_some() && c > crossed_max;
+                if own_x > 0 && (witness || (k == 0 && std::env::var("DAT_OWN").is_ok())) {
                     for v in 0..w.vehicles.len() {
                         for (e, t, g) in w.own_crossings_at(v) {
-                            println!("DAT_OWN t {:.2} car {v}: edge {:?} through {:?}, {:.1} mm apart at the start", s as f32 / 2000.0, e.map(|i| d.nodes[i as usize].name.clone()), t.map(|i| d.nodes[i as usize].name.clone()), g * 1e3);
+                            println!("DAT_OWN run {k} step {s} t {:.2} car {v}: edge {:?} through {:?}, {:.1} mm apart at the start", s as f32 / 2000.0, e.map(|i| d.nodes[i as usize].name.clone()), t.map(|i| d.nodes[i as usize].name.clone()), g * 1e3);
                         }
                     }
                 }
-                let c = if pole { 0 } else { w.mesh_crossings() } + own_x;
+                if witness && c > own_x {
+                    w.visit_mesh_crossings(|a, e, b, t| {
+                        let name = |i: u32| d.nodes[i as usize].name.as_str();
+                        println!("DAT_PAIR run {k} step {s} car {a} edge {:?} through car {b} face {:?}", e.map(name), t.map(name));
+                    });
+                }
                 crossed_max = crossed_max.max(c);
                 crossed_steps += (c > 0) as usize;
                 if k == 0 && s == steps - steps % check && std::env::var("DAT_CHECK").is_ok() { println!("DAT {scene} {kmh}: crossings max {crossed_max} (own {self_max}), checks with any {crossed_steps} of {}; {:?}", steps / check, w.continuous.as_ref().map(|d| d.total));
@@ -711,9 +725,15 @@ pub fn crash_mode(scene: &str, kmh: f32, secs: f32, runs: usize, edge: bool, pre
                     let [a, b] = [0, 1].map(|k| &w.vehicles[k]);
                     deep_last = depth(&paint(&v, &rest, a), &surface(b, &gap)).max(depth(&paint(&v, &rest, b), &surface(a, &gap)));
                     deep = deep.max(deep_last);
-                    // (PAINT_WHERE=1, run 0: the deepest paint of each car in the other, and the parts, once settled; 2: during the hit too.)
+                    // Report new failing maxima in acceptance tests. Manual inspection
+                    // can request every late sample (1) or include the impact too (2).
+                    let late = s as f32 / 2000.0 >= settled;
+                    let witness = late_limit.filter(|&limit| late && deep_last > lasting && deep_last > limit);
+                    let manual = std::env::var("PAINT_WHERE").is_ok_and(|x| x == "2" || (late && x == "1"));
                     let at_mm = std::env::var("PAINT_WHERE_MM").ok().and_then(|x| x.parse::<f32>().ok()).unwrap_or(45.0) * 1e-3;
-                    if deep_last > at_mm && (s as f32 / 2000.0 >= settled || std::env::var("PAINT_WHERE").is_ok_and(|x| x == "2")) && std::env::var("PAINT_WHERE").is_ok_and(|x| x == "1" || x == "2") {
+                    if witness.is_some() || (manual && deep_last > at_mm) {
+                        let at_mm = witness.map_or(at_mm, |limit| if manual { limit.min(at_mm) } else { limit });
+                        println!("paint witness {scene} {kmh} km/h run {k}, step {s}, t={:.3} s", s as f32 / 2000.0);
                         for (n, x, y) in [("A in B", a, b), ("B in A", b, a)] {
                             let (dd, at) = deepest(&paint(&v, &rest, x), &surface(y, &gap));
                             if dd < at_mm { continue; }
@@ -724,7 +744,8 @@ pub fn crash_mode(scene: &str, kmh: f32, secs: f32, runs: usize, edge: bool, pre
                             { let np: Vec<Vec3> = x.nodes.iter().map(|n| x.origin + n.pos).collect(); let pp = deform(&v, &np).0;
                               if let Some(i) = (0..pp.len()).filter(|&i| v.material[i] == mat::PAINT).min_by(|&i, &j| pp[i].distance(at).total_cmp(&pp[j].distance(at))) {
                                 let names: Vec<_> = v.bind_nodes[i].iter().map(|&n| { let n = n as usize; format!("{} at {:.2} (contact {}, triangles {})", d.nodes[n].name, np[n], x.contact_points.contains(&(n as u32)), live_outer(x).filter(|&t| x.triangles[t].nodes.contains(&(n as u32))).count()) }).collect();
-                                println!("    paint vertex, bound to {names:?}");
+                                let piece = v.pieces.iter().find(|q| (q.1..q.1 + q.2).contains(&(i as u32))).map_or("?", |q| q.0.as_str());
+                                println!("    {n} nearest painted vertex {i} ({piece}), bound to {names:?}");
                               } }
                             println!("    its surface there {:?}", cs(y, at));
                             println!("    own surface there {:?}", cs(x, at));

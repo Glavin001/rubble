@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V3 · Front corner assembly</title>
+<style>
+body{margin:3vh auto;padding:0 14px;max-width:890px;font:17px/1.45 system-ui;background:#f3f7f6;color:#173436}
+nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}small{color:#336666;letter-spacing:.08em;font-weight:bold}
+h1{margin:.15em 0;font-size:clamp(24px,4vw,40px)}
+button,select{border:1px solid #819eaa;border-radius:8px;background:white;padding:6px 10px;font:inherit;cursor:pointer}
+button:hover,#play{background:#77efcf}
+main{background:#112e37;color:#e8f5fc;padding:15px;border-radius:16px;margin-top:14px}
+svg,input{display:block;width:100%;accent-color:#76efcf;overflow:hidden}
+output{margin-left:auto;font:bold 17px monospace;color:#8affda}input{margin:14px 0}
+#status{color:#85f2da}a{color:#005957}
+</style>
+<small>V3 · KIT MIDSIZE / CPU · 2,000 STEPS PER SECOND</small>
+<h1>What holds the corner together?</h1>
+<p>Watch the blue cover, silver reinforcement, amber lamps, violet hood and pink mirrors. Each green line joins parts. Red dots mark released connections. Gold marks the pulling tool or the fixed post.</p>
+<nav>
+<select id="case" aria-label="Front corner trial">
+<option>Cover · unloaded</option><option>100 mm pull · left</option><option>100 mm pull · right</option>
+<option>Cover peel · left</option><option>Cover peel · right</option><option>Cover · pull forward</option>
+<option>Latch · 150 mm left</option><option>Latch · 750 mm left</option><option>Post miss · left</option>
+<option selected>Post scrape · left</option><option>Latch · 150 mm right</option><option>Latch · 750 mm right</option>
+<option>Post miss · right</option><option>Post scrape · right</option></select>
+<select id="camera" aria-label="View"><option>Overhead</option><option>Front</option><option>Side</option></select>
+<label><input type="checkbox" id="links" checked style="display:inline;width:auto"> Mounts</label></nav>
+<main><nav><button id="play">Play ⅒×</button><button id="prev">−</button><button id="next">+</button><output id="ms"></output></nav>
+<svg viewBox="0 0 850 450" aria-label="Measured corner motion"></svg>
+<div id="load"></div><div id="status"></div>
+<input id="step" type="range" min="0" aria-label="Recorded step">
+<nav id="stages"></nav></main>
+<p id="summary"></p>
+<p>The camera follows the hood hinges. Every 4 ms plus changes in connections or collision faces are shown. The tests read every 0.5 ms. A fastener can release without losing a triangle. A broken sheet edge can still cost collision area. <a href="corner_mounts.json">Full CPU recording</a></p>
+<script>
+const data=__RUNS__,el=id=>document.getElementById(id),step=el("step"),play=el("play");
+const colour={hood:"#b590fd",headlamp:"#ffb85c",bumper:"#429fd9",mirror:"#f093ad"};
+const pivot=data.names.indexOf("hd0l"),pivot2=data.names.indexOf("hd0r");
+let frames,run,scale,timer=0,axes;
+function centre(f,k){return (f.p[pivot][k]+f.p[pivot2][k])/2}
+function draw(index){
+ step.value=index;
+ const f=frames[index], [u,v]=axes;
+ const xy=p=>[425-(p[u]-centre(f,u))*scale,225-(p[v]-centre(f,v))*scale];
+ let html="";
+ const pts=f.p.map(xy);
+ const dot=([x,y],r,c)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+c+'"/>';
+ const line=(a,b,c,w)=>'<polyline points="'+a+' '+b+'" stroke="'+c+'" stroke-width="'+w+'"/>';
+ data.faces.forEach((face,i)=>{
+   const id=data.owners[face[0]],c=id==="bumper_beam_F"?"#e8e9e9":colour[id.split("_")[0]];
+   if(!f.lost.includes(i))html+='<polygon points="'+face.map(q=>pts[q]).join(' ')+'" fill="'+c+'77" stroke="'+c+'"/>';
+ });
+ if(el("links").checked)data.links.forEach(({ends:[a,b]},i)=>{
+   html+=f.broken.includes(i)?dot(pts[a],3,"#ff7067"):line(pts[a],pts[b],"#83f3c0",1.2);
+ });
+ const stop=el("case").selectedIndex<6?200:400;
+ if(run.post){
+   const p=xy(run.post);
+   html+=v===2?dot(p,.127*scale,"#ffd050b0"):line([p[0],0],[p[0],450],"#ffd05066",scale*.254);
+ }else if(f.j<=stop&&run.stroke)run.grip.forEach(i=>html+=dot(pts[i],5,"#ffd050"));
+ document.querySelector("svg").innerHTML=html;
+ el("ms").textContent=(f.j/2).toFixed(1)+" ms";
+ el("load").textContent=run.post?"50 km/h launch · post "+Math.abs(run.post[0]).toFixed(2)+" m off-centre":
+ !run.stroke?"Unloaded":f.j>stop?"Tool released · free response":"Grip travel "+Math.round(run.stroke*1000*f.j/stop)+" mm";
+ el("status").textContent=f.broken.length+" of "+data.links.length+" tensile links released · "+f.torn.length+" sheet links broken · "+f.lost.length+(f.lost.length===1?" face lost":" faces lost");
+}
+function pause(){cancelAnimationFrame(timer);timer=0;play.textContent="Play ⅒×"}
+function jump(i){pause();draw(Math.max(0,Math.min(frames.length-1,i)))}
+function fit(){
+ axes=[[0,2],[0,1],[2,1]][el("camera").selectedIndex];
+ scale=Infinity;
+ for(const f of frames)for(const p of f.p)axes.forEach((k,i)=>scale=Math.min(scale,(i?208:407)/Math.abs(p[k]-centre(f,k))));
+}
+function setup(){
+ run=data.runs[el("case").selectedIndex];frames=run.frames;step.max=frames.length-1;fit();
+ el("stages").replaceChildren();
+ const add=(label,i)=>{const b=document.createElement("button");b.textContent=label;b.onclick=()=>jump(i);el("stages").append(b)};
+ add("Start",0);
+ for(const [label,key] of [["First release","broken"],["First tear","torn"],["Face loss","lost"]]){
+   const i=frames.findIndex(f=>f[key].length);if(i>=0)add(label,i);
+ }
+ add("End",frames.length-1);
+ el("summary").textContent=run.note+(run.work?" Signed work in joules · self contact "+Math.round(run.work[0])+" · ground and post "+Math.round(run.work[1])+" · shifts "+Math.round(run.work[2]):"");
+ jump(0);
+}
+play.onclick=()=>{
+ if(timer)return pause();
+ let i=+step.value===frames.length-1?0:+step.value;
+ const start=performance.now(),j=frames[i].j;
+ function tick(t){while(i+1<frames.length&&frames[i+1].j<=j+(t-start)/5)i++;draw(i);if(i===frames.length-1)pause();else timer=requestAnimationFrame(tick)}
+ timer=requestAnimationFrame(tick);play.textContent="Pause";
+};
+el("prev").onclick=()=>jump(+step.value-1);el("next").onclick=()=>jump(+step.value+1);
+step.oninput=el("links").onchange=()=>jump(+step.value);
+el("camera").onchange=()=>{fit();jump(+step.value)};
+el("case").onchange=setup;setup();
+</script></html>

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rubble · Bumper reinforcement</title>
+<style>
+*{box-sizing:border-box}
+body{background:#0b121b;color:#ebf1fc;font:15px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums;margin:0}
+main{max-width:1540px;margin:auto;padding:24px 3vw}
+header,.car,.line,section{display:flex;gap:16px;align-items:center}
+header,.car{justify-content:space-between}
+h1,h2,figure,p{margin:0}
+h1{font-size:clamp(23px,2.3vw,36px);letter-spacing:-.03em}
+h2{font-size:21px}
+p,small{color:#b1c2d7}
+small{font-size:13px}
+label{font-size:12px;font-weight:750;color:#a9bfd8;text-transform:uppercase;letter-spacing:.13em}
+section{align-items:stretch;margin:16px 0}
+figure,article{flex:1;min-width:0;position:relative;border-radius:12px;overflow:hidden;background:#142132}
+img{display:block;width:100%;aspect-ratio:2/1;object-fit:cover}
+figcaption{position:absolute;left:10px;top:10px;padding:4px 9px;color:#eff6ff;background:#0b121bec;border-radius:6px;font-weight:650;font-size:14px}
+a{color:#8ceddc}
+article{padding:17px 20px;border:1px solid #24364b}
+.car{margin-bottom:14px}
+.car b,.ref{color:#ffc381}
+.mark{color:var(--role);margin-right:7px}
+.inspection{display:grid;grid-template-columns:36% auto;gap:16px;align-items:center}
+.inspection a{overflow:hidden;border-radius:7px}
+.inspection img{aspect-ratio:1.55;transform:scale(1.85)}
+.line{gap:10px;margin-bottom:6px;font-size:14px}
+.line span{width:74px}
+.line b{min-width:35px;text-align:right}
+.track{height:10px;background:#243547;border-radius:2px;flex:1;position:relative}
+.track i{position:absolute;height:100%;border-radius:2px;background:currentColor}
+.track em{position:absolute;top:-3px;height:16px;box-shadow:inset 0 0 0 1.5px white}
+.last{color:#76e2cf}
+.peak{color:#bdd0ee}
+.note{margin:14px 0 0;font-size:14px}
+table{border-collapse:collapse;width:100%;text-align:right;font-size:14px;margin:14px 0 0}
+td,th{padding:7px 0 7px 6px;border-top:1px solid #2c3d52}
+th{font-size:12px;color:#9fb5cd;letter-spacing:.03em}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+footer{border-top:1px solid #24364b;margin-top:14px;padding-top:12px;font-size:14px}
+details{margin-top:8px;color:#b1c2d7}
+summary{cursor:pointer;color:#89dcd5;font-weight:600}
+@media(max-width:1120px){.inspection{grid-template-columns:32% auto}.line{gap:5px}.line span{width:66px}table{font-size:13px}article{padding:12px}.car{gap:6px}section{gap:10px}}
+@media(max-width:880px){header,#cars{flex-direction:column;align-items:stretch}.inspection{grid-template-columns:36% auto}figcaption{left:4px;top:4px;font-size:11px;padding:3px}.car{flex-wrap:wrap}section{gap:8px}td,th{padding:5px 2px}.line span{width:60px}.line{font-size:13px}}
+@media(max-width:590px){section{flex-direction:column}.inspection{grid-template-columns:1fr}article{overflow:auto}.inspection img{aspect-ratio:2.2;transform:scale(1.6)}}
+</style>
+<main id="residual">
+<header><div><label>Rubble · 15° offset · WebGPU</label><h1>How much crush remains?</h1></div><p id="settings"></p></header>
+<section id="shots" aria-label="Overhead views"></section>
+<p>Track the steel reinforcement beneath the painted cover. Each bar shows the deepest attached point at that stage, in millimetres.</p>
+<section id="cars" aria-label="Bumper setback by car"></section>
+<footer><p id="method"></p><details><summary>Measurement details and source files</summary><p id="sources"></p><a id="data" download="residual.json">Save measurements</a></details></footer>
+</main>
+<script type="application/json" id="record">__RECORD__</script>
+<script>
+const report=JSON.parse(document.querySelector('#record').textContent)
+const {photos,cars}=report, mm=Math.round
+const byId=id=>document.getElementById(id)
+const scale=Math.max(800,...Object.values(cars).flatMap(c=>
+  [c.all?.peak_mm.value??0,c.all?.final_mm.value??0,...(c.leave_one_out_max_mm??[]),...(c.survey?.cmm_mm??[])]))
+const pct=n=>100*n/scale+'%'
+byId('settings').textContent=report.approach_kmh.toFixed(1)+' km/h at contact · '+mm(report.overlap*100)+'% overlap · '+mm(report.mass_kg)+' kg per car'
+for(const time of [64,170,300]){
+  byId('shots').insertAdjacentHTML('beforeend',`<figure><a href="${photos[time]}"><img alt="Overhead simulation at +${time} ms" src="${photos[time]}"></a><figcaption>+${time} ms</figcaption></figure>`)
+}
+function line(cls,name,value,range){
+  return `<div class="line ${cls}"><span>${name}</span><div class="track"><i style="width:${pct(Math.max(value,0))}"></i>${range?`<em style="left:${pct(range[0])};width:${pct(range[1]-range[0])}"></em>`:''}</div><b>${mm(value)}</b></div>`
+}
+for(const [role,c] of Object.entries(cars)){
+  const a=role==='A', title=a?'Striker':'Target'
+  const head=`<h2><span class="mark" style="--role:${a?'#ff908a':'#76c0ff'}">${role}</span>${title}</h2>`
+  const photo=`<a href="${photos[role]}"><img alt="${title} at 5.5 s" src="${photos[role]}"></a>`
+  if(!c.all){
+    byId('cars').insertAdjacentHTML('beforeend',`<article>${head}<p>No reinforcement samples retained</p>${photo}</article>`)
+    continue
+  }
+  const peak=c.all.peak_mm, final=c.all.final_mm
+  const reference=c.survey?Math.max(...c.survey.cmm_mm):null
+  const difference=mm(Math.abs(final.value-reference))
+  const summary=reference?`<b>${difference} mm ${final.value<reference?'below':'above'} NHTSA at inspection</b>`:''
+  const rows=[...new Set([peak.node,final.node,c.right?.final_mm.node])].filter(Boolean)
+  const points=rows.map(n=>c.retained.find(p=>p.node===n))
+  const table=points.map(p=>`<tr><td>${p.side} · ${Math.abs(mm(p.x_mm))}</td><td>${mm(p.peak_mm)}</td><td>${mm(p.at300_mm)}</td><td>${mm(p.pre_power_mm)}</td><td class="last">${mm(p.final_mm)}</td></tr>`).join('')
+  const start=points[0]
+  byId('cars').insertAdjacentHTML('beforeend',`<article><div class="car">${head}${summary}</div>
+    <div class="inspection">${photo}<div>
+    ${line('peak','Peak',peak.value)}
+    ${line('','+300 ms',c.all.at300_mm.value)}
+    ${line('last','5.5 s',final.value,c.leave_one_out_max_mm)}
+    ${reference?line('ref','NHTSA',reference):''}
+    <small>Cabin fit range · ${c.leave_one_out_max_mm.map(mm).join('–')} mm</small></div></div>
+    <p class="note">At +${start.peak_ms} ms the deepest point was ${mm(start.peak_mm)} mm back. That same point ends at ${mm(start.final_mm)} mm.</p>
+    <table><thead><tr><th>From centre</th><th>Peak</th><th>+300 ms</th><th>Before power</th><th>5.5 s</th></tr></thead><tbody>${table}</tbody></table>
+    </article>`)
+}
+byId('method').textContent='The overhead view follows the red striker and blue target. Both cars use blue paint in the 5.5 s inspection. The white box shows how the final maximum changes when one roof point at a time is left out.'+
+ (cars.A.survey?' NHTSA 7371 measured six positions after the crash. These differ from the simulated stations, so compare overall ranges.':'')
+byId('sources').textContent='Impact peaks use 2,000 samples per second from −30 to +300 ms. The drive uses 60 samples per second. Power starts at '+report.power_start_s.toFixed(2)+' s. Setback uses the vehicle axis and includes rotation of the bar relative to the cabin. Negative means forward. Detached samples are excluded. Click any image for the full frame. '
+for(const [role,c] of Object.entries(cars)){
+  if(c.survey)byId('sources').insertAdjacentHTML('beforeend',`<br><a href="${c.survey.source}">7371 · ${role}</a> · ${c.survey.mass_kg} kg · ${c.survey.cmm_mm.join(', ')} mm`)
+}
+byId('data').href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}))
+</script>
+</html>

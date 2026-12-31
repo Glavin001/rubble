@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Front wheel arch · Rubble Vehicle Lab</title>
+<style>
+*{box-sizing:border-box}
+body{color:#ebf2f8;background:#0c131c;font:15px/1.5 system-ui,sans-serif;margin:0 auto;padding:24px;max-width:1420px}
+header,.row,.controls,nav{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+header,.row{justify-content:space-between}
+h1{font-size:clamp(24px,3vw,35px);letter-spacing:-.045em;margin:0}
+small{letter-spacing:.15em;font-weight:650;color:#95afcb}
+p,details{color:#b3c3d4;margin:10px 0}
+button{border:1px solid #435568;border-radius:7px;background:#1d2b39;color:inherit;font:600 14px system-ui;padding:8px 11px;cursor:pointer}
+button:hover{border-color:#90e9dd}
+button[aria-pressed=true]{background:#85eddb;border-color:transparent;color:#051f29}
+output,.stat,.info{font-variant-numeric:tabular-nums}
+output{min-width:130px;font-weight:bold}
+input{accent-color:#70e4d2;cursor:ew-resize}
+#frame{flex:1;min-width:160px}
+#zoom{width:110px}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:12px 0}
+article{border:1px solid #2e4358;background:#121f2c;overflow:hidden;min-width:0;border-radius:12px}
+article .row,.info{padding:9px 13px}
+article b{color:#88edda}
+article:first-child b{color:#ffd293}
+article strong{font-size:17px}
+canvas{touch-action:none;display:block;width:100%;cursor:grab}
+canvas:active{cursor:grabbing}
+video{display:none}
+.plot{background:#0a151e;border-top:1px solid #344558}
+.history{background:#142435;cursor:ew-resize}
+.info{color:#bdccd9;font-size:14px}
+.controls{margin:8px 0}
+.paint{color:#76b6ff}.rubber{color:#83f7d2}.cut{color:#ff8967}
+.muted{font-size:13px;color:#97afc6}
+summary{cursor:pointer;color:#d4e8fb}
+#digest{overflow-wrap:anywhere}
+#progress{color:#f1c08b;font-size:14px}
+@media(max-width:720px){body{padding:10px}.cards{gap:6px}article .row,.info{font-size:12px;padding:7px;gap:4px}article strong{font-size:14px}button{padding:6px 8px}.muted{font-size:12px}}
+</style>
+<header>
+  <div><small id="scenario"></small><h1>Where do the liner and fender cross?</h1></div>
+  <nav><button id="left">Left arch</button><button id="right">Right arch</button></nav>
+</header>
+<p id="summary"></p>
+<div class="controls">
+  <button id="play">Play ¼×</button><button id="prev" aria-label="Previous frame">−1</button>
+  <button id="next" aria-label="Next frame">+1</button><output id="time"></output>
+  <input type="range" min="1" max="48" id="frame" aria-label="Simulation frame">
+  <button id="peakA">A peak</button><button id="peakB">B peak</button>
+  <button id="example">Frame 16</button>
+</div>
+<div class="row">
+  <nav><label for="zoom">Video zoom</label><input id="zoom" type="range" min="1" max="7" step=".1" value="3.1">
+  <span id="mag"></span><button id="reset">Full frame</button></nav>
+  <span id="progress" role="status"></span>
+  <span class="muted">Drag either film to pan both. The arch switch changes the diagrams.</span>
+</div>
+<section class="cards"></section>
+<div class="row">
+  <nav><button id="side">Side</button><button id="above">Top</button>
+  <button id="showFaces" aria-pressed="false">Collision faces</button>
+  <button id="source" aria-pressed="false">Trace back to rest</button></nav>
+  <div><b class="paint">●</b> Fender paint　<b class="rubber">●</b> Liner　<b class="cut">●</b> 3D crossing　◯ Largest initial gap</div>
+</div>
+<p id="hint"></p>
+<details>
+  <summary>How to read this measurement</summary>
+  <p>The videos show the recorded Chrome WebGPU runs at the selected time from launch. The lower diagrams show the full front arch on the selected side. Both use the same scale. Drag a diagram to rotate both. The camera follows eight roof nodes, which can deform. The original films keep their own camera.</p>
+  <p>Each test intersects the edges of the painted fender against filled rubber triangles and the edges of the rubber against painted triangles. This measures the packed visual mesh before GPU hiding, tearing and shading. The crossing count depends on tessellation. The tests exclude coplanar contacts, edge touches and crossings within 10 micrometres of an edge endpoint. No sample rules out events between frames.</p>
+  <p>At a crossing, the point on the edge and the point on the triangle coincide. This tool uses their same material coordinates at rest to measure the initial gap. The largest gap highlights places that started far apart and have moved through each other. It does not measure penetration depth, force or damage severity. A built-in seam can have many crossings at rest with a zero gap.</p>
+  <p>The diagrams draw a subset of the recorded mesh vertices and crossing points, including the maximum. Every triangle enters the measurement. The optional wireframe includes only live collision faces directly owned by the fender and a separate liner, where present. A liner following the main body has no dedicated faces here. The diagrams do not measure tyre contact. Playback speed says nothing about simulation cost.</p>
+  <p id="digest" class="muted"></p>
+</details>
+<script>
+'use strict';
+const runs=/*CAPTURES*/;
+const $=id=>document.getElementById(id);
+const options=runs[0].settings[0];
+$('scenario').textContent='RUBBLE   /   '+runs[0].scene.toUpperCase()+'   ·   '+options.kmh[0]+' KM/H NOMINAL   ·   CONTINUOUS';
+$('digest').textContent='Export SHA-256   '+runs.map((r,i)=>(i?'B  ':'A  ')+r.rigDigest).join('     /     ');
+let side='l', frame=1, az=0, tilt=0, zoom=3.1, cx=.46, cy=.60, wire=false, rest=false, playing=false, timer;
+const cards=runs.map((r,i)=>{
+  const article=document.createElement('article');
+  article.innerHTML='<div class="row"><b>'+(i?'B · After':'A · Before')+'</b><span class="type"></span></div>'+
+    '<video preload="auto" muted playsinline></video><canvas class="film" width="1280" height="720" aria-label="Zoomable crash video"></canvas>'+
+    '<div class="row"><strong class="stat"></strong><span class="count"></span></div>'+
+    '<canvas class="history" width="1200" height="106" aria-label="Maximum initial gap at each sampled frame. Click to seek."></canvas>'+
+    '<canvas class="plot" width="1200" height="585" aria-label="Drag to rotate the arch geometry"></canvas><div class="info"></div>';
+  document.querySelector('.cards').appendChild(article);
+  const get=s=>article.querySelector(s);
+  return {get,video:get('video'),film:get('.film'),plot:get('.plot')};
+});
+const bound=(v,a,b)=>Math.min(b,Math.max(a,v));
+const report=i=>runs[i].sides[side];
+const peak=i=>report(i).frames.slice(1).reduce((a,b)=>b.max_rest_mm>a.max_rest_mm?b:a);
+const mm=n=>n.toFixed(1)+' mm';
+const ms=r=>Math.round(r.ms)+' ms';
+function announce(){
+  const describe=r=>r.hits?'peaked at '+mm(r.max_rest_mm)+' at '+ms(r):'had no sampled crossings';
+  $('summary').textContent='How far apart did the crossing points start on the '+(side==='l'?'left':'right')+
+    ' side? A '+describe(peak(0))+' and B '+describe(peak(1))+'. Each frame tracks its own largest gap.';
+  for(const id of ['left','right'])$(id).setAttribute('aria-pressed',id[0]===side);
+}
+function timeline(canvas,i){
+  const c=canvas.getContext('2d'),max=Math.max(1,peak(0).max_rest_mm,peak(1).max_rest_mm);
+  c.clearRect(0,0,1200,106);
+  for(const r of report(i).frames.slice(1)){
+    const x=(r.frame-1)*25,h=r.hits?Math.max(3,88*r.max_rest_mm/max):0;
+    c.fillStyle=r.frame===frame?'#ffffff':i?'#60d7c3':'#e4ad70';
+    c.fillRect(x+3,97-h,19,h);
+    if(r.frame===frame){c.strokeStyle='#fff';c.lineWidth=2;c.strokeRect(x+1,4,23,98)}
+  }
+}
+function orientation([x,y,z]){
+  const s=Math.sin(az), c=Math.cos(az), a=side==='l'?1:-1;
+  return [-z*c+a*x*s, -y*Math.cos(tilt)+(a*x*c+z*s)*Math.sin(tilt)];
+}
+function diagram(){
+  const rows=cards.map((_,i)=>report(i).frames[frame]);
+  const layers=cards.map((_,i)=>report(i).geometry[rest?0:frame]);
+  const marks=layers.map((g,i)=>{
+    if(!rest)return g.peak;
+    const w=rows[i].witness;
+    if(!w)return [];
+    const o=report(i).center;
+    return [w.rest_edge_m,w.rest_face_m].map(p=>p.map((v,k)=>1000*(v-o[k])));
+  });
+  let x0=-500,x1=500,y0=-460,y1=180;
+  for(const [i,g] of layers.entries()){
+    for(const p of [...g.paint,...g.liner,...(rest?[]:g.hits),...marks[i],...(wire?[...g.paintFaces,...g.linerFaces]:[])]){
+      const [u,v]=orientation(p);
+      x0=Math.min(x0,u); x1=Math.max(x1,u); y0=Math.min(y0,v); y1=Math.max(y1,v);
+    }
+  }
+  const k=Math.min(1110/(x1-x0),485/(y1-y0));
+  const px=p=>{
+    const [u,v]=orientation(p);
+    return [600+k*(u-(x0+x1)/2),313+k*(v-(y0+y1)/2)];
+  };
+  cards.forEach(({get,plot},i)=>{
+    const r=rows[i],g=layers[i],c=plot.getContext('2d');
+    const n=report(i);
+    timeline(get('.history'),i);
+    get('.type').textContent=n.liner+' · '+n.liner_nodes.length+' binding nodes';
+    get('.stat').textContent=r.hits?mm(r.max_rest_mm)+' initial gap':'No sampled crossing';
+    get('.count').textContent=r.hits.toLocaleString('en-US')+' edge hits';
+    get('.info').textContent='Rest seam '+n.frames[0].hits+' hits · '+g.linerFaces.length/3+' dedicated liner faces · Roof fit RMS '+mm(g.roof_mm);
+    c.clearRect(0,0,1200,585);
+    const step=k>.4?100:500;
+    c.fillStyle='#203344';
+    for(let x=600%(k*step);x<1200;x+=k*step)c.fillRect(x,0,1,585);
+    for(let y=313%(k*step);y<585;y+=k*step)c.fillRect(0,y,1200,1);
+    c.fillStyle='#b3c5d7';c.font='600 22px system-ui';
+    c.fillText(rest?'REST  /  Paired material points':'3D  /  '+ms(r),21,32);
+    c.fillText(step+' mm grid',1032,32);
+    function dots(points,color,size){
+      c.fillStyle=color;
+      for(const p of points){
+        const [x,y]=px(p);
+        c.fillRect(x-size/2,y-size/2,size,size);
+      }
+    }
+    function faces(points,color){
+      c.lineWidth=2.6;c.strokeStyle=color;c.beginPath();
+      for(let j=0;j<points.length;j+=3){
+        c.moveTo(...px(points[j]));c.lineTo(...px(points[j+1]));c.lineTo(...px(points[j+2]));c.closePath();
+      }
+      c.stroke();
+    }
+    dots(g.paint,'#69adffbc',4.7);dots(g.liner,'#5feecbc9',5.2);
+    if(wire){faces(g.paintFaces,'#aed6ff');faces(g.linerFaces,'#aeffe0')}
+    if(!rest)dots(g.hits,'#ff7557',8);
+    const mark=marks[i].map(px);
+    if(mark.length===2){
+      c.strokeStyle='#ff936e';c.lineWidth=4;c.beginPath();c.moveTo(...mark[0]);c.lineTo(...mark[1]);c.stroke();
+    }
+    for(const [x,y] of mark){
+      c.beginPath();c.arc(x,y,13,0,2*Math.PI);c.strokeStyle='#071829';c.lineWidth=8;c.stroke();
+      c.strokeStyle='#fff';c.lineWidth=4;c.stroke();
+    }
+  });
+  $('hint').textContent=rest?'The white rings mark the two points at rest that meet at the selected video frame. The line is a 2D projection of their initial 3D gap.':
+    'Click a bar to seek. Bar height shows the largest initial gap each frame on a shared scale. Drag the diagrams to orbit and trace the highlighted crossing back to rest.';
+}
+const target=()=>(frame-.5)/60;
+function seek(v){
+  if(v.readyState>=1 && Math.abs(v.currentTime-target())>.0001)v.currentTime=target();
+}
+function render(){
+  const ready=cards.every(({video:v})=>!v.seeking&&v.readyState>=2&&Math.abs(v.currentTime-target())<.001);
+  if(!ready){$('progress').textContent='Aligning both films…';return}
+  $('progress').textContent='';
+  $('time').textContent='F'+frame+'   ·   '+ms(report(0).frames[frame]);
+  $('mag').textContent=zoom.toFixed(1)+'×';
+  $('zoom').value=zoom;
+  const h=.5/zoom;
+  cx=bound(cx,h,1-h);cy=bound(cy,h,1-h);
+  for(const {film,video:v} of cards){
+    const w=v.videoWidth,b=v.videoHeight;
+    film.getContext('2d').drawImage(v,(cx-h)*w,(cy-h)*b,w/zoom,b/zoom,0,0,film.width,film.height);
+  }
+  diagram();
+  if(playing&&!timer){
+    if(frame===48)stop();
+    else timer=setTimeout(()=>{timer=null;show(frame+1)},1000/15);
+  }
+}
+function show(n){
+  frame=bound(n,1,48);$('frame').value=frame;
+  cards.forEach(v=>seek(v.video));render();
+}
+function stop(){
+  clearTimeout(timer);timer=null;playing=false;$('play').textContent='Play ¼×';
+}
+function jump(i){stop();show(i)}
+$('play').onclick=()=>{
+  if(playing)return stop();
+  playing=true;$('play').textContent='Pause';show(frame===48?1:frame);
+};
+$('frame').oninput=e=>jump(+e.target.value);
+$('prev').onclick=()=>jump(frame-1);
+$('next').onclick=()=>jump(frame+1);
+$('left').onclick=()=>{side='l';announce();render()};
+$('right').onclick=()=>{side='r';announce();render()};
+$('peakA').onclick=()=>jump(peak(0).frame);
+$('peakB').onclick=()=>jump(peak(1).frame);
+$('example').onclick=()=>jump(16);
+$('zoom').oninput=e=>{zoom=+e.target.value;render()};
+$('reset').onclick=()=>{zoom=1;render()};
+$('showFaces').onclick=()=>{$('showFaces').setAttribute('aria-pressed',wire=!wire);render()};
+$('source').onclick=()=>{$('source').setAttribute('aria-pressed',rest=!rest);render()};
+$('above').onclick=()=>{az=0;tilt=Math.PI/2;render()};
+$('side').onclick=()=>{az=tilt=0;render()};
+function drag(canvas,move){
+  let x,y;
+  canvas.onpointerdown=e=>{stop();x=e.clientX;y=e.clientY;canvas.setPointerCapture(e.pointerId)};
+  canvas.onpointermove=e=>{
+    if(!canvas.hasPointerCapture(e.pointerId))return;
+    move((e.clientX-x)/canvas.clientWidth,(e.clientY-y)/canvas.clientHeight);
+    x=e.clientX;y=e.clientY;render();
+  };
+}
+announce();
+frame=runs[0].scene==='corner50'?16:peak(0).frame;
+cards.forEach(({film,video:v,plot,get},i)=>{
+  get('.history').onclick=e=>jump(1+Math.floor(48*e.offsetX/e.target.clientWidth));
+  drag(film,(dx,dy)=>{cx-=dx/zoom;cy-=dy/zoom});
+  drag(plot,(dx,dy)=>{az+=dx*5;tilt=bound(tilt+dy*3,-Math.PI/2,Math.PI/2)});
+  v.onloadedmetadata=()=>seek(v);v.onseeked=v.onloadeddata=render;
+  v.onerror=()=>{stop();$('progress').textContent='Could not decode the H.264 video.'};
+  v.src='data:video/mp4;base64,'+runs[i].video;
+});
+show(frame);
+</script>
+</html>

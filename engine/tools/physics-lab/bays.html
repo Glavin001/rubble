@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Floor support · Rubble Physics Lab</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f7f6;color:#122f36;font:16px/1.45 system-ui;margin:0 auto;padding:24px 3vw;max-width:1300px}
+h1{font-size:clamp(24px,3vw,38px);letter-spacing:-.04em;margin:6px 0}p{margin:6px 0 16px}small{letter-spacing:.12em;font-weight:700;color:#43646c}
+main{background:#102931;color:#eefafa;border-radius:18px;padding:18px}
+nav,header,footer,aside{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button,select{background:#203e48;border:1px solid #55747b;border-radius:8px;color:inherit;font:inherit;padding:6px 12px;cursor:pointer}
+#play,button:hover{background:#87ebd2;color:#0d2930}
+output{margin-left:auto;font:bold 18px monospace;color:#87ebd2}
+input{width:100%;margin:16px 0;accent-color:#87ebd2}
+section{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+article{background:#1b3842;border-radius:10px;overflow:hidden}
+header,footer{padding:9px 14px;justify-content:space-between;font-weight:600}
+footer{font:14px monospace;color:#c5d9dc}
+svg{display:block;width:100%;font:14px system-ui}
+aside{gap:6px 24px;color:#c1d3d8;margin:14px 0 0;font-size:14px}
+#note{margin:12px 0 0}#plot{overflow:auto}#plot svg{min-width:650px}
+@media(max-width:760px){body{padding:12px}section{grid-template-columns:1fr}article svg{max-height:165px}}
+</style>
+<small>RUBBLE &nbsp; / &nbsp; PHYSICS LAB &nbsp; / &nbsp; B1 &nbsp; · &nbsp; CPU REPLAY</small>
+<h1>Which cut brings down a floor?</h1>
+<p>Each blue floor shares its weight between a prop below and a hanger above. Remove one piece at 10 ms. Watch what happens to the other floor.</p>
+<main>
+<nav><button id="play">▶ Play</button><button id="start">Before</button><button id="sag">Last held</button><button id="event">First break</button><button id="finish">End</button>
+<select id="side" aria-label="Prop to remove"><option value="0">Left prop</option><option value="1">Right prop</option></select>
+<select id="size" aria-label="Floor mass"><option value="0">32 kg per floor</option><option value="1">48 kg per floor</option></select><output></output></nav>
+<input type="range" aria-label="Recorded frame" min="0">
+<section></section>
+<aside><b>Hanger tension on the selected side</b><span style="color:#ffb36c">━ Prop cut</span><span style="color:#87ebd2">━ Intact and infill cut</span><span>┄ Joint strength</span></aside>
+<div id="plot"></div>
+<p id="note"></p>
+</main>
+<p>Front view at true scale. Gray blocks are fixed. The gold infill sits between the two floors. The graph magnifies the 1 ms around load transfer. Playback slows near the cut so you can see the force rise before release.</p>
+<script>
+const groups=__BAYS__, $=q=>document.querySelector(q), slider=$('input');
+let trials,side,frames,loss,playing=false,timer;
+const panels=['A · Intact','B · Infill cut','C · Prop cut'];
+function choose(){
+  side=Number($('#side').value);
+  const runs=groups[$('#size').value];
+  trials=[runs[0],runs[1],runs[2+side]];
+  frames=trials[2].frames;
+  loss=frames.findIndex(f=>!f.floor[side][2]);
+  slider.max=frames.length-1;
+  stop();draw(Number(slider.value));
+}
+function card(t,k,j){
+  const f=t.frames[j], [drop,,held]=f.floor[side], sag=drop-t.frames[0].floor[side][0];
+  const supported=f.floor.filter(x=>x[2]).length*t.mass;
+  const box=(id,x,y,w,h,color,label='')=>f.removed.includes(id)?
+    `<rect x="${x+1}" y="${y+1}" width="${w-2}" height="${h-2}" fill="none" stroke="#9cb0b4" stroke-dasharray="4 4"/>`:
+    `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="${color}" stroke="#102931"/><text x="${x+w/2}" y="${y+h/2+5}" text-anchor="middle" fill="#102931" font-weight="600">${label}</text>`;
+  let drawing=[2,9,5,10,8].map((id,i)=>box(id,12+72*i,36,72,18,'#81949a')).join('');
+  drawing+=box(4,156,54,72,18,'#edc671','Infill');
+  drawing+=[0,3,6].map((id,i)=>box(id,12+144*i,72,72,18,'#81949a')).join('');
+  for(let i=0;i<2;i++){
+    const [z,,up]=f.floor[i], x=12+288*i, y=54+180*(z-t.frames[0].floor[i][0]);
+    drawing+=box(1+6*i,x,y,72,18,up?'#65b7eb':'#ffb36c',up?'Held':'Free');
+    drawing+=`<path stroke="${up?'#87ebd2':'#ff786d'}" stroke-width="4" d="M${x+8} 54h56"/>`;
+    if(!up)drawing+=`<path stroke="#ffb36c" stroke-width="2" fill="none" d="M${x+36} ${y+22}v16m-5 -5l5 5 5 -5"/>`;
+    const force=f.force[i];
+    drawing+=`<text x="${x+36}" y="24" text-anchor="middle" fill="${up?'#87ebd2':'#ff9685'}">${force===null?'Broken':force.toFixed(1)+' N'}</text>`;
+  }
+  return `<article><header>${panels[k]}<span style="color:${held?'#87ebd2':'#ffb36c'}">${Math.round(supported)} kg held</span></header>
+    <svg viewBox="0 0 384 151">${drawing}</svg><footer>Selected floor drop <b>${Math.abs(sag)<1e-6?(sag*1e9).toFixed(1)+' nm':(sag*1000).toFixed(3)+' mm'}</b></footer></article>`;
+}
+function plot(step){
+  const x=j=>70+(j-495)*18, limit=1.25*trials[0].mass*9.81, y=n=>139-112*n/limit;
+  let svg='';
+  for(const n of [0,limit/2,limit])svg+=`<path d="M70 ${y(n)}h990" stroke="#799399" stroke-dasharray="4 4"/><text x="60" y="${y(n)+5}" text-anchor="end">${n.toFixed(1)}</text>`;
+  for(let j=495;j<=550;j+=5)svg+=`<text x="${x(j)}" y="161" text-anchor="middle">${(j/50).toFixed(1)}</text>`;
+  for(const t of trials){
+    const points=t.frames.filter(f=>f.step>=495&&f.step<=550).map(f=>x(f.step)+','+y(f.force[side]??0));
+    svg+=`<polyline points="${points.join(' ')}" fill="none" stroke="${t===trials[2]?'#ffb36c':'#87ebd2'}" stroke-width="3"/>`;
+  }
+  if(step>=495&&step<=550)svg+=`<path stroke="white" d="M${x(step)} 6V142"/>`;
+  $('#plot').innerHTML=`<svg viewBox="0 0 1110 168" fill="#c7dadd"><text x="20" y="13">N</text>${svg}<text x="1084" y="161">ms</text></svg>`;
+}
+function draw(j){
+  slider.value=j;
+  const step=frames[j].step;
+  $('output').textContent=(step/50).toFixed(2)+' ms';
+  $('section').innerHTML=trials.map((t,k)=>card(t,k,j)).join('');
+  plot(step);
+  $('#note').textContent=step<=500?'All three assemblies start under gravity. Both hangers carry half a floor weight.':
+    j<loss?'The remaining hanger takes the load. Elastic sag is too small to see at true scale.':
+    'The hanger broke at '+(frames[loss].step/50).toFixed(2)+' ms. Only the floor above the removed prop falls.';
+}
+function stop(){clearInterval(timer);playing=false;$('#play').textContent='▶ Play'}
+$('#play').onclick=()=>{
+  if(playing)return stop();
+  if(+slider.value===frames.length-1)draw(0);
+  playing=true;$('#play').textContent='Pause';
+  timer=setInterval(()=>{draw(+slider.value+1);if(+slider.value===frames.length-1)stop()},35);
+};
+slider.oninput=()=>{stop();draw(+slider.value)};
+$('#size').onchange=$('#side').onchange=choose;
+for(const [id,jump] of Object.entries({start:()=>0,sag:()=>loss-1,event:()=>loss,finish:()=>frames.length-1}))
+  $('#'+id).onclick=()=>{stop();draw(jump())};
+slider.value=0;choose();
+</script>
+</html>

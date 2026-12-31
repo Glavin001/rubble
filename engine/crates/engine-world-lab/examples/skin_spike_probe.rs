@@ -5,12 +5,13 @@
 //! Found the 4x4's windscreen spike (`engine/docs/generated-vehicles-lessons.md` §20).
 //!
 //! ```text
-//! cargo run --release -p engine-world-lab --example skin_spike_probe -- --car out/gen/suv_4x4_new \
+//! cargo run --release -p engine-world-lab --example skin_spike_probe -- --car kit_midsize \
 //!   [--side top|left|right|front|rear] [--radius 1.5] [--speed 6] [--along 0] [--height 0.9] \
 //!   [--distance 1] [--surface 1] [--secs 3] [--every 30]
 //! ```
 //! `--car`: a mod folder (`vehicle_gen_rig <design> --out out/gen/<design>_new`).
-use engine_softbody::explicit_beams::{ExplicitBeamsSettings, JbeamWheels};
+use engine_world_lab::vehicle;
+use engine_softbody::explicit_beams::{ExplicitBeams, ExplicitBeamsSettings, JbeamWheels};
 use glam::Vec3;
 use rubble::vehicle_lab::cpu::CpuLab;
 use rubble::vehicle_lab::LabOptions;
@@ -27,36 +28,22 @@ fn num(k: &str, d: f64) -> f64 {
 }
 
 fn main() -> anyhow::Result<()> {
-    let dir = arg("--car").unwrap_or("out/gen/suv_4x4_new".into());
-    let dir = std::path::Path::new(&dir);
-    let list: Vec<String> =
-        serde_json::from_str(&std::fs::read_to_string(dir.join("files.json"))?)?;
-    let mut texts = Vec::new();
-    let mut pc = None;
-    for f in &list {
-        if f.ends_with(".jbeam") {
-            texts.push((f.clone(), std::fs::read_to_string(dir.join(f))?));
-        } else if f.ends_with(".pc") {
-            pc = Some(std::fs::read_to_string(dir.join(f))?);
-        }
-    }
-    let files: Vec<(&str, &str)> = texts
-        .iter()
-        .map(|(a, b)| (a.as_str(), b.as_str()))
-        .collect();
+    let export = vehicle::Export::open(&vehicle::car_arg(), None)?;
+    let desc = export.desc()?;
+    let dir = &export.dir;
+    let list = &export.list;
+    let files = export.refs();
+    let pc = &export.pc;
     let settings = ExplicitBeamsSettings {
         fast_inv_sqrt: true,
         ..Default::default()
     };
-    let desc =
-        engine_softbody::jbeam::load_jbeam(&files, pc.as_deref()).map_err(anyhow::Error::msg)?;
     let flex = engine_softbody::jbeam::assembled_rows(&files, pc.as_deref(), "flexbodies")
         .map_err(anyhow::Error::msg)?;
     let props = engine_softbody::jbeam::assembled_rows(&files, pc.as_deref(), "props")
         .map_err(anyhow::Error::msg)?;
-    let (template, _) = rubble::showcase_scene::jbeam_vehicle_on(
-        &files,
-        pc.as_deref(),
+    let (template, _) = rubble::showcase_scene::jbeam_from_desc(
+        &desc,
         settings,
         JbeamWheels::Raycast,
     )?;
@@ -78,11 +65,18 @@ fn main() -> anyhow::Result<()> {
     let skin =
         engine_softbody_authoring::flexskin::Skin::decode(&std::fs::read(dir.join(skin_name))?)
             .map_err(anyhow::Error::msg)?;
+    // The visual maps weights by rest position in the export frame. The
+    // lab template above has already turned the stock midsize to face +Z.
+    // Bind before that turn, then evaluate on the lab's identically ordered nodes.
+    let (bind, _) = ExplicitBeams::from_desc_jbeam_raycast(
+        &desc, Vec3::ZERO, Vec3::ZERO, settings,
+    ).map_err(anyhow::Error::msg)?;
+    anyhow::ensure!(bind.nodes.len() == template.nodes.len(), "skin and lab node count");
     let (vis, _) = engine_softbody_authoring::flexmesh::jbeam_visual_skin(
         &flex,
         &props,
         &desc,
-        &template,
+        &bind,
         &all,
         &Default::default(),
         [0.6, 0.04, 0.03],

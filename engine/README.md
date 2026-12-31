@@ -1,5 +1,7 @@
 # GPU AVBD engine (`engine/`)
 
+For destruction work use the [CPU workflow](docs/destruction-validation.md#cpu-workflow) and [current scorecard](../ROADMAP.md#cpu-scorecard). GPU qualification follows integrated CPU proof.
+
 New 3D GPU rigid-body physics engine. **Not** an extension of the legacy `crates/rubble*` tree.
 
 - **Physics:** shared Slang (`slang/physics`, `slang/kernels`) → Metal / SPIR-V / CUDA

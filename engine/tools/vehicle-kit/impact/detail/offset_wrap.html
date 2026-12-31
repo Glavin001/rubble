@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bumper returns · 7371</title>
+<style>
+*{box-sizing:border-box}body{background:#0b111a;color:#eff6ff;max-width:1420px;margin:36px auto;padding:0 30px;font:18px/1.45 system-ui}h1{font-size:32px;margin:0}p{color:#b4c7dc;margin:8px 0 20px}nav,header{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between}button{background:#152536;border:1px solid #46596d;color:inherit;border-radius:10px;padding:10px 17px;font:inherit;font-weight:600;cursor:pointer}button[aria-pressed=true]{background:#8ae7dc;color:#10232b}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,470px),1fr));gap:16px;margin-top:18px}article{background:#121f2e;border:1px solid #2e4055;border-radius:15px;padding:16px}canvas{width:100%;display:block}b{font-size:20px}small{font-size:16px;color:#b4c7dc}input{accent-color:#8ae7dc}label{margin-left:15px}strong{font-size:16px}footer{margin:18px 0 0;color:#c7d3e1;font-size:16px}
+</style>
+<header><h1>Does the bumper grip have a surface?</h1><nav><button aria-pressed="true">Right</button><button aria-pressed="false">Left</button></nav></header>
+<p>Fitted compact · At rest · View both corners from the same direction</p>
+<nav><span style="color:#84e9dc">Bumper faces</span>　<span style="color:#c59cff">Lamp housing</span>　<span style="color:#ffba76">Grip</span>　<span style="color:#aec3dc">Paint samples</span>
+<label>Rotate <input type="range" min="0" max="90" value="39" id="angle"></label><label><input type="checkbox" id="show" checked> Lamp</label></nav>
+<main></main><footer>Distances are measured in 3D from paint beyond 75% of the lateral distance from the centerline to this grip to its nearest bumper triangle. The 95th percentile shows the gap for all but the most distant 5% of those vertices. This measures coverage at rest. It cannot establish impact penetration or fastener strength.</footer>
+<script>
+const data=/*SURVEYS*/;
+let side=0;
+const buttons=[...document.querySelectorAll('button')], main=document.querySelector('main');
+function draw(){
+ main.replaceChildren();
+ const a=Number(document.querySelector('#angle').value)*Math.PI/180;
+ const xy=([x,y,z])=>[279+530*(Math.cos(a)*(x-545)-Math.sin(a)*(z-500))/700,325-(y-180)*.438];
+ if(data.length===1)buttons.forEach(b=>b.hidden=true);
+ const rows=data.length===1?data[0]:data.map(pair=>pair[side]);
+ rows.forEach((r,i)=>{
+  const box=document.createElement('article');
+  box.innerHTML='<header><b></b><strong></strong></header><canvas width="1240" height="744"></canvas><small></small>';
+  main.append(box);
+  box.querySelector('b').textContent=data.length===1?(i?'Left grip':'Right grip'):(i?'Revised cover':'Control');
+  const status=box.querySelector('strong');
+  status.style.color=r.count?'#84e9dc':'#ffba76';
+  status.textContent=r.name+' · '+r.count+(r.count===1?' face':' faces');
+  box.querySelector('small').textContent='95th percentile gap '+r.p95+' mm　 ·　'+r.lamp.length+' lamp faces';
+  const g=box.querySelector('canvas').getContext('2d');g.scale(2,2);
+  for(const p of r.paint){g.fillStyle='#abc4de96';g.fillRect(...xy(p),1.7,1.7)}
+  function drawFaces(faces,c){
+   g.strokeStyle=c;g.fillStyle=c+'14';g.lineWidth=1.55;
+   for(const t of faces){if(t.every(p=>p[0]<0))continue;g.beginPath();g.moveTo(...xy(t[0]));for(const p of t.slice(1))g.lineTo(...xy(p));g.closePath();g.fill();g.stroke()}
+  }
+  drawFaces(r.faces,'#84e9dc');
+  if(document.querySelector('#show').checked)drawFaces(r.lamp,'#c59cff');
+  g.beginPath();g.arc(...xy(r.grip),7,0,2*Math.PI);g.fillStyle='#ffba76';g.strokeStyle='#131722';g.fill();g.stroke()
+ });
+}
+buttons.forEach((b,i)=>b.onclick=()=>{side=i;buttons.forEach((e,j)=>e.setAttribute('aria-pressed',j===i));draw()});
+document.querySelectorAll('input').forEach(x=>x.oninput=draw);draw();
+</script></html>

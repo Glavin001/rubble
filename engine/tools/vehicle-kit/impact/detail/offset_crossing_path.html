@@ -1,0 +1,123 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rubble · First crossing</title>
+<style>
+*{box-sizing:border-box}body{background:#0a121b;color:#edf5fb;font:16px/1.45 system-ui;margin:0}
+main{max-width:1500px;width:96%;margin:24px auto}
+header,nav,.numbers,.flex{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+h1{font-size:clamp(27px,2.35vw,40px);letter-spacing:-.04em;margin:.18em 0}
+p{margin:4px 0;color:#bfd0df}small{color:#91acc4;font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:.11em}
+output,.numbers{font-variant-numeric:tabular-nums}.mint{color:#62e7ce}.gold{color:#ffb072}
+.numbers b{font-size:26px;letter-spacing:-.03em;display:block}
+.numbers{margin:20px 0;background:#142130;padding:12px 22px;border-radius:12px}
+.views{display:grid;grid-template-columns:1fr .8fr 1.52fr;gap:12px}
+section{min-width:0;background:#101d2a;border:1px solid #24374a;padding:14px;border-radius:12px}
+section b{font-size:18px}svg{display:block;width:100%;height:250px;overflow:visible}
+svg text{fill:#bcd1e3;font:13px system-ui}section p{font-size:14px}#graph{cursor:crosshair;touch-action:none}
+button{color:inherit;font:inherit;font-weight:600;border:1px solid #314862;background:#192a3b;padding:7px 14px;border-radius:9px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#80e1cf;color:#081317}
+input{width:100%;accent-color:#75e8ce;margin:18px 0 4px;cursor:ew-resize}
+footer{border-top:1px solid #273c50;margin-top:16px;padding-top:12px;font-size:14px;color:#a7bed3}nav{margin-top:16px}
+@media(max-width:990px){.views{grid-template-columns:1fr 1fr}.views section:last-child{grid-column:1/-1}}
+@media(max-width:620px){.views{display:block}section{margin-bottom:10px}.numbers b{font-size:19px}button{font-size:14px}}
+</style>
+<main>
+<header><small id="launch"></small><small class="gold" id="fail"></small></header>
+<h1>Two edges start moving apart, then cross in the same step</h1>
+<p>The first few micrometres matter. A check that only sees the initial motion can miss the reversal.</p>
+<div class="numbers">
+<div><small>Start gap</small><b id="start"></b></div>
+<div><small>Widest gap</small><b id="widest"></b></div>
+<div><small>Estimated crossing</small><b id="event"></b></div>
+<div><small>End gap</small><b class="gold" id="end"></b></div>
+<div><small>Current signed gap</small><b class="mint" id="live"></b></div>
+</div>
+<div class="views">
+<section><b>1 · Which edges?</b><p>Along the initial normal · millimetres</p>
+<svg id="front" viewBox="0 0 320 220" aria-label="Orthographic projection of both edges"></svg>
+<p class="mint" id="edgeA"></p><p class="gold" id="edgeB"></p></section>
+<section><b>2 · Between the edges</b><p>Edge-on · micrometres</p>
+<svg id="side" viewBox="0 0 220 220" aria-label="Signed normal gap magnified equally on both axes"></svg>
+<p>Magnified around the closest points. Both axes use the same scale. A stays fixed.</p></section>
+<section><b>3 · Signed gap over 500 µs</b><p>Negative means the two edges have switched sides.</p>
+<svg id="graph" viewBox="0 0 530 250" aria-label="Edge gap across the step and a close-up of the reversal"></svg>
+<p id="detail"></p></section>
+</div>
+<nav><div class="flex"><button id="play">▶ Play</button><button id="first">Start</button><button id="peak">Turn</button><button id="cross">Crossing</button><button id="last">End</button></div>
+<strong><output id="time"></output></strong></nav>
+<input id="scrub" aria-label="Time in step, microseconds" type="range" min="0" max="500" step="0.01">
+<div class="flex"><small id="from"></small><small id="to"></small></div>
+<footer id="note"></footer>
+</main>
+<script type="module">
+const d=__DATA__;
+const el=id=>document.getElementById(id), say=(id,s)=>el(id).textContent=s;
+const A='#62e7ce',B='#ffb072',ink='#f6fafc',grid='#34495b';
+const f=(val,p=3)=>val.toFixed(p).replace('-','−'), um=v=>f(v)+' µm', tick=t=>'+'+f(d.ms-.5+t/1000,4)+' ms';
+const line=(x,y,u,v,c=grid,w=1)=>`<path d="M${x} ${y} L${u} ${v}" stroke="${c}" stroke-width="${w}"/>`;
+const text=(x,y,s,a='middle')=>`<text x="${x}" y="${y}" text-anchor="${a}">${s}</text>`;
+const dot=(x,y,c,r=4)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${c}" stroke="#091422" stroke-width="1.4"/>`;
+const path=d.path, peak=path[d.turn][0], low=path[500][0];
+say('launch',`Rubble · CPU reference / offset · ${d.kmh} km/h · DAT_SLIDE=${d.sweeps}`);
+say('fail',`Failed · step ${d.step} · ${d.count} edge / face crossings`);
+say('edgeA','A · '+(d.labels[0].startsWith('hd')?'Hood · ':'')+d.labels[0]); say('edgeB','B · '+(d.labels[1].startsWith('headlamp')?'Lamp · ':'')+d.labels[1]);
+say('start',um(path[0][0])); say('widest',um(peak)); say('event',tick(d.zero)); say('end',um(low));
+say('from',tick(0)); say('to',tick(500));
+say('note',`Only the endpoints were recorded. The linearly interpolated vertex paths between them estimate the turn and crossing. Time is relative to the first opposed impulse. The gap describes one pair of edges, not the depth of vehicle crush. Launch ${d.launch.slice(0,10)} · log ${d.logHash.slice(0,10)}.`);
+const inset=Math.min(500,2*d.turn), min=Math.min(path[0][0],path[inset][0]), pad=(peak-min)*.22;
+const scale=Math.max(5,Math.ceil(Math.max(peak,-low)/5)*5);
+const insetX=t=>368+145*t/inset,insetY=g=>78+94*(peak+pad-g)/(peak-min+2*pad);
+const X=t=>39+t*.575,Y=g=>25+184*(peak*1.8-g)/(peak*1.8-low*1.06);
+const curve=(x,y,n)=>`<polyline points="${path.slice(0,n+1).map(([g],t)=>x(t)+','+y(g)).join(' ')}" fill="none" stroke="${A}" stroke-width="2.3"/>`;
+let chart='';
+for(let t=0;t<=500;t+=100)chart+=line(X(t),21,X(t),210)+text(X(t),229,t);
+const step=Math.max(.001,10**Math.floor(Math.log10(-low/2)));
+for(let g=0;g>=low;g-=step)chart+=line(39,Y(g),327,Y(g),g?grid:ink)+text(33,Y(g)+4,f(g,g%1?2:0),'end');
+chart+=text(15,12,'µm')+text(181,247,'Time into step · µs')+curve(X,Y,500)+dot(X(0),Y(path[0][0]),A)+dot(X(500),Y(low),B);
+chart+=line(X(d.zero),Y(0),X(d.zero),210,B)+text(X(d.zero)+7,196,'Zero','start');
+chart+=`<rect x="349" y="22" width="178" height="189" rx="9" fill="#0b1521" stroke="#476078"/>`;
+chart+=text(438,44,`First ${inset} µs`)+text(438,65,`Rise ${um(peak-path[0][0])}`)+curve(insetX,insetY,inset)+dot(insetX(d.turn),insetY(peak),ink)+text(438,193,`Turn at ~${d.turn} µs`);
+el('graph').innerHTML=chart+'<g id="mark"></g>';
+const range=k=>d.points.flat().map(p=>p[k]), mid=k=>(Math.min(...range(k))+Math.max(...range(k)))/2;
+const mag=Math.min(...[0,1].map(k=>[275,157][k]/(Math.max(...range(k))-Math.min(...range(k)))));
+const project=p=>[160+(p[0]-mid(0))*mag,99-(p[1]-mid(1))*mag];
+const lerp=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+function segments(points,w){
+ return [0,2].map(i=>line(...project(points[i]),...project(points[i+1]),i?B:A,w)).join('');
+}
+const mm=10**Math.floor(Math.log10(90/mag));
+const front=`<g opacity=".3">${d.points.map(p=>segments(p,2)).join('')}</g>`+line(15,202,15+mm*mag,202,ink,2)+text(23+mm*mag,206,mm+' mm','start');
+const scrub=el('scrub'), stops={first:0,peak:d.turn,cross:d.zero,last:500};
+function draw(t){
+ const i=Math.min(499,Math.floor(t)),[gap,u,v]=lerp(path[i],path[i+1],t-i);
+ const pts=d.points[0].map((p,i)=>lerp(p,d.points[1][i],t/500));
+ el('front').innerHTML=front+segments(pts,3)+pts.map((p,j)=>dot(...project(p),j<2?A:B)).join('')+dot(...project(lerp(pts[0],pts[1],u)),ink,5);
+ const side=g=>110-86*g/scale;
+ el('side').innerHTML=[scale,scale/2,0,-scale/2,-scale].map(g=>text(45,side(g)+4,g,'end')+line(52,side(g),211,side(g))).join('')
+ +line(54,110,211,110,A,2)+line(54,side(gap),211,side(gap),B,2)+line(132,110,132,side(gap),ink,2)+dot(132,110,A,3)+dot(132,side(gap),B,3);
+ el('mark').innerHTML=line(X(t),21,X(t),210,'#ffffff60')+dot(X(t),Y(gap),ink,5)+(t<=inset?dot(insetX(t),insetY(gap),B,5):'');
+ say('live',um(Math.abs(gap)<.0005?0:gap));say('time',tick(t)+' · '+f(t,1)+' µs into step');
+ say('detail',`Nearest points along each edge · A ${f(100*u,1)}% · B ${f(100*v,1)}%`);
+ scrub.value=t;
+ for(const [id,x] of Object.entries(stops))el(id).setAttribute('aria-pressed',Math.abs(t-x)<.01);
+}
+let frame;
+function stop(){cancelAnimationFrame(frame); frame=null; say('play','▶ Play')}
+function jump(t){stop();draw(Math.min(500,Math.max(0,t)))}
+for(const [id,x] of Object.entries(stops))el(id).onclick=()=>jump(x);
+scrub.oninput=()=>jump(+scrub.value);
+el('play').onclick=()=>{
+ if(frame)return stop();
+ const at=performance.now(),start=+scrub.value>=500?0:+scrub.value;
+ function go(now){const t=Math.min(500,start+(now-at)/16);draw(t);if(t<500)frame=requestAnimationFrame(go);else stop()}
+ say('play','Ⅱ Pause');frame=requestAnimationFrame(go);
+};
+const graph=el('graph');
+function seek(e){
+ const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(graph.getScreenCTM().inverse());
+ const t=p.x>=349?Math.min(inset,(p.x-368)*inset/145):(p.x-39)/.575;
+ jump(t);
+}
+graph.onpointerdown=e=>{graph.setPointerCapture(e.pointerId);seek(e)};
+graph.onpointermove=e=>{if(graph.hasPointerCapture(e.pointerId))seek(e)};
+draw(d.turn);
+</script></html>

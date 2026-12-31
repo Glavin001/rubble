@@ -1,6 +1,6 @@
 //! Do torn-off parts orbit the car? (The vehicle lab's report of 2026-11-17: on the
 //! mountain a door came off and seemed to circle the tumbling body instead of
-//! flying away.) Runs the lab's mountain on the GPU World with the generated sedan
+//! flying away.) Runs the lab's mountain on the GPU World with the stock kit_midsize
 //! and follows every part that comes free, from the GPU's own state.
 //!
 //! A part is **free** once no record that can pull joins it to the main body: the
@@ -15,13 +15,14 @@
 //! with the ground or the body, air). Writes a CSV and an SVG of the paths.
 //!
 //! ```text
-//! cargo run --release -p engine-world-lab --example door_orbit -- --car <sedan_new dir> \
+//! cargo run --release -p engine-world-lab --example door_orbit -- --car kit_midsize \
 //!   [--secs 40] [--seed 1] [--terrain rolling|ledges] [--out engine/out/free-flight]
 //! ```
 //! (GPU: run under `scripts/with-gpu-lock.py --limit 600`.)
 
+use engine_world_lab::vehicle;
 use engine_softbody::explicit_beams::{
-    ExplicitBeams, ExplicitBeamsSettings, ExplicitKind, GRAVITY,
+    ExplicitKind, GRAVITY,
 };
 use engine_softbody::explicit_debris::Pieces;
 use engine_webgpu::explicit_coupling::read_words;
@@ -51,41 +52,13 @@ struct Track {
 }
 
 fn main() -> anyhow::Result<()> {
-    let dir = std::path::PathBuf::from(
-        arg("--car").ok_or_else(|| anyhow::anyhow!("--car <dir with files.json>"))?,
-    );
-    let list: Vec<String> =
-        serde_json::from_str(&std::fs::read_to_string(dir.join("files.json"))?)?;
-    let mut texts = Vec::new();
-    let mut pc = None;
-    for f in &list {
-        if f.ends_with(".jbeam") {
-            texts.push((f.clone(), std::fs::read_to_string(dir.join(f))?));
-        } else if f.ends_with(".pc") {
-            pc = Some(std::fs::read_to_string(dir.join(f))?);
-        }
-    }
-    let files: Vec<(&str, &str)> = texts
-        .iter()
-        .map(|(a, b)| (a.as_str(), b.as_str()))
-        .collect();
-    let desc =
-        engine_softbody::jbeam::load_jbeam(&files, pc.as_deref()).map_err(anyhow::Error::msg)?;
-    // The page's settings: air drag and turbulence asked for (the BeamNG profile then
-    // takes per-triangle aero), centred damping (always on for JBeam content).
-    let settings = ExplicitBeamsSettings {
-        fast_inv_sqrt: true,
-        drag: true,
-        turbulence: true,
-        ..Default::default()
-    };
-    let template: ExplicitBeams = rubble::showcase_scene::jbeam_vehicle_on(
-        &files,
-        pc.as_deref(),
-        settings,
+    let export = vehicle::Export::open(&vehicle::car_arg(), None)?;
+    let desc = export.desc()?;
+    let (template, _) = rubble::showcase_scene::jbeam_from_desc(
+        &desc,
+        vehicle::lab_settings(),
         engine_softbody::explicit_beams::JbeamWheels::Raycast,
-    )?
-    .0;
+    )?;
     anyhow::ensure!(template.nodes.len() == desc.nodes.len(), "node order");
     let secs: f64 = arg("--secs").and_then(|x| x.parse().ok()).unwrap_or(40.0);
     let seed: u64 = arg("--seed").and_then(|x| x.parse().ok()).unwrap_or(1);
@@ -122,7 +95,7 @@ fn main() -> anyhow::Result<()> {
     let mut tracks: Vec<Track> = desc
         .parts
         .iter()
-        .filter(|p| p.name != "sedan_body" && p.nodes.len() >= 3)
+        .filter(|p| !p.name.ends_with("_body") && p.nodes.len() >= 3)
         .map(|p| {
             // Its own nodes (in no other part).
             let own: Vec<usize> = p

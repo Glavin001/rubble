@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rubble · First sheet release</title>
+<style>
+*{box-sizing:border-box}body{margin:20px auto;padding:0 2%;font:17px/1.45 system-ui;color:#e6eff8;background:#0c1823;max-width:1480px}
+header,nav{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+h1{margin:4px 0 0;font-size:clamp(24px,3.1vw,44px);letter-spacing:-.04em}
+small{letter-spacing:.15em;font-weight:700;color:#75edd3}
+p{color:#b6c9d9;margin:6px 0 12px}
+output{margin-left:auto;font-size:30px;font-weight:750;color:#75edd3}
+canvas{width:100%;display:block}nav{margin:12px 0}
+button{border:1px solid #3b596c;border-radius:8px;background:#1a3042;color:inherit;font:inherit;padding:8px 15px;cursor:pointer}
+button:first-child,button:hover{background:#75edd3;color:#081725}
+input{flex:1;accent-color:#75edd3;min-width:140px}
+</style>
+<small>RUBBLE &nbsp; / &nbsp; V8 &nbsp; / &nbsp; OPENING PAIR &nbsp; · &nbsp; CPU EXPERIMENT</small>
+<header><h1>When six faces let go, does the next panel jump?</h1><output id="clock"></output></header>
+<p>Two sedans approach at 50 km/h each. Follow the same front corner in three runs. The section cuts through the orange edge, perpendicular to the blue face.</p>
+<canvas id="view" width="2040" height="855" aria-label="Three synchronized collision sections and contact measurements"></canvas>
+<nav><button id="play">Play</button><button id="back">−0.5 ms</button><button id="next">+0.5 ms</button>
+<input id="time" type="range" min="0" max="35" aria-label="Time sample">
+<button id="failure">First cut</button><button id="tear">First release</button><button id="loss">Historical 5%</button></nav>
+<p>Each red dot marks a verified crossing in the overhead view. Counts include both cars and repeat contacts. The jump measures the largest change on surviving outer faces at fixed node positions. The work limit applies to each run.</p>
+<script>
+const data=/*records*/;
+const runs=[data.entry,data.normal,data.bound];
+const release=data.normal.findIndex(r=>r.retired>0);
+const hit=data.normal[release]?.hits[0] ?? runs.flat().find(r=>r.hits.length)?.hits[0];
+const c=document.getElementById('view').getContext('2d');
+c.scale(1.5,1.5);
+const mint='#79edce', blue='#72c6ff', gold='#ffc573', red='#ff8176', muted='#adc6da', ink='#eef7ff';
+function text(s,x,y,color=ink,size=18,bold=false){
+  c.fillStyle=color;c.font=(bold?'700 ':'')+size+'px system-ui';c.fillText(s,x,y);
+}
+function line(a,b,color,w=1){
+  c.strokeStyle=color;c.lineWidth=w;c.beginPath();c.moveTo(...a);c.lineTo(...b);c.stroke();
+}
+function dot(p,color,r=4){
+  c.fillStyle=color;c.beginPath();c.arc(...p,r,0,Math.PI*2);c.fill();
+}
+const sub=(a,b)=>a.map((v,i)=>v-b[i]),dot3=(u,v)=>u.reduce((s,x,i)=>s+x*v[i],0);
+const unit=v=>v.map(x=>x/Math.hypot(...v));
+const cross=([x,y,z],[a,b,d])=>[y*d-z*b,z*a-x*d,x*b-y*a];
+function section(r){
+  if(!hit)return;
+  const i=hit.edge_car;
+  const [p,q]=hit.edge.map(k=>r.xyz[i][k]);
+  const f=hit.face.map(k=>r.xyz[1-i][k]);
+  if(!r.faces[1-i].some(t=>t.every((k,j)=>k===hit.face[j]))||
+     !r.faces[i].some(t=>hit.edge.every(k=>t.includes(k)))) return;
+  const n=unit(cross(sub(f[1],f[0]),sub(f[2],f[0])));
+  const side=unit(cross(n,sub(q,p))), along=cross(side,n);
+  // Slice the finite triangle in the plane containing the edge and face normal.
+  const xs=[];
+  for(let j=0;j<3;j++){
+    const a=sub(f[j],q),b=sub(f[(j+1)%3],q);
+    const u=dot3(a,side),v=dot3(b,side);
+    if(u*v<=0 && u!==v)xs.push(dot3(a,along)+u/(u-v)*dot3(sub(b,a),along));
+  }
+  const point=v=>[287+3500*dot3(sub(v,q),along),290-3500*dot3(sub(v,q),n)];
+  c.save();c.beginPath();c.rect(14,195,412,178);c.clip();
+  c.fillStyle='#091723';c.fillRect(14,195,412,178);
+  if(xs.length>=2){
+    const y=point(f[0])[1];
+    line([287+3500*Math.min(...xs),y],[287+3500*Math.max(...xs),y],blue,5);
+  }
+  line(point(p),point(q),gold,4);dot(point(q),gold,6);
+  const mark=r.hits.find(h=>h.edge_car===i&&h.edge.every((k,j)=>k===hit.edge[j])&&h.face.every((k,j)=>k===hit.face[j]));
+  if(mark){dot(point(mark.point),red,10);dot(point(mark.point),ink,4)}
+  line([30,354],[65,354],ink,2);text('10 mm',74,359,muted,15);
+  text(mark?'Edge through face':xs.length>=2?'No cut here':'Outside slice',28,222,mark?red:muted,17,true);
+  c.restore();
+}
+function card(series,k,title){
+  const r=series[k],spent=-100*r.work/r.incident;
+  c.fillStyle='#152a3b';c.beginPath();c.roundRect(0,0,440,565,14);c.fill();
+  text(title,18,35,ink,23,true);
+  const world=([x,y,z])=>[220+126*x,114+126*z];
+  c.save();c.beginPath();c.rect(14,48,412,141);c.clip();
+  for(let i=0;i<2;i++){
+    c.strokeStyle=i===hit?.edge_car?'#ffc57339':'#72c6ff39';c.lineWidth=1;c.beginPath();
+    for(const t of r.faces[i]){
+      const [a,b,d]=t.map(j=>world(r.xyz[i][j]));
+      c.moveTo(...a);c.lineTo(...b);c.lineTo(...d);c.closePath();
+    }
+    c.stroke();
+  }
+  for(const h of r.hits)dot(world(h.point),red);
+  if(hit){
+    const [x,y]=world(r.xyz[hit.edge_car][hit.edge[1]]);
+    c.lineWidth=2;c.strokeStyle=ink;c.strokeRect(x-11,y-11,22,22);
+  }
+  c.restore();
+  text('TOP',22,69,muted,14,true);section(r);
+  const total=series.slice(0,k+1).reduce((n,f)=>n+f.hits.length,0);
+  const peak=Math.max(...series.slice(0,k+1).map((s,j)=>s.work-(series[j-1]?.work??0)));
+  const jump=Math.max(...series.slice(0,k+1).map(s=>s.jump_mm));
+  const rows=[
+    ['Cuts now  /  cumulative',r.hits.length+'  /  '+total,total?red:mint],
+    ['Largest surface jump',jump.toFixed(2)+' mm',jump>0.001?red:mint],
+    ['Peak step gain',peak.toFixed(3)+' J',peak>0.0001?red:mint],
+    ['Loss · unverified',spent.toFixed(2)+'%',mint]
+  ];
+  rows.forEach(([label,value,color],j)=>{
+    text(label,18,404+j*35,muted);
+    c.textAlign='right';text(value,420,404+j*35,color,20,true);c.textAlign='left';
+  });
+  c.fillStyle='#395166';c.fillRect(18,534,404,6);
+  c.fillStyle=mint;c.fillRect(18,534,Math.min(404,Math.max(0,spent*60)),6);
+  line([318,527],[318,547],ink,2);
+}
+const time=document.getElementById('time'),play=document.getElementById('play');
+let timer;
+function draw(k){
+  time.value=k;document.getElementById('clock').textContent=((k+1)/2).toFixed(1)+' ms';
+  c.clearRect(0,0,1360,570);
+  runs.forEach((s,i)=>{c.save();c.translate(460*i,0);card(s,k,['A   Original edge response','B   Impact normal','C   Normal + sheet binding'][i]);c.restore()});
+}
+function show(k){clearInterval(timer);timer=null;play.textContent='Play';draw(Math.max(0,Math.min(35,k)))}
+play.onclick=()=>{
+  if(timer)return show(+time.value);
+  if(+time.value===35)draw(0);
+  play.textContent='Pause';
+  timer=setInterval(()=>+time.value===35?show(35):draw(+time.value+1),180);
+};
+time.oninput=()=>show(+time.value);
+document.getElementById('back').onclick=()=>show(+time.value-1);
+document.getElementById('next').onclick=()=>show(+time.value+1);
+for(const [name,pred] of [['failure',r=>r.hits.length],['tear',r=>r.retired],['loss',r=>-r.work>0.05*r.incident]]){
+ const k=runs[0].findIndex((_,j)=>runs.some(s=>pred(s[j])));
+ const button=document.getElementById(name);button.disabled=k<0;button.onclick=()=>show(k);
+}
+window.rubbleFilm={count:36,show};show(release);
+</script></html>

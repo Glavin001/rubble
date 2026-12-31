@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V8 · Rear impact</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f6f5;color:#102e36;font:17px/1.5 system-ui,sans-serif}
+main{max-width:1240px;margin:auto;padding:30px 20px}small{letter-spacing:.12em;font-weight:700;color:#476971}
+h1{font-size:clamp(28px,4vw,40px);letter-spacing:-.035em;line-height:1.15;margin:10px 0}p{color:#435f65;margin:6px 0 16px}
+section{background:#0d2630;color:#d9ecee;border-radius:15px;overflow:hidden}
+header,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding:10px 20px;background:#173742;justify-content:space-between}
+nav{margin:16px 0}button,select{cursor:pointer;font:inherit;color:inherit;padding:7px 12px;border:1px solid #b5c8c9;border-radius:8px;background:white}
+#play{background:#036457;color:white;width:85px}input{flex:1;min-width:140px;accent-color:#036457}
+output{font-weight:700;font-variant-numeric:tabular-nums}canvas{width:100%;display:block}
+aside{display:flex;flex-wrap:wrap;gap:14px;margin:14px 0}
+article{flex:1;min-width:200px;background:white;border-radius:10px;padding:12px 16px;font-size:15px}
+strong{display:block;font-size:21px;font-variant-numeric:tabular-nums}b{color:#ffbd68}#hits{color:#ff9d93}
+#zone{color:#102e36;max-width:100%}#zones{margin-bottom:16px}
+</style>
+<main>
+<small>PHYSICS LAB &nbsp; / &nbsp; <span id="model"></span> &nbsp; / &nbsp; <span id="design"></span></small>
+<h1>What changes when a third car hits the rear?</h1>
+<p>The leader is already crumpling in a head-on collision. Compare that same sedan with a 100 km/h follower closing from the left. Orange beams have a permanent change in rest length.</p>
+<nav><select id="case" aria-label="Leader and initial gap"></select><button id="play">Play</button>
+<button id="impact">Rear impact</button><button id="front">Front crossing</button><button id="cross">Rear crossing</button>
+<button id="gain">Peak gain</button>
+<input type="range" id="step" min="0" max="36" aria-label="Recorded step"><output id="time"></output></nav>
+<section>
+<header><span>Head-on collision alone · leader in teal</span><b id="base"></b></header>
+<canvas id="control" width="2400" height="400" aria-label="Isolated leader"></canvas>
+<header><span>With the follower in blue · red rings mark offset crossings</span><b id="struck"></b></header>
+<canvas id="view" width="2400" height="400" aria-label="Leader and striking follower"></canvas>
+<header><output id="hits"></output><span id="counts"></span></header>
+<header><span id="summary"></span><output id="delta"></output></header>
+</section>
+<aside>
+<article>Predicted free crossing<strong id="prediction"></strong></article>
+<article>First rear impulse<strong id="measured"></strong></article>
+<article>Extra rear set at this step<strong id="extra"></strong></article>
+<article>Contact work · three cars<strong id="work"></strong></article>
+</aside>
+<section id="zones">
+<header><span>Rigid fallback · selected nodes in amber</span>
+<select id="zone" aria-label="Rigid projection in this step"></select><output id="subtotal"></output></header>
+<canvas id="groupView" width="2400" height="340" aria-label="Follower, leader and opposing car with selected contact group"></canvas>
+<header><span id="before"></span><b id="increment"></b></header>
+</section>
+<p>When contacts remain unresolved, the solver can make a group of nodes move together. Select a projection to see how it changed contact work on those nodes. The same node can appear again. The subtotal adds only the changes. The step total above includes all other contact responses too.</p>
+<p>A red work reading means that contact added more than 0.0001 J in this half-millisecond step. The moving rows contribute to this total. Peak gain jumps to the largest increase across all three cars, which can happen before the rear impact.</p>
+<p>The top two panels follow the leader facing right. The lower view includes the opposing car. Rear set sums absolute changes in surviving beam rest lengths behind the middle of the car. It measures material deformation in the network, not the length of the dent. The prediction lets the follower pass freely through the isolated leader to find the first intersecting sample. Select Front crossing to inspect the opposing car or Rear crossing to inspect the follower. At the rear, the inset compares crossing counts at identical node positions using the previous and current offsets from the nodes to the collision surface. Only the updated surface determines the grade. It plots signed height above the triangle plane along one crossing edge, with height magnified. Red rings locate intersections on the offset surfaces. The endpoint heights do not measure overall penetration depth. <a href="follow.json">Recorded data</a></p>
+</main>
+<script>
+const data=__DATA__, $=id=>document.getElementById(id);
+$('design').textContent=data.design==='kit_midsize'?'KIT MIDSIZE':'LEGACY GENERATED SEDANS';
+$('model').textContent=data.pressed?'V8-13 · REFINED NORMAL LOAD':data.moving?'V8-2 · MOVING SURFACE EXPERIMENT':'V8-1 · STANDARD CONTACT';
+data.runs.forEach((r,i)=>$('case').add(new Option('Leader '+(1+r.side)+' · '+Math.round(1000*r.gap)+' mm',i)));
+let front=false;
+const run=()=>data.runs[+$('case').value];
+const change=(f,r)=>f.step ? f.work-r.frames[f.step-1].work : 0;
+function peak(r){
+  return r.frames.reduce((best,f)=>change(f,r)>change(best,r)?f:best);
+}
+function draw(name,f,r){
+  const ctx=$(name).getContext('2d');
+  ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,1200,200);
+  const xy=([z,y])=>[1110+110*z,182-110*y];
+  ctx.strokeStyle='#38515b';ctx.lineWidth=1;
+  for(let x=66;x<=1200;x+=110){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,200);ctx.stroke()}
+  for(const car of name==='view'?[f.third,f.live]:[f.free]){
+    const set=new Set(car.plastic),broken=new Set(car.broken);
+    for(const active of [false,true]){
+      ctx.strokeStyle=active?'#ffbd68':car===f.third?'#89b9ff':'#65e6cf';
+      ctx.globalAlpha=active?1:.36;ctx.lineWidth=active?2:1;
+      ctx.beginPath();
+      data.edges.forEach(([a,b],k)=>{
+        if(broken.has(k)||set.has(k)!==active)return;
+        ctx.moveTo(...xy(car.nodes[a]));ctx.lineTo(...xy(car.nodes[b]));
+      });
+      ctx.stroke();
+    }
+  }
+  if(name==='control'){
+    ctx.fillStyle='#173742';ctx.fillRect(18,12,490,176);
+    ctx.font='bold 15px system-ui';ctx.fillStyle='#e1f0f0';
+    ctx.fillText(front?'Leader and opponent · '+f.front_hits.length+' front crossings':
+      'Previous offsets  '+f.held_hits.length+'     ·     Updated offsets  '+f.hits.length,36,182);
+    const h=(front?f.front_hits:f.hits)[0];
+    if(!h){
+      ctx.fillText('No '+(front?'front':'rear')+' crossing at this step',36,48);
+      ctx.font='15px system-ui';ctx.fillText('Select a crossing above to inspect the edge.',36,80);
+    }else{
+      const [a,b]=h.plane_mm, k=44/Math.max(Math.abs(a),Math.abs(b));
+      const peer=front?'Opponent':'Follower',color=front?'#d7b9ff':'#89b9ff';
+      const ink=h.edge_car?color:'#65e6cf',face=h.edge_car?'#65e6cf':color;
+      ctx.fillText((front?'Front':'Rear')+' strike · first crossing in this frame',36,37);
+      ctx.font='14px system-ui';ctx.fillStyle=ink;
+      ctx.fillText((h.edge_car?peer:'Leader')+' edge '+h.edge.join('–'),36,61);
+      ctx.fillStyle=face;
+      ctx.fillText((h.edge_car?'Leader':peer)+' face '+h.face.join('–'),251,61);
+      ctx.lineWidth=2;ctx.strokeStyle=face;
+      ctx.beginPath();ctx.moveTo(117,119);ctx.lineTo(403,119);ctx.stroke();
+      ctx.lineWidth=3;ctx.strokeStyle=ink;
+      ctx.beginPath();ctx.moveTo(117,119-k*a);ctx.lineTo(403,119-k*b);ctx.stroke();
+      ctx.fillStyle='#f3fbfc';
+      const mm=x=>(x>0?'+':'')+x.toFixed(3)+' mm';
+      ctx.textAlign='right';ctx.fillText(mm(a),112,124-k*a);
+      ctx.textAlign='left';ctx.fillText(mm(b),408,124-k*b);
+      ctx.beginPath();ctx.arc(117+286*h.along,119,5,0,Math.PI*2);
+      ctx.fillStyle='#ff7369';ctx.fill();
+    }
+  }
+  if(name==='view')for(const {point:[x,y,z]} of [...f.hits,...f.front_hits]){
+    const p=xy([r.side?-z:z,y]);
+    ctx.beginPath();ctx.arc(...p,8,0,Math.PI*2);
+    ctx.lineWidth=5;ctx.strokeStyle='#0d2630';ctx.stroke();
+    ctx.lineWidth=3;ctx.strokeStyle='#ff7366';ctx.stroke();
+  }
+}
+const joules=x=>(x>0?'+':'')+x.toFixed(5)+' J';
+function drawZone(){
+  const r=run(),f=r.frames[+$('step').value],g=f.groups[+$('zone').value];
+  const ctx=$('groupView').getContext('2d');
+  ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,1200,170);
+  const cars=[f.third,f.live,f.opponent],ids=[2,r.side,1-r.side];
+  const xy=([z,y])=>[794+78*z,158-78*y];
+  const labels=['Follower','Leader','Opponent'];
+  ctx.font='bold 17px system-ui';ctx.textAlign='center';
+  cars.forEach((car,i)=>{
+    const broken=new Set(car.broken);
+    ctx.fillStyle=ctx.strokeStyle=['#89b9ff','#65e6cf','#d7b9ff'][i];
+    const count=g?.members.filter(([b])=>b===ids[i]).length??0;
+    ctx.fillText(labels[i]+'  ·  '+count+' selected',200+400*i,23);
+    ctx.globalAlpha=.38;ctx.lineWidth=1;ctx.beginPath();
+    data.edges.forEach(([a,b],k)=>{
+      if(broken.has(k))return;
+      ctx.moveTo(...xy(car.nodes[a]));ctx.lineTo(...xy(car.nodes[b]));
+    });
+    ctx.stroke();ctx.globalAlpha=1;
+  });
+  for(const {point:[x,y,z]} of [...f.hits,...f.front_hits]){
+    ctx.beginPath();ctx.arc(...xy([r.side?-z:z,y]),7,0,Math.PI*2);
+    ctx.lineWidth=3;ctx.strokeStyle='#ff7366';ctx.stroke();ctx.lineWidth=1;
+  }
+  $('before').textContent='No rigid projection at this step';
+  $('increment').textContent='';
+  if(!g)return;
+  let before=0;
+  for(const [body,node,mass,[pre,free,v]] of g.members){
+    const p=xy(cars[ids.indexOf(body)].nodes[node]);
+    ctx.beginPath();ctx.arc(...p,4,0,2*Math.PI);
+    ctx.fillStyle='#ffbd68';ctx.fill();ctx.strokeStyle='#0d2630';ctx.stroke();
+    v.forEach((x,i)=>{before+=.5*mass*(x-free[i])*(pre[i]+x)});
+  }
+  $('before').textContent='Work on selected nodes  '+joules(before)+' → '+joules(before+g.work);
+  $('increment').textContent='Change  '+joules(g.work);
+}
+function zones(f){
+  const select=$('zone');
+  select.replaceChildren();
+  select.disabled=!f.groups.length;
+  if(select.disabled)select.add(new Option('No groups',''));
+  const ranked=f.groups.map((g,i)=>i).sort((a,b)=>f.groups[b].work-f.groups[a].work);
+  for(const i of ranked){
+    const g=f.groups[i];
+    select.add(new Option('#'+(i+1)+' · '+g.members.length+' nodes · '+joules(g.work),i));
+  }
+  $('subtotal').textContent='Rigid subtotal  '+joules(f.groups.reduce((s,g)=>s+g.work,0));
+  drawZone();
+}
+function show(){
+  const r=run(),f=r.frames[+$('step').value],ms=t=>(t/2).toFixed(1)+' ms';
+  draw('control',f,r);draw('view',f,r);zones(f);
+  $('time').textContent=ms(f.step);
+  $('base').textContent=f.free.plastic.length+' yielded · '+f.free.broken.length+' broken';
+  $('struck').textContent=f.live.plastic.length+' yielded · '+f.live.broken.length+' broken';
+  $('hits').textContent=f.hits.length+' offset crossings at rear · '+f.front_hits.length+' at front · '+f.crossings+' structural crossings';
+  $('hits').style.color=f.hits.length||f.front_hits.length||f.crossings?'#ff9d93':'#65e6cf';
+  $('counts').textContent='Samples with crossings · rear '+r.frames.filter(x=>x.hits.length).length+' / 37 · front '+r.frames.filter(x=>x.front_hits.length).length+' / 37';
+  const gain=change(f,r), worst=peak(r);
+  $('gain').disabled=change(worst,r)<=0;
+  $('summary').textContent=r.frames.reduce((n,x)=>n+x.hits.length,0)+' rear · '+r.frames.reduce((n,x)=>n+x.front_hits.length,0)+' front intersections · peak gain '+change(worst,r).toFixed(5)+' J at '+ms(worst.step);
+  $('delta').textContent='Step work '+gain.toFixed(5)+' J'+(data.moving?' · moving rows '+f.moving_work.toFixed(5)+' J':'');
+  $('delta').style.color=gain>.0001?'#ff9d93':'#65e6cf';
+  $('prediction').textContent=ms(r.overlap);
+  $('measured').textContent=ms(r.first);
+  $('extra').textContent=((f.set[1]-f.control[1])*1000).toFixed(2)+' mm';
+  $('work').textContent=(f.work/1000).toFixed(3)+' kJ';
+}
+let timer;
+function seek(i){clearInterval(timer);timer=null;$('play').textContent='Play';$('step').value=i;show()}
+function crossing(atFront=false){
+  const firstRear=run().frames.find(x=>x.hits.length);
+  const firstFront=run().frames.find(x=>x.front_hits.length);
+  $('front').disabled=!firstFront;
+  $('cross').disabled=!firstRear;
+  front=atFront;
+  seek((front?firstFront:firstRear)?.step??run().first);
+}
+$('zone').onchange=()=>{
+  clearInterval(timer);timer=null;$('play').textContent='Play';drawZone();
+};
+$('gain').onclick=()=>seek(peak(run()).step);
+$('case').onchange=()=>crossing();$('cross').onclick=()=>crossing();
+$('front').onclick=()=>crossing(true);
+$('impact').onclick=()=>{front=false;seek(run().first)};
+$('step').oninput=()=>seek($('step').value);
+$('play').onclick=()=>{
+  if(timer)return seek($('step').value);
+  if(+$('step').value===36)seek(0);
+  $('play').textContent='Pause';
+  timer=setInterval(()=>{$('step').stepUp();show();if(+$('step').value===36)seek(36)},140);
+};
+crossing();
+</script></html>

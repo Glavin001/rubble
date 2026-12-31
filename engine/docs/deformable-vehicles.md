@@ -71,7 +71,7 @@ Beam kinds, each a named rule in the solver:
 | Rails and slidenodes | Sliding mechanisms | A node held on a rail |
 
 ### Triangles
-Triangles stretched between three nodes are the vehicle's **collision skin and aero surface**. Other vehicles' nodes collide with them, as do the vehicle's own nodes (self-collision), and air pushes on them. A triangle stops colliding when one of its side beams breaks (triangle breaking), unless the beam is marked `disableTriangleBreaking`.
+Triangles stretched between three nodes are the vehicle's **collision skin and aero surface**. Other vehicles' nodes collide with them, as do the vehicle's own nodes (self-collision), and air pushes on them. A triangle stops colliding when one of its side beams breaks (triangle breaking), unless the beam is marked `disableTriangleBreaking`. With continuous contact its other sides go on colliding as edges while their own beams hold, so a ripped panel is a hole with strips of metal round it ([torn sheet](continuous-contact-design.md#torn-sheet-keeps-the-sides-that-hold-2026-12-30)).
 
 ### Groups: how a car comes apart and shows damage
 - **Break groups:** beams sharing a group break together. When one hinge beam snaps, the whole hinge lets go, so a door falls off cleanly instead of one strand at a time. Passive members (`breakGroupType` 1) are broken by the group but never set it off.
@@ -124,6 +124,16 @@ Each switch is a separate setting (jbeam-semantics-spec §36).
 
 **Second limit, a current bug:** contact against *moving* World rigid bodies has no penetration correction. Nothing pushes a node back out once it's inside a brick, and the brick's motion inside a coupling window differs from the World's. So slow pushes let bricks sink into the car (known-bugs B1).
 
+**Experimental CPU contact after a tear.** An offset normally follows the
+average of the live outer face normals. Losing a neighbour can rotate that
+average instantly, moving the contact surface without any nodal motion.
+With `follow_torn_skin()`, the solver expresses the current offset in a
+surviving triangle’s local frame at release. The triangle with the largest
+area supplies the axes. The same frame transmits surface load to the nodes
+through the transpose of its position derivative. Removing the last face
+removes the binding. This changes collision geometry only. The [opening
+pair experiment](integration-baselines.md) still exceeds its work limit.
+
 ## 5. Layer 3: what you see
 
 The visual model is separate, detailed meshes (from `.dae` files in JBeam vehicles). Each mesh vertex is **bound to nearby nodes once, at load**, and **recomputed from the node positions every frame** on the GPU. Rubble has three bindings:
@@ -137,6 +147,90 @@ Like skeletal animation for a character, with three differences:
 - the mesh never affects physics.
 
 **Props** (lights, mirrors, steering wheel) are rigid meshes pinned to a node triple. **Deform groups** switch materials or meshes (cracked glass). In the renderer, paint wears where the car slid, which is per-node visual state.
+
+### Creases and tears (`engine-drape`, a trial that no page uses yet)
+
+The nodes stand 30 cm apart, so the drawing above bends in soft waves and gets smaller where the car
+does. `engine-drape` makes each outer panel a thin sheet of its own steel, thickness and yield, on a cage
+of 25 cm cells that moves as the drawing above does:
+
+- It keeps its length, so what the car is pressed shorter by becomes folds. They run across the push and are as
+  long as those of a steel wall as thick and as broad as the panel (Abramowicz and Jones). What bends past its
+  yield stays bent.
+- It tears across the sides of the cage that are drawn further than the metal goes, and the tear gapes.
+- How far a panel is drawn is read over 30 cm, as far apart as the nodes are: a car knows nothing finer.
+- It lies against the wheels, below.
+- It is for looks only: the solver never sees it.
+
+From `engine/`, with the moments of a crash from `crash_outlines ... --positions`:
+
+```bash
+cargo run --release -p engine-crash-lab --example panels -- CAR.model.json 0.039 OUT
+```
+
+```bash
+cargo run --release -p engine-softbody-lab --example drape -- MOMENTS.json CAR.rskin OUT.panels.json OUT.json rest=NODES.json
+```
+
+Measured on the Kit sedan, 2026-12-28, 13 panels of 30,000 triangles, on one core:
+
+| | drawing above | sheet, `rounds=24` | sheet, `rounds=6` | crash solver at 15 cm |
+|---|---|---|---|---|
+| Bonnet's surface kept, wall at 56 km/h | 0.923 | 0.995 | 0.994 | 0.954 |
+| Bent beyond how it was built (rad/m) | 4.0 | 12.9 | 12.6 | 3.9 |
+| Of that in creases sharper than 30° | 0.3 | 3.9 | 3.3 | 1.2 |
+| Time a frame, mean and worst (ms) | – | 123, 344 | 49, 130 | – |
+
+That car is made with `FE_CLOSURE_SECTION=1 FE_LOCAL_HOOD_LATCH=1`, below. The last column's mesh is too coarse
+to show folds as short as the sheet's, so its numbers are not a target.
+
+**Long folds in place of dents (2026-12-28).** The bonnet came out dented all over where the crash solver's folds
+once. Its bonnet was cut out and pushed end-on by itself (`engine-crash-lab`'s `bonnet`), and so was the node-beam
+one (`tools/vehicle-kit/bonnet_push.py`):
+
+- *The skin* took every panel for the wall of a box 0.3 m wide, whose folds are 4 cm long. The crash solver's
+  bonnet, pushed 10 cm, has none so short on a mesh of 15, 7.5 or 3.75 cm: two smooth halves and a crease. A panel is now as wide
+  a wall as it is broad.
+- *The car's beams* were ten times too hard to fold: 3.7 kJ over 0.4 m, and the real sheet takes 0.36 to 0.42.
+  With the two switches it is 1.5 kJ, and the bonnet's middle keeps 0.94 of its length in the wall
+  (0.83 without them, the crash solver 0.96). The bonnet and the boot lid are now read as sheets of their own
+  (`FE_CLOSURE_SECTION=1`, [rule Y3 and Y13](fe-import-rules.md)); both switches are off by default.
+
+**Out of the wheels (2026-12-29).** The solver lets nodes into a wheel, and what hangs on them was drawn through its
+tyre and spokes. Each wheel is now a cylinder that stands in the way (`wheel.rs`). A panel's point stops where it meets
+one and slides along it, and the sheet holds its points together. What is no panel (sills, inner doors, skirts) goes aside as a whole,
+off the tread or off a side, and keeps the way it took first. What lies in the wheels deeper than 5 mm,
+measured on the recording alone (`node tools/crash-replay/wheels.mjs OUT.json radius=0.325`), mean over the moments and at the end:
+
+| Kit rally car | before (cm²) | now (cm²) |
+|---|---|---|
+| Wall, 100 km/h | 5,906 and 5,726 | 58 and 53 |
+| Wall, 190 km/h | 11,222 and 10,241 | 405 and 207 |
+| Head-on, 100 km/h, two cars | 12,708 and 12,793 | 51 and 30 |
+| Rigid barrier, 64 km/h | 3,465 and 3,105 | 6 and 7 |
+
+It takes 1.5 to 3 times as long: a frame of the head-on 471 ms on one core, from 159. A dump that names wheels turns it on;
+`wheels=0` gives the bytes that there were before. What is left: a skirt or an inner door can jump by up to 1.5 m in one
+moment at 190 km/h, when it is caught across a wheel and changes sides, and the points drawn under the floor went from 0.030 to 0.041 % in the head-on.
+
+What is not right yet:
+
+- **The bonnet's sides are still pressed shorter**, to 0.86 of their length, and so still bulge. Folding
+  still takes four times the work. A likely cause, not yet tested: a sheet gives way once it is bent, and beams
+  do not. The crash solver's bonnet also stands up more steeply.
+- In a head-on crash the softer bonnet tears at more places along its rear edge (31 to 41 points, 7 to 14 before).
+- A few dozen triangles at the panels' edges hang on two parts, as a wing's next to the wheel. When a wing tore off
+  they were drawn after it as strips, up to 17 m long. The `drape` example now snaps a triangle that is drawn to over
+  twice its length and by 5 cm: it keeps its built shape on the side that it is drawn the least.
+- A roof showed ripples all over that were mostly the car's, not the sheet's: the generator's `sheet_shear` rule, on
+  for the stock midsize, takes half to two thirds of them away. The rest is the sheet's: the same nodes drawn smoothly bend 1 rad/m, the sheet 5.5.
+- A sheet that is pressed by 1.5 % and let go keeps waves of 1.5 mm that no crease holds. Letting folds shrink as
+  they may grow cures that alone, but a crushed bonnet then creased twice as much (19 to 39 rad/m), also with only
+  the folds shrinking that had not set. Both were dropped. Ten times the rounds make a crashed roof crease more (5 to
+  12 rad/m), so it is not that the search stops early.
+- Pillars crumple like loose sheet, though a pillar is a closed box.
+- The edges of a tear follow the triangles and look like a saw.
+- It is not real time: the worst frames take several times the 16 ms that one has.
 
 ## 6. Wheels and driving
 
@@ -242,6 +336,8 @@ Physical accuracy and mathematical soundness come first; how it looks comes last
 - **Profile:** a rule set (Rigs of Rods or BeamNG) for the same solver.
 
 ## Changelog
+
+- 2026-12-18 · Added opt-in CPU tests for edge impulse balance and continuous collision offsets at sheet release. Production defaults unchanged.
 
 - 2026-11-24: edge contact between vehicles (`ExplicitBeams::edge_contact`, opt-in), and the generated sedan's collision skin checked by the lint in CI (winding, facing, holes, self-crossing).
 

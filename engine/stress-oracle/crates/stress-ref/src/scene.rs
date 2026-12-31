@@ -504,6 +504,47 @@ pub struct Methods {
     /// the contact that replaces a broken joint has the joint's stiffness but unlimited
     /// strength, so hinges between fragments never crush (over-strong arching).
     pub contact_crushing: bool,
+    /// With layer contact and contact crushing, limit irreversible compression
+    /// of fresh surfaces to the fracture travel (2 G_c / f_c). A broken
+    /// joint uses the same travel over its original patch area so a rocking
+    /// corner consumes only the overlap volume of its compressed wedge.
+    pub finite_surface_crush: bool,
+    /// Includes finite_surface_crush. For brittle failure of a fresh
+    /// contact, limit the most loaded spring's work per area to Gc.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fresh_crush_work: bool,
+    /// Integrate the free rigid drift with the body-frame Euler midpoint
+    /// equation after the external torque kick. Conserves spin energy.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub midpoint_spin: bool,
+    /// Limit fresh brittle recession work to the area reaching strength.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub crush_front: bool,
+    /// Includes finite_surface_crush. Also require the intact bulk to
+    /// resist closure beyond the joint's available crush volume when
+    /// rocking back onto a broader patch with a shallower tip.
+    pub finite_volume_crush: bool,
+    /// Experimental finite-volume bearing with pressure varying across
+    /// the material footprint of a broken joint.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spatial_bearing: bool,
+    /// Experimental. Remove a fully receded field analytically and
+    /// integrate the active fraction at bulk closure with volume bearing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bearing_onset: bool,
+    /// With spatial_bearing, keep irreversible compression of opposing
+    /// material faces when a broken box joint opens and later reseats.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bearing_memory: bool,
+    /// Test-only control. Resolve the zero-mean rolling mode
+    /// with the geometric tangent of a wedge of the same area and volume.
+    #[cfg(test)]
+    #[serde(skip)]
+    pub geometric_rocking: bool,
+    /// Test-only control. Uniform bulk damping misses rocking modes.
+    #[cfg(test)]
+    #[serde(skip)]
+    pub bulk_pressure_rate: bool,
     /// A static (quasi-static and settling) solve that the secant iteration leaves
     /// unconverged is solved again from the same start by a globalised Newton: steps with
     /// each joint's consistent tangent (`JointModel::tangent`: the intact share elastic,
@@ -663,6 +704,18 @@ impl Methods {
             frame_contact_step: false,
             exact_frame_transfer: false,
             contact_crushing: false,
+            finite_surface_crush: false,
+            fresh_crush_work: false,
+            midpoint_spin: false,
+            crush_front: false,
+            finite_volume_crush: false,
+            spatial_bearing: false,
+            bearing_onset: false,
+            bearing_memory: false,
+            #[cfg(test)]
+            geometric_rocking: false,
+            #[cfg(test)]
+            bulk_pressure_rate: false,
             tangent_statics: false,
             true_step: false,
             lattice_contact_step: false,
@@ -695,8 +748,16 @@ impl Methods {
         *self == Methods::proven()
     }
 
+    pub(crate) fn finite_surface(&self) -> bool {
+        self.finite_surface_crush || self.fresh_crush_work || self.crush_front || self.volume_bearing()
+    }
+
+    pub(crate) fn volume_bearing(&self) -> bool {
+        self.finite_volume_crush || self.spatial_bearing
+    }
+
     /// Names of every switch, in declaration order.
-    pub const NAMES: [&'static str; 18] = ["layer_contact", "scaled_step_bound", "exact_joint_patch", "patch_after_damage", "exact_rate_filter", "frame_contact_step", "exact_frame_transfer", "contact_crushing", "tangent_statics", "true_step", "lattice_contact_step", "implicit_contact_steps", "implicit_contact_windows", "implicit_failure_windows", "corotational_bonds", "rayleigh_damping", "multirate", "blast_model"];
+    pub const NAMES: [&'static str; 26] = ["layer_contact", "scaled_step_bound", "exact_joint_patch", "patch_after_damage", "exact_rate_filter", "frame_contact_step", "exact_frame_transfer", "contact_crushing", "finite_surface_crush", "fresh_crush_work", "midpoint_spin", "crush_front", "finite_volume_crush", "spatial_bearing", "bearing_onset", "bearing_memory", "tangent_statics", "true_step", "lattice_contact_step", "implicit_contact_steps", "implicit_contact_windows", "implicit_failure_windows", "corotational_bonds", "rayleigh_damping", "multirate", "blast_model"];
 
     /// Set a switch by name.
     pub fn set(&mut self, name: &str, on: bool) -> Result<(), String> {
@@ -709,6 +770,14 @@ impl Methods {
             "frame_contact_step" => &mut self.frame_contact_step,
             "exact_frame_transfer" => &mut self.exact_frame_transfer,
             "contact_crushing" => &mut self.contact_crushing,
+            "finite_surface_crush" => &mut self.finite_surface_crush,
+            "fresh_crush_work" => &mut self.fresh_crush_work,
+            "midpoint_spin" => &mut self.midpoint_spin,
+            "crush_front" => &mut self.crush_front,
+            "finite_volume_crush" => &mut self.finite_volume_crush,
+            "spatial_bearing" => &mut self.spatial_bearing,
+            "bearing_onset" => &mut self.bearing_onset,
+            "bearing_memory" => &mut self.bearing_memory,
             "tangent_statics" => &mut self.tangent_statics,
             "true_step" => &mut self.true_step,
             "lattice_contact_step" => &mut self.lattice_contact_step,

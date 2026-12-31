@@ -1,0 +1,60 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1">
+<title>7371 · Floor movement</title>
+<style>
+body{background:#0a121c;color:#f2f6fb;font:16px/1.45 system-ui;max-width:1400px;margin:auto;padding:18px 2vw}
+h1{font-size:30px;margin:0}p{color:#b9c9da;margin:4px 0 14px}
+nav,header,footer{display:flex;align-items:center;gap:9px;flex-wrap:wrap;justify-content:space-between}
+nav{justify-content:flex-start;margin:14px 0}
+button{color:inherit;background:#192739;border:1px solid #354b60;border-radius:8px;font:600 16px system-ui;padding:9px 14px;cursor:pointer}
+button[aria-pressed=true]{background:#88e6d6;color:#052123}
+main{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+article,section{border-radius:12px;background:#162336;overflow:hidden}
+header,footer{padding:10px 16px}svg,img{display:block;width:100%}svg text{font:bold 23px system-ui;fill:#fff;paint-order:stroke;stroke:#08101b;stroke-width:7;stroke-linejoin:round}
+section{margin:14px 0;padding:12px 18px}strong{color:#ffbd69}
+.row{display:grid;grid-template-columns:1.25fr 1fr 1fr 1fr;gap:12px;margin:6px 0}
+.row:first-child{color:#b3c6db;font-size:15px}
+.bar{display:inline-block;vertical-align:middle;min-width:1px;height:9px;border-radius:4px;margin-right:8px}
+#toggle{margin-left:auto} @media(max-width:790px){main{grid-template-columns:1fr}.row{font-size:13px}.bar{display:none}}
+</style>
+<h1>How much does the cabin floor spread?</h1>
+<p>15° offset · C009 overhead. The coloured lines connect matching left and right nodes beneath the roof. Each reading is the change in their 3D distance.</p>
+<nav id="trials"></nav><nav id="keys"></nav>
+<main>
+<article><header><b>NHTSA 7371 · 112.7 km/h</b><span id="time"></span></header><img id="film" alt="Overhead reference"><footer>Film shows the exterior. Floor widths are unavailable.</footer></article>
+<article><header><b id="name"></b><span id="speed"></span></header>
+<svg viewBox="0 0 1152 768" aria-label="Simulated floor under both cars"><image width="1152" height="768" id="photo"/><g id="lines"></g></svg>
+<footer id="meta"></footer></article></main>
+<section id="stations"></section>
+<p id="work"></p>
+<script>
+const runs=/*SURVEYS*/,get=id=>document.getElementById(id), colours=['#79efe4','#ffbd69','#c6a5ff'];
+const index=Number(new URLSearchParams(location.search).get('trial'));
+let selected=Number.isInteger(index)&&runs[index]?index:0,key=3,xray=true;
+function button(parent,label,pressed,fn){const e=document.createElement('button');e.textContent=label;e.setAttribute('aria-pressed',pressed);e.onclick=fn;get(parent).append(e);return e}
+function draw(){
+ const run=runs[selected],frame=run.frames[key];
+ get('trials').replaceChildren();get('keys').replaceChildren();
+ runs.forEach((r,i)=>button('trials',r.name,selected===i,()=>{selected=i;draw()}));
+ button('trials','Show floor',xray,()=>{xray=!xray;draw()}).id='toggle';
+ run.frames.forEach((s,i)=>button('keys',s.ms?'+'+s.ms+' ms':'Impact',key===i,()=>{key=i;draw()}));
+ get('time').textContent='+'+frame.ms+' ms';get('film').src='real-009-'+key+'.jpg';
+ get('name').textContent='WebGPU · '+run.name;get('speed').textContent=run.speed.toFixed(1)+' km/h approach';
+ get('photo').setAttribute('href',frame.photo);
+ get('meta').textContent='A · Striker in red     /     B · Target in blue     /     '+(run.overlap*100).toFixed(1)+'% overlap';
+ get('work').textContent='Both cars to +300 ms · Signed ordinary pair work '+run.work.ordinary.toFixed(2)+' kJ · Continuous including self-contact '+run.work.continuous.toFixed(2)+' kJ · Rig '+run.rig.slice(0,12);
+ const mm=x=>(x>=.5?'+':'')+Math.round(x)+' mm';
+ let lines='',html='<div class="row"><b>Width change</b><b style="color:'+colours[0]+'">Front sill</b><b style="color:'+colours[1]+'">Mid floor</b><b style="color:'+colours[2]+'">B-pillar base</b></div>';
+ frame.cars.forEach((rows,j)=>{
+ html+='<div class="row"><b>'+['A · Striker','B · Target'][j]+'</b>';
+ rows.forEach(({ends:[[x,y],[a,b]],delta},i)=>{
+ const colour=colours[i],d='M'+x+' '+y+'L'+a+' '+b;
+ lines+='<path d="'+d+'" stroke="#06101c" stroke-width="10"/><path d="'+d+'" stroke="'+colour+'" stroke-width="5"/>';
+ for(const [u,v] of [[x,y],[a,b]])lines+='<circle cx="'+u+'" cy="'+v+'" r="7" fill="'+colour+'" stroke="#06101c" stroke-width="3"/>';
+ if(i===1)lines+='<text x="'+(x+a)/2+'" y="'+(Math.max(32,Math.min(...rows.flatMap(row=>row.ends.map(p=>p[1])))-20))+'" text-anchor="middle">'+mm(delta)+'</text>';
+ html+='<span><i class="bar" style="background:'+colour+';width:'+Math.min(48,Math.abs(delta)/6)+'%"></i>'+mm(delta)+'</span>';
+ });html+='</div>';
+ });
+ get('lines').innerHTML=xray?lines:'';get('stations').innerHTML=html;
+}
+draw();
+</script></html>

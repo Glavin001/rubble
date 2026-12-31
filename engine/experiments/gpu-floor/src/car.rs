@@ -6,7 +6,7 @@ use glam::{Quat, Vec3};
 
 pub fn default_car_dir() -> String {
     std::env::var("CAR").unwrap_or_else(|_| {
-        format!("{}/Development/rubble-artifacts/sedan-live/mods/sedan_new", std::env::var("HOME").unwrap())
+        format!("{}/../../out/gen/kit_midsize_new", env!("CARGO_MANIFEST_DIR"))
     })
 }
 
@@ -14,6 +14,12 @@ pub fn default_car_dir() -> String {
 pub fn load_template(dir: &str, wheels: JbeamWheels) -> anyhow::Result<ExplicitBeams> {
     let dir = std::path::Path::new(dir);
     let list: Vec<String> = serde_json::from_str(&std::fs::read_to_string(dir.join("files.json"))?)?;
+    if dir.ends_with("kit_midsize_new") {
+        let path = "kit_midsize/kit_midsize.pc";
+        anyhow::ensure!(list.iter().filter(|s| s.ends_with(".pc")).map(String::as_str).eq([path]));
+        let pc: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join(path))?)?;
+        anyhow::ensure!(pc["model"] == "kit_midsize" && pc["mainPartName"] == "kit_midsize");
+    }
     let mut texts = Vec::new();
     let mut pc = None;
     for f in &list {

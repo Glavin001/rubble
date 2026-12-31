@@ -2,7 +2,7 @@
 # Runs the vehicle lab's recorder (engine-webgpu/vehicle-lab-record.mjs) as the machine's
 # one GPU job, with the repo's Node: `engine/tools/vehicle-lab/run.sh [recorder args]`.
 #
-#   run.sh --probe shoot-sphere:car=sedan          # real-time check, console errors fail
+#   run.sh --probe shoot-sphere:car=kit_midsize          # real-time check, console errors fail
 #   run.sh shoot-box compactor-top mountain        # clips + stats into ~/Development/rubble-artifacts/vehicle-lab
 #   run.sh --restarts crash:mode=crash             # in-place restart timings
 set -euo pipefail

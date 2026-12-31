@@ -1,5 +1,7 @@
 # Vehicle test strategy: small analytic cases and physical invariants
 
+See the [physics lab](physics-lab.md) for the combined analytical and assembly tests.
+
 Added 2026-11-05 (branch `feat/vehicle-invariants`).
 
 **Why.** Large end-to-end crash tests let subtle errors cascade, and they cannot say *why* a crash looks wrong. This strategy adds two layers below them:

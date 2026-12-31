@@ -14,7 +14,7 @@
 //
 // Run it through tools/webgpu-profile/run.sh (the GPU lock, the time limit, the repo's Node):
 //   run.sh --page vehicle-lab.html --query 'mode=mountain&cars=8&terrain=ledges&timing=step' --name lab8
-//   run.sh --page brick-ring-drive.html --query 'car=sedan&timing=phases' --replay 15 --name ring
+//   run.sh --page brick-ring-drive.html --query 'car=kit_midsize&timing=phases' --replay 15 --name ring
 // Options: --secs N (measured, default 10), --warm N (seconds before, default 5), --trace S
 // (seconds of trace, default 3; 0: none), --replay REPS (0: none), --labels (debug groups),
 // --size WxH, --peak (record every step from the moment the page is ready, no warm-up

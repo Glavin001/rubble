@@ -28,7 +28,13 @@ pub fn desc(d: &Draft) -> SoftVehicleDesc {
             ..Default::default()
         })
         .collect();
-    let triangles = d.tris.iter().map(|t| SoftTriangle { nodes: t.n.map(|i| i as u32), ..Default::default() }).collect();
+    let triangles = d.tris.iter().map(|t| {
+        let mut tri = SoftTriangle { nodes: t.n.map(|i| i as u32), ..Default::default() };
+        if t.inner {
+            tri.aero[..2].fill(0.0);
+        }
+        tri
+    }).collect();
     SoftVehicleDesc { name: "fe_skin".into(), nodes, triangles, ..Default::default() }
 }
 
@@ -161,8 +167,10 @@ pub fn measure(d: &Draft, g: usize, samples: &[Sample], method: &str, skin_nodes
     el.sort_by(|a, b| a.total_cmp(b));
     let (mut holes, mut openings) = (0, 0);
     let pos: Vec<DVec3> = (0..d.nodes.len()).map(|i| d.p(i)).collect();
+    let complete = d.groups[g].kind == super::classify::Kind::Panel && d.groups[g].name.starts_with("fender_")
+        && skin_mesh::whole_sheet(d.of(g).iter().filter(|&&i| d.nodes[i].contact).count(), &tris);
     for round in skin_mesh::loop_lengths(&pos, &tris) {
-        if round < skin_mesh::FILL_MAX {
+        if round < skin_mesh::FILL_MAX && !complete {
             holes += 1;
         } else {
             openings += 1;

@@ -95,6 +95,9 @@ impl B {
             k: None,
             deform_limit: None,
             deform_limit_expansion: None,
+            break_at_expansion: false,
+            tension_yield_n: None,
+            sheet_sites: None,
             break_group: group.map(str::to_string),
             deform_group: None,
             precompression: None,
@@ -455,6 +458,7 @@ pub fn box_car() -> CoarseCar {
             gauges: Vec::new(),
             expect: Expect { total_mass: 0.0 },
             tri_aero: None,
+            friction: None,
             visual: None,
         },
     };

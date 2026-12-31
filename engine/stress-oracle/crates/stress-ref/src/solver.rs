@@ -173,6 +173,29 @@ pub struct Cluster {
     pub settled_load_norm: f64,
 }
 
+/// Torque-free drift following the torque kick. Body angular momentum
+/// obeys m' = m × I^-1 m. For the midpoint u = (m0 + m1)/2 this gives
+/// u - m0 = (dt/2) u × I^-1 u. The change is orthogonal both to u and
+/// to I^-1 u so neither |m|² nor rotational kinetic energy changes.
+/// The corresponding body turn is Cayley(dt [I^-1 u]x), whose inverse
+/// takes m0 to m1. This local algebraic solve never repeats a world step.
+fn midpoint_spin(cl: &Cluster, momentum: Vec3, dt: f64) -> Quat {
+    let m0 = cl.rotation().transpose() * momentum;
+    let inv = cl.inertia.inverse().expect("cluster inertia invertible");
+    let h = dt * 0.5;
+    let mut u = m0;
+    for _ in 0..10 {
+        let v = (inv * u) * h;
+        let residual = u - m0 - u.cross(v);
+        if residual.norm2() <= (16. * f64::EPSILON).powi(2) * m0.norm2() {
+            return (cl.pose.rotation * Quat::from_wxyz([1., v.x, v.y, v.z])).normalized();
+        }
+        let jac = Mat3::IDENTITY + Mat3::skew(v) - Mat3::skew(u) * inv * h;
+        u -= jac.inverse().expect("singular free-spin midpoint") * residual;
+    }
+    panic!("free-spin midpoint did not converge at dt={dt}");
+}
+
 impl Cluster {
     pub fn com_world(&self) -> Vec3 {
         self.pose.transform_point(self.com)
@@ -298,6 +321,8 @@ pub struct Handover {
     pub structure: usize,
     pub a: usize,
     pub b: usize,
+    /// Original contact patch area for the fracture removal budget (m²).
+    pub area: f64,
     /// The joint's elastic compressive normal force at the split (N, >= 0).
     pub compression: f64,
     /// The joint's stored elastic energy at the split (J).
@@ -425,6 +450,9 @@ pub struct ReferenceSolver {
     f_int: Vec<Vec<(Vec3, Vec3)>>,
     /// Set when a bond disconnects during a substep.
     pending_split: Vec<usize>,
+    /// CPU experiment. Resolve rate-independent brittle separations
+    /// at the end of an explicit drift, before presenting its state.
+    pub endpoint_fracture: bool,
     /// Substep count, for diagnostics.
     pub substeps: u64,
     /// Largest bond failure index seen so far (meaningful with fracture disabled too).
@@ -517,6 +545,7 @@ impl ReferenceSolver {
             next_cluster_id: 0,
             f_int: Vec::new(),
             pending_split: Vec::new(),
+            endpoint_fracture: false,
             substeps: 0,
             max_utilization: 0.0,
             true_steps: Vec::new(),
@@ -752,6 +781,22 @@ impl ReferenceSolver {
             }
         }
         e
+    }
+
+    /// Recoverable bond energy at the recorded pose using the dynamic
+    /// kinematics, without advancing any joint history. The static solve
+    /// caches linear strain energy and explicit steps cache their starting
+    /// pose. Use this for comparing two snapshots on one consistent basis.
+    pub fn elastic_energy_at_pose(&self) -> f64 {
+        let mut energy = 0.;
+        for (s, bonds) in self.bonds.iter().enumerate() {
+            for (bi, b) in bonds.iter().enumerate() {
+                if b.alive {
+                    energy += self.bond_stored_now(s, bi);
+                }
+            }
+        }
+        energy
     }
 
     /// Gravitational potential energy `-m g . x` of all active chunks.
@@ -1164,6 +1209,10 @@ impl ReferenceSolver {
     /// Elastic energy of bond `bi` at the current chunk state, from its committed joint
     /// state (nothing is committed).
     fn bond_stored_now(&self, s: usize, bi: usize) -> f64 {
+        self.bond_at_pose(s, bi, false).stored
+    }
+
+    fn bond_at_pose(&self, s: usize, bi: usize, fracture: bool) -> JointResponse {
         let b = &self.bonds[s][bi];
         let (sa, sb) = (self.chunks[s][b.geometry.a], self.chunks[s][b.geometry.b]);
         let d = if self.config.methods.corotational_bonds {
@@ -1171,7 +1220,45 @@ impl ReferenceSolver {
         } else {
             b.geometry.kinematics(sa.u, sa.th, sb.u, sb.th)
         };
-        b.model().evaluate(&b.joint, &d, 0.0, false).stored
+        b.model().evaluate(&b.joint, &d, 0.0, fracture)
+    }
+
+    // The kick used the entering deformation. At the end of the drift a
+    // brittle joint may have opened past its final displacement. Commit
+    // only those new disconnections now. The next kick must see the two
+    // free bodies and their actual contact, not a joint one interval late.
+    // This is a zero-time constitutive evaluation. No second impulse,
+    // no advance of rate history, no modification of an unbroken bond.
+    fn release_at_endpoint(&mut self, explicit: &[usize]) {
+        for &ci in explicit {
+            let s = self.clusters[ci].structure;
+            for index in 0..self.clusters[ci].bonds.len() {
+                let bi = self.clusters[ci].bonds[index];
+                let b = &self.bonds[s][bi];
+                if !b.connected() || b.strength.kind != crate::material::BondKind::Brittle
+                    || b.rebar.is_some() || b.strength.dif.is_some() || b.strength.static_fatigue.is_some()
+                {
+                    continue;
+                }
+                let r = self.bond_at_pose(s, bi, true);
+                if !r.disconnected {
+                    continue;
+                }
+                let b = &mut self.bonds[s][bi];
+                self.max_utilization = self.max_utilization.max(r.state.utilization);
+                self.energy.softening_overshoot += r.overshoot;
+                self.energy.bond_dissipation += r.dissipated;
+                let previous = std::mem::replace(&mut b.joint, r.state);
+                b.observe_utilization();
+                b.force = r.force;
+                b.elastic = r.force;
+                b.measures = r.measures;
+                b.stored = r.stored;
+                if self.record_bond_events(ci, bi, &previous, true, self.time) {
+                    self.pending_split.push(ci);
+                }
+            }
+        }
     }
 
     /// `rayleigh_damping`: fit each anchored structure's damping to the two-frequency
@@ -1462,6 +1549,10 @@ impl ReferenceSolver {
 
     /// Advance every cluster by one explicit substep under the given external loads.
     pub fn substep(&mut self, dt: f64, loads: &ChunkLoads) {
+        if self.endpoint_fracture && self.config.fracture {
+            assert!(self.config.mode == SolveMode::Explicit && !self.multirate.open(),
+                "endpoint fracture requires single-rate explicit stepping");
+        }
         let t_mid = self.time + dt;
         // Clusters integrated explicitly this substep. Their bond responses and chunk
         // loads depend only on the state at the start of the substep, so all of them
@@ -1538,6 +1629,9 @@ impl ReferenceSolver {
         self.substeps += 1;
         if self.multirate.open() {
             self.multirate.tick += 1;
+        }
+        if self.endpoint_fracture && fracture {
+            self.release_at_endpoint(&explicit);
         }
         if !self.pending_split.is_empty() {
             let _t = crate::profile::time(crate::profile::Stage::Splits);
@@ -1647,8 +1741,11 @@ impl ReferenceSolver {
         cl.velocity += a * dt;
         let new_com = com_world + cl.velocity * dt;
         // Rotate with the momentum-consistent angular velocity, then refresh it.
-        let w_mid = iw.inverse().expect("invertible") * l;
-        cl.pose.rotation = cl.pose.rotation.integrate(w_mid, dt);
+        cl.pose.rotation = if self.config.methods.midpoint_spin {
+            midpoint_spin(cl, l, dt)
+        } else {
+            cl.pose.rotation.integrate(iw.inverse().expect("invertible") * l, dt)
+        };
         cl.pose.position = new_com - cl.pose.rotation.rotate(cl.com);
         cl.angular_velocity = cl.world_inertia().inverse().expect("invertible") * l;
     }
@@ -2101,7 +2198,7 @@ impl ReferenceSolver {
                 comp_of[c] = k;
             }
         }
-        let mut cut = Vec::new();
+        let mut cut_endpoint = vec![false; n_chunks];
         for &bi in &parent.bonds {
             let g = &self.bonds[s][bi].geometry;
             if comp_of[g.a] != comp_of[g.b] {
@@ -2112,6 +2209,7 @@ impl ReferenceSolver {
                         structure: s,
                         a: g.a,
                         b: g.b,
+                        area: g.area,
                         compression: (-e.lin.z).max(0.0),
                         stored: b.stored,
                         force: rot * g.to_body(e.lin),
@@ -2120,18 +2218,18 @@ impl ReferenceSolver {
                 } else {
                     self.energy.split_release += b.stored;
                 }
+                cut_endpoint[g.a] = true;
+                cut_endpoint[g.b] = true;
                 self.bonds[s][bi].alive = false;
-                cut.push(bi);
             }
         }
-        // `rebuild_adjacency` without rebuilding: the cut bonds leave their two chunks'
-        // lists, every other entry keeps its order (the same lists, for the cost of the
-        // parent's cut bonds rather than the whole structure's).
-        for &bi in &cut {
-            let g = &self.bonds[s][bi].geometry;
-            let (a, b) = (g.a, g.b);
-            self.chunk_bonds[s][a].retain(|&x| x != bi);
-            self.chunk_bonds[s][b].retain(|&x| x != bi);
+        // A faced panel can shed thousands of units in the same split.
+        // Filter its list once, preserving the order of every surviving
+        // edge, rather than rescanning it after each detached unit.
+        for &c in &parent.chunks {
+            if cut_endpoint[c] {
+                self.chunk_bonds[s][c].retain(|&bi| self.bonds[s][bi].alive);
+            }
         }
         let mut children = Vec::new();
         for comp in comps {

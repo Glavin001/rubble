@@ -1,3 +1,4 @@
+//! Legacy truck-format style bindings. The stock kit uses the sedan_flex visual export.
 //! Diagnostic: the visual skin's binding at rest. Per piece, the bind height
 //! |h| distribution of vertices that lie on the collision skin (within 2 cm),
 //! and the worst offenders with their bound part and nearest skin part.

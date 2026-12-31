@@ -182,7 +182,7 @@ pub fn build(d: &mut Draft, sites: &[Site]) -> usize {
         } else {
             None
         };
-        d.tris.push(DTri { n: t, group: own, break_group: bg });
+        d.tris.push(DTri { inner: false, n: t, group: own, break_group: bg });
     }
     dropped
 }

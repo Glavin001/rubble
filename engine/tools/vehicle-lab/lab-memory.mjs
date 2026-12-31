@@ -8,7 +8,7 @@
 //
 //   python3 engine/scripts/with-gpu-lock.py --limit 300 -- env RUBBLE_GPU_LOCK=0 \
 //     node engine/tools/vehicle-lab/lab-memory.mjs [--base http://127.0.0.1:8863] \
-//       [--query 'mode=mountain&car=gen'] [--settle 8] [--json out.json] [--deviceMemory GB]
+//       [--query 'mode=mountain&car=kit_midsize'] [--settle 8] [--json out.json] [--deviceMemory GB]
 //
 // --deviceMemory: the page sees this navigator.deviceMemory (the lab's footprint guard).
 // --ios: the page sees an iPhone's WebKit as far as the lab can tell: an iPhone user
@@ -29,7 +29,7 @@ import { join } from 'node:path';
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
 const BASE = opt('--base', 'http://127.0.0.1:8863');
-const QUERY = opt('--query', 'mode=mountain&car=gen');
+const QUERY = opt('--query', 'mode=mountain&car=kit_midsize');
 const SETTLE = Number(opt('--settle', '8'));
 const LIMIT_S = Number(opt('--limit', '280'));
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';

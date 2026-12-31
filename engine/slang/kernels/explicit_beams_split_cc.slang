@@ -72,11 +72,30 @@ bool ccTriLive(uint gt)
     uint4 tn = gStatic[gP.triBase + gt];
     return gP.retireBase == 0u || !(nodeRetired(tn.x) || nodeRetired(tn.y) || nodeRetired(tn.z));
 }
+// Whether side k of torn triangle gt still holds: a strip of its sheet (the CPU's torn_strips).
+bool ccStrip(uint gt, uint k)
+{
+    uint z = gMisc[gP.vehicles + gt].z;
+    if ((z & TRI_BREAKABLE) == 0u || (z & TRI_ANTI_ONLY) != 0u) return false;
+    uint j = gStatic[gP.triBreak + gt][k];
+    if (j == 0xFFFFFFFFu) return false;
+    float4 s1 = gBeams[j * 2u + 1u];
+    if (s1.z != 0.0 && s1.w != 1.0) return false;
+    uint4 tn = gStatic[gP.triBase + gt];
+    return gP.retireBase == 0u || !(nodeRetired(tn[k]) || nodeRetired(tn[k == 2u ? 0u : k + 1u]));
+}
+// A live surface edge: a side of a live triangle, or of a torn one where the metal holds.
 bool ccEdgeLive(uint e)
 {
     uint4 r = gStatic[ccRec(1).x + e];
     for (uint t = 0u, tStop = EB_END(964, t, r.w, 1u); t < tStop; t++)
-        if (ccTriLive(gLists[r.z + t])) return true;
+    {
+        uint gt = gLists[r.z + t];
+        if (ccTriLive(gt)) return true;
+        uint4 tn = gStatic[gP.triBase + gt];
+        uint k = tn.x != r.x && tn.x != r.y ? 1u : (tn.y != r.x && tn.y != r.y ? 2u : 0u);
+        if (ccStrip(gt, k)) return true;
+    }
     return false;
 }
 
@@ -375,7 +394,7 @@ void ccMeasure(uint v, uint lane)
     {
         uint gi = r0.x + i;
         off = max(off, asint(ccLen(contactOff(gi))));
-        if (!ccOnSurface(v, gi)) continue;
+        if (!ccPoint(gi, false)) continue;
         any = true;
         float3 x0 = ccX0(v, gi);
         reach = max(reach, asint(max(ccLen(ssub3(ssub3(ccX1(gi), x0), ccRefDx(v))), smul(ccLen(ssub3(ccVel(gi), ccVel(r0.x))), STEP))));
@@ -392,19 +411,37 @@ void ccMeasure(uint v, uint lane)
     gAcc[ccVW(v, 7u)].max(hi.y);
     gAcc[ccVW(v, 8u)].max(hi.z);
 }
-// (Marked once a pass in the node's count word, ccMarkSurface; cleared after the listing.)
-// (Word 8: the node's vehicle << 1, bit 0 its surface mark.)
-bool ccOnSurface(uint v, uint gi) { return (gAcc[ccA(gi, 8u)].load() & 1) != 0; }
+// Word 8: vehicle << 2, bit 0 live triangle, bit 1 authored intervehicle point.
+// Merely having an intervehicle point does not give a car's interior structure
+// clearance from its own shell at spawn. Self CCD still uses the live skin.
+bool ccPoint(uint gi, bool own) { return (gAcc[ccA(gi, 8u)].load() & (own ? 1 : 3)) != 0; }
 void ccMarkSurface(uint v, uint lane)
 {
+    if (gP.vehicles > 1u)
+    {
+        for (uint i = lane, iStop = EB_END(1464, i, vvCpCount(v), LANES); i < iStop; i += LANES)
+        {
+            uint gi = gLists[vvCpOff(v) + i];
+            if (gP.retireBase == 0u || !nodeRetired(gi)) gAcc[ccA(gi, 8u)].or(2);
+        }
+    }
     uint4 r1 = gStatic[v * 4u + 1u];
     for (uint t = lane, tStop = EB_END(897, t, r1.y, LANES); t < tStop; t += LANES)
     {
-        if (!ccTriLive(r1.x + t)) continue;
         uint4 tn = gStatic[gP.triBase + r1.x + t];
-        gAcc[ccA(tn.x, 8u)].store(int(v << 1) | 1);
-        gAcc[ccA(tn.y, 8u)].store(int(v << 1) | 1);
-        gAcc[ccA(tn.z, 8u)].store(int(v << 1) | 1);
+        if (!ccTriLive(r1.x + t))
+        {
+            for (uint k = 0u; k < 3u; k++)
+            {
+                if (!ccStrip(r1.x + t, k)) continue;
+                gAcc[ccA(tn[k], 8u)].or(1);
+                gAcc[ccA(tn[k == 2u ? 0u : k + 1u], 8u)].or(1);
+            }
+            continue;
+        }
+        gAcc[ccA(tn.x, 8u)].or(1);
+        gAcc[ccA(tn.y, 8u)].or(1);
+        gAcc[ccA(tn.z, 8u)].or(1);
     }
 }
 
@@ -435,7 +472,7 @@ void ccList(uint a, uint b, float rq, float moA, float moB, uint lane, uint slic
         uint i = t >> 6;
         int3 cls = int3(int(t & 3u), int((t >> 2) & 3u), int((t >> 4) & 3u));
         uint gi = ra.x + i;
-        if (!ccOnSurface(a, gi)) continue;
+        if (!ccPoint(gi, own)) continue;
         float3 p = ccX0(a, gi);
         if (any(p < blo) || any(p > bhi)) continue;
         // (The query grown by the reach and, between cars, the point's own offset.)
@@ -627,7 +664,7 @@ void ccPrep(uint off, uint k, uint lane)
             gBeams[ccB(gi, 2u)] = float4(x, 0.0);
             gBeams[ccB(gi, 3u)] = float4(vel, 0.0);
             gBeams[ccB(gi, 4u)] = float4(vel, 0.0);
-            for (uint w = 0u; w < CC_ACC_NODE; w++) gAcc[ccA(gi, w)].store(w == 7u ? -1 : (w == 8u ? int(v << 1) : 0));
+            for (uint w = 0u; w < CC_ACC_NODE; w++) gAcc[ccA(gi, w)].store(w == 7u ? -1 : (w == 8u ? int(v << 2) : 0));
         }
         if (lane < CC_VEH_WORDS) gAcc[ccVW(v, lane)].store(lane >= 3u && lane < 6u ? VV_INT_MAX : (lane >= 6u && lane < 9u ? VV_INT_MIN : 0));
     }

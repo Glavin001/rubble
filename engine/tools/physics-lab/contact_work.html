@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rubble · Opening pair · Contact work</title>
+<style>
+*{box-sizing:border-box}body{margin:18px auto;padding:0 2%;font:17px/1.45 system-ui;color:#eef5ff;background:#0c1823;max-width:1480px}
+header,nav{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+h1{margin:2px 0;font-size:clamp(24px,3vw,42px);letter-spacing:-.04em}
+small{letter-spacing:.15em;font-weight:750;color:#75edd3}
+p{color:#becfdc;margin:5px 0 12px}
+output{margin-left:auto;font-size:30px;font-weight:750;color:#75edd3}
+canvas{display:block;width:100%;border-radius:14px}nav{margin:12px 0}
+button{border:1px solid #425d71;border-radius:8px;padding:8px 12px;background:#192e40;color:inherit;font:inherit;cursor:pointer}
+button:enabled:hover,button:first-child{background:#75edd3;color:#081725}button:disabled{opacity:.5}
+input{flex:1;accent-color:#75edd3;min-width:150px}
+</style>
+<small>RUBBLE &nbsp; / &nbsp; <span id="trial"></span> &nbsp; / &nbsp; <span id="design"></span> &nbsp; / &nbsp; CPU</small>
+<header><h1>Where does the impact energy go?</h1><output id="clock"></output></header>
+<p>50 km/h each. When contact constraints remain unresolved, the solver can move a group of nodes as one rigid body. Watch the yellow nodes lose relative motion.</p>
+<canvas width="2040" height="840" aria-label="Overhead view of the two front ends and cumulative contact loss over 18 milliseconds"></canvas>
+<nav><button id="play">Play</button><button id="back">−0.5 ms</button><button id="next">+0.5 ms</button>
+<input aria-label="Recorded step" type="range" min="0" max="35" id="scrub">
+<button id="first">First rigid group</button><button id="peak">Largest rigid loss</button><button id="limit">Historical 5%</button>
+<button id="cut">First cut</button><button id="wide">Whole cars</button></nav>
+<p>Yellow arrows show horizontal velocity changes in the highlighted group. Coral rings mark verified edge crossings on the collision surfaces. One intersection can cut multiple edges. The inset shows signed distances to the opposite face’s plane.</p>
+<script>
+const frames=/*frames*/;
+const c=document.querySelector('canvas').getContext('2d'), el=id=>document.getElementById(id);
+c.scale(1.5,1.5);
+el('design').textContent=frames[0].design==='kit_midsize'?'KIT MIDSIZE':'LEGACY GENERATED SEDANS';
+el('trial').textContent=frames[0].refined?'V8 · 17   /   Direct refinement + higher precision':'V8 · 15   /   Moving skin';
+let timer,wide=false;
+const ink='#eef7ff', muted='#b2c8d9', gold='#ffcf68', blue='#77caff', mint='#75edd3', red='#ff8e78', bg='#102434';
+let cumulative=0;
+for(const f of frames){
+  const groups=f.contact.groups;
+  f.rigid=groups.reduce((n,g)=>n+g.work,0);
+  f.loss=-(cumulative+=f.rigid);
+  f.largest=groups.reduce((a,b)=>!a||Math.abs(b.work)>Math.abs(a.work)?b:a,null);
+}
+const budget=frames[0].incident*.05, ceiling=2000*Math.ceil(Math.max(budget*1.08,...frames.map(r=>Math.max(-r.work,r.loss)))/2000);
+function box(x,y,w,h,color){c.fillStyle=color;c.fillRect(x,y,w,h)}
+function txt(s,x,y,color=ink,size=18,weight=500,align='left'){
+  c.fillStyle=color;c.font=weight+' '+size+'px system-ui';c.textAlign=align;c.fillText(s,x,y);
+}
+function line(x,y,X,Y,col,w=1){
+  c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.strokeStyle=col;c.lineWidth=w;c.stroke();
+}
+function dot(x,y,col,r){
+  c.beginPath();c.arc(x,y,r,0,2*Math.PI);c.fillStyle=col;c.fill();
+}
+function arrow(x,y,u,v){
+  const d=Math.hypot(u,v);if(d<4)return;
+  const a=u/d,b=v/d,h=Math.min(d/2,7);
+  for(const [color,w] of [['#071623',5],[gold,2]]){
+    line(x,y,x+u,y+v,color,w);
+    for(const s of [-.6,.6])line(x+u,y+v,x+u-h*(a+s*b),y+v-h*(b-s*a),color,w);
+  }
+}
+function scene(r){
+  const scale=wide?70:191;
+  const xy=([x,y,z])=>[380+z*scale,253+x*scale];
+  c.save();c.beginPath();c.rect(12,44,738,420);c.clip();
+  box(12,44,738,420,'#091926');
+  for(let i=-12;i<=12;i++){
+    const t=i*scale*.5;
+    line(380+t,44,380+t,464,'#172c3d');line(12,253+t,750,253+t,'#172c3d');
+  }
+  for(const [i,col] of [[0,blue],[1,mint]]){
+    c.beginPath();
+    for(const tri of r.faces[i]){
+      const [a,b,d]=tri.map(j=>xy(r.xyz[i][j]));
+      c.moveTo(...a);c.lineTo(...b);c.lineTo(...d);c.closePath();
+    }
+    c.fillStyle=col+'18';c.fill();c.strokeStyle=col+'60';c.lineWidth=1;c.stroke();
+  }
+  for(const g of r.contact.groups)for(const p of g.points)dot(...xy(p),'#fff1ca',3);
+  if(r.largest)r.largest.members.forEach(([,,,[,,a,b]],i)=>{
+    const [x,y]=xy(r.largest.points[i]);
+    arrow(x,y,3*(b[2]-a[2]),3*(b[0]-a[0]));
+    dot(x,y,bg,6);dot(x,y,gold,4);
+  });
+  for(const hit of r.hits){
+    const [x,y]=xy(hit.point);
+    c.beginPath();c.arc(x,y,10,0,2*Math.PI);
+    c.strokeStyle=bg;c.lineWidth=5;c.stroke();c.strokeStyle=red;c.lineWidth=3;c.stroke();
+  }
+  if(r.hits.length){
+    const depth=h=>Math.min(...h.plane_mm.map(Math.abs));
+    const hit=r.hits.reduce((a,b)=>depth(a)>=depth(b)?a:b);
+    const [x,y]=xy(hit.point), u=x>380?24:474, v=y>254?60:309;
+    const [a,b]=hit.plane_mm, s=40/Math.max(Math.abs(a),Math.abs(b));
+    const tag=hit.edge_car?'B':'A';
+    line(x,y,u+132,v+70,red,1.5);dot(x,y,red,4);
+    box(u,v,264,140,'#06121df8');
+    txt(tag+' edge '+hit.edge.join('–')+'   /   mm',u+12,v+23,red,16,700);
+    line(u+10,v+84,u+254,v+84,hit.edge_car?blue:mint,2);
+    line(u+92,v+84-s*a,u+172,v+84-s*b,red,3);
+    for(const [d,z] of [[a,92],[b,172]]){
+      dot(u+z,v+84-s*d,red,4);
+      txt((d>0?'+':'')+d.toFixed(3),u+z+(z===92?-9:9),v+84-s*d+(d>0?-5:15),ink,15,600,z===92?'right':'left');
+    }
+  }
+  c.restore();
+  txt('A   →',24,31,blue,19,750);
+  txt(wide?'OVERHEAD   /   FULL LENGTH':'OVERHEAD   /   FRONT ENDS',380,30,muted,15,700,'center');
+  txt('←   B',735,31,mint,19,750,'right');
+  arrow(29,494,30,0);txt('10 m/s',75,500,gold);
+  txt('Largest change',212,500,muted);
+  const g=r.largest;
+  txt(g?g.members.length+' nodes   ·   '+signed(g.work):'No rigid group',730,500,g?gold:ink,20,700,'right');
+  txt('All projections this step',28,538,muted);
+  txt(r.contact.groups.length+' groups   ·   '+signed(r.rigid),730,538,ink,20,700,'right');
+}
+function signed(v){return (v>0?'+':'')+v.toFixed(1)+' J'}
+function chart(k,r){
+  const x=i=>835+i*13.4,y=v=>420-219*v/ceiling;
+  const pct=-100*r.work/r.incident;
+  txt('CUMULATIVE CONTACT LOSS',800,37,muted,16,700);
+  txt(pct.toFixed(2)+'%',800,98,pct>5?red:mint,53,750);
+  txt('of '+(r.incident/1000).toFixed(1)+' kJ at entry',1020,94,muted,21);
+  for(const [i,col,name,key] of [[0,ink,'All contact',f=>-f.work],[1,gold,'Rigid groups',f=>f.loss]]){
+    const u=828+250*i;
+    line(u-23,144,u-4,144,col,4);txt(name,u+6,150,col,17,700);
+    txt((key(r)/1000).toFixed(2)+' kJ',u+6,179,col,23,700);
+    frames.forEach((f,j)=>{
+      line(x(j),y(j?key(frames[j-1]):0),x(j+1),y(key(f)),j<=k?col:col+'52',3);
+    });
+    dot(x(k+1),y(key(r)),col,6);
+  }
+  line(x(0),y(0),x(36),y(0),'#647785');
+  c.setLineDash([5,4]);line(x(0),y(budget),x(36),y(budget),muted,2);c.setLineDash([]);
+  txt('Historical 5%   ·   '+(budget/1000).toFixed(2)+' kJ',x(0),y(budget)-10,muted,16,700);
+  line(x(k+1),200,x(k+1),420,'#ffffff99',1.5);
+  for(const i of [0,12,24,36])txt(i/2+' ms',x(i),448,muted,16,500,'center');
+  txt('Verified cuts this step',800,498,muted);
+  txt(String(r.hits.length),1312,498,r.hits.length?red:mint,21,700,'right');
+  txt('All contact work this step',800,537,muted);
+  const delta=r.work-(frames[k-1]?.work??0);
+  txt(signed(delta),1312,537,delta>.0001?red:ink,21,700,'right');
+}
+function draw(k){
+  el('scrub').value=k;el('clock').textContent=((k+1)*.5).toFixed(1)+' ms';
+  box(0,0,1360,560,bg);line(768,20,768,540,'#355266');
+  scene(frames[k]);chart(k,frames[k]);
+}
+function show(k){clearInterval(timer);timer=null;el('play').textContent='Play';draw(Math.min(35,Math.max(0,k)))}
+const index=()=>+el('scrub').value;
+el('play').onclick=()=>{
+  if(timer)return show(index());
+  if(index()===35)draw(0);
+  el('play').textContent='Pause';
+  timer=setInterval(()=>index()===35?show(35):draw(index()+1),200);
+};
+el('wide').onclick=()=>{wide=!wide;el('wide').textContent=wide?'Front ends':'Whole cars';draw(index())};
+el('back').onclick=()=>show(index()-1);el('next').onclick=()=>show(index()+1);
+el('scrub').oninput=()=>show(index());
+const first=frames.findIndex(r=>r.largest), peak=frames.findIndex(r=>r.rigid===Math.min(...frames.map(f=>f.rigid)));
+const cut=frames.findIndex(r=>r.hits.length);
+for(const [id,i] of [['first',first],['peak',first<0?-1:peak],['limit',frames.findIndex(r=>-r.work>budget)],['cut',cut]]){
+  el(id).onclick=()=>show(i);el(id).disabled=i<0;
+}
+window.rubbleFilm={count:36,show};show(cut>=0?cut:first<0?35:peak);
+</script></html>

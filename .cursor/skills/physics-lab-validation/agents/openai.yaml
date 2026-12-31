@@ -1,0 +1,4 @@
+interface:
+  display_name: "Physics Lab validation"
+  short_description: "Test destruction mechanisms and decide when to stop"
+  default_prompt: "Use $physics-lab-validation to identify the smallest failing experiment, set an independent acceptance test and report the verified range."

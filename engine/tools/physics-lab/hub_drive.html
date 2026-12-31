@@ -1,0 +1,74 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V5 · Split axle</title>
+<style>
+body{background:#0b1721;color:#ecf4f5;max-width:940px;margin:4% auto;padding:0 4%;font:16px/1.55 system-ui}
+strong,output{color:#81e8ce}h1{line-height:1.1;margin:.4em 0}p{color:#bdd1d8}
+section{padding:2%;border-radius:12px;background:#132836}
+button,select{font:inherit;padding:7px 12px;color:inherit;background:#233c51;border:1px solid #4c697e;border-radius:8px}
+nav{display:flex;flex-wrap:wrap;gap:10px;align-items:center}canvas{width:100%}
+input{flex:1;accent-color:#81e8ce}table{width:100%;font-variant-numeric:tabular-nums;text-align:right}th,td{padding:.45em;border-bottom:1px solid #385061}
+td:first-child,th:first-child{text-align:left}#play{background:#81e8ce;color:#142839}
+</style>
+<strong>V5 · SPLIT AXLE · CPU · 2,000 STEPS/S</strong>
+<h1>Which wheel still gets power?</h1>
+<p>A rolling test cart takes a lateral impulse at one front hub. A 1,000 N shaft can fail while the suspension still carries the wheel. Follow the torque and compare the same cart under power, coasting and braking.</p>
+<section>
+<nav><select id="trial" aria-label="Impact"><option>Left tap</option><option selected>Left strike</option><option>Right strike</option></select>
+<select id="mode" aria-label="Pedal"><option>Coast</option><option selected>Power</option><option>Brake</option></select>
+<strong id="impact"></strong></nav>
+<canvas width="1600" height="540" aria-label="Front view of shaft paths and measured cart speed history"></canvas>
+<nav><button id="play">Play</button><input type="range" min="0" max="301" value="301" id="time" aria-label="Step"><output id="clock"></output></nav>
+<table><thead><tr><th>Front hub</th><th>Motor</th><th>Spin</th><th>Road load</th></tr></thead><tbody id="hubs"></tbody></table>
+</section>
+<p>The diagram follows the measured hubs. Green lines mark live torque paths. A red cross marks a failed shaft. Local brakes keep working on either side. The cart starts at 5 m/s. The test applies a measured pulse over 0.5 ms and omits curb geometry.</p>
+<script>
+const runs=__RUNS__;
+const el=id=>document.getElementById(id),time=el('time'),trial=el('trial'),mode=el('mode');
+const ctx=document.querySelector('canvas').getContext('2d');ctx.scale(2,2);
+function line(x,y,a,b,color,w=2){
+ ctx.strokeStyle=color;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(a,b);ctx.stroke()
+}
+function label(text,x,y,color='#ecf4f5'){ctx.fillStyle=color;ctx.font='bold 15px system-ui';ctx.fillText(text,x,y)}
+function draw(){
+ const r=runs[trial.selectedIndex],f=r.forks[mode.selectedIndex];
+ const t=+time.value,frame=t?f[t-1]:r.initial;
+ el('clock').value=t/2+' ms';el('hubs').replaceChildren();
+ el('impact').textContent=r.impulse+' N·s   ·   '+Math.round(f[0].shafts[r.hit][2])+' N on impact step';
+ ctx.clearRect(0,0,800,270);
+ label('Hub paths · viewed from behind',20,40);label('Cart speed · m/s',446,40);
+ const point=i=>[190-180*frame.p[i][0],216-180*frame.p[i][1]];
+ line(12,218,370,218,'#8598a5',4);
+ const [x,y]=point(4);
+ for(let i=0;i<2;i++){
+   const [a,b]=point(i),broken=frame.shafts[i][3],h=frame.hubs[i];
+   line(x,y,a,b,broken?'#9a6164':'#81e8ce',6);
+   if(broken)label('✕',(x+a)/2-6,(y+b)/2+5,'#ff9178');
+   ctx.fillStyle='#08111c';ctx.fillRect(a-17,b-48,34,96);
+   ctx.fillStyle='#c4dae1';ctx.fillRect(a-9,b-9,18,18);
+   label(broken?'Cut':'Live',a-17,246,broken?'#ff9178':'#81e8ce');
+   const row=el('hubs').insertRow();
+   for(const val of [i?'Right':'Left',h.motor+' N·m',h.omega.toFixed(2)+' rad/s',t?Math.round(h.load)+' N':'—'])row.insertCell().textContent=val;
+ }
+ label('Source',x-24,y-10);
+ const sx=k=>446+k,sy=v=>132-(v-5)*155;
+ for(const v of [4.5,5,5.5]){line(446,sy(v),746,sy(v),'#455d6d',1);label(v.toFixed(1),752,sy(v)+5)}
+ r.forks.forEach((values,i)=>{
+   const color=['#bcd1df','#81e8ce','#ffc37e'][i];
+   for(let j=1;j<=300;j++)line(sx(j-1),sy(values[j-1].speed),sx(j),sy(values[j].speed),color,i===mode.selectedIndex?4:1.5);
+   label(['Coast','Power','Brake'][i]+' '+values[Math.max(0,t-1)].speed.toFixed(2),442+i*114,246,color);
+ });
+ const mark=sx(Math.max(0,t-1));line(mark,48,mark,220,'#fff',1);
+}
+let animation;
+function stop(){cancelAnimationFrame(animation);animation=null;el('play').textContent='Play'}
+el('play').onclick=()=>{
+ if(animation)return stop();
+ if(+time.value===301)time.value=0;
+ const start=performance.now()-time.value*12;el('play').textContent='Pause';
+ function tick(now){time.value=Math.floor((now-start)/12);draw();if(+time.value<301)animation=requestAnimationFrame(tick);else stop()}
+ animation=requestAnimationFrame(tick);
+};
+trial.onchange=mode.onchange=time.oninput=()=>{stop();draw()};draw();
+</script>

@@ -329,6 +329,7 @@ impl Studio {
             let CpuRun { runner, rec, mut recording, .. } = self.cpu.take().unwrap();
             let (mut metrics, series) = rec.finish_with_series();
             let mut runner = runner;
+            runner.contact_diagnostics(&mut metrics);
             if let Some(j) = runner.contact_removed() {
                 metrics.insert("all.contact_removed_j".into(), j);
             }

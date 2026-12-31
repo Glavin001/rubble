@@ -176,6 +176,51 @@ vehicle-lab.html (the generated sedan driving) run from it; with the pane hidden
 this build and the same build with embedded kernels step once a second (the browser's
 throttling), so the page's speed is the same. Release (Vercel, CI) embeds as before.
 
+## 2026-12-30: the site's host tools without link-time optimisation
+
+The website's builds had begun to run into Vercel's 45 minutes, on every branch. Two causes:
+
+- `vehicle_gen_rig` and the Physics Lab's recorder were two release builds, each compiling
+  engine-softbody and engine-softbody-authoring for itself, to run once. Now one build with
+  `--profile fast`. From nothing, on two cores (`taskset -c 0,1`, Linux):
+
+  | | before (`--release`) s | now s |
+  |---|---|---|
+  | vehicle_gen_rig | 334 | 227 for both |
+  | the Physics Lab's recorder | 326 | |
+
+  The generator itself runs 10 to 20 % slower this way (the rally car, one core: 32.3 and
+  34.6 s in release, 35.4 and 41.3 s now), well under a minute over all the designs.
+  Every file of the ten generated designs and the Physics Lab's page are the same bytes
+  either way. `scene_export` stays a release build: without link-time optimisation one
+  value of `motorfield10k.bin`, the same in 5,000 places, differs in its last bit.
+- Rust 1.100 lays cargo's target directory out differently (`build/NAME/HASH/`, no `deps/`),
+  and `trim-cargo-target.mjs` found nothing to remove in it (0 MB), so the build cache could
+  only grow past what Vercel keeps. It now removes the workspace's crates in both layouts
+  (535 MB of a 706 MB directory of host tools), and an old layout's leftovers.
+
+The first Vercel build with both took about 36 minutes; the seven before it, on three
+branches, had all failed at about 45.
+
+## 2026-12-31: one set of features for the site's wasm modules
+
+Builds were back between 41 and 45 minutes and one in two failed. The site's five wasm
+modules are five `wasm-pack` runs, and cargo picks a crate's features from the run's own
+dependencies: `serde_json`, `bytemuck`, `once_cell` and `memchr` came out differently in the
+small modules and in the world's, so every crate above them was compiled again for each
+(engine-softbody four times, engine-softbody-authoring, over two minutes, twice).
+
+The four small modules now ask for the world module's features (the `cfg(target_arch =
+"wasm32")` dependencies in their `Cargo.toml`), and each of those crates compiles once.
+World module: the same bytes built alone or after the others, and against the one before the
+change the same 15,475 functions at the same sizes, in another order (its fracture crate's new
+dependencies change the symbol names the linker sorts by). Rigger: the 449 files of its eight
+designs are the same bytes, although it now parses numbers with `float_roundtrip`. To check after a dependency changes: build the modules one
+after another into one target directory; no engine crate should say `Compiling` twice.
+
+Giving `wasm-pack` all the packages at once (`-- -p A -p B`) does not work: it packs the
+first module it finds under every name.
+
 ## Where the time still goes
 
 - An explicit kernel edit is slangc: 143 modules of distinct defines in the fast loop,

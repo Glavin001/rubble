@@ -2,7 +2,7 @@
 //! frame's report of what it ran (a replay's `half on|off:` line).
 
 use super::CudaExplicitBeams;
-use engine_exec::explicit_plan::schedule::Frame;
+use engine_exec::explicit_plan::{continuous, schedule::Frame};
 
 impl CudaExplicitBeams {
     pub fn set_self_split(&mut self, on: bool) {
@@ -24,7 +24,14 @@ impl CudaExplicitBeams {
         self.set_wide(on);
     }
     /// What `frame` ran, for a replay's report: its switches, kind and launch kinds.
-    pub(super) fn note_frame(&mut self, frame: &Frame) {
+    pub(super) fn note_frame(&mut self, frame: &Frame, steps: u32) {
+        self.split_frames += u64::from(frame.kind.split());
+        if self.planner.continuous.on {
+            self.continuous_steps[0] += u64::from(steps);
+            if continuous::on(&self.planner, &frame.kind) {
+                self.continuous_steps[1] += u64::from(steps);
+            }
+        }
         let mut kinds: Vec<String> =
             frame.ops().map(|op| format!("{op:?}").split(['(', ' ', '{']).next().unwrap_or("").to_string()).collect();
         kinds.sort();

@@ -1,3 +1,4 @@
+//! Legacy procedural sedan regression. Preserve the original design-specific controls here.
 //! A soft-body car in free flight obeys Newton (the vehicle lab's report of
 //! 2026-11-17: a torn-off door seemed to orbit the body instead of flying away;
 //! a car rolling fast in mid-air seemed to lose its spin).

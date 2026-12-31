@@ -1,3 +1,4 @@
+//! Defaults to the stock Vehicle Kit midsize sedan (kit_midsize).
 //! Rigs a vehicle design with crash physics (`authoring::rig`, the vehicle
 //! rigger): builds the lattice on the design's render model, binds every render vertex
 //! (`.rskin`) and writes a BeamNG mod folder (JBeam parts, `.pc`, the `.glb`,
@@ -8,6 +9,8 @@
 //! cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- <design> --defaults   # its parameters as JSON
 //! cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- --list | --list-json
 //! ```
+//! For kit designs, `--audit` also saves the source summary and reduction report
+//! beside the mod directory for `tools/vehicle-kit/audit.py`. Use a local --out.
 //! A Rust-generator design also gets a lighter render (`<design>.lite.glb` and
 //! `.lite.rskin`: its body meshed at edge `--lite` metres, default
 //! `vg_input::LITE_EDGE`, bound to the same lattice; `--lite 0` for none), which the
@@ -17,7 +20,8 @@
 //! in memory from its parameters (`--params`, JSON; the designer page's);
 //! the others read a Python build's `.glb` and `rig.json` from `--in`,
 //! default `engine/tools/vehicle-gen/out/<design>` when it holds a build,
-//! else `engine/scenes/vehicles/<design>`. `--out` defaults to
+//! else `engine/scenes/vehicles/<design>`. The stock midsize goes to
+//! `engine/crates/engine-webgpu/__mods/kit_midsize_new`. Other designs default to
 //! `engine/crates/engine-webgpu/__mods/<design>` (gitignored), which the page
 //! loads as `crash-lab.html?mod=/__mods/<design>&pc=<design>/<design>.pc&wheels=raycast`.
 //! Guide: `engine/docs/generated-vehicles.md`.
@@ -35,27 +39,15 @@ fn pct(v: &mut [f32], q: f32) -> f32 {
 
 fn main() -> Result<(), String> {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    // `--list`: the registry's designs, one name per line. `--list-json`: the index the
-    // web pages read (`__mods/designs.json`: name, title, folder, pc path), in registry order.
-    if a.iter().any(|x| x == "--list") {
-        for n in engine_vehiclegen::design_names() {
-            println!("{n}");
-        }
+    if list(&a) {
         return Ok(());
     }
-    if a.iter().any(|x| x == "--list-json") {
-        let rows: Vec<String> = engine_vehiclegen::design_titles()
-            .iter()
-            .map(|(n, t)| {
-                format!(
-                    "{{\"name\":\"{n}\",\"title\":\"{t}\",\"folder\":\"{n}_new\",\"pc\":\"{n}/{n}.pc\"}}"
-                )
-            })
-            .collect();
-        println!("[{}]", rows.join(","));
+    let kit = engine_vehiclegen::kit::wholes::SHIPPED;
+    let design = a.first().filter(|s| !s.starts_with("--")).cloned().unwrap_or_else(|| "kit_midsize".into());
+    if a.iter().any(|x| x == "--defaults") && kit.contains(&design.as_str()) {
+        println!("{{}}"); // no overrides to the committed whole
         return Ok(());
     }
-    let design = a.first().cloned().unwrap_or_else(|| "sedan".into());
     if a.iter().any(|x| x == "--defaults") { println!("{}", engine_vehiclegen::default_params_json(&design)?); return Ok(()); } // (its parameters, for `--params`)
     let opt = |k: &str| {
         a.iter()
@@ -64,10 +56,20 @@ fn main() -> Result<(), String> {
             .cloned()
     };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let audit = a.iter().any(|x| x == "--audit");
+    if audit && (!kit.contains(&design.as_str()) || opt("--out").is_none()) {
+        return Err("--audit needs a shipped kit design and an explicit --out directory".into());
+    }
     let out: PathBuf = opt("--out")
         .map(PathBuf::from)
-        .unwrap_or_else(|| root.join("crates/engine-webgpu/__mods").join(&design));
+        .unwrap_or_else(|| {
+            let folder = if design == "kit_midsize" { "kit_midsize_new" } else { &design };
+            root.join("crates/engine-webgpu/__mods").join(folder)
+        });
     let params = opt("--params").map(|p| std::fs::read_to_string(p).expect("--params file"));
+    if kit.contains(&design.as_str()) {
+        return kit_design(&design, params.as_deref().unwrap_or("{}"), &out, audit);
+    }
     let input_dir = opt("--in").map(PathBuf::from);
     let t0 = std::time::Instant::now();
     let inp = rig::DesignInput::find(&design, params.as_deref(), input_dir.as_deref())?;
@@ -231,6 +233,64 @@ fn main() -> Result<(), String> {
         );
     }
     lint_written(&design, &files);
+    Ok(())
+}
+
+/// `--list`: every vehicle (`engine_vehiclegen::vehicles`), one name per line. `--list-json`:
+/// the index the web pages read (`__mods/designs.json`: name, title, folder, pc path, kit), in
+/// that order: the generated designs, then the vehicle kit's shipped designs (built by
+/// `fe_import::kit_car`). True when it listed.
+fn list(a: &[String]) -> bool {
+    let mut all = engine_vehiclegen::vehicles();
+    all.sort_by_key(|v| v.name != "kit_midsize");
+    if a.iter().any(|x| x == "--list") {
+        for v in &all {
+            println!("{}", v.name);
+        }
+        return true;
+    }
+    if a.iter().any(|x| x == "--list-json") {
+        let rows: Vec<String> = all
+            .iter()
+            .map(|v| {
+                let (n, t, k) = (v.name, v.title, v.kit);
+                format!("{{\"name\":\"{n}\",\"title\":\"{t}\",\"folder\":\"{n}_new\",\"pc\":\"{n}/{n}.pc\",\"kit\":{k}}}")
+            })
+            .collect();
+        println!("[{}]", rows.join(","));
+        return true;
+    }
+    false
+}
+
+/// A vehicle-kit design: built from its committed source into a car (`fe_import::kit_car`),
+/// written as a mod folder and linted as the generated designs are.
+fn kit_design(design: &str, params: &str, out: &Path, audit: bool) -> Result<(), String> {
+    let t0 = std::time::Instant::now();
+    let work = std::env::temp_dir().join(format!("rubble-kit-{design}-{}", std::process::id()));
+    let car = engine_softbody_authoring::authoring::fe_import::kit_car::build_with_report(design, params, &work)
+        .and_then(|(car, report)| {
+            if audit {
+                let dir = out.join("audit");
+                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                std::fs::copy(work.join("summary/model.json"), dir.join("model.json")).map_err(|e| e.to_string())?;
+                let data = serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?;
+                std::fs::write(dir.join("reduce_report.json"), data).map_err(|e| e.to_string())?;
+            }
+            Ok(car)
+        });
+    let _ = std::fs::remove_dir_all(&work);
+    let car = car?;
+    let mut bytes = 0usize;
+    for (p, data) in &car.files {
+        let path = out.join(p);
+        std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::write(&path, data).map_err(|e| e.to_string())?;
+        bytes += data.len();
+    }
+    println!("{}", car.log);
+    println!("wrote {} ({} files, {:.1} MB; pc {}) in {:.1} s", out.display(), car.files.len(), bytes as f32 / 1e6, car.pc, t0.elapsed().as_secs_f32());
+    lint_written(design, &car.files);
     Ok(())
 }
 

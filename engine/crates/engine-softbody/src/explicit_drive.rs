@@ -54,6 +54,9 @@
 //! at the contact point (force and moment, as node contact's), or onto the triangle's
 //! nodes by their weights before the next step (vehicle contact's timing).
 
+mod shafts;
+pub mod wall;
+
 use crate::explicit_beams::{to_fixed, ExplicitBeams, StaticShape, CONTACT_FIXED, STEP};
 use crate::explicit_rigid::{ProxyGeom, ProxyShape, RigidProxy};
 use crate::pack::{raycast_core, SpawnOptions};
@@ -75,6 +78,7 @@ pub struct DriveWheel {
     pub node2: u32,
     pub radius: f32,
     pub width: f32,
+    pub rim: Option<wall::Rim>,
     /// Spin inertia (kg m²) and angular damping (1/s).
     pub inertia: f32,
     pub angular_damping: f32,
@@ -177,6 +181,8 @@ pub struct DriveInput {
 pub struct WheelState {
     /// Spin (rad/s), spin angle (rad) and steer angle (rad, + left).
     pub omega: f32,
+    /// Motor torque at the wheel this step (N m), after traction and rev limits.
+    pub motor_torque: f32,
     pub spin: f32,
     pub steer: f32,
     /// Suspension length (m), normal load (N), slip ratio, slip angle (degrees).
@@ -203,15 +209,17 @@ pub struct Drive {
     pub wheels: Vec<WheelState>,
     /// The vehicle's forward speed at the last step (m/s).
     pub speed: f32,
-    /// [`DriveConfig::see_bodies`] in a world of vehicles
-    /// ([`crate::explicit_contact::ExplicitBeamsWorld`]): the other vehicles' collision
-    /// triangles as they stand at this step's start, and this vehicle's index among them
-    /// (the world sets them before each step; None: none).
+    /// With [`DriveConfig::see_bodies`], the world sets the other vehicles'
+    /// collision triangles and this vehicle's index before each step.
     pub partners: Option<std::sync::Arc<PartnerScene>>,
     pub owner: u32,
-    /// The reactions of this step's wheels on other vehicles' triangles, for the world to
-    /// apply after the step (the vehicle-contact pass's timing: the next step's node pass).
+    /// Reactions on other vehicles’ triangles, applied in the next node pass.
     pub reactions: Vec<WheelReaction>,
+    pub tyre_wall: Option<wall::TyreWall>,
+    pub rim_wall: Option<wall::TyreWall>,
+    pub pressure_wall: Option<wall::PressureWall>,
+    pub rim_ground: Option<wall::TyreWall>,
+    shafts: Option<Vec<Vec<usize>>>,
 }
 
 /// Other vehicles' collision triangles a vehicle's raycast wheels may stand on: every
@@ -888,17 +896,14 @@ pub fn drive_pass(s: &mut ExplicitBeams) {
     let Some(mut d) = s.drive.take() else {
         return;
     };
+    wall::pressure_load(s, &mut d);
     let h = STEP;
     let nw = d.config.wheels.len();
-    // The wheels work in the vehicle's frame (positions relative to its origin, so their
-    // precision does not depend on where the vehicle is); the origin is added only at
-    // the World's boundary: the ground's height, the static boxes' and shapes' rays and
-    // the wheel centres reported.
+    // Keep wheel positions vehicle-local. Add the origin only for world rays and reports.
     let ow = s.origin;
-    let o = Vec3::ZERO;
     let c = &d.config;
     // 1. Frame, speed, input.
-    let x = |i: u32| o + s.nodes[i as usize].pos;
+    let x = |i: u32| Vec3::ZERO + s.nodes[i as usize].pos;
     let [rc, rb, rl] = c.refs;
     let fw = nrm(x(rc) - x(rb));
     let up = nrm(fw.cross(x(rl) - x(rc)));
@@ -941,7 +946,7 @@ pub fn drive_pass(s: &mut ExplicitBeams) {
         let v_reg = dv(sp, sp.max(3.0));
         let mut k_max = 0.0f32;
         for (k, w) in c.wheels.iter().enumerate() {
-            if w.driven && d.wheels[k].contact {
+            if d.transmits(k, s) && d.wheels[k].contact {
                 k_max = k_max.max(dv(d.wheels[k].kappa * v_reg, w.peak_kappa.max(0.03)));
             }
         }
@@ -1044,19 +1049,14 @@ pub fn drive_pass(s: &mut ExplicitBeams) {
         let fwd = f0 * ca + uw.cross(f0) * sa;
         let j = w.inertia;
         let r = w.radius;
-        let mut tau = if w.driven {
-            forward * d.config.max_torque * scale * w.drive_mult * (1.0 - cut)
+        let st = d.wheels[k];
+        // Cut torque at the rim speed limit, even on an airborne wheel.
+        let limited = c.top_speed > 0.0 && sgn(forward) * st.omega * r >= c.top_speed;
+        let tau = if d.transmits(k, s) && !limited {
+            forward * c.max_torque * scale * w.drive_mult * (1.0 - cut)
         } else {
             0.0
         };
-        // The rev limit: no drive past the top speed at the wheel's rim (the
-        // drivetrain's engine-speed clamp; a wheel spinning in the air stops there).
-        if d.config.top_speed > 0.0
-            && sgn(forward) * d.wheels[k].omega * w.radius >= d.config.top_speed
-        {
-            tau = 0.0;
-        }
-        let st = d.wheels[k];
         let wd = st.omega * (1.0 - w.angular_damping * h).max(0.0) + dv(h * tau, j);
         let mut b = brake * w.brake_max;
         if w.handbrake {
@@ -1150,6 +1150,7 @@ pub fn drive_pass(s: &mut ExplicitBeams) {
             out.load = 0.0;
             (spin_solve(m, 0.0, 0.0, j, r, wd, b, 0.0, h).0, 0.0, 0.0)
         };
+        out.motor_torque = tau;
         out.omega = w_new;
         let mut spin = st.spin + w_new * h;
         if spin > f32::from_bits(PI) {
@@ -1202,17 +1203,21 @@ pub fn drive_pass(s: &mut ExplicitBeams) {
 impl Drive {
     /// Raycast wheels at rest for `config`.
     pub fn new(config: DriveConfig) -> Self {
-        let n = config.wheels.len();
         Self {
+            wheels: vec![WheelState::default(); config.wheels.len()],
             config,
             input: DriveInput::default(),
             smoothed: [0.0; 4],
             tc_cut: 0.0,
-            wheels: vec![WheelState::default(); n],
             speed: 0.0,
             partners: None,
             owner: 0,
             reactions: Vec::new(),
+            tyre_wall: wall::TyreWall::enabled("RUBBLE_TYRE_WALL"),
+            rim_wall: wall::TyreWall::enabled("RUBBLE_RIM_WALL"),
+            pressure_wall: None,
+            shafts: None,
+            rim_ground: wall::TyreWall::enabled("RUBBLE_RIM_GROUND"),
         }
     }
 
@@ -1314,6 +1319,7 @@ impl DriveConfig {
                 node2: sw.node2,
                 radius: w.radius,
                 width: w.width,
+                rim: wall::rim(desc, i, w.radius),
                 inertia: w
                     .inertia
                     .unwrap_or(0.5 * w.mass * w.radius * w.radius)
@@ -1551,6 +1557,7 @@ impl ExplicitBeams {
             }
         }
         let mut drive = Drive::new(config);
+        drive.pressure_wall = wall::PressureWall::configured(desc, &drive)?;
         let [c, b, _] = drive.config.refs;
         let fw = nrm(self.nodes[c as usize].pos + o - (self.nodes[b as usize].pos + o));
         drive.roll(dot(velocity, fw));

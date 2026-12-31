@@ -1,0 +1,199 @@
+<section id="mirror" hidden>
+  <small>Exterior coverage &nbsp; / &nbsp; Continuous contact</small>
+  <h2>Does the mirror pass through the post?</h2>
+  <p>
+    Follow the painted housing from above. Orange dots sit inside the solid post in 3D. Teal dots sit outside
+    it. The overlay lets you see through the post.
+  </p>
+  <div class="row">
+    <div class="tools" id="mirrorTabs"></div>
+    <button id="mirrorToggle" aria-pressed="true">Show hidden points</button>
+  </div>
+  <div id="triptych"></div>
+  <p id="mirrorConclusion"></p>
+  <details>
+    <summary>What the mirror check measures</summary>
+    <p>
+      We project the painted housing’s packed skin from the recorded vehicle poses into the camera. Each
+      vertex is tested against all 16 sides and both ends of the fixed post. The plan view shows one quarter
+      of the points and the deepest sample. Counts include every paint vertex. The top view follows the post,
+      with the front of the car initially pointing left. Both standoff and overlap can be hidden by the
+      camera.
+    </p>
+    <p>
+      Distance here means the shortest way out of the post from the deepest sampled vertex. Each count refers
+      to vertices. Their spacing varies across the surface. This check cannot detect events between frames,
+      infer impact force, or predict whether the mount should fold or fracture.
+    </p>
+  </details>
+</section>
+<style>
+  #triptych {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin: 12px 0;
+  }
+  #mirror .cap {
+    font-size: 14px;
+  }
+  #mirror canvas {
+    aspect-ratio: auto;
+    cursor: auto;
+    touch-action: auto;
+    background: #101b27;
+  }
+  #mirror .cap b {
+    font-weight: 620;
+  }
+  #mirror .cap span {
+    font-size: 13px;
+    color: #afc2d3;
+  }
+  #mirror .cap .inside {
+    color: #ffae75;
+  }
+  #mirror section {
+    scroll-margin-top: 10px;
+  }
+  @media (max-width: 700px) {
+    #triptych {
+      grid-template-columns: 1fr;
+    }
+    #triptych article {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+    }
+    #triptych .cap {
+      grid-column: 1/-1;
+    }
+    #triptych canvas {
+      height: 100%;
+      object-fit: contain;
+    }
+  }
+</style>
+<script>
+  function mirrorReview(cases) {
+    const root = document.getElementById('mirror');
+    if (!Object.keys(cases).length) return;
+    root.hidden = false;
+    const grid = document.getElementById('triptych'),
+      tabs = document.getElementById('mirrorTabs'),
+      toggle = document.getElementById('mirrorToggle');
+    let show = true,
+      selected,
+      epoch = 0;
+    const teal = '#5af6e2',
+      orange = '#ff872f';
+    function draw(canvas, row, img, aim, span, scale) {
+      const c = canvas.getContext('2d'),
+        W = canvas.width,
+        H = canvas.height;
+      const x0 = aim[0] - span / 2,
+        y0 = aim[1] - (span * H) / W / 2;
+      if (img) c.drawImage(img, x0, y0, span, (span * H) / W, 0, 0, W, H);
+      const plan = ([x, z]) => [W / 2 - z * scale, H / 2 + x * scale];
+      if (!img) {
+        c.fillStyle = '#283d53';
+        c.strokeStyle = '#b7cde2';
+        c.lineWidth = 2;
+        c.beginPath();
+        for (let j = 0; j < 16; j++)
+          c.lineTo(...plan([127 * Math.cos((j * Math.PI) / 8), 127 * Math.sin((j * Math.PI) / 8)]));
+        c.closePath();
+        c.fill();
+        c.stroke();
+        c.font = '600 21px system-ui';
+        c.fillStyle = '#c1d4e4';
+        c.fillText('TOP VIEW', 18, 32);
+        c.fillStyle = '#a6c4d9';
+        c.fillText('←  travel', 18, H - 18);
+      }
+      if (img && !show) return;
+      for (const inside of [false, true]) {
+        c.fillStyle = inside ? orange : teal;
+        c.strokeStyle = inside ? '#701902' : '#06373f';
+        c.lineWidth = 1;
+        row.inside.forEach((hit, j) => {
+          if (hit !== inside) return;
+          const [u, v] = row.pixels[j];
+          const [x, y] = img ? [((u - x0) * W) / span, ((v - y0) * W) / span] : plan(row.plan[j]);
+          c.beginPath();
+          c.arc(x, y, img ? 3.6 : 3.1, 0, 2 * Math.PI);
+          c.fill();
+          c.stroke();
+        });
+      }
+    }
+    function render(name) {
+      selected = name;
+      const generation = ++epoch,
+        study = cases[name];
+      for (const b of tabs.children) b.setAttribute('aria-pressed', b.dataset.name === name);
+      grid.replaceChildren();
+      const { shots, vertices } = study;
+      const xy = shots.flatMap((s) => s.pixels),
+        u = xy.map((p) => p[0]),
+        v = xy.map((p) => p[1]);
+      const aim = [(Math.min(...u) + Math.max(...u)) / 2, (Math.min(...v) + Math.max(...v)) / 2];
+      const span = Math.max(
+        348,
+        (Math.max(...u) - Math.min(...u)) * 1.25,
+        (Math.max(...v) - Math.min(...v)) * 2.2,
+      );
+      const plan = shots.flatMap((s) => s.plan),
+        scale = Math.min(
+          0.78,
+          140 / Math.max(127, ...plan.map((p) => Math.abs(p[0]))),
+          355 / Math.max(127, ...plan.map((p) => Math.abs(p[1]))),
+        );
+      shots.forEach((r, i) => {
+        const card = document.createElement('article');
+        grid.append(card);
+        const count = r.count.toLocaleString('en-US');
+        card.innerHTML =
+          '<div class="cap"><b>' +
+          ['Earlier', study.times.length ? 'Deepest sample' : 'Midpoint', 'Later'][i] +
+          '</b><span>' +
+          r.ms +
+          ' ms</span></div><canvas width="768" height="470" aria-label="Vehicle Lab close-up"></canvas><canvas width="768" height="310" aria-label="Positions relative to the post"></canvas><div class="cap"><b class="' +
+          (r.count ? 'inside' : '') +
+          '">' +
+          count +
+          ' of ' +
+          vertices.toLocaleString('en-US') +
+          ' inside</b><span>' +
+          r.inside_mm.toFixed(1) +
+          ' mm</span></div>';
+        const [photo, plan] = card.querySelectorAll('canvas');
+        draw(plan, r, null, aim, span, scale);
+        const img = new Image();
+        img.onload = () => {
+          if (epoch === generation) draw(photo, r, img, aim, span);
+        };
+        img.src = r.jpg;
+      });
+      const times = study.times;
+      document.getElementById('mirrorConclusion').textContent = times.length
+        ? 'Paint vertices are inside the post at ' +
+          times.map((t) => t + ' ms').join(', ') +
+          '. The peak shown is the deepest of 48 recorded poses.'
+        : 'No sampled housing vertex was inside the post.';
+    }
+    for (const [name, s] of Object.entries(cases)) {
+      const button = document.createElement('button');
+      button.textContent = s.speed + ' km/h';
+      button.dataset.name = name;
+      button.onclick = () => render(name);
+      tabs.append(button);
+    }
+    toggle.onclick = () => {
+      show = !show;
+      toggle.setAttribute('aria-pressed', show);
+      render(selected);
+    };
+    render(Object.keys(cases)[0]);
+  }
+  mirrorReview(MIRROR_DATA);
+</script>

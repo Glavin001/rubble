@@ -11,7 +11,7 @@
 #   cars      the bare vehicle fleet apart, 1 to 256 cars (native Metal, surface contact off)
 #   vehicles  the scenario matrix's vehicle rows on wgpu on Metal: apart1-32 and clash2-32
 #             (surface contact on), pile2/8/32 (the matrix's mountain rows: surface contact
-#             OFF), and drive and bricks (one generated sedan, surface contact off), each
+#             OFF), and drive and bricks (one Vehicle Kit midsize sedan, surface contact off), each
 #             frame split by dispatch kind (PROFILE_SPLIT=1). Missing saved states are
 #             made first.
 #   cuda      the same rows on Modal's T4 through CUDA (run.sh --cuda perf=0, per-kernel
@@ -112,12 +112,12 @@ for s in $sweeps; do
     vehicles|cuda)
         rows="apart1 apart2 apart4 apart8 apart16 apart32 clash2 clash4 clash8 clash16 clash32 pile2 pile8 pile32 drive bricks"
         batches="apart1,apart2,apart4,apart8,apart16,apart32 clash2,clash4,clash8,clash16,clash32 pile2,pile8,pile32 drive,bricks"
-        if [ ! -d out/gen/sedan_new ]; then
+        if [ ! -s out/gen/kit_midsize_new/files.json ] || [ ! -s out/gen/kit_midsize_new/kit_midsize/kit_midsize.pc ]; then
             job 300 "$s: generate the sedan" cargo run -q --release -p engine-softbody-lab \
-                --example vehicle_gen_rig -- sedan --out "$engine/out/gen/sedan_new"
+                --example vehicle_gen_rig -- kit_midsize --out "$engine/out/gen/kit_midsize_new"
         fi
         missing=""
-        for r in $rows; do [ -f "out/scenario-matrix/$r.fx" ] || missing="$missing $r"; done
+        for r in $rows; do [ -f "out/scenario-matrix/kit_midsize/$r.fx" ] || missing="$missing $r"; done
         # (Saving a state takes 3 to 40 s; a few at a time under the job limit.)
         set -- $missing
         while [ $# -gt 0 ]; do
@@ -136,7 +136,7 @@ for s in $sweeps; do
             # Portable fixtures for the CUDA replay. NOT wrapped in with-gpu-lock.py:
             # vehicle_lab takes the lock itself (a second lock deadlocks).
             missing=""
-            for r in $rows; do [ -f "out/scenario-matrix/portable/$r.pfx" ] || missing="$missing $r"; done
+            for r in $rows; do [ -f "out/scenario-matrix/kit_midsize/portable/$r.pfx" ] || missing="$missing $r"; done
             set -- $missing
             while [ $# -gt 0 ]; do
                 batch="$1 ${2:-} ${3:-} ${4:-}"
@@ -164,7 +164,7 @@ for s in $sweeps; do
             : >"$out/world-cuda.log"
             wrows="drive bricks rocks"
             wmissing=""
-            for r in $wrows; do [ -f "out/scenario-matrix/world/$r.wfx" ] || wmissing="$wmissing $r"; done
+            for r in $wrows; do [ -f "out/scenario-matrix/kit_midsize/world/$r.wfx" ] || wmissing="$wmissing $r"; done
             [ -z "$wmissing" ] || job 300 "cuda: make world$wmissing" tools/scenario-matrix/run.sh --make-world $wmissing
             KEEP="$out/world-cuda.log" job 300 "cuda world $wrows" tools/scenario-matrix/run.sh --world --cuda $wrows
         fi ;;

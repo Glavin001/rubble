@@ -13,7 +13,7 @@
 //!
 //! ```bash
 //! cargo run --release -p engine-softbody-lab --example sidepole_sweep -- \
-//!     --mod <mods dir>/<mod> --vehicle sedan [--pc sedan.pc] [--kmh 186] [--at 1.05] \
+//!     --mod <mods dir>/<mod> --vehicle kit_midsize [--pc kit_midsize.pc] [--kmh 186] [--at 1.05] \
 //!     [--angle 90] [--surface 1] [--secs 1.2] [--run-up M] [--self 1] [--min-kg K] \\
 //!     [--drop H] [--wall DEG] [--centred 1] [--objective 1] [--rise J] [--series 1]
 //! ```
@@ -36,10 +36,30 @@ fn num(k: &str, d: f32) -> f32 {
     arg(k).and_then(|v| v.parse().ok()).unwrap_or(d)
 }
 
-fn main() -> Result<(), String> {
-    let dir = std::path::PathBuf::from(arg("--mod").ok_or("--mod <mods dir>/<mod>")?);
-    let vehicle = arg("--vehicle").unwrap_or_else(|| "sedan".into());
+fn load_vehicle() -> Result<(String, engine_softbody::desc::SoftVehicleDesc), String> {
+    let dir = arg("--mod").map(std::path::PathBuf::from).unwrap_or_else(||
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../out/gen/kit_midsize_new"));
+    let vehicle = arg("--vehicle").unwrap_or_else(|| "kit_midsize".into());
     let pc_name = arg("--pc").unwrap_or_else(|| format!("{vehicle}.pc"));
+    let files = engine_softbody::jbeam::read_vehicle_dir(&dir, &vehicle)?;
+    let pc = std::fs::read_to_string(dir.join(&vehicle).join(&pc_name))
+        .map_err(|e| format!("{pc_name}: {e}"))?;
+    if vehicle == "kit_midsize" {
+        let config: serde_json::Value = serde_json::from_str(&pc).map_err(|e| e.to_string())?;
+        if config["model"] != vehicle || config["parts"]["kit_midsize_body"] != "kit_midsize_body" {
+            return Err("expected a Vehicle Kit midsize configuration".into());
+        }
+    }
+    let refs: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    let desc = engine_softbody::jbeam::load_jbeam(&refs, Some(&pc))?;
+    Ok((vehicle, desc))
+}
+
+fn main() -> Result<(), String> {
+    let (vehicle, desc) = load_vehicle()?;
     let kmh = num("--kmh", 32.0);
     let at = num("--at", 0.0);
     let angle = num("--angle", 90.0);
@@ -49,14 +69,6 @@ fn main() -> Result<(), String> {
     let gap = num("--run-up", 1.0 + 0.5 * v);
     let quiet = arg("--quiet").is_some();
 
-    let files = engine_softbody::jbeam::read_vehicle_dir(&dir, &vehicle)?;
-    let pc = std::fs::read_to_string(dir.join(&vehicle).join(&pc_name))
-        .map_err(|e| format!("{pc_name}: {e}"))?;
-    let refs: Vec<(&str, &str)> = files
-        .iter()
-        .map(|(a, b)| (a.as_str(), b.as_str()))
-        .collect();
-    let desc = engine_softbody::jbeam::load_jbeam(&refs, Some(&pc))?;
     // The page's settings (ExplicitSim::spawn's defaults).
     let settings = ExplicitBeamsSettings::default();
     let (mut s, _) =

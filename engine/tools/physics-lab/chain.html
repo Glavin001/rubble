@@ -1,0 +1,254 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Eight-car pileup · Rubble CPU</title>
+<style>
+*{box-sizing:border-box}body{background:#0b131f;color:#edf6ff;font:16px system-ui;margin:auto;padding:22px 3%;max-width:1550px}
+header,.bar,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between}
+small{letter-spacing:2px;text-transform:uppercase;font-size:13px;font-weight:700;color:#90abba}
+h1{font-size:30px;margin:3px 0 12px;letter-spacing:-1px}strong{color:#6deacf;font-size:30px}
+#frames{width:100%;height:auto;display:block;margin:0 0 16px;border-radius:12px;background:#111f2e;touch-action:none;cursor:grab}
+button,select{font:inherit;color:inherit;border:1px solid #466179;border-radius:7px;background:#172b40;padding:8px 14px;cursor:pointer}
+button:hover,button.on,#play{background:#82e7d2;color:#10262a}input{accent-color:#70e5d1;flex:1;min-width:170px}
+footer{color:#b1c5d4;margin-top:15px;font-size:14px}b{color:#ffbf6b}#pairs{margin-left:auto}
+#inspect{margin-top:12px;font-size:15px} [hidden]{display:none!important}
+#inspect button,#inspect select{padding:6px 10px}
+</style>
+<header><div><small>Rubble &nbsp; / &nbsp; V8 &nbsp; / &nbsp; CPU baseline</small><h1>Eight-car pileup</h1></div>
+<div>50 km/h per car · 2,000 steps/s &nbsp; &nbsp; <strong id="clock"></strong></div></header>
+<canvas id="frames" width="1440" height="640" aria-label="Eight generated sedans, seen from above and in a rotatable close-up"></canvas>
+<div class="bar">
+<button id="play">Play</button><button id="back">−</button><button id="next">+</button>
+<input type="range" min="0" value="0" id="seek" aria-label="Frame">
+<select id="view" aria-label="Camera"><option>Front pair</option><option>Left queue</option><option>Right queue</option></select>
+<button id="damage" class="on">Damage</button><button id="reset">Reset view</button>
+</div>
+<div id="inspect" class="bar" hidden>
+<b>Offset cuts</b>
+<button id="first">First</button>
+<select id="witness" aria-label="Crossing on first affected frame"></select>
+<button id="millimetre">First ≥1 mm</button>
+<button id="largest">Largest straddle</button>
+<button id="compare">Show initial gap</button>
+<button id="close">Back to chain</button>
+</div>
+<footer><span id="status"></span><span id="pairs"></span></footer>
+<script>
+const run=__RECORDING__, rows=run.frames,$=id=>document.getElementById(id);
+if(run.design==='kit_midsize'){
+  document.querySelector('h1').textContent='Eight-car pileup · Vehicle Kit midsize';
+  if(run.require_deformable) document.querySelector('h1').textContent='Strict contact · '+run.summary.participants.length+' of 8 cars exchanged impulses';
+  $('frames').setAttribute('aria-label','Eight Vehicle Kit midsize sedans and their collision surfaces');
+}
+const c=$('frames'), g=c.getContext('2d'), order=[6,4,2,0,1,3,5,7];
+const accent='#7de3ce', pale='#ddebfa', muted='#a1bbcf', amber='#ffc06b', red='#ff706c';
+let frame=0,yaw=.17,pitch=.52,zoom=1,playing=false,overlay=true;
+let cut=null,before=false,chainCamera;
+const report=run.offsets;
+const text=(s,x,y,size=18,color=pale,align='left',weight=550)=>{
+  g.fillStyle=color;g.font=weight+' '+size+'px system-ui';g.textAlign=align;g.fillText(s,x,y)
+};
+function path(p,q){g.moveTo(p[0],p[1]);g.lineTo(q[0],q[1])}
+function camera(scale,x,y,a,b,[cx,cy,cz]){
+  const sa=Math.sin(a),ca=Math.cos(a),sb=Math.sin(b),cb=Math.cos(b);
+  return ([u,h,v])=>{
+    const z=v-cz,f=(u-cx)*ca-z*sa;
+    return [x+scale*(ca*z+sa*(u-cx)),y+scale*(sb*f-cb*(h-cy)),cb*f+sb*h]
+  };
+}
+function render(row,ids,scale,x,y,a,b,focus,small){
+  const project=camera(scale,x,y,a,b,Array.isArray(focus)?focus:[0,.65,focus]);
+  const projected=[], polys=[];
+  for(const i of ids){
+    const mesh=row.cars[i].mesh, dead=new Set(mesh.retired);
+    const points=mesh.xyz.map(project);
+    projected[i]=points;
+    run.faces.forEach(([u,v,w],k)=>{
+      if(dead.has(k))return;
+      const p=points[u],q=points[v],r=points[w];
+      const dx=q[0]-p[0],dy=q[1]-p[1],dz=(q[2]-p[2])*scale;
+      const ex=r[0]-p[0],ey=r[1]-p[1],ez=(r[2]-p[2])*scale;
+      const nx=dy*ez-dz*ey,ny=dz*ex-dx*ez,nz=dx*ey-dy*ex;
+      const n=Math.hypot(nx,ny,nz)||1;
+      const lum=Math.round(35+33*Math.abs((-.26*nx-.8*ny+.54*nz)/n));
+      polys.push([p[2]+q[2]+r[2],p,q,r,i%2?'hsl(168 55% '+lum+'%)':'hsl(208 78% '+lum+'%)']);
+    });
+  }
+  g.lineWidth=.65;
+  for(const [,p,q,r,color] of polys.sort((a,b)=>a[0]-b[0])){
+    g.fillStyle=color;g.strokeStyle=color;g.beginPath();path(p,q);g.lineTo(r[0],r[1]);g.closePath();g.fill();g.stroke()
+  }
+  if(small||!overlay)return;
+  for(const [key,color] of [['set',amber],['broken',red]]){
+    g.strokeStyle=color;g.lineWidth=1.5;g.globalAlpha=key==='set'?.5:.94;g.beginPath();
+    for(const i of ids)for(const k of row.cars[i].mesh[key]){
+      const [u,v]=run.edges[k],p=projected[i][u],q=projected[i][v];
+      if(key==='set')path(p,q);
+      else for(const tip of [p,q]){g.moveTo(tip[0]+2,tip[1]);g.arc(tip[0],tip[1],2,0,Math.PI*2)}
+    }
+    g.stroke();g.globalAlpha=1
+  }
+}
+// Choose a readable view once at the hit. Keep it through the before/after
+// toggle, so an edge viewed end-on cannot hide the intersection by default.
+function cutView(hit){
+  const {edge_xyz,face_xyz}=hit.at_hit;
+  let best=-1;
+  for(let i=0;i<32;i++)for(let j=-7;j<=7;j++){
+    const a=i*Math.PI/16,b=j*Math.PI/16,project=camera(1,0,0,a,b,hit.point);
+    const [p,q,r]=face_xyz.map(project),[u,v]=edge_xyz.map(project);
+    const area=Math.abs((q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]));
+    const length=Math.hypot(v[0]-u[0],v[1]-u[1]);
+    const span=Math.max(...[p,q,r].map(([x,y])=>Math.abs((v[0]-u[0])*(y-u[1])-(v[1]-u[1])* (x-u[0]))));
+    const score=area*length*span;
+    if(score>best){best=score;yaw=a;pitch=b}
+  }
+  zoom=1
+}
+function inspection(row){
+  const geom=before?cut.step0:cut.at_hit, mm=v=>v.toFixed(Math.abs(v)<1?4:2)+' mm';
+  const center=before?geom.closest_xyz[0].map((x,i)=>(x+geom.closest_xyz[1][i])/2):cut.point;
+  function mark(project){
+    const [p,q,r]=geom.face_xyz.map(project),[a,b]=geom.edge_xyz.map(project);
+    g.lineWidth=2;g.strokeStyle=accent;g.fillStyle='#7de3ce55';
+    g.beginPath();path(p,q);g.lineTo(...r.slice(0,2));g.closePath();g.fill();g.stroke();
+    g.lineWidth=4;g.strokeStyle=amber;g.beginPath();path(a,b);g.stroke();
+    for(const [x,y] of [a,b]){
+      g.beginPath();g.arc(x,y,5,0,2*Math.PI);g.fillStyle=amber;g.fill()
+    }
+    if(before){
+      g.lineWidth=3;g.strokeStyle=pale;g.beginPath();path(...geom.closest_xyz.map(project));g.stroke();
+    }else{
+      const [x,y]=project(center);
+      g.beginPath();g.arc(x,y,7,0,2*Math.PI);g.fillStyle=red;g.fill();
+      g.strokeStyle='#fff';g.lineWidth=2;g.stroke()
+    }
+  }
+  // Keep the selected primitive visible even when it lies behind other panels.
+  g.save();g.beginPath();g.rect(0,236,580,274);g.clip();
+  const scale=280*zoom;
+  g.globalAlpha=.5;g.fillStyle='#0a1826';g.fillRect(0,236,580,274);g.globalAlpha=1;
+  const args=[scale,290,373,yaw,pitch,center];
+  render(row,[cut.from,cut.to],...args,true);
+  g.fillStyle='#07132088';g.fillRect(0,236,580,274);mark(camera(...args));g.restore();
+  const features=[...geom.edge_xyz,...geom.face_xyz];
+  const projected=features.map(camera(1,0,0,yaw,pitch,center));
+  const bounds=i=>[Math.min(...projected.map(p=>p[i])),Math.max(...projected.map(p=>p[i]))];
+  const [x0,x1]=bounds(0),[y0,y1]=bounds(1);
+  g.save();g.beginPath();g.rect(580,236,410,274);g.clip();g.fillStyle='#142739';g.fillRect(580,236,410,274);
+  const factor=zoom*Math.min(348/Math.max(1e-6,x1-x0),190/Math.max(1e-6,y1-y0));
+  mark(camera(factor,785-factor*(x0+x1)/2,350-factor*(y0+y1)/2,yaw,pitch,center));
+  const ruler=10**Math.floor(Math.log10(100000/factor));
+  g.beginPath();path([600,490],[600+factor*ruler/1000,490]);g.strokeStyle=pale;g.lineWidth=2;g.stroke();
+  text(ruler+' mm',600,481,14);g.restore();
+  text('PAIR   /   X-RAY',24,222,15,muted);
+  text(before?'ISOLATED   /   SHORTEST GAP':'ISOLATED   /   INTERSECTION',600,222,15,before?pale:red);
+  text('STEP '+row.step+'   /   '+(before?'APPROACH':'OFFSET SURFACES'),1012,222,15,muted);
+  text('Car '+(cut.from+1)+' edge    '+cut.edge_names.join(' – '),1012,266,18,amber);
+  text('Car '+(cut.to+1)+' face '+cut.face+'    '+cut.face_names.join(' · '),1012,295,17,accent);
+  text(before?'Initial clearance':'Plane straddle',1012,341,17,muted);
+  text(mm(before?geom.gap_mm:cut.straddle_mm),1416,341,26,before?pale:red,'right');
+  text('Signed endpoint distances from face plane',1012,381,17,muted);
+  text(geom.signed_mm.map(x=>(x>0?'+':'')+mm(x)).join('     /     '),1012,410,21);
+  text(before?'White segment joins the closest points.':'The edge pierces the triangle at the red dot.',1012,454,17);
+  text(before?'Gap uses the finite triangle and edge.':'Straddle uses the smaller absolute distance.',1012,481,17);
+}
+function draw(i){
+  frame=i;$('seek').value=i;
+  const r=rows[i],ms=r.step/2,events=run.summary.hits.filter(([t])=>t<=r.step);
+  const active=new Set(events.flatMap(([,a,b])=>[a,b]));
+  $('clock').textContent=ms.toFixed(1)+' ms';
+  g.clearRect(0,0,1440,640);
+  text('OVERHEAD   /   0.5 m initial follower gaps',24,32,16,muted);
+  text(active.size+' / 8 cars with a retained impulse',1416,32,18,accent,'right');
+  render(r,order,31,720,94,0,Math.PI/2,0,true);
+  for(const i of order){
+    const car=r.cars[i],x=90+180*order.indexOf(i);
+    g.strokeStyle='#7894a7';g.beginPath();path([720+31*(car.span[0]+car.span[1])/2,125],[x,134]);g.stroke();
+    text('Car '+(i+1),x,152,17,active.has(i)?accent:muted,'center');
+    text(car.set+' set  ·  '+car.broken+' broken',x,174,14,car.broken?red:car.set?amber:muted,'center')
+  }
+  g.save();g.beginPath();g.rect(0,194,1440,358);g.clip();g.fillStyle='#172b3e';g.fillRect(0,194,1440,358);
+  const pick=$('view').selectedIndex, focus=[0,-9,9][pick],scale=(pick?77:117)*zoom;
+  g.strokeStyle='#284052';g.lineWidth=1;g.beginPath();
+  for(let j=-25;j<=25;j++){path([720+j*scale,194],[720+j*scale,552]);path([0,380+j*scale],[1440,380+j*scale])}g.stroke();
+  if(!cut)render(r,order,scale,720,380,yaw,pitch,focus,false);
+  g.restore();
+  g.fillStyle='#0c1b2cf2';g.fillRect(0,194,1440,42);g.fillRect(0,510,1440,42);
+  if(cut)inspection(r);
+  else{
+    text('LIVE COLLISION SURFACES',24,222,15,muted);
+    if(overlay){text('Plastic set',1210,224,16,amber,'right');text('Broken endpoints',1416,224,16,red,'right')}
+  }
+  const latest=events.at(-1);
+  const pairs=events.filter(e=>e[0]===latest[0]).map(([,a,b])=>(a+1)+' ↔ '+(b+1)).join('   /   ');
+  text(latest?'New contact   '+pairs+'   ·   '+latest[0]/2+' ms':'Approach   ·   50 mm front gap',24,538,17,accent);
+  const loss=-100*r.work/run.incident;
+  text('Contact loss   '+loss.toFixed(2)+'% of launch energy   ·   unverified',1416,538,17,pale,'right');
+  const values=[['CONTACT WORK',(r.work/1000).toFixed(2)+' kJ',pale],['STRUCTURAL CROSSINGS',r.crossings,r.crossings?red:pale],['UNRESOLVED',r.unresolved,r.unresolved?red:pale],['ISOLATED PAIR',r.matches===null?'Follower arrived':r.matches?'Matches this step':'Differs',r.matches===false?red:pale]];
+  if(report){
+    const n=report.steps[i].offset_hits;
+    values.splice(2,0,['OFFSET EDGE / FACE CUTS',n,n?red:pale])
+  }
+  values.forEach(([title,value,color],j)=>{const x=24+j*1440/values.length;text(title,x,584,15,muted);text(value,x,619,24,color)});
+}
+function pause(){playing=false;$('play').textContent='Play'}
+function mode(hit=null,initial=false){
+  if(!hit&&cut)[yaw,pitch,zoom]=chainCamera;
+  cut=hit;before=initial;
+  $('compare').hidden=$('close').hidden=!hit;
+  $('compare').textContent=before?'Return to cut':'Show initial gap';
+  $('damage').hidden=$('view').hidden=!!hit;
+  $('status').textContent=hit?'Drag to orbit · Straddle measures how far the nearer endpoint lies beyond the face plane.':
+    'Drag to orbit · Scroll to zoom · Playback 1/20× · Geometry sampled every 2 ms and at new hits';
+}
+function show(i){pause();mode();draw(Math.min(rows.length-1,Math.max(i,0)))}
+function inspect(hit,initial=false){
+  if(!cut)chainCamera=[yaw,pitch,zoom];
+  if(hit!==cut)cutView(hit);
+  pause();mode(hit,initial);
+  draw(rows.findIndex(r=>r.step===(initial?0:hit.step)))
+}
+if(report?.first.length){
+  $('inspect').hidden=false;
+  const choices={first:report.first[0],millimetre:report.first_one_mm_straddle,largest:report.largest_straddle};
+  report.first.forEach((h,i)=>$('witness').add(new Option('Cut '+(i+1)+' · '+h.straddle_mm.toFixed(4)+' mm',i)));
+  $('witness').onchange=()=>inspect(report.first[+$('witness').value]);
+  for(const [id,hit] of Object.entries(choices)){
+    $(id).hidden=!hit;
+    $(id).onclick=()=>inspect(id==='first'?report.first[+$('witness').value]:hit)
+  }
+  $('compare').onclick=()=>inspect(cut,!before);
+  $('close').onclick=()=>show(frame);
+}
+$('seek').max=rows.length-1;$('seek').oninput=e=>show(+e.target.value);
+$('back').onclick=()=>show(frame-1);$('next').onclick=()=>show(frame+1);
+$('view').onchange=()=>draw(frame);
+$('damage').onclick=()=>{$('damage').classList.toggle('on',overlay=!overlay);draw(frame)};
+$('reset').onclick=()=>{if(cut)cutView(cut);else{yaw=.17;pitch=.52;zoom=1}draw(frame)};
+$('play').onclick=()=>{
+  if(playing)return pause();
+  if(cut)show(frame);
+  if(frame===rows.length-1)draw(0);
+  playing=true;$('play').textContent='Pause';
+  const start=performance.now()-rows[frame].step*10;
+  function tick(t){
+    if(!playing)return;
+    let i=frame;while(i+1<rows.length && rows[i+1].step*10<=t-start)i++;
+    if(i!==frame)draw(i);
+    if(i===rows.length-1)pause();else requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
+};
+c.onpointerdown=e=>c.setPointerCapture(e.pointerId);
+c.onpointermove=e=>{if(c.hasPointerCapture(e.pointerId)){yaw+=e.movementX*.008;pitch=Math.max(-1.55,Math.min(1.55,pitch+e.movementY*.008));draw(frame)}};
+c.onwheel=e=>{e.preventDefault();zoom=Math.max(.5,Math.min(3,zoom*Math.exp(-e.deltaY*.001)));draw(frame)};
+$('pairs').textContent='Recorded '+run.summary.last/2+' / '+run.end/2+' ms · Diagnostic only';
+// Extra event samples are available on the scrubber. Encode the video
+// at a constant two milliseconds per frame.
+const film=rows.map((r,i)=>r.step%4===0?i:null).filter(i=>i!==null);
+window.rubbleFilm={count:film.length,show:i=>show(film[i])};
+show(0);
+if(report?.first.length && ['first','millimetre','largest'].includes(location.hash.slice(1))){
+  const button=$(location.hash.slice(1));if(!button.hidden)button.click()
+}
+</script>

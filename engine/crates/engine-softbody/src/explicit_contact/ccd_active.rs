@@ -329,6 +329,9 @@ impl Ctx<'_> {
                 return false;
             }
             let rounding: f32 = (0..4).map(|j| r.w[j].abs() * prec[r.k[j].0][r.k[j].1 as usize]).sum();
+            if self.sphere_row(r) && !self.row_settled(r, l, vel, prec) {
+                return false;
+            }
             if g < 0.0 || (g > super::push_share() * r.b.abs() && g > rounding) {
                 work += 0.5 * l as f64 * g as f64;
             }
@@ -336,3 +339,53 @@ impl Ctx<'_> {
         work <= super::push_tol() as f64
     }
 }
+
+pub(super) fn lever_arm(nn: usize, a: [Vec3; 4], mut w: [f32; 4], mut n: Vec3, fit: Option<([Vec3; 4], f32)>, st: &mut CcdStats) -> ([f32; 4], Vec3) {
+    // Torque-free rows (`DAT_LEVER=1`, a measurement): the step applies an impulse
+    // from the start positions (x1 = x0 + h·v), so a row's torque is its start gap
+    // g₀ = Σ wⱼ·x0ⱼ crossed with λn; along g₀ it is none (frictionless contact's line
+    // of action through both points), taken where g₀ is within 60° of the impact's n.
+    // Torque-free by the weights (`DAT_LEVER=2`, a measurement; Fable's design,
+    // 2026-11-28, `active::shift_weights`): the natural normal kept, the weights moved
+    // to the start feature's point under the node along it, so Σ wⱼ·x0ⱼ ∥ n (the
+    // discrete Noether condition); the turned normal where that point does not exist.
+    // Strict contact's laws (`fit`: the positions the pair was fitted at and the gap it keeps)
+    // shift the weights only to a point inside the feature with the same gap along n there, to
+    // the sweep's tolerance. At a feature's end the normal is not the feature's and the gaps
+    // differ: the pair was fitted again every round (95 to 555 rigid zones in head 100 against
+    // none, 2026-12-22). Nor may the point move over ten times the arm it removes: along nearly
+    // parallel edges it moved 5 mm for 0.01 mm of slide (`skew_edge_balanced_impact`).
+    let shifted = if super::lever_shift() {
+        shift_weights(nn, a, n)
+    } else if let Some((at, xi)) = fit {
+        shift_weights(nn, a, n).filter(|s| {
+            let gap: Vec3 = (0..4).map(|j| a[j] * w[j]).sum();
+            let step: Vec3 = (0..nn).map(|j| (a[j] - a[0]) * (s[j] - w[j])).sum();
+            let moved: f32 = (0..4).map(|j| (s[j] - w[j]) * n.dot(at[j] - at[0])).sum();
+            (0..4).all(|j| if j < nn { s[j] <= 0. } else { s[j] >= 0. })
+                && moved.abs() <= (1. - super::relin_share()) * xi.min(n.dot(gap))
+                && step.length() <= 10. * gap.cross(n).length()
+        })
+    } else {
+        None
+    };
+    if let Some(ws) = shifted {
+        w = ws;
+        st.lever_shifted += 1;
+    } else if super::lever() || super::lever_shift() {
+        let g0: Vec3 = (0..4).map(|j| a[j] * w[j]).sum();
+        let d = g0.normalize_or_zero();
+        if d.dot(n) > 0.5 {
+            n = d;
+        }
+    }
+    (w, n)
+}
+
+#[cfg(test)]
+#[path = "ccd_lever_tests.rs"]
+mod lever_tests;
+
+#[cfg(test)]
+#[path = "ccd_slid_past_tests.rs"]
+mod slid_past_tests;

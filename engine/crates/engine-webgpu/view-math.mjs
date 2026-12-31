@@ -63,9 +63,9 @@ export function mat4Inv(m) {
   return inv;
 }
 
-/** The sun's orthographic view-projection over a 36 m square around `at` (light dir `light`). */
-export function lightViewProj(at, light) {
-  const E = 18, near = 1, far = 160;
+/** The sun's orthographic view-projection around `at`, half width in metres (36 m square by default). */
+export function lightViewProj(at, light, half = 18) {
+  const E = half, near = 1, far = 160;
   const eye = [at[0] + light[0] * 80, at[1] + light[1] * 80, at[2] + light[2] * 80];
   const z = norm3(sub3(eye, at)), x = norm3(cross3([0, 1, 0], z)), y = cross3(z, x);
   const view = new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0,

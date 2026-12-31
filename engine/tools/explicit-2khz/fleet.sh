@@ -1,5 +1,5 @@
 #!/bin/sh
-# The fleet benchmark: N generated sedans in the World, GPU time of a 1/60 s World step
+# The fleet benchmark: N Vehicle Kit midsize sedans in the World, GPU time of a 1/60 s World step
 # (native wgpu, each step's span from submit to completion).
 #   fleet.sh apart "1 8 32" [bench binary]   # nothing to hit: the per-car cost
 #   fleet.sh town  "1 4 8 16" [bench binary] # the crash town: houses and car contact
@@ -11,7 +11,7 @@ here="$(cd "$(dirname "$0")/../.." && pwd)"
 mode="${1:-apart}"
 counts="${2:-1 8 32}"
 bin="${3:-$here/target/release/examples/explicit_vehicles_bench}"
-car="${FLEET_CAR:-$here/out/gen/sedan_new:sedan/sedan.pc}"
+car="${FLEET_CAR:-$here/out/gen/kit_midsize_new:kit_midsize/kit_midsize.pc}"
 extra=""
 [ "$mode" = apart ] && extra="EV_NO_CONTACT=1 EV_NO_VV=1"
 # shellcheck disable=SC2086

@@ -5,7 +5,7 @@
 //! engine/tools/vehicle-lab/lab-memory.mjs and engine/docs/measurements/lab-load-memory.md.
 //!
 //!   cargo run --release -p engine-softbody-lab --example skinned_visual_memory -- <mod folder> <pc>
-//!   (e.g. ~/Development/rubble-artifacts/sedan-live/mods/sedan_new sedan/sedan.pc)
+//!   (e.g. out/gen/kit_midsize_new kit_midsize/kit_midsize.pc)
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
@@ -43,7 +43,7 @@ fn main() -> Result<(), String> {
     use glam::Vec3;
     let args: Vec<String> = std::env::args().collect();
     let dir = std::path::PathBuf::from(args.get(1).ok_or("usage: <mod folder> <pc>")?);
-    let pc_name = args.get(2).cloned().unwrap_or_else(|| "sedan/sedan.pc".into());
+    let pc_name = args.get(2).cloned().unwrap_or_else(|| "kit_midsize/kit_midsize.pc".into());
     let stage = |name: &str| {
         println!("{name:<52} live {}  peak {}", mb(LIVE.load(Relaxed)), mb(PEAK.load(Relaxed)));
     };

@@ -25,7 +25,7 @@
 #   kernels  WGSL kernels, vehicle presets and vehicle wasm (wgsl_export)
 #   world    vehicle-designer wasm, world wasm and the world wasm's Asyncify build
 #   stress   fracture scene wasm, stress-solver wasm and its Asyncify build
-#   site     scene snapshots, the generated sedan, scene packs, the assembled site
+#   site     scene snapshots, generated sedan, scene packs, Physics Lab replay, assembled site
 #            (needs the other three parts' outputs in engine-webgpu/generated/)
 set -euo pipefail
 
@@ -296,13 +296,25 @@ for f in wgsl/manifest.json vehicle_wasm fracture-wasm vehiclegen-wasm vehicleri
   fi
 done
 step "Scene snapshots (scene_export, host build)"
+# (Release: without link-time optimisation one scene's inertia differs in its last bit.)
 cargo run "${PROFILE_ARGS[@]}" -p engine-scenes --no-default-features --bin scene_export
+
+step "Host tools (vehicle_gen_rig, the Physics Lab's recorder)"
+# Programs this build runs once, not what ships, so they take the `fast` profile in every
+# build: release's optimisation level without link-time optimisation. Their outputs are the
+# same bytes (docs/measurements/build-time.md, "The site's host tools"). One cargo command,
+# because each selection of packages has its own features and would compile
+# engine-softbody and engine-softbody-authoring again: on two cores the two release builds
+# this replaces took 11 minutes and this one 3.8.
+[[ "$WEB_PROFILE" == fast ]] || export CARGO_INCREMENTAL=0 # (it would only grow the cache)
+cargo build --profile fast -p engine-softbody-lab -p engine-softbody-authoring \
+  --example vehicle_gen_rig --test host
 
 step "Generated vehicles (the generator and rigger, run: every registered design)"
 # Rubble's generated vehicles are built here from their code (engine-vehiclegen's registry,
 # engine-softbody-lab's rigger: the vehicle_gen_rig example), never committed: one BeamNG mod
 # folder per design, __mods/<design>_new (JBeam, .pc, .glb, .rskin and files.json; the sedan
-# is __mods/sedan_new), and __mods/designs.json (name, title, folder, pc) which the vehicle
+# defaults to __mods/kit_midsize_new), and __mods/designs.json (name, title, folder, pc) which the vehicle
 # lab lists its "Vehicles" choices from. A local $OUT/__mods that is a link to one's own
 # mods folder (which may hold community cars, local only) is kept as it is and used instead.
 MODS_LINK=""
@@ -311,9 +323,9 @@ if [[ -L "$OUT/__mods" ]]; then
   echo "    $OUT/__mods links to $MODS_LINK: using that local folder (the vehicles are not generated)"
 else
   MODS_TMP="$(mktemp -d)"
-  RIG=(cargo run "${PROFILE_ARGS[@]}" -q -p engine-softbody-lab --example vehicle_gen_rig --)
-  DESIGNS=($("${RIG[@]}" --list))
-  "${RIG[@]}" --list-json > "$MODS_TMP/designs.json"
+  RIG="${CARGO_TARGET_DIR:-$ENGINE/target}/fast/examples/vehicle_gen_rig"
+  DESIGNS=($("$RIG" --list))
+  "$RIG" --list-json > "$MODS_TMP/designs.json"
   # A design is built in memory from the generator's own parameters: its output depends
   # only on these crates' sources, the lock file and the compiler.
   mods_key="$( ( (git ls-files -z crates/engine-vehiclegen crates/engine-softbody \
@@ -322,12 +334,41 @@ else
     ':(exclude,glob)crates/*/tests/**' ':(exclude,glob)crates/*/examples/**'
     printf '%s\0' crates/engine-softbody-lab/examples/vehicle_gen_rig.rs) | sort -z | xargs -0 cat
     rustc --version) | key)"
+  # Each design is one single-threaded run, so on two cores they run in two lanes: the stock
+  # kit sedan, which takes longer than all the others together, in one, and the rest in the
+  # other. The same runs and outputs as one after another, about half the time: on Vercel the
+  # cold build that trims its cache is close to its 45 minutes.
+  gen_lane() {
+    local design
+    for design in "$@"; do
+      gen_design() {
+        "$RIG" "$design" --out "$MODS_TMP/${design}_new"
+      }
+      cached "mod-$design" "$mods_key" "$MODS_TMP/${design}_new" gen_design
+    done
+  }
+  LONG_LANE=(); REST_LANE=()
   for design in "${DESIGNS[@]}"; do
-    gen_design() {
-      cargo run "${PROFILE_ARGS[@]}" -p engine-softbody-lab --example vehicle_gen_rig -- "$design" --out "$MODS_TMP/${design}_new"
-    }
-    cached "mod-$design" "$mods_key" "$MODS_TMP/${design}_new" gen_design
+    if [[ "$design" == kit_midsize ]]; then LONG_LANE+=("$design"); else REST_LANE+=("$design"); fi
   done
+  CORES="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"
+  if (( CORES >= 2 && ${#LONG_LANE[@]} > 0 && ${#REST_LANE[@]} > 0 )); then
+    gen_lane "${LONG_LANE[@]}" & long_pid=$!
+    gen_lane "${REST_LANE[@]}" & rest_pid=$!
+    lane_failed=0
+    wait "$long_pid" || lane_failed=1
+    wait "$rest_pid" || lane_failed=1
+    if (( lane_failed )); then echo "error: a generated vehicle failed to build" >&2; exit 1; fi
+  else
+    gen_lane "${DESIGNS[@]}"
+  fi
+fi
+
+# Check the primary kit before replacing any existing build, including local links.
+if [[ -n "$MODS_LINK" ]]; then
+  python3 -B tools/acceptance/stock_vehicle.py "$OUT/__mods/kit_midsize_new"
+else
+  python3 -B tools/acceptance/stock_vehicle.py "$MODS_TMP/kit_midsize_new"
 fi
 
 step "vibe-city scene packs (engine/scenes/vibe-city, bun)"
@@ -386,6 +427,11 @@ done
 rm -f "$OUT"/vendor-three.mjs "$OUT"/vendor-webmcp.mjs "$OUT"/sandbox-drive-check.mjs
 find "$OUT" \( -name '*.test.mjs' -o -name '.gitignore' -o -name '*-check.mjs' \) -delete
 rm -rf "$OUT"/generated/*/.gitignore "$OUT"/generated/*/package.json
+
+step "Physics Lab (record and validate CPU experiments)"
+bash "$ENGINE/tools/physics-lab/build-site.sh" "$OUT"
+node "$ENGINE/tools/physics-lab/check-site.mjs" "$OUT"
+
 # Every page the landing page links to must be in the site.
 missing=0
 for page in $(grep -oE 'href="\./[^"?#]+\.html' "$OUT"/index.html | sed 's#href="\./##' | sort -u); do
