@@ -132,6 +132,8 @@ pub const SW_SUM: u32 = 36;
 pub const SW_LANES: u32 = 256;
 pub const SW_TILE: u32 = 96;
 pub const SW_TILES: u32 = 64;
+/// `atom` words a tile keeps beside its lists (`SW_T`).
+pub const SW_T: u32 = 10;
 /// How often a group looks for a word of another's before it ends its launch
 /// (`FractureParams::sw_wait`): far longer than a substep takes.
 pub const SW_WAIT: u32 = 2_000;
@@ -156,8 +158,8 @@ impl WindowTables {
     /// Words of `atom` it takes, with `bodies` body slots of the fracture's and the engine's
     /// `max_bodies`.
     pub fn atom_words(&self, bodies: u32, max_bodies: u32) -> u32 {
-        let tile = 8 + (self.pieces / 32 + 1) + 2 * 8 * SW_SHAPES;
-        SW_FIXED + self.colliders + max_bodies + 2 * bodies + (SW_SUM + 2 * 16) * self.pieces + 2 * self.sides + self.sides / 32 + 1 + tile * self.tiles()
+        let tile = SW_T + (self.pieces / 32 + 1) + 2 * 8 * SW_SHAPES;
+        SW_FIXED + self.colliders + max_bodies + 2 * bodies + (SW_SUM + 2 * 16) * self.pieces + 2 * self.sides + tile * self.tiles()
     }
 
     /// The groups of pieces there is room for (strike_tiles.slangh `sw_tile_room`).

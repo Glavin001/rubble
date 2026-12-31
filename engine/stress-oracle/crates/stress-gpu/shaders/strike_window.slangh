@@ -106,19 +106,17 @@ uint a_sw_slot(uint s) { return a_sw_mover(params.max_bodies) + s; }
 uint a_sw_rep(uint s) { return a_sw_slot(params.body_count) + s; }
 uint a_sw_sum(uint j) { return a_sw_rep(params.body_count) + SW_SUM * j; }
 // The sides that are worked out, a stretch a tile (strike_tiles.slangh): joints from its front,
-// contacts and near pairs from its back. Then a bit a side: it pulls in this substep.
+// contacts and near pairs from its back.
 uint a_sw_list(uint n) { return a_sw_sum(params.sw_pieces) + n; }
-uint a_sw_pulls(uint e) { return a_sw_list(params.sw_sides) + (e >> 5); }
 
 // `sw`: a head (the substep, the first touch, the window's end, when a body's place is taken;
-// the pieces, the strikers, their sides, the tiles; two of nothing), the strikers' colliders, the strikers, the pieces, their joints.
+// the pieces, the strikers, their sides, the tiles; two unused), the strikers' colliders, the strikers, the pieces, their joints.
 static const uint SW_SHAPE = 4;
 static const uint SW_MOVER = 14;
 static const uint SW_PIECE = 16;
 static const uint SW_SIDE = 13; // its record, its history (9, 10), what it does to its piece (11, 12)
-static const uint SW_POINTS = 4;  // a near pair's: the overlaps its points were found with, to `SW_PULL`
+static const uint SW_POINTS = 4;  // a near pair's: the overlaps its points were found with, to `SW_PULL` (`sw_near_now`)
 static const uint SW_PULL = 11;   // the force, and the side's own piece; the couple, and `sw_side_pull`'s `until`
-static const uint SW_NOTHING = 2; // two that stay 0: what a side that pulls nothing does
 uint sw_shape(uint i) { return 4 + SW_SHAPE * i; }
 uint sw_mover(uint m) { return sw_shape(SW_SHAPES) + SW_MOVER * m; }
 uint sw_piece(uint j) { return sw_mover(SW_SHAPES) + SW_PIECE * j; }
@@ -127,7 +125,7 @@ uint sw_side(uint e) { return sw_piece(params.sw_pieces) + SW_SIDE * e; }
 static const uint SW_IS_A = 0x80000000u;
 static const uint SW_DUCTILE = 0x40000000u;
 static const uint SW_TOUCH = 0x20000000u;   // a contact, not a joint
-static const uint SW_NEAR = SW_TOUCH | SW_DUCTILE; // one by the pieces' corners (`sw_bump`)
+static const uint SW_NEAR = SW_TOUCH | SW_DUCTILE; // one by the pieces' corners (`sw_near_now`)
 static const uint SW_HELD = 0x10000000u;    // the other piece stands still
 static const uint SW_PLACE = 0x0fffffffu;
 static const uint SW_REACHED = 0x40000000u; // `a_sw_slot`: struck through another
@@ -1035,7 +1033,7 @@ void fr_sw_touch(uint3 id: SV_DispatchThreadID)
 }
 
 // The record of piece `me` (chunk `k`) and `other` (chunk `l`), to run into each other
-// (`sw_bump`): the friction, which of them is `a`, and its points outside. `off`: the engine has
+// (`sw_near_now`): the friction, which of them is `a`, and its points outside. `off`: the engine has
 // rows for the pair, and this one does nothing.
 void sw_write_near(uint o, uint k, uint l, uint other, bool off)
 {
@@ -1044,6 +1042,10 @@ void sw_write_near(uint o, uint k, uint l, uint other, bool off)
     sw[o] = float4(mu, off ? 1.0 : 0.0, 0.0, asfloat(other | sw_held(other) | SW_NEAR | (k < l ? SW_IS_A : 0u)));
     sw[o + 3] = float4(0.0, 0.0, 0.0, asfloat(l));
     sw[o + SW_POINTS] = float4(-1.0); // no contact's feature (`sw_before`)
+    // None of its points is inside (`sw_near_now`).
+    sw[o + 1] = float4(0.0);
+    for (uint i = SW_POINTS + 4; i < SW_PULL; i++)
+        sw[o + i] = float4(0.0);
 }
 
 static const uint SW_SORTED = 1024;       // contacts of a piece its group keeps
@@ -1405,7 +1407,7 @@ struct SwJoint
     float4 slip;     // slip, twist, offset
 };
 
-SwJoint sw_joint_of(uint o)
+SwJoint sw_joint_with(uint o, float4 hist, float4 slip)
 {
     SwJoint j;
     j.r0 = load_fixed(sw, o);
@@ -1417,15 +1419,15 @@ SwJoint sw_joint_of(uint o)
     j.k2 = load_fixed(sw, o + 6);
     j.strength = load_fixed(sw, o + 7);
     j.energy = load_fixed(sw, o + 8);
-    j.hist = sw[o + 9];
-    j.slip = sw[o + 10];
+    j.hist = hist;
+    j.slip = slip;
     return j;
 }
 
-void sw_joint_keep(uint o, SwJoint j)
+void sw_joint_keep(uint o, float4 hist, float4 slip)
 {
-    sw[o + 9] = j.hist;
-    sw[o + 10] = j.slip;
+    sw[o + 9] = hist;
+    sw[o + 10] = slip;
 }
 
 // Joint `j` over a substep (strike_window.rs `pull`): the force and couple on its piece `a` (the
@@ -1655,8 +1657,12 @@ void sw_meet(uint o, SwPiece pa, SwPiece pb, SwMotion ma, SwMotion mb, float h, 
     from_b = r1.xyz + lb - 0.5 * gap;
     force = float3(0.0);
     float depth = max(-dot(gap, n), 0.0);
-    float slack = min(sw[o + 9].x, depth);
-    sw[o + 9].x = slack;
+    float slack = sw[o + 9].x;
+    if (depth < slack)
+    {
+        slack = depth;
+        sw[o + 9].x = slack;
+    }
     float width = load_fixed(sw, o + 4).x;
     float share = max(1.0 - length(gap - n * dot(gap, n)) / width, 0.0);
     // Apart, and no slack left: nothing until the two points have moved that far.
@@ -1683,11 +1689,12 @@ void sw_meet(uint o, SwPiece pa, SwPiece pb, SwMotion ma, SwMotion mb, float h, 
 // them: contact.rs `for_each_sample`), then its faces' centres.
 float3 sw_sample(float3 half, uint i)
 {
-    if (i < 8)
-        return 0.9 * half * float3((i & 1) == 0 ? -1.0 : 1.0, (i & 2) == 0 ? -1.0 : 1.0, (i & 4) == 0 ? -1.0 : 1.0);
+    // (No branch, here and in `sw_near_now`: threads at different points of theirs go together.)
+    float s = select((i & 1) == 0, -1.0, 1.0);
+    float3 corner = 0.9 * half * float3(s, select((i & 2) == 0, -1.0, 1.0), select((i & 4) == 0, -1.0, 1.0));
     uint axis = (i - 8) / 2;
-    float s = (i & 1) == 0 ? -1.0 : 1.0;
-    return float3(axis == 0 ? s * half.x : 0.0, axis == 1 ? s * half.y : 0.0, axis == 2 ? s * half.z : 0.0);
+    float3 middle = float3(select(axis == 0, s * half.x, 0.0), select(axis == 1, s * half.y, 0.0), select(axis == 2, s * half.z, 0.0));
+    return select(i < 8, corner, middle);
 }
 
 // A box's half thickness along `n`, and its section across it.
@@ -1697,16 +1704,27 @@ float2 sw_face(Quat q, float3 half, float3 n)
     return float2(dot(l, half), 4.0 * dot(l, half.yzx * half.zxy));
 }
 
-// The sample points of box `half` (turned by `q`, its centre at `d`) against the box `other`
-// (turned by `r`, about the origin), to rounding: how far the nearest of them is outside (no more
-// than its distance), and in `near`, from bit `first` on, those that may be in it.
-float sw_apart(Quat r, float3 other, Quat q, float3 half, float3 d, uint first, inout uint near)
+// Box `half`'s sample points in the axes of another box, from that one's centre: its own centre
+// and its half edges there.
+struct SwGuest
 {
-    Quat turn = quat_mul(conj(r), q);
-    float3 x = rotate(turn, float3(half.x, 0.0, 0.0));
-    float3 y = rotate(turn, float3(0.0, half.y, 0.0));
-    float3 z = rotate(turn, float3(0.0, 0.0, half.z));
-    float3 at = rotate(conj(r), d);
+    float3 at;
+    float3 x;
+    float3 y;
+    float3 z;
+};
+
+// How far `g`'s box is outside the box `other`, along that one's axes: its points are, at least.
+float sw_beside_box(SwGuest g, float3 other)
+{
+    float3 by = abs(g.at) - (abs(g.x) + abs(g.y) + abs(g.z)) - other;
+    return max(by.x, max(by.y, by.z));
+}
+
+// The points of `g` against the box `other`, to rounding: how far the nearest of them is outside
+// (no more than its distance), and in `near`, from bit `first` on, those less than `clear` outside.
+float sw_apart(SwGuest g, float3 other, float clear, uint first, inout uint near)
+{
     // `sw_sample`'s, four side by side: a pair looks at its points at every substep near enough.
     float4 out0 = float4(-SW_NEVER);
     float4 out1 = float4(-SW_NEVER);
@@ -1715,124 +1733,35 @@ float sw_apart(Quat r, float3 other, Quat q, float3 half, float3 d, uint first, 
     [ForceUnroll]
     for (uint c = 0; c < 3; c++)
     {
-        float4 corner = float4(-x[c], x[c], -x[c], x[c]) + float4(-y[c], -y[c], y[c], y[c]);
-        out0 = max(out0, abs(at[c] + 0.9 * (corner - z[c])) - other[c]);
-        out1 = max(out1, abs(at[c] + 0.9 * (corner + z[c])) - other[c]);
-        out2 = max(out2, abs(at[c] + float4(-x[c], x[c], -y[c], y[c])) - other[c]);
-        out3 = max(out3, abs(at[c] + float2(-z[c], z[c])) - other[c]);
+        float x = g.x[c], y = g.y[c], z = g.z[c], at = g.at[c];
+        float4 corner = float4(-x, x, -x, x) + float4(-y, -y, y, y);
+        out0 = max(out0, abs(at + 0.9 * (corner - z)) - other[c]);
+        out1 = max(out1, abs(at + 0.9 * (corner + z)) - other[c]);
+        out2 = max(out2, abs(at + float4(-x, x, -y, y)) - other[c]);
+        out3 = max(out3, abs(at + float2(-z, z)) - other[c]);
     }
-    near |= (sw_which(out0) | sw_which(out1) << 4 | sw_which(out2) << 8 | sw_which(float4(out3, SW_NEVER, SW_NEVER)) << 12) << first;
+    near |= (sw_which(out0, clear) | sw_which(out1, clear) << 4 | sw_which(out2, clear) << 8 | sw_which(float4(out3, SW_NEVER, SW_NEVER), clear) << 12) << first;
     float4 least = min(min(out0, out1), out2);
     return min(min(min(least.x, least.y), min(least.z, least.w)), min(out3.x, out3.y));
 }
 
 // Those of four that are not clear, a bit each.
-uint sw_which(float4 out_by)
+uint sw_which(float4 out_by, float clear)
 {
-    return (out_by.x < SW_CLEAR ? 1u : 0u) | (out_by.y < SW_CLEAR ? 2u : 0u) | (out_by.z < SW_CLEAR ? 4u : 0u) | (out_by.w < SW_CLEAR ? 8u : 0u);
+    return (out_by.x < clear ? 1u : 0u) | (out_by.y < clear ? 2u : 0u) | (out_by.z < clear ? 4u : 0u) | (out_by.w < clear ? 8u : 0u);
 }
 
-// A near pair in a substep (strike_window.rs `bump`, world.rs `pair_contact`): each box's
-// points inside the other push it out through that box's nearest face, from the overlap they
-// were found with on, a spring and dashpot at the substep's end and Coulomb drag.
-struct SwBump
-{
-    SwPiece a;
-    SwPiece b;
-    SwMotion ma;
-    SwMotion mb;
-    Quat qa; // the boxes' turns and centres
-    Quat qb;
-    float3 ca;
-    float3 cb;
-    float3 ga; // the pieces' centres
-    float3 gb;
-};
+// As many points of a near pair as share it at least.
+static const uint SW_SHARE = 10;
 
-SwBump sw_bump_of(SwPiece a, SwPiece b, SwMotion ma, SwMotion mb)
+// 2 (1 - cos w) of `w` squared, or of cosh where that is below 0 (a dashpot too strong for a
+// swing). `sw_spring` has it by the series of both up to 2, to 1e-7.
+[noinline]
+float sw_swing(float w2)
 {
-    SwBump x;
-    x.a = a;
-    x.b = b;
-    x.ma = ma;
-    x.mb = mb;
-    x.ga = a.rest + ma.u;
-    x.gb = b.rest + mb.u;
-    x.ca = x.ga + rotate(ma.q, a.centre);
-    x.cb = x.gb + rotate(mb.q, b.centre);
-    x.qa = quat_mul(ma.q, a.box);
-    x.qb = quat_mul(mb.q, b.box);
-    return x;
-}
-
-// The points of a pair that may be inside (a bit each); `room`, `reach`: `SwPair`'s.
-uint sw_bump_near(SwBump b, out float room, out float reach)
-{
-    float3 d = b.cb - b.ca;
-    uint near = 0;
-    float apart = min(sw_apart(b.qb, b.b.half, b.qa, b.a.half, -d, 0, near), sw_apart(b.qa, b.a.half, b.qb, b.b.half, d, 14, near));
-    room = max(apart, length(d) - length(b.a.half) - length(b.b.half)) - SW_CLEAR;
-    // (A box turned about its piece's centre passes the other's points at up to their distance.)
-    reach = length(b.gb - b.ga) + max(sw_radius(b.a), sw_radius(b.b));
-    return near;
-}
-
-// Point `i` of a pair: `a`'s below 14, then `b`'s.
-struct SwPoint
-{
-    float3 at;
-    float3 out_n; // the way out of the box it is in, for `a`
-    float3 rate;  // of `a` there, from `b`
-    float depth;  // 0 and less: outside, and the rest is not worked out
-};
-
-SwPoint sw_bump_point(SwBump b, uint i)
-{
-    SwPoint p;
-    p.out_n = float3(0.0);
-    p.rate = float3(0.0);
-    bool of_a = i < 14;
-    p.at = of_a ? b.ca + rotate(b.qa, sw_sample(b.a.half, i)) : b.cb + rotate(b.qb, sw_sample(b.b.half, i - 14));
-    Quat box = b.qa;
-    if (of_a)
-        box = b.qb;
-    float3 l = rotate(conj(box), p.at - (of_a ? b.cb : b.ca));
-    float3 room = (of_a ? b.b.half : b.a.half) - abs(l);
-    p.depth = min(room.x, min(room.y, room.z));
-    if (p.depth <= 0.0)
-        return p;
-    uint axis = room.x <= p.depth ? 0 : room.y <= p.depth ? 1 : 2;
-    p.out_n = rotate(box, float3(axis == 0 ? sign(l.x) : 0.0, axis == 1 ? sign(l.y) : 0.0, axis == 2 ? sign(l.z) : 0.0)) * (of_a ? 1.0 : -1.0);
-    p.rate = (b.ma.v + cross(b.ma.w, p.at - b.ga)) - (b.mb.v + cross(b.mb.w, p.at - b.gb));
-    return p;
-}
-
-// The overlap a point was found with. Deeper than a substep could carry it: it was there
-// already.
-float sw_bump_found(SwPoint p, float h, bool held, float kept)
-{
-    float found = p.depth > 2.0 * abs(dot(p.rate, p.out_n)) * h + 1e-6 ? p.depth : 0.0;
-    if (held)
-        found = kept;
-    return min(found, p.depth);
-}
-
-// What point `p`, one of `engaged` that push, does to `a` (its opposite to `b`).
-float3 sw_bump_push(SwBump b, SwPoint p, float found, uint engaged, float mu, float h)
-{
-    float light = sw_light(b.qa, b.a.inv_mass, b.a.inv_inertia, p.at - b.ga, p.out_n) + sw_light(b.qb, b.b.inv_mass, b.b.inv_inertia, p.at - b.gb, p.out_n);
-    if (light <= 0.0)
-        return float3(0.0);
-    float3 d = b.cb - b.ca;
-    float3 line = d / max(length(d), 1e-9);
-    float2 fa = sw_face(b.qa, b.a.half, line);
-    float2 fb = sw_face(b.qb, b.b.half, line);
-    float pair = min(fa.y, fb.y) / (fa.x / b.a.modulus + fb.x / b.b.modulus);
-    float many = float(max(engaged, 10u));
-    float k = pair / many;
-    // The points that push move the pair together.
-    float split = many * light;
-    return sw_shove(k, 2.0 * params.sw_loose * sqrt(k / light), p.depth - found, p.rate, p.out_n, split, 0.4 / (h * split), mu, h);
+    float half = 0.5 * sqrt(abs(w2));
+    float q = w2 >= 0.0 ? sin(half) : 0.5 * (exp(half) - exp(-half));
+    return (w2 >= 0.0 ? 4.0 : -4.0) * q * q;
 }
 
 // A spring `k` and dashpot `c` pressed `x` deep and going deeper at `v`, over a substep `h`
@@ -1843,10 +1772,10 @@ float sw_spring(float k, float c, float x, float v, float light, float h)
     float s = 0.5 * c * light * h;
     float e = exp(-s);
     float w2 = k * light * h * h - s * s;
-    float half = 0.5 * sqrt(abs(w2));
-    // sin and sinh squared, near nothing by their series.
-    float q = w2 >= 0.0 ? sin(half) : half * half < 1e-4 ? half : 0.5 * (exp(half) - exp(-half));
-    float pull = (1.0 - e) * (1.0 - e) + (w2 >= 0.0 ? 4.0 : -4.0) * e * q * q;
+    float swing = w2 * (1.0 - w2 * (1.0 / 12.0) * (1.0 - w2 * (1.0 / 30.0) * (1.0 - w2 * (1.0 / 56.0) * (1.0 - w2 * (1.0 / 90.0)))));
+    if (abs(w2) > 2.0)
+        swing = sw_swing(w2);
+    float pull = (1.0 - e) * (1.0 - e) + e * swing;
     return max((pull / h * x + (1.0 - e * e) * v) / (light * h), 0.0);
 }
 
@@ -1856,6 +1785,12 @@ float sw_spring(float k, float c, float x, float v, float light, float h)
 // to fit a GPU's instruction cache.)
 [noinline]
 float3 sw_shove(float k, float c, float deep, float3 rate, float3 n, float split, float most, float mu, float h)
+{
+    return sw_shove_here(k, c, deep, rate, n, split, most, mu, h);
+}
+
+// (In a loop, there.)
+float3 sw_shove_here(float k, float c, float deep, float3 rate, float3 n, float split, float most, float mu, float h)
 {
     float vn = dot(rate, n);
     float push = sw_spring(k, c, deep, -vn, split, h);
@@ -1915,7 +1850,7 @@ SwShape sw_shape_of(uint shape)
     return s;
 }
 
-// A striker's box against a piece's, as two pieces meet (`sw_bump`; the reference takes its box
+// A striker's box against a piece's, as two pieces meet (`sw_near_now`; the reference takes its box
 // impactors so): the corners and face centres of each inside the other push out through its
 // nearest face. `r`: the striker's box from the piece's; `off`, `arm0`: each box from its body.
 bool sw_press_box(SwPiece piece, SwMotion m, SwStriker striker, SwMotion s, Quat qp, Quat qk, float3 hk, float modulus, float3 r, float3 off, float3 arm0, float mu, float h, float slack, out float3 force, out float3 couple_p, out float3 couple_m, out float depth)

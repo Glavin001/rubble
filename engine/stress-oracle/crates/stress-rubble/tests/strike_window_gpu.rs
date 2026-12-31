@@ -451,7 +451,7 @@ fn the_engine_s_swept_pairs_are_where_the_window_reads_them() {
 #[test]
 fn the_shader_and_the_host_agree_on_the_tiles() {
     let shader = include_str!("../../stress-gpu/shaders/strike_tiles.slangh");
-    for (name, value) in [("SW_LANES", fr::SW_LANES), ("SW_TILE", fr::SW_TILE), ("SW_TILES", fr::SW_TILES), ("SW_TILES_MOST", fr::WINDOW_PIECES.div_ceil(fr::SW_TILE).next_multiple_of(32)), ("SW_LAUNCHES", stress_layout::plan::WINDOW_LAUNCHES)] {
+    for (name, value) in [("SW_LANES", fr::SW_LANES), ("SW_TILE", fr::SW_TILE), ("SW_TILES", fr::SW_TILES), ("SW_T", fr::SW_T), ("SW_TILES_MOST", fr::WINDOW_PIECES.div_ceil(fr::SW_TILE).next_multiple_of(32)), ("SW_LAUNCHES", stress_layout::plan::WINDOW_LAUNCHES)] {
         assert!(shader.contains(&format!("static const uint {name} = {value};")), "{name} is {value} in stress-layout");
     }
 }

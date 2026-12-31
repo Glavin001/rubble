@@ -55,8 +55,38 @@ on the T4. 8 ms are 12,000 cycles a substep there.
 - **Fourteen points at a time.** Whether a pair's boxes are apart goes four points side by side
   (`sw_apart`), not one after the other.
 
-What is still between barriers, in cycles a substep on the T4 (the busiest tile; `wait` is for
-other tiles, the rest its own):
+That got a substep on the T4 to 25,200 (`house_ball_ram`), 25,300 (`wall_row2_ball`), 23,100
+(`tall_wall_ball`) and 14,700 cycles (`wall_ball_ram`). Then:
+
+- **A tile looks at all of its pairs every eighth substep.** Of a thousand and more, few come near
+  in a while. A look keeps the hot ones: those whose pieces come together before the next look on
+  the way they go, or as far from it as each allows itself. A piece that strays farther says so,
+  and the tiles that look at it look again. Nothing is skipped that could have done something:
+  with every point of every hot pair kept, the results are the same bit for bit.
+- **A box's side settles most near pairs.** Whether one side of a box keeps all of the other clear
+  is asked before its fourteen points are.
+- **A near pair in its boxes' own axes.** Its points are turned once, not each there and back, and
+  the spring's sine and exponential are a series where that is exact to 1e-7.
+- **Pairs that touch get up to four threads, each a fixed quarter of the points.** What a quarter
+  comes to is added apart, so the result does not depend on how many threads there were.
+- **What hot pairs do to a piece is summed in whole numbers** (2^-30 of a metre a second, 64 bits
+  in two words). It does not depend on the order, needs no list and no sort. Joints keep their
+  fixed places: twelve atomic adds a joint cost 2,000 cycles a substep.
+- **Threads of a warp go together** (`threads_together`): after a loop of different lengths CUDA
+  runs what follows once for each party.
+
+| T4, cycles a substep (the window's longest launch) | `house_ball_ram` | `wall_row2_ball` | `tall_wall_ball` | `wall_ball_ram` |
+|---|---|---|---|---|
+| before | 25,200 | 25,300 | 23,100 | 14,700 |
+| now | 22,200 | 20,800 | 22,000 | 13,100 |
+
+What did not help, and is not there: several threads for every near pair (the threads take the
+warps of the joints), points dealt one by one in a shared loop (threads that take turns gain
+nothing), four points side by side (more registers than the T4 has), the pair as a function of
+its own (its arguments go through memory).
+
+What was between barriers before these, in cycles a substep on the T4 (the busiest tile; `wait` is
+for other tiles, the rest its own):
 
 | | wait | scan of the pairs | joints, contacts, strikers | points | their sum | pieces |
 |---|---|---|---|---|---|---|
@@ -71,21 +101,36 @@ The destruction matrix on one T4 (2026-12-31): the worst step, the GPU's own tim
 median of its rounds. A GPU that has rested runs at a third of its clock at first, so each row
 works for a second before its frames count.
 
-| Row | median step | worst step | with nvcc's division |
+| Row | worst step | before | with nvcc's division |
 |---|---|---|---|
-| `wall_row2_ball.window` | 1.8 ms | 23.7 ms | 27.3 ms |
-| `wall_ball_ram.window` | 6.1 ms | 13.6 ms | 16.2 ms |
-| `house_ball_ram.window` | 20.6 ms | 21.3 to 21.5 ms | 23.6 ms |
-| `tall_wall_ball.window` | 10.6 ms | 22.2 to 22.4 ms | 25.4 ms |
+| `wall_row2_ball.window` | 17.6 to 17.8 ms | 23.6 ms | 27.3 ms |
+| `wall_ball_ram.window` | 12.1 ms | 13.5 ms | 16.2 ms |
+| `house_ball_ram.window` | 16.9 to 17.0 ms | 21.3 ms | 23.6 ms |
+| `tall_wall_ball.window` | 20.0 to 20.2 ms | 22.3 ms | 25.4 ms |
+
+The same on an NVIDIA L4 (2023), 40 groups: 13.8, 8.7, 12.9 and 14.9 ms. By its rated
+clock that is about as many cycles a substep as the T4's: what counts is how fast one group is, not how many there are.
 
 By the wall clock, before the T4's clock was allowed for, the same steps were 62 to 64, 39 to 95,
 100 to 116 and 153 to 162 ms with a launch a substep, then 50 to 52, 26, 78 to 79 and 131 to 140
 with tiles alone.
 
-With strict floats (`ENGINE_CUDA_FMAD=0`) the kernels now and those with a launch a substep give
-the same lines for these rows, `plate_weight` and `wall_shot_spall`: every bond, body and crush
-event after every frame (269 lines, none otherwise). The CPU's window agrees too
-(`the_window_matches_its_twin`).
+Up to the row "before", strict floats (`ENGINE_CUDA_FMAD=0`) gave the same lines as a launch a
+substep for these rows, `plate_weight` and `wall_shot_spall`: every bond, body and crush event
+after every frame (269 lines, none otherwise). Of what came since, which pairs are worked out
+(the look every eighth substep) is bit for bit the same too, in four scenes by the software
+renderer. The near pairs' sums are in another order and to another rounding, so they are held to
+what a scene's own last bit does:
 
-**The target is 8 ms and no hit step meets it yet.** 8 ms are 12,000 cycles a substep on a T4
-for everything, the wait included; the tiles take 25,000 to 32,000.
+- The CPU's window agrees within the same bounds (`the_window_matches_its_twin`).
+- The scorecard on the T4 is what it was: standing 99 (10 of 10 outcomes), impacts 97 (16 of 16),
+  lost supports 90 (8 of 8). By `platform_agreement.py`'s rule, five runs against five of the
+  older kernel's, 33 of 34 scenes agree and 13 of the 14 held-out hits.
+- The two that do not are scenes that go either way on their own. In 24 runs each,
+  `ho_glance30_v45`'s ball ends 0.05 m short of through and 0.01 m past it, give or take 0.19 and
+  0.20 m, and is through in 12 runs with the older kernel and 15 with this one; the held-out score
+  is 92 or 96 by which way the most of five fall. `b5_ball_v15` breaks 404 to 770 bonds and 404 to
+  936, no more than 430 of them in 14 runs and in 13.
+
+**The target is 8 ms and no hit step meets it yet**, on the T4 or the L4. 8 ms are 12,000 cycles a
+substep on a T4 for everything, the wait included; the tiles take 13,000 to 22,000.

@@ -441,6 +441,21 @@ public float4 load_fixed(RWStructuredBuffer<float4> from, uint i)
     }
 }
 
+// Where threads that went around a loop a different number of times go on alike: CUDA leaves a
+// warp's threads apart after such a loop, up to the next barrier, and each party then does what
+// follows after the other. Nothing depends on it but the time; every thread of the group has to
+// come here, as to a barrier.
+public void threads_together()
+{
+    __target_switch
+    {
+    case cuda:
+        __intrinsic_asm "__syncwarp()";
+    default:
+        break;
+    }
+}
+
 // A group barrier over device and threadgroup memory (`AllMemoryBarrierWithGroupSync`
 // without its texture and imageblock fences, which Metal otherwise adds and these kernels
 // never need: the same ordering of every buffer they use, at about half the cost of the

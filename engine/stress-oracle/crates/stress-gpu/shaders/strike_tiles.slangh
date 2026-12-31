@@ -29,18 +29,22 @@ static const uint SW_TILES_MOST = 352; // of the largest window (stress-layout `
 static const uint SW_LAUNCHES = 4;   // of the groups side by side (stress-layout `WINDOW_LAUNCHES`)
 static const uint SW_FEW_STEPS = 32; // a launch whose groups do not run side by side gets a tile fewer substeps on
 static const uint SW_POOL = 224;     // motions a group keeps: its pieces', its strikers', then the others' it looks at, as many as fit
-static const uint SW_NEARBY = 368;   // and of these and more, where they are: all that most pairs ask
-static const uint SW_MARKS = 256;    // words of a bit a contact or near pair of the tile's pieces, as many as fit
-static const uint SW_PULLS = 384;    // what a joint does to a piece, as many as fit
-static const uint SW_MEETS = 256;    // contacts looked at in one go
-static const uint SW_NEARS = 128;    // and near pairs, and of these those with points that push
+static const uint SW_NEARBY = 256;   // and of these and more, where they are: all that most pairs ask
+static const uint SW_PULLS = 360;    // what a joint does to a piece, as many as fit
+static const uint SW_NEEDS = 32;     // words of a bit an other tile's piece it looks at, as many as fit
+static const uint SW_SPREAD = 192;   // threads the hot pairs take at most where near ones get several
+static const uint SW_LIST = 128;     // of a tile's hot contacts, and of its hot near pairs, as many as fit
+static const uint SW_LAST = 8;       // substeps from one look at all of a tile's pairs to the next (`SwPair`), all tiles at once
+static const float SW_STRAY = 2e-4;  // the least a piece may stray from its way in these (m)
+static const float SW_STRAY_TURN = 1e-3; // (rad)
 
-// `atom`, after a bit a side (`a_sw_pulls`): the tiles, the pieces of others each looks at (from
+// `atom`, after the tiles' lists (`a_sw_list`): the tiles, the pieces of others each looks at (from
 // its sides' place on) and a bit for each it has, what the pieces and the strikers' reactions
-// are, two copies each.
+// are, two copies each; and whether a tile's pieces strayed too far, too.
 uint sw_tile_room() { return max(SW_TILES, (params.sw_pieces + SW_TILE - 1) / SW_TILE); }
 uint sw_seen_words() { return params.sw_pieces / 32 + 1; }
-uint a_sw_tile(uint t) { return a_sw_pulls(params.sw_sides) + 1 + 8 * t; }
+uint a_sw_tile(uint t) { return a_sw_list(params.sw_sides) + SW_T * t; }
+static const uint SW_T = 10;
 static const uint SW_T_STEP = 0;    // substeps done
 static const uint SW_T_TIME = 1;    // and when that is (a float's bits)
 static const uint SW_T_BASE = 2;    // its lists' place, as many as its pieces' sides
@@ -49,6 +53,7 @@ static const uint SW_T_JOINTS = 4;  // joints to work out (from the lists' front
 static const uint SW_T_PAIRS = 5;   // contacts and near pairs (from the back)
 static const uint SW_T_OTHERS = 6;  // pieces of other tiles it looks at
 static const uint SW_T_STRUCK = 7;  // a striker's collider meets one of its structures; the first tile, which keeps the strikers; from bit 1 on its pieces, from bit 8 on the first
+static const uint SW_T_STRAYED = 8; // one of its pieces strayed too far in the last substep (`sw_parity`), two copies
 uint a_sw_other(uint i) { return a_sw_tile(sw_tile_room()) + i; }
 uint a_sw_seen(uint t, uint j) { return a_sw_other(params.sw_sides) + t * sw_seen_words() + (j >> 5); }
 uint a_sw_out(uint j, uint copy) { return a_sw_seen(sw_tile_room(), 0) + 16 * (2 * j + copy); }
@@ -94,13 +99,19 @@ static const uint SW_MARK = 0x80000000u;
 // The top bit of the words of substep `s`, which are in copy `s % 2`.
 uint sw_parity(uint s) { return (s & 2u) << 30; }
 
-static const uint SW_GIVEN = 14; // words of a piece's motion, and a last one with their top bits
+static const uint SW_GIVEN = 14; // words of a piece's motion, and a last one with their top bits and how far it may stray
 
-void sw_give(uint at, uint mark, SwMotion m)
+// `x` in eight bits, an eighth more at most.
+uint sw_rounded(float x) { return uint(clamp(int(asuint(x) >> 20) - 0x35f, 0, 255)); }
+float sw_unrounded(uint x) { return asfloat((x + 0x360u) << 20); }
+
+// `stray`: what the piece may stray from the way it is going, and by how much more it may turn,
+// until all tiles look again (`SwPair`).
+void sw_give(uint at, uint mark, SwMotion m, float2 stray)
 {
     uint x[SW_GIVEN] = { asuint(m.u.x), asuint(m.u.y), asuint(m.u.z), asuint(m.far), asuint(m.q.x), asuint(m.q.y), asuint(m.q.z), asuint(m.q.w),
         asuint(m.v.x), asuint(m.v.y), asuint(m.v.z), asuint(m.w.x), asuint(m.w.y), asuint(m.w.z) };
-    uint tops = 0;
+    uint tops = (sw_rounded(stray.x) | sw_rounded(stray.y) << 8) << SW_GIVEN;
     for (uint i = 0; i < SW_GIVEN; i++)
     {
         store_shared(atom[at + i], (x[i] & ~SW_MARK) | mark);
@@ -111,7 +122,7 @@ void sw_give(uint at, uint mark, SwMotion m)
 
 // The motion at `at` (`t`: when it is of), once all of its words are marked `mark`: at most
 // `patience` looks. False: they were not.
-bool sw_take_motion(uint at, uint mark, uint patience, float t, out SwMotion m)
+bool sw_take_motion(uint at, uint mark, uint patience, float t, out SwMotion m, out float2 stray)
 {
     uint x[SW_GIVEN];
     uint tops = 0;
@@ -135,6 +146,7 @@ bool sw_take_motion(uint at, uint mark, uint patience, float t, out SwMotion m)
     m.v = float3(asfloat(x[8]), asfloat(x[9]), asfloat(x[10]));
     m.w = float3(asfloat(x[11]), asfloat(x[12]), asfloat(x[13]));
     m.t = t;
+    stray = float2(sw_unrounded(tops >> SW_GIVEN & 0xffu), sw_unrounded(tops >> (SW_GIVEN + 8) & 0xffu));
     return there;
 }
 
@@ -157,7 +169,7 @@ bool sw_await(uint at, uint count, uint mark, uint patience)
 // Before its first substep each copy of a piece's words is of neither of the substeps it is for.
 void sw_give_first(uint j, SwMotion m)
 {
-    sw_give(a_sw_out(j, 0), sw_parity(0), m);
+    sw_give(a_sw_out(j, 0), sw_parity(0), m, float2(0.0));
     for (uint i = 0; i <= SW_GIVEN; i++)
         atom[a_sw_out(j, 1) + i].store(SW_MARK);
 }
@@ -260,6 +272,8 @@ void fr_sw_tiles(uint lane: SV_GroupIndex)
         atom[at + SW_T_PAIRS].store(0u);
         atom[at + SW_T_OTHERS].store(0u);
         atom[at + SW_T_STRUCK].store(struck | (end - first) << 1 | first << 8);
+        for (uint i = 0; i < 2; i++)
+            atom[at + SW_T_STRAYED + i].store(i == 0 ? sw_parity(0) : SW_MARK);
         for (uint w = 0; w < sw_seen_words(); w++)
             atom[a_sw_seen(t, 0) + w].store(0u);
         for (uint m = 0; m < 8 * sw_movers(); m++)
@@ -319,20 +333,23 @@ groupshared float4 g_sw_place[SW_NEARBY];
 groupshared float4 g_sw_turn[SW_POOL];
 groupshared float4 g_sw_going[SW_POOL];
 groupshared float2 g_sw_spin[SW_POOL];
-groupshared uint2 g_sw_pull[3 * SW_PULLS]; // a joint's force on a piece and its couple; past the joints', a point that pushes, then its push
+groupshared uint2 g_sw_pull[3 * SW_PULLS]; // a joint's force on a piece and its couple
+groupshared uint g_sw_from[SW_TILE];      // as the tile begins: where a piece's joints have theirs, less its first side
+// What the pieces' hot pairs do to each in a substep (`sw_pull_on`).
+groupshared Atomic<uint> g_sw_sum[2 * SW_SUMS * SW_TILE];
+groupshared float2 g_sw_light[SW_TILE]; // what a force and a couple on a piece come to in a substep
 groupshared Atomic<uint> g_sw_acc[SW_ACC * SW_SHAPES]; // what the pieces did to the strikers
 groupshared Atomic<uint> g_sw_stuck;
-// What a substep has to look at goes round the threads: it takes as long as its longest thread.
-groupshared Atomic<uint> g_sw_asked;             // the contacts, and (from bit 16 on) the near pairs
-groupshared uint g_sw_work[SW_MEETS + SW_NEARS]; // their numbers among the tile's pairs, in any order
-groupshared Atomic<uint> g_sw_placed;            // the points that push, and (from bit 16 on) their pairs
-groupshared uint4 g_sw_open[SW_NEARS];           // such a pair: its pieces, its side (and from bit 18 on its first point's place among the pulls), its points (a bit each)
-groupshared uint g_sw_tied;                      // the joints' pulls
-groupshared Atomic<uint> g_sw_pulled[SW_TILE];  // the last substep (plus one) a contact or near pair did something to a piece
-groupshared Atomic<uint> g_sw_marks[SW_MARKS];  // and which of its sides did, a bit each
-groupshared uint g_sw_from[SW_TILE];            // where a piece's bits are: plus a side, less `SW_FROM`; or `NONE`, `a_sw_pulls`
+groupshared Atomic<uint> g_sw_stuck_too; // (waiting for all of the others: a thread may still be at the first)
+groupshared Atomic<uint> g_sw_strayed; // too far in the last substep: one of its pieces (1), one of a tile's it waits for (2)
+groupshared float2 g_sw_stray[SW_TILE]; // how far its pieces may (`sw_give`)
+// The hot pairs, of all it has (`SwPair`), until it looks again.
+groupshared Atomic<uint> g_sw_hot[3];           // the contacts, the near pairs that touched, the other near pairs
+groupshared uint g_sw_list[2 * SW_LIST];        // the first of them (`sw_heat`)
+groupshared Atomic<uint> g_sw_need[SW_NEEDS];   // the others' pieces they and the joints have, a bit each
+groupshared uint g_sw_need_before[SW_NEEDS + 1]; // and how many before each word
 
-static const uint SW_FROM = 0x100000u; // more than there are sides
+static const uint SW_SUMS = 6; // a piece's change of velocity and of spin
 
 // The tile a group is at, and its substep. The places in the buffers are here because each is a
 // few of `params`' words, and those a thread would ask for again after every barrier.
@@ -342,8 +359,7 @@ struct SwTile
     uint first; // its pieces
     uint count;
     uint beyond; // `sw_beyond` of its lists' place
-    uint sides;  // `sw_side` of none, `a_sw_pulls`, `a_sw_other` of its lists' place, `a_sw_out`, `a_sw_hits`, `a_sw_tile`
-    uint pulls;
+    uint sides;  // `sw_side` of none, `a_sw_other` of its lists' place, `a_sw_out`, `a_sw_hits`, `a_sw_tile`
     uint others;
     uint outs;
     uint hits;
@@ -414,22 +430,54 @@ SwMotion sw_end_now(SwTile k, uint end)
     return m;
 }
 
-// Another tile's motion, the `n`th it looks at, after its own pieces and the strikers.
+// The others' pieces a tile looks at, by their number `i` among them: which one the substeps up to
+// its next look need, and the place its motion has among those.
+bool sw_needed(uint i) { return i >= 32 * SW_NEEDS || (g_sw_need[i >> 5].load() >> (i & 31u) & 1u) != 0; }
+
+uint sw_needed_before(uint i)
+{
+    if (i >= 32 * SW_NEEDS)
+        return g_sw_need_before[SW_NEEDS] + i - 32 * SW_NEEDS;
+    return g_sw_need_before[i >> 5] + countbits(g_sw_need[i >> 5].load() & ((1u << (i & 31u)) - 1u));
+}
+
+void sw_need(uint end, uint far)
+{
+    uint i = (end & 0xffffu) - far;
+    if (i < 32 * SW_NEEDS)
+        g_sw_need[i >> 5].or(1u << (i & 31u));
+}
+
+// `end`, with the place its motion has in the substeps (`far`: the others' first).
+uint sw_end_placed(uint end, uint far)
+{
+    uint place = end & 0xffffu;
+    return place < far ? end : (end & 0xffff0000u) | (far + sw_needed_before(place - far));
+}
+
+// Another tile's motion, at a place after the tile's own pieces and the strikers.
 void sw_keep_other(SwTile k, uint place, SwMotion m)
 {
+    sw_keep_place(k, place, float4(m.u, m.far));
     if (place < SW_POOL)
-        sw_keep(place, m, m.far);
-    else
     {
-        uint at = sw_beyond_at(k, place);
-        if (place < SW_NEARBY)
-            g_sw_place[place] = float4(m.u, m.far);
-        else
-            sw[at] = float4(m.u, m.far);
-        sw[at + 1] = quat_vec(m.q);
-        sw[at + 2] = float4(m.v, 0.0);
-        sw[at + 3] = float4(m.w, 0.0);
+        g_sw_turn[place] = quat_vec(m.q);
+        g_sw_going[place] = float4(m.v, m.w.x);
+        g_sw_spin[place] = m.w.yz;
+        return;
     }
+    uint at = sw_beyond_at(k, place);
+    sw[at + 1] = quat_vec(m.q);
+    sw[at + 2] = float4(m.v, 0.0);
+    sw[at + 3] = float4(m.w, 0.0);
+}
+
+void sw_keep_place(SwTile k, uint place, float4 u)
+{
+    if (place < SW_NEARBY)
+        g_sw_place[place] = u;
+    else
+        sw[sw_beyond_at(k, place)] = u;
 }
 
 // Piece `j` for the tile's sides: one of its own, or one it looks at (`g_sw_pull` holds
@@ -451,6 +499,10 @@ uint sw_end_of(SwTile k, uint j, uint strikers)
 // does nothing until a point of one has come that much nearer to the other: by as much as their
 // centres moved apart from how they lay, and as they turned, `far` each, at `reach` at most.
 // Pieces that fly on side by side stay clear, however far they go.
+// Of a tile's pairs, a thousand and more, few come near in a while. Every `SW_LAST` substeps it
+// looks at all of them and keeps the hot ones: those whose pieces come together till the next look
+// on the way they go, or as far from it as each allows itself. The rest are clear till then. A
+// piece that strays farther says so, and the tiles that look at it look again.
 struct SwPair
 {
     float3 lay;  // the second's displacement less the first's, when last looked at
@@ -467,7 +519,49 @@ bool sw_clear_of(SwPair p, float4 a, float4 b)
     return length((b.xyz - a.xyz) - p.lay) + (a.w + b.w) * p.reach < p.room;
 }
 
-SwPair sw_pair_at(uint at) { return sw_pair_of(sw[at], sw[at + 1]); }
+// What a look asks of a piece: its displacement, and how far it can have turned at the next (`far`);
+// its velocity, and how far it may stray.
+struct SwAhead
+{
+    float4 place;
+    float4 v;
+};
+
+SwAhead sw_ahead(SwMotion m, float2 stray, float ahead)
+{
+    SwAhead x;
+    x.place = float4(m.u, m.far + length(m.w) * ahead * 1.001 + stray.y);
+    x.v = float4(m.v, stray.x);
+    return x;
+}
+
+SwAhead sw_end_ahead(SwTile k, uint end, float ahead)
+{
+    uint place = end & 0xffffu;
+    if (place < k.count)
+        return sw_ahead(sw_kept(place, 0.0), g_sw_stray[place], ahead);
+    SwAhead x;
+    x.place = sw_end_place(k, end);
+    x.v = place < SW_POOL ? g_sw_turn[place] : sw[sw_beyond_at(k, place) + 1];
+    return x;
+}
+
+void sw_keep_ahead(SwTile k, uint place, SwAhead x)
+{
+    sw_keep_place(k, place, x.place);
+    if (place < SW_POOL)
+        g_sw_turn[place] = x.v;
+    else
+        sw[sw_beyond_at(k, place) + 1] = x.v;
+}
+
+// Whether a pair cannot come together till the next look. (As much more as rounding could hide.)
+bool sw_stays_clear(SwPair p, SwAhead a, SwAhead b, float ahead)
+{
+    float3 way = (b.place.xyz - a.place.xyz) - p.lay;
+    float3 then = way + (b.v.xyz - a.v.xyz) * ahead;
+    return (max(length(way), length(then)) + (a.v.w + b.v.w) + (a.place.w + b.place.w) * p.reach) * 1.0001 + 1e-5 < p.room;
+}
 
 SwPair sw_pair_of(float4 x, float4 y)
 {
@@ -484,259 +578,294 @@ SwPair sw_pair_of(float4 x, float4 y)
 // The near pairs' bit in `SwPair::side`.
 static const uint SW_BY_POINTS = 0x80000000u;
 
-// In `g_sw_open`, the bits of a side (stress-layout `WINDOW_SIDES`).
-static const uint SW_OPEN_SIDE = 18;
-
-// What a contact or near pair does to one of its pieces, if that is the tile's.
-void sw_pair_pulls(SwTile k, uint side, uint end, float3 force, float3 couple)
+// The tile's pair `n` is hot: it goes among its contacts (from `front` of its lists on), its near
+// pairs that touched when last looked at, or its other near pairs (from `last` back; so do those
+// that touched and have no place).
+void sw_heat(uint n, bool points, bool touched, uint front, uint last)
 {
-    if (side == 0 || (!any(force != 0.0) && !any(couple != 0.0)))
-        return;
-    uint e = side - 1;
-    uint o = sw_side_at(k, e) + SW_PULL;
-    sw[o].xyz = force;
-    sw[o + 1].xyz = couple;
-    uint i = (end >> 16) - k.first;
-    uint from = g_sw_from[i];
-    uint bit = from + e - SW_FROM;
-    if (from != NONE)
-        g_sw_marks[bit >> 5].or(1u << (bit & 31u));
+    if (points && touched)
+    {
+        uint i = g_sw_hot[1].add(1u);
+        if (i < SW_LIST / 2)
+        {
+            g_sw_list[SW_LIST + i] = n;
+            return;
+        }
+    }
+    uint i = g_sw_hot[points ? 2 : 0].add(1u);
+    if (i < (points ? SW_LIST / 2 : SW_LIST))
+        g_sw_list[points ? 2 * SW_LIST - 1 - i : i] = n;
     else
-        atom[k.pulls + (e >> 5)].or(1u << (e & 31u));
-    g_sw_pulled[i].store(k.s + 1);
+        atom[a_sw_list(points ? last - i : front + i)].store(n);
 }
 
-// Those of a piece's bits `first` to `end` that are in word `word`; they are taken away.
-uint sw_take_pulls(SwTile k, bool here, uint word, uint first, uint end)
+// Which threads have which: the contacts, one each, then the near pairs apart from them (threads
+// that do the same go together): `ways` each those that touched, one each the others.
+struct SwHots
 {
-    uint own = 0xffffffffu;
-    if (32 * word < first)
-        own = own << (first & 31u);
-    if (32 * word + 32 > end)
-        own &= ~(0xffffffffu << (end & 31u));
-    if (!here)
-        return atom[k.pulls + word].and(~own) & own;
-    uint pulls = g_sw_marks[word].load() & own;
-    if (pulls != 0)
-        g_sw_marks[word].and(~own);
-    return pulls;
-}
-
-// A piece's sides that pull, as they are gone through.
-struct SwPulls
-{
-    bool here;  // its bits are in the group's memory
-    uint first; // they are these
+    uint meets;
+    uint from;    // the first near pair's
+    uint touched;
+    uint ways;
     uint end;
-    uint side;  // plus this: a side
-    uint word;
-    uint left;  // of that word
 };
 
-bool sw_more_pulls(inout SwPulls p, SwTile k)
+SwHots sw_hots()
 {
-    if (p.left != 0 || 32 * p.word + 32 >= p.end)
-        return false;
-    p.word++;
-    p.left = sw_take_pulls(k, p.here, p.word, p.first, p.end);
-    return true;
+    SwHots x;
+    x.meets = g_sw_hot[0].load();
+    x.from = (x.meets + 31) & ~31u;
+    x.touched = min(g_sw_hot[1].load(), SW_LIST / 2);
+    uint others = g_sw_hot[2].load();
+    uint most = x.from + others;
+    x.ways = most + SW_PARTS * x.touched <= SW_SPREAD ? SW_PARTS : most + 2 * x.touched <= SW_SPREAD ? 2 : 1;
+    x.end = most + x.ways * x.touched;
+    return x;
 }
 
-// The place of the next one's pull, or of nothing.
-uint sw_next_pull(inout SwPulls p, SwTile k)
+// Thread `n`'s (round the group, and round again): its pair, or `NONE`; of the near pair's parts
+// its own.
+uint sw_hot_pair(SwHots x, uint n, uint front, uint last, out uint part, out uint parts)
 {
-    sw_more_pulls(p, k);
-    uint o = p.left != 0 ? k.sides + SW_SIDE * (p.side + 32 * p.word + firstbitlow(p.left)) + SW_PULL : SW_NOTHING;
-    p.left &= p.left - 1;
-    return o;
-}
-
-// What the `count` sides of piece `i` of the tile from `first` on that pull do to it, in their
-// order; their marks are taken away.
-void sw_pulled(SwTile k, uint i, uint first, uint count, inout float3 force, inout float3 couple)
-{
-    uint from = g_sw_from[i];
-    SwPulls p;
-    p.here = from != NONE;
-    p.first = p.here ? from + first - SW_FROM : first;
-    p.end = p.first + count;
-    p.side = first - p.first;
-    p.word = p.first >> 5;
-    p.left = sw_take_pulls(k, p.here, p.word, p.first, p.end);
-    do
+    part = 0;
+    parts = 1;
+    if (n < x.from)
+        return n >= x.meets ? NONE : n < SW_LIST ? g_sw_list[n] : atom[a_sw_list(front + n)].load();
+    uint i = n - x.from;
+    if (i < x.ways * x.touched)
     {
-        while (sw_more_pulls(p, k))
-        {
-        }
-        // Eight at a time: a wait for memory for all of them, not one each. (Past the last
-        // it reads `SW_NOTHING`.)
-        uint o0 = sw_next_pull(p, k);
-        uint o1 = sw_next_pull(p, k);
-        uint o2 = sw_next_pull(p, k);
-        uint o3 = sw_next_pull(p, k);
-        uint o4 = sw_next_pull(p, k);
-        uint o5 = sw_next_pull(p, k);
-        uint o6 = sw_next_pull(p, k);
-        uint o7 = sw_next_pull(p, k);
-        float3 f0 = sw[o0].xyz, c0 = sw[o0 + 1].xyz, f1 = sw[o1].xyz, c1 = sw[o1 + 1].xyz;
-        float3 f2 = sw[o2].xyz, c2 = sw[o2 + 1].xyz, f3 = sw[o3].xyz, c3 = sw[o3 + 1].xyz;
-        float3 f4 = sw[o4].xyz, c4 = sw[o4 + 1].xyz, f5 = sw[o5].xyz, c5 = sw[o5 + 1].xyz;
-        float3 f6 = sw[o6].xyz, c6 = sw[o6 + 1].xyz, f7 = sw[o7].xyz, c7 = sw[o7 + 1].xyz;
-        force = ((((((((force + f0) + f1) + f2) + f3) + f4) + f5) + f6) + f7);
-        couple = ((((((((couple + c0) + c1) + c2) + c3) + c4) + c5) + c6) + c7);
+        parts = x.ways;
+        part = i % parts;
+        return g_sw_list[SW_LIST + i / parts];
     }
-    while (p.left != 0 || 32 * p.word + 32 < p.end);
+    i -= x.ways * x.touched;
+    return i < SW_LIST / 2 ? g_sw_list[2 * SW_LIST - 1 - i] : atom[a_sw_list(last - i)].load();
 }
 
-// The sides (plus one; 0: another tile's, or it stands still) that a pair of record `o`, side
-// `side`, is on its two pieces.
-uint2 sw_pair_sides(uint o, uint side)
+// A hot pair, as a thread that works it out keeps it.
+struct SwHot
 {
-    // (All three at once, whichever it is.)
-    uint tag = asuint(load_fixed(sw, o).w);
-    float near = load_fixed(sw, o + 3).x;
-    float touch = sw[o + 5].x;
-    uint twin = asuint((tag & SW_NEAR) == SW_NEAR ? near : touch);
-    return (tag & SW_IS_A) != 0 ? uint2(side + 1, twin) : uint2(twin, side + 1);
+    SwPair pair;
+    uint at;      // its record
+    bool points;  // a near pair; and of that:
+    bool fresh;   // it is to be looked at,
+    float2 ahead; // for its pieces may come so much nearer till the next look, and turn by so much (`sw_ahead`)
+    uint set;     // or has been: the points that may be inside till then
+    uint part;    // of its `SW_PARTS`, every `parts`-th from this on is the thread's
+    uint parts;
+};
+
+SwHot sw_hot_at(uint at, uint part, uint parts)
+{
+    float4 x = sw[at];
+    float4 y = sw[at + 1];
+    SwHot hot;
+    hot.at = at;
+    hot.pair = sw_pair_of(x, y);
+    hot.points = (asuint(y.w) & SW_BY_POINTS) != 0;
+    hot.fresh = true;
+    hot.ahead = float2(0.0);
+    hot.set = 0;
+    hot.part = part;
+    hot.parts = parts;
+    return hot;
 }
 
-void sw_pair_does(SwTile k, uint2 sides, uint2 ends, float3 f, float3 couple_a, float3 couple_b)
+float2 sw_hot_ahead(SwTile k, SwPair p, float ahead)
 {
-    sw_pair_pulls(k, sides.x, ends.x, f, couple_a);
-    sw_pair_pulls(k, sides.y, ends.y, -f, -couple_b);
+    SwAhead a = sw_end_ahead(k, p.a, ahead);
+    SwAhead b = sw_end_ahead(k, p.b, ahead);
+    return float2(length(b.v.xyz - a.v.xyz) * ahead + (a.v.w + b.v.w), a.place.w + b.place.w);
 }
 
-// Room for what the points `push` of pair `p` do: in the group's pulls from `from` on,
-// `room` of them. False where they do not fit (they go in the next
-// round, which has room for any).
-bool sw_place(SwPair p, uint push, uint from, uint room)
+// What a hot pair does in a substep.
+void sw_hot_now(SwTile k, inout SwHot hot, float h)
 {
-    uint count = countbits(push);
-    uint placed = g_sw_placed.add(1u << 16 | count);
-    uint q = placed >> 16;
-    uint first = placed & 0xffffu;
-    bool fits = q < SW_NEARS && first + count <= room;
-    if (q < SW_NEARS)
-        g_sw_open[q] = fits ? uint4(p.a, p.b, p.side | (from + first) << SW_OPEN_SIDE, push) : uint4(0);
-    for (uint left = push; left != 0 && first < room; left &= left - 1)
-    {
-        g_sw_pull[3 * (from + first)].x = fits ? q << 8 | firstbitlow(left) : NONE;
-        first++;
-    }
-    return fits;
-}
-
-// What point `n` of the group's pulls does (`sw_place`).
-void sw_point_does(SwTile k, uint n, float h)
-{
-    uint what = g_sw_pull[3 * n].x;
-    if (what == NONE)
+    if (hot.points ? !hot.fresh && hot.set == 0 : sw_clear_of(hot.pair, sw_end_place(k, hot.pair.a), sw_end_place(k, hot.pair.b)))
         return;
-    uint4 open = g_sw_open[what >> 8];
-    uint i = what & 0xffu;
-    uint o = sw_side_at(k, open.z & ((1u << SW_OPEN_SIDE) - 1u));
-    float mu = load_fixed(sw, o).x;
-    float found = sw[o + SW_POINTS + i / 4][i % 4];
-    SwBump bump = sw_bump_of(sw_piece_of(sw_piece(open.x >> 16)), sw_piece_of(sw_piece(open.y >> 16)), sw_end_now(k, open.x), sw_end_now(k, open.y));
-    SwPoint p = sw_bump_point(bump, i);
-    float3 push = sw_bump_push(bump, p, found, countbits(open.w), mu, h);
-    g_sw_pull[3 * n] = uint2(asuint(p.at.x), asuint(p.at.y));
-    g_sw_pull[3 * n + 1] = uint2(asuint(p.at.z), asuint(push.x));
-    g_sw_pull[3 * n + 2] = uint2(asuint(push.y), asuint(push.z));
-}
-
-// Pair `q` of those, its points added up in their order.
-void sw_near_sum(SwTile k, uint q)
-{
-    uint4 open = g_sw_open[q];
-    if (open.w == 0)
+    uint o = sw_side_at(k, hot.pair.side);
+    SwPiece pa = sw_piece_of(sw_piece(hot.pair.a >> 16));
+    SwPiece pb = sw_piece_of(sw_piece(hot.pair.b >> 16));
+    SwMotion ma = sw_end_now(k, hot.pair.a);
+    SwMotion mb = sw_end_now(k, hot.pair.b);
+    if (hot.points)
+    {
+        sw_near_now(k, o, hot, pa, pb, ma, mb, h);
         return;
-    uint side = open.z & ((1u << SW_OPEN_SIDE) - 1u);
-    uint2 sides = sw_pair_sides(sw_side_at(k, side), side);
-    float3 ga = load_fixed(sw, sw_piece(open.x >> 16)).xyz + sw_end_place(k, open.x).xyz;
-    float3 gb = load_fixed(sw, sw_piece(open.y >> 16)).xyz + sw_end_place(k, open.y).xyz;
-    float3 force = float3(0.0);
-    float3 couple_a = float3(0.0);
-    float3 couple_b = float3(0.0);
-    uint first = open.z >> SW_OPEN_SIDE;
-    for (uint n = first; n < first + countbits(open.w); n++)
-    {
-        uint2 w0 = g_sw_pull[3 * n];
-        uint2 w1 = g_sw_pull[3 * n + 1];
-        uint2 w2 = g_sw_pull[3 * n + 2];
-        float3 at = float3(asfloat(w0.x), asfloat(w0.y), asfloat(w1.x));
-        float3 push = float3(asfloat(w1.y), asfloat(w2.x), asfloat(w2.y));
-        force += push;
-        couple_a += cross(at - ga, push);
-        couple_b += cross(at - gb, push);
     }
-    sw_pair_does(k, sides, open.xy, force, couple_a, couple_b);
-}
-
-// The near pair at `at`: which of its points are in the other's box and since when, and room for
-// what those do that push (`sw_place`).
-bool sw_near_now(SwTile k, uint at, float h, uint from, uint room_for)
-{
-    SwPair pair = sw_pair_at(at);
-    uint o = sw_side_at(k, pair.side);
-    float4 kept[7];
-    for (uint i = 0; i < 7; i++)
-        kept[i] = sw[o + SW_POINTS + i];
-    uint held = asuint(sw[o].z);
-    SwMotion ma = sw_end_now(k, pair.a);
-    SwMotion mb = sw_end_now(k, pair.b);
-    SwBump bump = sw_bump_of(sw_piece_of(sw_piece(pair.a >> 16)), sw_piece_of(sw_piece(pair.b >> 16)), ma, mb);
-    float room;
-    float reach;
-    uint near = sw_bump_near(bump, room, reach);
-    uint inside = 0;
-    uint push = 0;
-    for (uint left = near; left != 0; left &= left - 1)
-    {
-        uint i = firstbitlow(left);
-        SwPoint p = sw_bump_point(bump, i);
-        if (p.depth <= 0.0)
-            continue;
-        float x = sw_bump_found(p, h, (held >> i & 1u) != 0, kept[i / 4][i % 4]);
-        sw[o + SW_POINTS + i / 4][i % 4] = x;
-        inside |= 1u << i;
-        if (p.depth > x)
-            push |= 1u << i;
-    }
-    if (inside != held)
-        sw[o].z = asfloat(inside);
-    sw[at] = float4(mb.u - ma.u, room > 0.0 ? room + (ma.far + mb.far) * reach : -1.0);
-    sw[at + 1].x = reach;
-    return push == 0 || sw_place(pair, push, from, room_for);
-}
-
-// The contact at `at`, and what it does.
-void sw_meet_now(SwTile k, uint at, float h)
-{
-    SwPair pair = sw_pair_at(at);
-    uint o = sw_side_at(k, pair.side);
-    uint2 sides = sw_pair_sides(o, pair.side);
-    SwMotion ma = sw_end_now(k, pair.a);
-    SwMotion mb = sw_end_now(k, pair.b);
-    float3 f;
+    float3 force;
     float3 from_a;
     float3 from_b;
     float room;
     float reach;
-    sw_meet(o, sw_piece_of(sw_piece(pair.a >> 16)), sw_piece_of(sw_piece(pair.b >> 16)), ma, mb, h, f, from_a, from_b, room, reach);
-    sw_pair_does(k, sides, uint2(pair.a, pair.b), f, cross(from_a, f), cross(from_b, f));
-    sw[at] = float4(mb.u - ma.u, room > 0.0 ? room + (ma.far + mb.far) * reach : -1.0);
-    sw[at + 1].x = reach;
+    sw_meet(o, pa, pb, ma, mb, h, force, from_a, from_b, room, reach);
+    if (any(force != 0.0))
+    {
+        sw_pull_on(k, hot.pair.a, force, cross(from_a, force));
+        sw_pull_on(k, hot.pair.b, -force, -cross(from_b, force));
+    }
+    if (room > 0.0 || hot.pair.room > 0.0)
+        sw_hot_room(hot, ma, mb, room, reach);
+}
+
+// How far a pair may go before it is worked out again. (One that stays near stays as it is.)
+void sw_hot_room(inout SwHot hot, SwMotion ma, SwMotion mb, float room, float reach)
+{
+    hot.pair.lay = mb.u - ma.u;
+    hot.pair.room = room > 0.0 ? room + (ma.far + mb.far) * reach : -1.0;
+    hot.pair.reach = reach;
+    sw[hot.at] = float4(hot.pair.lay, hot.pair.room);
+    sw[hot.at + 1].x = reach;
+}
+
+// The points of a near pair push in `SW_PARTS`, a corner of each of a box's faces in every one:
+// as many threads as the tile has for it each take their share, and what each part comes to is
+// the same.
+static const uint SW_PARTS = 4;
+// Points 0, 7, 8, 12; 1, 6, 9, 13; 2, 5, 10; 3, 4, 11 of `a`, and those of `b` the other way round.
+static const uint SW_PART[SW_PARTS] = { 0x1181u | 0x0818u << 14, 0x2242u | 0x0424u << 14, 0x0424u | 0x2242u << 14, 0x0818u | 0x1181u << 14 };
+
+// The near pair of record `o` in a substep (strike_window.rs `bump`, world.rs `pair_contact`):
+// each box's points inside the other push it out through that box's nearest face, from the
+// overlap they were found with on, a spring and dashpot at the substep's end and Coulomb drag.
+// When its tile has looked at all pairs, it looks at all of the points and keeps those that can
+// get inside before the next look (`SwPair`); the others are outside till then.
+// Of each part the record has the overlaps its points, seven, were found with, and a bit for
+// each that is inside. (Only what changed is written: a barrier waits for all that is on its way.)
+void sw_near_now(SwTile k, uint o, inout SwHot hot, SwPiece pa, SwPiece pb, SwMotion ma, SwMotion mb, float h)
+{
+    float mu = load_fixed(sw, o).x;
+    // The boxes: their turns, their centres from their pieces', from `a`'s to `b`'s.
+    Quat qa = quat_mul(ma.q, pa.box);
+    Quat qb = quat_mul(mb.q, pb.box);
+    float3 ka = rotate(ma.q, pa.centre);
+    float3 kb = rotate(mb.q, pb.centre);
+    float3 way = (pb.rest - pa.rest) + (mb.u - ma.u);
+    float3 d = way + (kb - ka);
+    // `a`'s axes in `b`'s, and `b`'s in `a`'s.
+    Quat turn = quat_mul(conj(qb), qa);
+    float3 ax = rotate(turn, float3(1.0, 0.0, 0.0));
+    float3 ay = rotate(turn, float3(0.0, 1.0, 0.0));
+    float3 az = rotate(turn, float3(0.0, 0.0, 1.0));
+    float3 bx = float3(ax.x, ay.x, az.x);
+    float3 by = float3(ax.y, ay.y, az.y);
+    float3 bz = float3(ax.z, ay.z, az.z);
+    float3 db = rotate(conj(qb), d);
+    float3 da = float3(dot(ax, db), dot(ay, db), dot(az, db));
+    float far = length(d);
+
+    bool fresh = hot.fresh;
+    if (fresh)
+    {
+        SwGuest a_in_b = { -db, ax * pa.half.x, ay * pa.half.y, az * pa.half.z };
+        SwGuest b_in_a = { da, bx * pb.half.x, by * pb.half.y, bz * pb.half.z };
+        // (A box turned about its piece's centre passes the other's points at up to their distance.)
+        float reach = length(way) + max(sw_radius(pa), sw_radius(pb));
+        float turned = (ma.far + mb.far) * reach;
+        float clear = max((hot.ahead.x + hot.ahead.y * reach) * 1.0001 + 1e-5 - turned, 0.0) + SW_CLEAR;
+        // Most pairs that come near have none: a side of one box keeps the other clear.
+        float apart = max(sw_beside_box(a_in_b, pb.half), sw_beside_box(b_in_a, pa.half));
+        hot.set = 0;
+        if (apart < clear)
+            apart = min(sw_apart(a_in_b, pb.half, clear, 0, hot.set), sw_apart(b_in_a, pa.half, clear, 14, hot.set));
+        hot.fresh = false;
+        float room = max(apart, far - length(pa.half) - length(pb.half)) - SW_CLEAR;
+        if (hot.part == 0)
+        {
+            sw[o + 2].x = asfloat(hot.set);
+            if (room > 0.0 || hot.pair.room > 0.0)
+                sw_hot_room(hot, ma, mb, room, reach);
+        }
+    }
+
+    // The pair's stiffness, all of its points together: each box's half thickness between the
+    // centres, and its section across.
+    float3 la = abs(da) / max(far, 1e-9);
+    float3 lb = abs(db) / max(far, 1e-9);
+    float across = 4.0 * min(dot(la, pa.half.yzx * pa.half.zxy), dot(lb, pb.half.yzx * pb.half.zxy));
+    float stiff = across / (dot(la, pa.half) / pa.modulus + dot(lb, pb.half) / pb.modulus);
+
+    // (More than share the pair at least: how many push first, and then one thread has them all.)
+    bool crowd = countbits(hot.set) > SW_SHARE;
+    uint many = SW_SHARE;
+    uint push = 0;
+    for (uint go = crowd ? 0 : 1; go < 2; go++)
+    {
+        for (uint own = hot.part; own < SW_PARTS; own += crowd ? 1 : hot.parts)
+        {
+            uint its = SW_PART[own];
+            if ((crowd && hot.part != 0) || (!fresh && (hot.set & its) == 0))
+                continue;
+            uint at[2] = { o + SW_POINTS + own, own < 3 ? o + SW_POINTS + 4 + own : o + 1 };
+            float4 kept[2] = { sw[at[0]], sw[at[1]] };
+            uint held = asuint(kept[1].w);
+            uint inside = 0;
+            // What the part does to `a`, and with the other sign to `b`.
+            float3 force = float3(0.0);
+            float3 couple_a = float3(0.0);
+            float3 couple_b = float3(0.0);
+            for (uint mine = hot.set & its; mine != 0; mine &= mine - 1)
+            {
+                uint i = firstbitlow(mine);
+                bool of_a = i < 14; // `a`'s point, in `b`
+                float3 s = sw_sample(select(of_a, pa.half, pb.half), select(of_a, i, i - 14));
+                float3 l = select(of_a, -db, da) + select(of_a, ax, bx) * s.x + select(of_a, ay, by) * s.y + select(of_a, az, bz) * s.z;
+                float3 in_by = select(of_a, pb.half, pa.half) - abs(l);
+                float depth = min(in_by.x, min(in_by.y, in_by.z));
+                if (depth <= 0.0)
+                    continue;
+                // The way out, for `a`.
+                bool x = in_by.x <= depth;
+                bool y = !x && in_by.y <= depth;
+                float3 n = float3(select(x, sign(l.x), 0.0), select(y, sign(l.y), 0.0), select(x || y, 0.0, sign(l.z))) * select(of_a, 1.0, -1.0);
+                Quat box = quat_of(select(of_a, quat_vec(qb), quat_vec(qa)));
+                n = rotate(box, n);
+                l = rotate(box, l);
+                float3 from_a = l + select(of_a, d + ka, ka);
+                float3 from_b = l + select(of_a, kb, kb - d);
+                float3 rate = (ma.v + cross(ma.w, from_a)) - (mb.v + cross(mb.w, from_b));
+                // The overlap it was found with. Deeper than a substep could carry it: it was
+                // there already.
+                uint slot = countbits(its & ((1u << i) - 1u));
+                float was = select((held >> slot & 1u) != 0, kept[slot / 4][slot % 4], -1.0);
+                float found = depth > 2.0 * abs(dot(rate, n)) * h + 1e-6 ? depth : 0.0;
+                found = min(was >= 0.0 ? was : found, depth);
+                inside |= 1u << slot;
+                if (go == 1 && found != was)
+                    sw[at[slot / 4]][slot % 4] = found;
+                if (depth <= found)
+                    continue;
+                push++;
+                float light = sw_light(qa, pa.inv_mass, pa.inv_inertia, from_a, n) + sw_light(qb, pb.inv_mass, pb.inv_inertia, from_b, n);
+                if (go == 0 || light <= 0.0)
+                    continue;
+                // The points that push move the pair together.
+                float stiff_one = stiff / float(many);
+                float split = float(many) * light;
+                float3 f = sw_shove_here(stiff_one, 2.0 * params.sw_loose * sqrt(stiff_one / light), depth - found, rate, n, split, 0.4 / (h * split), mu, h);
+                force += f;
+                couple_a += cross(from_a, f);
+                couple_b += cross(from_b, f);
+            }
+            if (go == 1 && inside != held)
+                sw[at[1]].w = asfloat(inside);
+            if (any(force != 0.0))
+            {
+                sw_pull_on(k, hot.pair.a, force, couple_a);
+                sw_pull_on(k, hot.pair.b, -force, -couple_b);
+            }
+        }
+        many = max(push, SW_SHARE);
+    }
 }
 
 // ---- Joints and strikers ----
 
-// Where what a joint does to a piece goes: among the group's pulls, or (`SW_AWAY`) its own side's
-// record; `SW_NOWHERE`: the piece is not the tile's.
-static const uint SW_AWAY = 0x20000000u;
-static const uint SW_NOWHERE = 0x40000000u;
+// What a joint does to the piece at `end`: in its place among the group's pulls, or (there is no
+// room) with what the hot pairs do.
+static const uint SW_NOWHERE = 0x40000000u; // the piece is not the tile's
 
-void sw_tie_pulls(SwTile k, uint to, float3 f, float3 c)
+void sw_tie_pulls(SwTile k, uint to, uint end, float3 f, float3 c)
 {
     if (to < SW_PULLS)
     {
@@ -744,35 +873,95 @@ void sw_tie_pulls(SwTile k, uint to, float3 f, float3 c)
         g_sw_pull[3 * to + 1] = uint2(asuint(f.z), asuint(c.x));
         g_sw_pull[3 * to + 2] = uint2(asuint(c.y), asuint(c.z));
     }
-    else if ((to & SW_AWAY) != 0)
+    else
+        sw_pull_on(k, end, f, c);
+}
+
+// `many` pulls from `to` on, in their order: four at a time, one wait for all of them, not one each.
+void sw_add_pulls(uint to, uint many, inout float3 force, inout float3 couple)
+{
+    for (uint i = 0; i < many; i += 4)
     {
-        uint o = sw_side_at(k, to & ~SW_AWAY) + SW_PULL;
-        sw[o].xyz = f;
-        sw[o + 1].xyz = c;
+        uint2 w[12];
+        [ForceUnroll]
+        for (uint n = 0; n < 12; n++)
+            w[n] = g_sw_pull[min(3 * (to + i) + n, 3 * SW_PULLS - 1)];
+        [ForceUnroll]
+        for (uint n = 0; n < 4; n++)
+        {
+            // (Nothing more is as good as none: 0 and what is there.)
+            bool there = i + n < many;
+            force += select(there, float3(asfloat(w[3 * n].x), asfloat(w[3 * n].y), asfloat(w[3 * n + 1].x)), float3(0.0));
+            couple += select(there, float3(asfloat(w[3 * n + 1].y), asfloat(w[3 * n + 2].x), asfloat(w[3 * n + 2].y)), float3(0.0));
+        }
     }
 }
 
-// What a piece's joints do to it, in their order: `count` of them, from its side `first` and its
-// place `to` among the pulls on.
-void sw_tied(SwTile k, uint first, uint count, uint to, inout float3 force, inout float3 couple)
+// What a piece's hot pairs do to it in a substep is summed as whole numbers, so that it does not depend
+// on the order they come in, nor on how many threads work them out: each to a billionth (2^-30) of
+// a metre a second and of a radian a second, in 64 bits (two words, for WebGPU has no longer).
+static const float SW_WHOLE = 1073741824.0;
+static const float SW_WORD = 4294967296.0;
+static const uint SW_MIDDLE = 0x80000000u; // the low words begin at half of what they hold
+
+// Force `f` and couple `c` on the piece at `end`, if it is the tile's.
+void sw_pull_on(SwTile k, uint end, float3 f, float3 c)
 {
-    for (uint i = 0; i < count; i++)
+    uint place = end & 0xffffu;
+    if (place >= k.count)
+        return;
+    uint at = 2 * SW_SUMS * place;
+    float2 light = g_sw_light[place] * SW_WHOLE;
+    float x[SW_SUMS] = { f.x * light.x, f.y * light.x, f.z * light.x, c.x * light.y, c.y * light.y, c.z * light.y };
+    int low[SW_SUMS];
+    int high[SW_SUMS];
+    uint was[SW_SUMS];
+    [ForceUnroll]
+    for (uint i = 0; i < SW_SUMS; i++)
     {
-        if (to + i < SW_PULLS)
-        {
-            uint2 w0 = g_sw_pull[3 * (to + i)];
-            uint2 w1 = g_sw_pull[3 * (to + i) + 1];
-            uint2 w2 = g_sw_pull[3 * (to + i) + 2];
-            force += float3(asfloat(w0.x), asfloat(w0.y), asfloat(w1.x));
-            couple += float3(asfloat(w1.y), asfloat(w2.x), asfloat(w2.y));
-        }
-        else
-        {
-            uint o = sw_side_at(k, first + i) + SW_PULL;
-            force += sw[o].xyz;
-            couple += sw[o + 1].xyz;
-        }
+        float words = floor(x[i] * (1.0 / SW_WORD) + 0.5);
+        low[i] = int(round(x[i] - words * SW_WORD));
+        high[i] = int(words);
     }
+    // (All at once: one wait for the group's memory, not one each.)
+    [ForceUnroll]
+    for (uint i = 0; i < SW_SUMS; i++)
+        was[i] = g_sw_sum[at + i].add(asuint(low[i]));
+    // Past an end of a low word, which is rare, its high one goes on.
+    int past = 0;
+    [ForceUnroll]
+    for (uint i = 0; i < SW_SUMS; i++)
+    {
+        high[i] += (low[i] >> 31) + select(was[i] + asuint(low[i]) < asuint(low[i]), 1, 0);
+        past |= high[i];
+    }
+    for (uint i = 0; past != 0 && i < SW_SUMS; i++)
+        g_sw_sum[at + SW_SUMS + i].add(asuint(high[i]));
+}
+
+// Nothing yet.
+void sw_sum_none(uint place)
+{
+    [ForceUnroll]
+    for (uint i = 0; i < SW_SUMS; i++)
+    {
+        g_sw_sum[2 * SW_SUMS * place + i].store(SW_MIDDLE);
+        g_sw_sum[2 * SW_SUMS * place + SW_SUMS + i].store(0u);
+    }
+}
+
+// What they came to, in metres and radians a second.
+void sw_summed(uint place, out float3 v, out float3 w)
+{
+    float x[SW_SUMS];
+    [ForceUnroll]
+    for (uint i = 0; i < SW_SUMS; i++)
+    {
+        uint at = 2 * SW_SUMS * place + i;
+        x[i] = float(asint(g_sw_sum[at].load() ^ SW_MIDDLE)) * (1.0 / SW_WHOLE) + float(asint(g_sw_sum[at + SW_SUMS].load())) * (SW_WORD / SW_WHOLE);
+    }
+    v = float3(x[0], x[1], x[2]);
+    w = float3(x[3], x[4], x[5]);
 }
 
 // What the pieces did to striker `m` in a substep: its change of velocity and spin.
@@ -809,6 +998,28 @@ void sw_take_hits(uint at, uint m)
         g_sw_acc[SW_ACC * m + i].add((load_shared(atom[at + i]) & ~SW_MARK) | ((tops >> i & 1u) << 31));
 }
 
+// Whether a piece of the tile strayed too far in the last substep, for the tiles beside it.
+void sw_tell_strayed(SwTile k)
+{
+    store_shared(atom[k.tiles + SW_T * k.id + SW_T_STRAYED + (k.s & 1u)], (g_sw_strayed.load() & 1u) | sw_parity(k.s));
+}
+
+// How a piece has gone since all tiles looked: beside the way it went then.
+struct SwLine
+{
+    float3 v;    // its velocity then
+    float spin;
+    float3 off;  // how far it is from where that would have taken it
+    float far;   // and how much farther it turned
+    float2 may;  // how far it may be
+};
+
+// `sw_give`'s: until the next look, `rest` from now, against the way it goes now.
+float2 sw_line_stray(SwLine x, SwMotion m, float rest)
+{
+    return float2(x.may.x + (length(x.off) + length(m.v - x.v) * rest) * 1.001, x.may.y + max(-x.far, 0.0) + max(x.spin - length(m.w), 0.0) * rest * 1.001);
+}
+
 // ---- A launch ----
 
 static const uint SW_LEFT = 1;  // the tile has substeps to go
@@ -840,7 +1051,6 @@ uint sw_tile_go(SwWhole a, uint id, uint lane)
     k.count = lists.w >> 1 & 0x7fu;
     k.beyond = sw_beyond(has.z);
     k.sides = sw_side(0);
-    k.pulls = a_sw_pulls(0);
     k.others = a_sw_other(has.z);
     k.outs = a_sw_out(0, 0);
     k.hits = a_sw_hits(0, 0, 0);
@@ -860,33 +1070,50 @@ uint sw_tile_go(SwWhole a, uint id, uint lane)
 
     // Its pieces, a thread each.
     uint at = sw_piece(k.first + lane);
-    SwPiece piece;
+    float inv_mass = 0.0;
+    uint first_side = 0;
+    float2 light = float2(0.0); // `g_sw_light`
+    uint ties = 0; // its joints
+    uint tie = 0;  // and their place among the pulls
     float4 p5 = float4(0.0);
     uint4 shapes = uint4(0);
     float slack = 1e30;
-    uint ties = 0; // its joints
-    uint tie = 0;  // and their place among the pulls
+    SwLine line = {};
     if (lane < k.count)
     {
-        piece = sw_piece_of(at);
+        SwPiece piece = sw_piece_of(at);
+        inv_mass = piece.inv_mass;
+        light = float2(inv_mass, inv_mass > 0.0 ? max(piece.inv_inertia.x, max(piece.inv_inertia.y, piece.inv_inertia.z)) : 0.0) * a.h;
+        g_sw_light[lane] = light;
         p5 = load_fixed(sw, at + 5);
         uint mask = a_sw_mask(asuint(p5.y));
         shapes = uint4(atom[mask].load(), atom[mask + 1].load(), atom[mask + 2].load(), atom[mask + 3].load());
         SwMotion m = sw_motion(at + 6);
         sw_keep(lane, m, m.far);
+        first_side = piece.first;
         if (begin != 0)
         {
-            slack = sw[at + 14].w;
             uint x = atom[a_sw_ties(k.first + lane)].load();
             ties = x & 0xffffu;
             tie = x >> 16;
+            slack = sw[at + 14].w;
+            float4 l[3] = { sw[at + 10], sw[at + 11], sw[at + 12] };
+            line.v = l[0].xyz;
+            line.spin = l[0].w;
+            line.off = l[1].xyz;
+            line.far = l[1].w;
+            line.may = l[2].xy;
         }
         else
         {
+            line.v = m.v;
+            line.spin = length(m.w);
+            line.may = float2(SW_STRAY, SW_STRAY_TURN);
             while (ties < (piece.sides & 0xffffu) && (asuint(load_fixed(sw, sw_side(piece.first + ties)).w) & SW_TOUCH) == 0)
                 ties++;
+            g_sw_from[lane] = ties;
         }
-        g_sw_pulled[lane].store(ties);
+        g_sw_stray[lane] = piece.inv_mass > 0.0 ? sw_line_stray(line, m, float(SW_LAST - begin % SW_LAST) * a.h) : float2(0.0);
     }
     for (uint m = lane; m < strikers; m += SW_LANES)
     {
@@ -901,8 +1128,11 @@ uint sw_tile_go(SwWhole a, uint id, uint lane)
     if (lane == 0)
     {
         g_sw_stuck.store(0u);
-        g_sw_asked.store(0u);
+        g_sw_stuck_too.store(0u);
+        g_sw_strayed.store(0u);
     }
+    if (lane < SW_NEEDS)
+        g_sw_need[lane].store(0u);
     if (begin == 0)
     {
         // The first time: the others' pieces it looks at are numbered, in their order.
@@ -915,11 +1145,11 @@ uint sw_tile_go(SwWhole a, uint id, uint lane)
             g_sw_pull[w].x = bits;
             found += countbits(bits);
         }
-        g_sw_work[lane] = found;
+        g_sw_list[lane] = found;
         GroupMemoryBarrierWithGroupSync();
         uint before = 0;
         for (uint l = 0; l < lane; l++)
-            before += g_sw_work[l];
+            before += g_sw_list[l];
         for (uint w = lane * mine; w < min((lane + 1) * mine, many); w++)
         {
             uint bits = g_sw_pull[w].x;
@@ -929,12 +1159,13 @@ uint sw_tile_go(SwWhole a, uint id, uint lane)
         }
         if (lane == SW_LANES - 1)
             g_sw_stuck.store(before);
+        for (uint l = 0; l < lane && lane < k.count; l++)
+            tie += g_sw_from[l];
+        GroupMemoryBarrierWithGroupSync();
         if (lane < k.count)
         {
-            for (uint l = 0; l < lane; l++)
-                tie += g_sw_pulled[l].load();
             atom[a_sw_ties(k.first + lane)].store(ties | tie << 16);
-            g_sw_open[lane].x = tie - piece.first;
+            g_sw_from[lane] = tie - first_side;
         }
         GroupMemoryBarrierWithGroupSync();
         // Then what each of its sides needs of them.
@@ -957,14 +1188,8 @@ uint sw_tile_go(SwWhole a, uint id, uint lane)
                 continue;
             }
             uint twin = sw_twin(o, tag);
-            uint to = g_sw_open[own - k.first].x + e;
-            to = to < SW_PULLS ? to : SW_AWAY | e;
-            uint its = SW_NOWHERE;
-            if (twin != 0)
-            {
-                its = g_sw_open[other - k.first].x + (twin - 1);
-                its = its < SW_PULLS ? its : SW_AWAY | (twin - 1);
-            }
+            uint to = g_sw_from[own - k.first] + e;
+            uint its = twin != 0 ? g_sw_from[other - k.first] + (twin - 1) : SW_NOWHERE;
             sw[at_known] = asfloat(uint4(e, is_a ? ends.x : ends.y, is_a ? ends.y : ends.x, 0));
             sw[at_known + 1] = asfloat(uint4(is_a ? to : its, is_a ? its : to, 0, 0));
         }
@@ -977,22 +1202,9 @@ uint sw_tile_go(SwWhole a, uint id, uint lane)
             g_sw_stuck.store(0u);
         }
     }
-    // Its pieces' contacts and near pairs have a bit each, one piece's after the other's.
-    uint touches = lane < k.count ? (piece.sides & 0xffffu) - ties : 0;
-    uint from_bit = 0;
-    g_sw_marks[lane].store(0u);
-    if (lane < k.count)
-        g_sw_from[lane] = touches;
-    device_group_barrier();
-    if (lane < k.count)
-    {
-        g_sw_pulled[lane].store(0u);
-        for (uint l = 0; l < lane; l++)
-            from_bit += g_sw_from[l];
-    }
-
     // The first other piece this thread waits for, and the first tile's reactions of a striker.
-    // (Those that stand still, it never waits for.)
+    // (Those that stand still, it never waits for.) And the tiles they are of: each waits for the
+    // other at every substep, so none goes on past one that may still read what it left.
     uint far = k.count + strikers;
     uint other = 0;
     bool still = true;
@@ -1000,13 +1212,20 @@ uint sw_tile_go(SwWhole a, uint id, uint lane)
     {
         uint j = atom[a_sw_other(base + i)].load();
         bool stands = load_fixed(sw, sw_piece(j)).w == 0.0;
-        if (stands)
-            sw_keep_other(k, far + i, sw_motion(sw_piece(j) + 6));
         if (i == lane)
         {
             other = j;
             still = stands;
         }
+        if (begin != 0 || stands)
+            continue;
+        uint tile = 0;
+        for (uint step = 256; step != 0; step /= 2)
+        {
+            if (tile + step < a.tiles && atom[a_sw_tile(tile + step) + SW_T_STRUCK].load() >> 8 <= j)
+                tile += step;
+        }
+        g_sw_need[tile >> 5].or(1u << (tile & 31u));
     }
     uint back = SW_LANES - 1 - lane;
     uint hits = back; // (from the last thread on: most have another piece's or this)
@@ -1017,30 +1236,45 @@ uint sw_tile_go(SwWhole a, uint id, uint lane)
     uint held = after;
     uint4 ends = uint4(0); // its side, its pieces
     uint2 tos = uint2(SW_NOWHERE);
-    SwJoint joint;
+    float4 hist = float4(0.0);
+    float4 slip = float4(0.0);
     if (after < joints)
     {
         ends = asuint(sw[known + 2 * (base + after)]);
         tos = asuint(sw[known + 2 * (base + after) + 1]).xy;
-        joint = sw_joint_of(sw_side(ends.x));
+        hist = sw[sw_side(ends.x) + 9];
+        slip = sw[sw_side(ends.x) + 10];
     }
-    SwShape shape;
-    shape.shape = NONE;
-    if (lane == k.count - 1)
-        g_sw_tied = min(tie + ties, SW_PULLS);
     device_group_barrier();
-    uint tied = group_uniform(g_sw_tied, lane);
+    // (`fr_sw_twin`'s bits have been read.)
+    uint next = (lane + SW_LANES / 2) % SW_LANES;
+    bool beside = false;
+    if (next < a.tiles)
+        beside = ((begin == 0 ? g_sw_need[next >> 5].load() : atom[a_sw_seen(id, next)].load()) >> (next & 31u) & 1u) != 0;
+    if (begin == 0 && 32 * lane < a.tiles)
+        atom[a_sw_seen(id, 32 * lane)].store(g_sw_need[lane].load());
     if (lane < k.count)
-        g_sw_from[lane] = from_bit + touches <= 32 * SW_MARKS ? from_bit + SW_FROM - (piece.first + ties) : NONE;
+        sw_sum_none(lane);
+    device_group_barrier();
     float3 falls = p5.x * float3(params.gx, params.gy, params.gz);
     bool films = params.sw_film != 0;
 
+    // Its hot pairs, till it looks at all of them again (`SwPair`).
+    SwHots hots = {};
+    SwHot hot = {};
+    uint hot_is = NONE;
+
     while (k.s < a.limit && k.t + a.h <= a.end)
     {
+        // What it needs of the others.
         if (a.tiles > 1)
         {
-            for (uint i = lane; i < others; i += SW_LANES)
+            if (lane == 0 && k.s != begin)
+                sw_tell_strayed(k);
+            for (uint i = lane; k.s != begin && i < others; i += SW_LANES)
             {
+                if (!sw_needed(i))
+                    continue;
                 uint j = other;
                 bool stands = still;
                 if (i != lane)
@@ -1051,14 +1285,25 @@ uint sw_tile_go(SwWhole a, uint id, uint lane)
                 if (stands)
                     continue;
                 SwMotion m;
-                if (!sw_take_motion(a_sw_out_at(k, j, k.s & 1u), sw_parity(k.s), a.patience, k.t, m))
+                float2 stray;
+                if (!sw_take_motion(a_sw_out_at(k, j, k.s & 1u), sw_parity(k.s), a.patience, k.t, m, stray))
                     g_sw_stuck.store(1u);
-                sw_keep_other(k, far + i, m);
+                sw_keep_other(k, far + sw_needed_before(i), m);
+            }
+            for (uint i = next; i < a.tiles; i += SW_LANES)
+            {
+                if (!(i == next ? beside : (atom[a_sw_seen(id, i)].load() >> (i & 31u) & 1u) != 0))
+                    continue;
+                uint from = k.tiles + SW_T * i + SW_T_STRAYED + (k.s & 1u);
+                if (!sw_await(from, 1, sw_parity(k.s), a.patience))
+                    g_sw_stuck.store(1u);
+                if ((load_shared(atom[from]) & 1u) != 0)
+                    g_sw_strayed.or(2u);
             }
             for (uint i = hits; k.s != 0 && i < strikers * a.tiles; i += SW_LANES)
             {
                 uint t = i % a.tiles;
-                bool counts = i == hits ? struck : t != id && atom[k.tiles + 8 * t + SW_T_STRUCK].load() % 2 != 0;
+                bool counts = i == hits ? struck : t != id && atom[k.tiles + SW_T * t + SW_T_STRUCK].load() % 2 != 0;
                 if (!counts)
                     continue;
                 uint from = a_sw_hits_at(k, t, (k.s - 1) & 1u, i / a.tiles);
@@ -1068,8 +1313,114 @@ uint sw_tile_go(SwWhole a, uint id, uint lane)
                     g_sw_stuck.store(1u);
             }
             device_group_barrier();
-            if (group_uniform(g_sw_stuck.load(), lane) != 0)
+        }
+        bool look = k.s <= 1 || k.s == begin || k.s % SW_LAST == 0 || g_sw_strayed.load() != 0;
+        uint what = group_uniform(g_sw_stuck.load() | (look ? 2u : 0u), lane);
+        if ((what & 1u) != 0)
+            break;
+        if (what != 0)
+        {
+            // All of its pairs: where all of the others are, first.
+            if (lane < SW_NEEDS)
+                g_sw_need[lane].store(0u);
+            if (lane < 3)
+                g_sw_hot[lane].store(0u);
+            float ahead = float(SW_LAST - k.s % SW_LAST) * a.h;
+            for (uint i = lane; i < others; i += SW_LANES)
+            {
+                uint j = i == lane ? other : atom[k.others + i].load();
+                SwMotion m;
+                float2 stray = float2(0.0);
+                if (load_fixed(sw, sw_piece(j)).w == 0.0)
+                    m = sw_motion(sw_piece(j) + 6);
+                else if (!sw_take_motion(a_sw_out_at(k, j, k.s & 1u), sw_parity(k.s), a.patience, k.t, m, stray))
+                    g_sw_stuck_too.store(1u);
+                sw_keep_ahead(k, far + i, sw_ahead(m, stray, ahead));
+            }
+            device_group_barrier();
+            if (group_uniform(g_sw_stuck_too.load(), lane) != 0)
                 break;
+            // (Four at a time: one wait for memory, not four. Past the last, the last again.)
+            for (uint n = lane; n < pairs; n += 4 * SW_LANES)
+            {
+                float4 x[4];
+                float4 y[4];
+                SwAhead u[4];
+                SwAhead v[4];
+                [ForceUnroll]
+                for (uint i = 0; i < 4; i++)
+                {
+                    uint at = known + 2 * (last - min(n + SW_LANES * i, pairs - 1));
+                    x[i] = sw[at];
+                    y[i] = sw[at + 1];
+                }
+                [ForceUnroll]
+                for (uint i = 0; i < 4; i++)
+                {
+                    u[i] = sw_end_ahead(k, asuint(y[i].y), ahead);
+                    v[i] = sw_end_ahead(k, asuint(y[i].z), ahead);
+                }
+                [ForceUnroll]
+                for (uint i = 0; i < 4; i++)
+                {
+                    if (n + SW_LANES * i < pairs && !sw_stays_clear(sw_pair_of(x[i], y[i]), u[i], v[i], ahead))
+                        sw_heat(n + SW_LANES * i, (asuint(y[i].w) & SW_BY_POINTS) != 0, x[i].w <= 0.0, base + joints, last);
+                }
+            }
+            device_group_barrier();
+            // Its hot pairs, from the last thread on: what they need of the others, a bit each.
+            hots = sw_hots();
+            hot_is = NONE;
+            for (uint n = back; n < hots.end; n += SW_LANES)
+            {
+                uint part;
+                uint parts;
+                uint pair = sw_hot_pair(hots, n, base + joints, last, part, parts);
+                if (pair == NONE)
+                    continue;
+                SwHot one = sw_hot_at(known + 2 * (last - pair), part, parts);
+                sw_need(one.pair.a, far);
+                sw_need(one.pair.b, far);
+                one.ahead = sw_hot_ahead(k, one.pair, ahead);
+                if (n != back && one.points)
+                    sw[sw_side_at(k, one.pair.side) + 2].yz = one.ahead;
+                if (n == back)
+                {
+                    hot = one;
+                    hot_is = n;
+                }
+            }
+            for (uint n = after; n < joints; n += SW_LANES)
+            {
+                uint2 its = n == held ? ends.yz : asuint(sw[known + 2 * (base + n)].yz);
+                sw_need(its.x, far);
+                sw_need(its.y, far);
+            }
+            device_group_barrier();
+            uint needs = 0;
+            for (uint w = 0; w < min(lane, (others + 31) / 32) && lane <= SW_NEEDS; w++)
+                needs += countbits(g_sw_need[w].load());
+            if (lane <= SW_NEEDS)
+                g_sw_need_before[lane] = needs;
+            GroupMemoryBarrierWithGroupSync();
+            if (hot_is != NONE)
+            {
+                hot.pair.a = sw_end_placed(hot.pair.a, far);
+                hot.pair.b = sw_end_placed(hot.pair.b, far);
+            }
+            for (uint i = lane; i < others; i += SW_LANES)
+            {
+                if (!sw_needed(i))
+                    continue;
+                uint j = i == lane ? other : atom[k.others + i].load();
+                SwMotion m;
+                float2 stray;
+                if (load_fixed(sw, sw_piece(j)).w == 0.0)
+                    m = sw_motion(sw_piece(j) + 6);
+                else
+                    sw_take_motion(a_sw_out_at(k, j, k.s & 1u), sw_parity(k.s), 1, k.t, m, stray);
+                sw_keep_other(k, far + sw_needed_before(i), m);
+            }
         }
 
         // The strikers' last substep, with what it did to them.
@@ -1085,203 +1436,111 @@ uint sw_tile_go(SwWhole a, uint id, uint lane)
             if (id == 0)
                 sw_pass(sw_mover(m) + 12, c, c.t - a.h, a.pass);
         }
-        // The pairs: most stand clear; of the others each thread takes one at once. What they do is
-        // worked out beside the joints and the strikers.
-        float3 force = float3(0.0);
-        float3 couple = float3(0.0);
-        float3 pushed = float3(0.0); // the strikers', added last
-        float3 turned = float3(0.0);
+        device_group_barrier();
+
+        if (lane == 0)
+            g_sw_strayed.store(0u);
+        // The strikers, each piece its own thread.
+        float3 pushed = float3(0.0); // (added last)
+        float3 turns = float3(0.0);
         float deepest = 0.0;
-        uint open = 0;     // of the 32 pairs it asked for last, those still to look at
-        uint near = 0;     // those by their points
-        uint again = NONE; // a near pair whose points found no room
-        bool first = true;
-        bool fresh = true;
-        uint from = 0;
-        while (true)
+        if (lane < k.count)
         {
-            if (lane == 0)
-                g_sw_placed.store(0u);
-            if (fresh)
+            SwPiece piece = sw_piece_of(at);
+            SwMotion m = sw_kept(lane, k.t);
+            for (uint w = 0; w < SW_MASK; w++)
             {
-                open = 0;
-                near = 0;
-                // (Four at a time: one wait for memory, not four. Past the last, the last again.)
-                for (uint r = 0; r < 32 && from + back + SW_LANES * r < pairs; r += 4)
+                for (uint bits = shapes[w]; bits != 0; bits &= bits - 1)
                 {
-                    float4 x[4];
-                    float4 y[4];
-                    [ForceUnroll]
-                    for (uint i = 0; i < 4; i++)
-                    {
-                        uint at = known + 2 * (last - min(from + back + SW_LANES * (r + i), pairs - 1));
-                        x[i] = sw[at];
-                        y[i] = sw[at + 1];
-                    }
-                    float4 u[4];
-                    float4 v[4];
-                    bool beyond = false;
-                    [ForceUnroll]
-                    for (uint i = 0; i < 4; i++)
-                    {
-                        uint2 ends = asuint(y[i].yz) & 0xffffu;
-                        u[i] = g_sw_place[min(ends.x, SW_NEARBY - 1)];
-                        v[i] = g_sw_place[min(ends.y, SW_NEARBY - 1)];
-                        beyond = beyond || max(ends.x, ends.y) >= SW_NEARBY;
-                    }
-                    if (beyond)
-                    {
-                        [ForceUnroll]
-                        for (uint i = 0; i < 4; i++)
-                        {
-                            uint2 ends = asuint(y[i].yz) & 0xffffu;
-                            float4 far_u = sw[ends.x < SW_NEARBY ? SW_NOTHING : sw_beyond_at(k, ends.x)];
-                            float4 far_v = sw[ends.y < SW_NEARBY ? SW_NOTHING : sw_beyond_at(k, ends.y)];
-                            u[i] = ends.x < SW_NEARBY ? u[i] : far_u;
-                            v[i] = ends.y < SW_NEARBY ? v[i] : far_v;
-                        }
-                    }
-                    [ForceUnroll]
-                    for (uint i = 0; i < 4; i++)
-                    {
-                        if (from + back + SW_LANES * (r + i) >= pairs)
-                            continue;
-                        if (!sw_clear_of(sw_pair_of(x[i], y[i]), u[i], v[i]))
-                            open |= 1u << (r + i);
-                        if ((asuint(y[i].w) & SW_BY_POINTS) != 0)
-                            near |= 1u << (r + i);
-                    }
+                    uint one = 32 * w + firstbitlow(bits);
+                    SwShape shape = sw_shape_of(one);
+                    SwMotion s = sw_striker_now(k.count + shape.mover);
+                    float3 f;
+                    float3 on_p;
+                    float3 on_m;
+                    float depth;
+                    bool pressed = sw_press(piece, m, shape, s, a.h, slack, f, on_p, on_m, depth);
+                    deepest = max(deepest, depth);
+                    if (!pressed)
+                        continue;
+                    pushed += f;
+                    turns += on_p;
+                    sw_react(SW_ACC * shape.mover, -f * (a.h * shape.striker.inv_mass), SW_ACC_V);
+                    sw_react(SW_ACC * shape.mover + 3, -sw_spin(shape.striker.own, shape.striker.inv_inertia, s.q, on_m) * a.h, SW_ACC_W);
                 }
             }
-            if (again != NONE)
-            {
-                uint n = g_sw_asked.add(1u << 16) >> 16;
-                if (n < SW_NEARS)
-                {
-                    g_sw_work[SW_MEETS + n] = again;
-                    again = NONE;
-                }
-            }
-            for (uint left = open; left != 0; left &= left - 1)
-            {
-                uint r = firstbitlow(left);
-                bool points = (near >> r & 1u) != 0;
-                uint n = g_sw_asked.add(points ? 1u << 16 : 1u);
-                n = points ? n >> 16 : n & 0xffffu;
-                if (n < (points ? SW_NEARS : SW_MEETS))
-                {
-                    g_sw_work[points ? SW_MEETS + n : n] = from + back + SW_LANES * r;
-                    open &= ~(1u << r);
-                }
-            }
-            GroupMemoryBarrierWithGroupSync();
-            uint asked = group_uniform(g_sw_asked.load(), lane);
-            uint meets = min(asked & 0xffffu, SW_MEETS);
-            uint nears = min(asked >> 16, SW_NEARS);
-            uint pulls = first ? tied : 0;
-            uint room = min(SW_PULLS - pulls, SW_LANES);
-
-            // The strikers, each piece its own thread.
-            if (first && lane < k.count)
-            {
-                SwMotion m = sw_kept(lane, k.t);
-                for (uint w = 0; w < SW_MASK; w++)
-                {
-                    for (uint bits = shapes[w]; bits != 0; bits &= bits - 1)
-                    {
-                        uint one = 32 * w + firstbitlow(bits);
-                        if (one != shape.shape)
-                            shape = sw_shape_of(one);
-                        SwMotion s = sw_striker_now(k.count + shape.mover);
-                        float3 f;
-                        float3 on_p;
-                        float3 on_m;
-                        float depth;
-                        bool pressed = sw_press(piece, m, shape, s, a.h, slack, f, on_p, on_m, depth);
-                        deepest = max(deepest, depth);
-                        if (!pressed)
-                            continue;
-                        pushed += f;
-                        turned += on_p;
-                        sw_react(SW_ACC * shape.mover, -f * (a.h * shape.striker.inv_mass), SW_ACC_V);
-                        sw_react(SW_ACC * shape.mover + 3, -sw_spin(shape.striker.own, shape.striker.inv_inertia, s.q, on_m) * a.h, SW_ACC_W);
-                    }
-                }
-            }
-            // The joints, from the threads after those on. (A tile with more than a thread each: a
-            // thread puts one back for the next.)
-            for (uint n = after; first && n < joints; n += SW_LANES)
-            {
-                if (n != held)
-                {
-                    sw_joint_keep(sw_side_at(k, ends.x), joint);
-                    ends = asuint(sw[known + 2 * (base + n)]);
-                    tos = asuint(sw[known + 2 * (base + n) + 1]).xy;
-                    joint = sw_joint_of(sw_side_at(k, ends.x));
-                    held = n;
-                }
-                float3 f;
-                float3 c;
-                float3 from_a;
-                float3 from_b;
-                sw_pull(joint, sw_end_now(k, ends.y), sw_end_now(k, ends.z), a.h, f, c, from_a, from_b);
-                sw_tie_pulls(k, tos.x, f, c + cross(from_a, f));
-                sw_tie_pulls(k, tos.y, -f, -(c + cross(from_b, f)));
-                if (films)
-                    sw[sw_side_at(k, ends.x) + SW_PULL].xyz = (asuint(joint.r0.w) & SW_IS_A) != 0 ? f : -f; // to show
-            }
-            // The contacts from the last thread on, then the near pairs, apart from them (threads
-            // that do the same go together).
-            if (back < meets)
-                sw_meet_now(k, known + 2 * (last - g_sw_work[back]), a.h);
-            uint its = (back - ((meets + 31) & ~31u)) & (SW_LANES - 1);
-            if (its < nears)
-            {
-                uint n = g_sw_work[SW_MEETS + its];
-                if (!sw_near_now(k, known + 2 * (last - n), a.h, pulls, room))
-                    again = n;
-            }
-            device_group_barrier();
-
-            uint placed = group_uniform(g_sw_placed.load(), lane);
-            uint points = min(placed & 0xffffu, room);
-            bool over = (asked & 0xffffu) > SW_MEETS || asked >> 16 > SW_NEARS || (placed & 0xffffu) > room || placed >> 16 > SW_NEARS;
-            if (lane == 0)
-                g_sw_asked.store(0u);
-            if (first && lane < k.count)
-            {
-                sw_tied(k, piece.first, ties, tie, force, couple);
-            }
-            if (points != 0)
-            {
-                if (back < points)
-                    sw_point_does(k, pulls + back, a.h);
-                GroupMemoryBarrierWithGroupSync();
-                if (back < min(placed >> 16, SW_NEARS))
-                    sw_near_sum(k, back);
-                device_group_barrier();
-            }
-            first = false;
-            fresh = !over;
-            if (fresh)
-                from += 32 * SW_LANES;
-            if (fresh && from >= pairs)
-                break;
-            GroupMemoryBarrierWithGroupSync();
         }
+        threads_together();
+        // The joints, from the threads after those on. (A tile with more than a thread each: a
+        // thread puts one back for the next.)
+        for (uint n = after; n < joints; n += SW_LANES)
+        {
+            if (n != held)
+            {
+                sw_joint_keep(sw_side_at(k, ends.x), hist, slip);
+                ends = asuint(sw[known + 2 * (base + n)]);
+                tos = asuint(sw[known + 2 * (base + n) + 1]).xy;
+                hist = sw[sw_side_at(k, ends.x) + 9];
+                slip = sw[sw_side_at(k, ends.x) + 10];
+                held = n;
+            }
+            SwJoint joint = sw_joint_with(sw_side_at(k, ends.x), hist, slip);
+            float3 f;
+            float3 c;
+            float3 from_a;
+            float3 from_b;
+            sw_pull(joint, sw_end_now(k, sw_end_placed(ends.y, far)), sw_end_now(k, sw_end_placed(ends.z, far)), a.h, f, c, from_a, from_b);
+            hist = joint.hist;
+            slip = joint.slip;
+            sw_tie_pulls(k, tos.x, ends.y, f, c + cross(from_a, f));
+            sw_tie_pulls(k, tos.y, ends.z, -f, -(c + cross(from_b, f)));
+            if (films)
+                sw[sw_side_at(k, ends.x) + SW_PULL].xyz = (asuint(joint.r0.w) & SW_IS_A) != 0 ? f : -f; // to show
+        }
+        threads_together();
+        // The hot pairs.
+        for (uint n = back; n < hots.end; n += SW_LANES)
+        {
+            if (n != hot_is)
+            {
+                uint part;
+                uint parts;
+                uint pair = sw_hot_pair(hots, n, base + joints, last, part, parts);
+                if (pair == NONE)
+                    continue;
+                hot = sw_hot_at(known + 2 * (last - pair), part, parts);
+                if (hot.points)
+                {
+                    float4 kept = sw[sw_side_at(k, hot.pair.side) + 2];
+                    hot.fresh = what != 0;
+                    hot.set = asuint(kept.x);
+                    hot.ahead = kept.yz;
+                }
+                hot.pair.a = sw_end_placed(hot.pair.a, far);
+                hot.pair.b = sw_end_placed(hot.pair.b, far);
+                hot_is = n;
+            }
+            sw_hot_now(k, hot, a.h);
+        }
+        device_group_barrier();
 
-        // The pieces: what else their sides do to them, and on.
+        // The pieces: what their sides do to them, and on.
         if (lane < k.count)
         {
             SwMotion m = sw_kept(lane, k.t);
-            if (g_sw_pulled[lane].load() == k.s + 1)
-                sw_pulled(k, lane, piece.first + ties, touches, force, couple);
-            force += pushed;
-            couple += turned;
+            float3 dv;
+            float3 dw;
+            sw_summed(lane, dv, dw);
+            sw_sum_none(lane);
+            float3 force = float3(0.0);
+            float3 couple = float3(0.0);
+            sw_add_pulls(tie, tie < SW_PULLS ? min(ties, SW_PULLS - tie) : 0, force, couple);
             slack = min(slack, deepest);
-            if (piece.inv_mass > 0.0)
+            if (inv_mass > 0.0)
             {
-                m.v += (force * piece.inv_mass + falls) * a.h;
+                SwPiece piece = sw_piece_of(at);
+                m.v += dv + ((force + pushed) * piece.inv_mass + falls) * a.h;
+                couple += dw / light.y + turns;
                 Quat box = quat_mul(m.q, piece.box);
                 m.w += rotate(box, piece.inv_inertia * rotate(conj(box), couple)) * a.h;
                 m.u += m.v * a.h;
@@ -1289,8 +1548,27 @@ uint sw_tile_go(SwWhole a, uint id, uint lane)
                 m.far += length(m.w) * a.h * 1.0001 + 1e-7;
                 m.t += a.h;
                 sw_keep(lane, m, m.far);
+                // Beside the way it went: how far it may stray from here on.
+                float spin = length(m.w);
+                line.off += (m.v - line.v) * a.h;
+                line.far += (spin - line.spin) * a.h * 1.0001 + 1e-7;
+                uint gone = (k.s + 1) % SW_LAST;
+                float off = length(line.off) * 1.001;
+                bool strays = any(float2(off, line.far) > line.may);
+                if (strays || gone == 0)
+                {
+                    line.may = max(max(line.may * (strays ? 4.0 : 0.8), 4.0 * float2(off, line.far)), float2(SW_STRAY, SW_STRAY_TURN));
+                    line.v = m.v;
+                    line.spin = spin;
+                    line.off = float3(0.0);
+                    line.far = 0.0;
+                    if (strays)
+                        g_sw_strayed.or(1u);
+                }
+                float2 stray = sw_line_stray(line, m, float(SW_LAST - gone) * a.h);
+                g_sw_stray[lane] = stray;
                 if (a.tiles > 1)
-                    sw_give(a_sw_out_at(k, k.first + lane, (k.s + 1) & 1u), sw_parity(k.s + 1), m);
+                    sw_give(a_sw_out_at(k, k.first + lane, (k.s + 1) & 1u), sw_parity(k.s + 1), m, stray);
                 sw_pass(at + 14, m, m.t - a.h, a.pass);
             }
         }
@@ -1305,12 +1583,15 @@ uint sw_tile_go(SwWhole a, uint id, uint lane)
     bool done = k.t + a.h > a.end;
     if (lane < k.count)
     {
-        if (piece.inv_mass != 0.0)
+        if (inv_mass != 0.0)
             sw_store(at + 6, sw_kept(lane, k.t));
         sw[at + 14].w = slack;
+        sw[at + 10] = float4(line.v, line.spin);
+        sw[at + 11] = float4(line.off, line.far);
+        sw[at + 12] = float4(line.may, 0.0, 0.0);
     }
     if (after < joints)
-        sw_joint_keep(sw_side(ends.x), joint);
+        sw_joint_keep(sw_side(ends.x), hist, slip);
     for (uint m = lane; m < strikers; m += SW_LANES)
     {
         sw_store(sw_tile_mover(id, m), sw_striker_now(k.count + m));
@@ -1322,6 +1603,8 @@ uint sw_tile_go(SwWhole a, uint id, uint lane)
     {
         atom[words + SW_T_STEP].store(k.s);
         atom[words + SW_T_TIME].store(asuint(k.t));
+        if (k.s != begin)
+            sw_tell_strayed(k);
     }
     device_group_barrier();
     return (done ? 0u : SW_LEFT) | (k.s != begin ? SW_MOVED : 0u);
