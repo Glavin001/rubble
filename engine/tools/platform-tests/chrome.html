@@ -69,7 +69,14 @@ try {
   const wasm = await init();
   const run = wasm[asked.get('run')];
   if (!run) throw new Error(`no export ${asked.get('run')}`);
-  const beat = setInterval(() => report('/so-far', lines.join('\n')), 5000);
+  // Every 5 s, what a run that never ends leaves: its lines, the GPU's errors, and whether the
+  // page still turns (its waits for the GPU go up) or is busy in its own code (nothing comes).
+  const { waitStats } = await import('rubble-gpu-wait');
+  const began = performance.now();
+  const beat = setInterval(() => {
+    const now = `(${((performance.now() - began) / 1000).toFixed(0)} s: ${waitStats.yields} turns waiting for the GPU, ${(waitStats.ms / 1000).toFixed(0)} s in all; ${pipelines} pipelines)`;
+    report('/so-far', [...lines, ...errors.slice(0, 5), now].join('\n'));
+  }, 5000);
   try {
     await WebAssembly.promising(run)();
   } finally {

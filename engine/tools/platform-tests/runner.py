@@ -183,7 +183,7 @@ def main():
             why = why.split("panicked at ")[-1] + " " + text[at:].strip().split("\n")[0]
         elif code:
             before = [l for l in text.split("\nrunner: past its time")[0].splitlines() if l.strip()]
-            why = f"its last line: {before[-1]}" if before else "it printed nothing"
+            why = f"its last lines: {' / '.join(before[-2:])}" if before else "it printed nothing"
         outside = re.search(r"^rubble: out of range: .*$", text, re.M)
         if outside and not code:
             code, why = "index", outside.group(0)

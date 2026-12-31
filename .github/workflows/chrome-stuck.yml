@@ -1,0 +1,56 @@
+name: Stuck in Chrome (temporary)
+
+# One shared test by itself in Chrome on a Mac, for the label `chrome-stuck`: goes once
+# play_presets::directors_act_and_script ends there.
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event.label.name == 'chrome-stuck'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lfs-pull
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/rubble-tools
+            ~/.cache/.wasm-pack
+          key: rubble-tools-${{ runner.os }}-platform-tests-${{ hashFiles('engine/scripts/slangc.sh', 'engine/scripts/wasm-pack.sh', 'engine/crates/engine-world-web-tests/Cargo.toml') }}
+      - working-directory: engine
+        run: RUBBLE_WEB_TESTS_OUT="$RUNNER_TEMP/web-tests" bash tools/platform-tests/run.sh chrome --build-only
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chrome-programs
+          path: ${{ runner.temp }}/web-tests
+          retention-days: 3
+  run:
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lfs-pull
+      - uses: actions/download-artifact@v4
+        with:
+          name: chrome-programs
+          path: ${{ runner.temp }}/web-tests
+      - name: Launch cost in Chrome
+        run: python3 engine/tools/webgpu-profile/launch-cost/run.py
+      - name: Run it
+        working-directory: engine
+        run: |
+          RUBBLE_WEB_TESTS="$RUNNER_TEMP/web-tests" bash tools/platform-tests/run.sh chrome --virtual \
+            --only '^play_presets::directors_act_and_script$' --jobs 1 --timeout 400 --out "$RUNNER_TEMP/out"
+      - if: always()
+        run: for f in "$RUNNER_TEMP"/out/chrome/*directors*; do echo "== $f"; tail -60 "$f" | cut -c1-300; done

@@ -138,15 +138,19 @@ fn directors_act_and_script() {
 
     // Terrain: craters (random spots continue placement's sequence), rain, reset.
     let mut p = preset("terrain", "n=500").unwrap();
+    eprintln!("  30 steps");
     p.step(30).unwrap();
+    eprintln!("  craters and rain");
     p.act(&Action::Crater {
         at: Some([0.0, 0.0]),
     })
     .unwrap();
     p.act(&Action::Crater { at: None }).unwrap();
     p.act(&Action::Rain).unwrap();
+    eprintln!("  30 steps");
     p.step(30).unwrap();
     assert_eq!(p.director.state()["craters"], 2);
+    eprintln!("  reset");
     p.act(&Action::Reset).unwrap();
     assert_eq!(p.director.state()["craters"], 0);
     assert_eq!(events(&mut p), ["crater", "crater", "rain", "reset"]);
