@@ -2271,8 +2271,9 @@ GPU are unchanged.
 roundings of a position 1 m from the origin. The vector between the closest points then points
 anywhere, no impulse along it settles the pair, and the rigid fallback froze everything touching it,
 the press's plate too (199 MN from above on the Kit sedan). Under 10 µm the push is now along the
-features' own normal, towards the side the pair started on (`touching_row`, with a test). 78 of 80
-crashes are the same to the last bit; the other two still part, with 0 crossings.
+features' own normal, towards the side the pair started on (`touching_row`, with a test). Of 80
+crashes of the rally car 74 give the same numbers as before. In four the crush left at the end
+moves by 5 mm or less. The other two are head-ons, which still part, with 0 crossings.
 The press can still lock for a step: at 2 of 6 plate speeds from 1.97 to 2.02 m/s, where the solver
 before all three changes locked at 2 of 5. There the pair is right and the solve is not within its
 own tolerance, a share of that same gap.
