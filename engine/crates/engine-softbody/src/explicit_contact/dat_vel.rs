@@ -18,9 +18,10 @@ pub(super) fn search_reach(reach: &[f32], a: usize, b: usize, apart: f32) -> f32
 }
 
 impl Dat {
-    /// Strict contact's laws: with strict contact, or by the measurement `strict_laws`.
+    /// Strict contact's laws: with strict contact, and in velocity contact unless a control turns
+    /// them off ([`Self::velocity_laws`]).
     pub(super) fn laws(&self) -> bool {
-        self.require_deformable || (self.velocity && super::super::ccd_vel::Warm::strict_laws())
+        self.require_deformable || (self.velocity && self.velocity_laws)
     }
 
     /// Solve what the iterations leave unsettled directly, one connected group at a time, before anything is held rigid.
@@ -232,7 +233,7 @@ pub(super) fn respond(vehicles: &mut [ExplicitBeams], dat: &mut Dat, recs: &mut 
     moving(dat, vehicles, recs, off, &x0e, &mut x1e, &mut vse, &ime, &vpe, st, true);
     super::super::ccd::resolve(&all, &x0e, &mut x1e, &mut vse, &me, &ime, STEP, dat.ccd_rounds, dat.soft_zones, (!dat.require_deformable).then_some(dat.zone_rounds), &mut st.ccd, &vpe, dat.velocity_restitution, Some(&mut dat.warm), None, dat.certify_offset_clearance.then_some(Clearance::Offset(off, dat.min_gap)), (project && !dat.paint && !dat.pressure && dat.penalty == 0.).then_some(Geometry { fresh_only: !dat.support_projection, off, gap: dat.min_gap, rotating: dat.support_rotation.then_some(vehicles) }));
     moving(dat, vehicles, recs, off, &x0e, &mut x1e, &mut vse, &ime, &vpe, st, false);
-    let walls = super::walls::Walls::new(vehicles, offsets, dat.ground_guard || dat.laws());
+    let walls = super::walls::Walls::new(vehicles, offsets, dat.ground_guard || dat.laws()).returning(if dat.laws() { &vpe } else { &[] });
     let envelope = (std::env::var("DAT_RELIST_ENVELOPE").as_deref() == Ok("1")).then(|| Envelope {
         refs: (0..nv).map(|v| (x1[v][0] - x0[v][0], vs[v][0])).collect(),
         travel: travel(x0, x1),

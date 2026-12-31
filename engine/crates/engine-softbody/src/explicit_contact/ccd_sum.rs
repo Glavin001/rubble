@@ -13,6 +13,31 @@ struct Sums {
 
 thread_local!(static SUMS: RefCell<Sums> = RefCell::default());
 
+/// `round_ties_even`, without its library call below 2⁵¹: adding 1.5·2⁵² leaves no bits for the
+/// fraction, so the sum itself rounds it to even.
+fn round(x: f64) -> f64 {
+    const WHOLE: f64 = 6_755_399_441_055_744.;
+    if x.abs() < 2_251_799_813_685_248. {
+        (x + WHOLE) - WHOLE
+    } else {
+        x.round_ties_even()
+    }
+}
+
+#[test]
+fn rounding_is_to_even_bit_for_bit() {
+    for i in -4000..4000 {
+        for scale in [0.25, 0.1, 1e3 + 1. / 3., 1e9 + 0.125, 1e12 + 0.7] {
+            let x = i as f64 * scale;
+            assert_eq!(round(x) as i64, x.round_ties_even() as i64);
+        }
+    }
+    for x in [0.5, 1.5, 2.5, 2_251_799_813_685_247.5, 2_251_799_813_685_248.5, 4.6e18, 1e300] {
+        assert_eq!((round(x), round(-x)), (x.round_ties_even(), (-x).round_ties_even()));
+    }
+    assert!(round(f64::NAN).is_nan());
+}
+
 impl Ctx<'_> {
     /// vel = base + M⁻¹Jᵀ·(s·λ), the impulses summed per node in fixed point (the kernels'
     /// scale, `VEL_FIXED`) as 64-bit integers: order free and exact, with no range to overflow.
@@ -46,7 +71,7 @@ impl Ctx<'_> {
                         let e = &mut at[r.k[j].0][r.k[j].1 as usize];
                         touched.push(r.k[j]);
                         for (k, c) in d.to_array().into_iter().enumerate() {
-                            let f = (c as f64 * VEL_FIXED as f64).round_ties_even();
+                            let f = round(c as f64 * VEL_FIXED as f64);
                             if !(f.abs() < 4.6e18) {
                                 super::super::ccd::FIXED_OVERFLOWS
                                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed);

@@ -27,6 +27,8 @@ fn original_sectors_survive_each_uniform_launch() {
                 vec![stock.clone(), puncture::punch(x, 0.026, speed)],
                 Quat::IDENTITY,
             );
+            // The contact that velocity contact replaced (`Dat::velocity_laws`).
+            w.continuous.as_mut().unwrap().velocity_laws = false;
             let mut surfaces = patches.clone();
             let mut splits = 0;
             let mut minimum = f64::INFINITY;
@@ -229,6 +231,8 @@ fn bent_probe() {
             vec![stock.clone(), puncture::punch(x, 0.026, 15.)],
             Quat::IDENTITY,
         );
+        // The contact that velocity contact replaced (`Dat::velocity_laws`).
+        w.continuous.as_mut().unwrap().velocity_laws = false;
         let mut ps: Vec<_> = (0..72)
             .map(|i| TornPatch::new(&stock, i).unwrap())
             .collect();
@@ -359,6 +363,8 @@ fn stock_truss_and_retained_coverage() {
             vec![stock.clone(), puncture::punch(x, 0.026, 15.)],
             Quat::IDENTITY,
         );
+        // The contact that velocity contact replaced (`Dat::velocity_laws`).
+        w.continuous.as_mut().unwrap().velocity_laws = false;
         let mut trial = engine_softbody::torn_patch::TornProbe::new(&w).unwrap();
         for tick in 1..=180 {
             let status = trial.step_truss(&mut w);

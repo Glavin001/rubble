@@ -208,6 +208,8 @@ fn released_material_receives_two_impulses() {
     let stock = sheet();
     for x in [-0.135, 0.135] {
         let mut w = launch(&stock, x, 15., None);
+        // The contact that velocity contact replaced (`Dat::velocity_laws`).
+        w.continuous.as_mut().unwrap().velocity_laws = false;
         let mut probe = TornProbe::new(&w).unwrap();
         let mut audit = skin::Audit::with_area(&stock, 360_000.);
         let mut contacts = 0;

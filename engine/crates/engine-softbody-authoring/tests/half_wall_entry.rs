@@ -7,7 +7,7 @@
 //! it was 95 mm in by step 110. The control: the guard off, nodes are deep inside.
 //!
 //! With strict contact the wall's edge does not cut a panel either: no point of the car's
-//! collision skin is inside. The control: velocity contact, which does not sweep the edge.
+//! collision skin is inside. The control: velocity contact without its laws, which does not sweep the edge.
 
 use engine_softbody::explicit_beams::{ExplicitBeams, StaticBox, NODE_NO_GROUND};
 use engine_softbody::explicit_contact::{Dat, ExplicitBeamsWorld};
@@ -63,7 +63,7 @@ fn crash(world_body: bool, guard: bool, how: How) -> Depths {
     }
     let mut w = ExplicitBeamsWorld::new(vec![s]);
     let mut dat = Dat::new(0.08, 0.85);
-    (dat.velocity, dat.require_deformable) = (how != How::Position, how == How::Strict);
+    (dat.velocity, dat.require_deformable, dat.velocity_laws) = (how != How::Position, how == How::Strict, how == How::Strict);
     w.continuous = Some(dat);
     // How far in a point is, by the nearest way out past the face, the side or the top.
     let inside = |p: Vec3| (p.z - face).min(p.x - x0).min(2.0 * half.y - p.y);

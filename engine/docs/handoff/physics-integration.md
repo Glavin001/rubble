@@ -4,35 +4,30 @@
 
 **Legend** · 🚨 P0 core defect · 🟠 P1 visible defect or delivery task · 🟢 Verified at stated scope · 🔴 Failed · ⚪ Unverified · 🧪 Opt-in · ⏸️ Deferred
 
-## First assignment · 🚨 V8 contact work
+## 🟢 Done · V8 contact work
 
-**Start with the ordinary 50 km/h per car opening.** This 143-step case isolates a regression that can change crush and rebound. Use stock `kit_midsize` without FE, KIT, RIG or DAT overrides. Retain the legacy control.
-
-From the [checkout root](../../../CONTRIBUTING.md), compare committed revisions. Uncommitted edits are invisible to this command.
+Velocity contact now solves by strict contact's laws, so it adds no energy in these crashes. The [four opening and nine reverse measurements](../v1-evidence.md#v8) against production `bd524cf5e` pass with the check unchanged, and default contact gives the same results as production in its 88 crashes and 24 wall runs. Causes, small tests, numbers and CPU cost are in the [evidence](../v1-evidence.md#v8).
 
 ```sh
-git fetch origin main
-git status -sb
-python3 -B engine/tools/acceptance/assignment.py V8
 python3 -B engine/tools/acceptance/production_wall.py --velocity-only
+python3 -B engine/tools/acceptance/production_wall.py --reverse-only
+cd engine && cargo test --release --locked --no-default-features -p engine-softbody-authoring --test velocity_contact_shifts
 ```
 
-- [ ] **Reproduce.** Expect exit 1 and [four HOLDs](https://github.com/Glavin001/rubble/actions/runs/50893311243/job/157094823520). These measure positive contact work. Total mechanical energy needs a separate balance.
-
-  | 50 km/h each | Peak step, main → PR | Positive sum, main → PR |
-  |---|---:|---:|
-  | Stock Kit | 4.00 → 4.80 J | 19.12 → 20.69 J |
-  | Legacy sedan | 4.38 → 19.32 J | 6.27 → 23.15 J |
-
-- [ ] **Locate.** Compare the Kit contact list rebuild at step 5 and first differing work at step 6 before the step 33 peak. Trace incoming state, face IDs, normals, warm impulses and rigid contributions in [dat_vel.rs](../../crates/engine-softbody/src/explicit_contact/dat_vel.rs) and [ccd_vel.rs](../../crates/engine-softbody/src/explicit_contact/ccd_vel.rs). Use the [ledger](../v1-acceptance.md#compare-velocity-contact-and-painted-damage) to establish causality.
-- [ ] **Prove.** Reduce the first invalid impulse to a failing test. Predict impulse and centred work independently. Reverse row order and add a disjoint hit. Preserve momentum, slip, separation and the [fixed-surface control](../../crates/engine-softbody/src/explicit_contact/ccd_support.rs). Reassess after two unsuccessful approaches. Follow the [15/30/60/120 minute checkpoints](../destruction-validation.md#cpu-workflow).
-- [ ] **Verify.** Repeat the opening, then run `python3 -B engine/tools/acceptance/production_wall.py --reverse-only`. Require zero worsening, all four withdrawals over 6 m and no new crossings, locking or unresolved contact. One rejected trial passed both openings but left the offset Kit [only 3.23 m apart](../v1-evidence.md#v8).
+- [ ] **Owner: merge velocity contact's new laws.** They are one commit, apart from the fixes. Velocity contact stays off by default.
+- [x] **21 control tests keep the contact this replaces.** The owner agreed on 2026-12-30. They set `velocity_laws = false`, with no limit or assertion changed.
+  - 5 unit tests in `dat_ground`, `dat_inner_tests` and `dat_static`; 5 in `sedan_crush`; 1 in `half_wall_entry`.
+  - Three of the `sedan_crush` tests keep it for the legacy sedan only. With the new laws that car touches itself and its offset skins cut: a [known limit](../v1-evidence.md#v8).
+  - 9 Physics Lab punch benches. Two want bare sheets to touch, where contact now holds its declared 0.5 mm (`min_gap`). One reads the push along the old line. Six follow a tear that rigid blocks shaped, and four of those also fail under the replaced contact when the punch moves 0.5 mm. `launches_create_no_energy` checks the new contact in the same launches.
+  - `final_round_rechecks_redirected_tray`. The answer is the same one step later: `a_tray_struck_off_its_catcher_stops_against_it`.
+- [x] **`generated_powered_vs_coast` is replaced** by `pressed_paint_holds_and_releases`. The owner agreed on 2026-12-30. [Evidence](../v1-evidence.md#v8).
+- [ ] **CPU cost.** 1.7 times the velocity contact it replaces, most of it in the head-ons.
 
 ## What to preserve and where to investigate
 
 | Area | What works | What remains |
 |---|---|---|
-| 🧪 Strict CPU contact | 🟢 Stock 50 and 100 km/h openings complete 143 steps with zero rigid projections. The fixed slope passes simultaneous impacts. The [legacy moving surface](../v1-acceptance.md#localize-work-before-changing-the-solver) passes and is an active test. | 🟢 Stock Kits [back apart after 100 and 60 km/h impacts](../v1-evidence.md#v8). Ordinary mode still permits rigid projection. 🟢 Stock Kits now complete [flat wall impacts](../v1-evidence.md#v8) at 56 and 100 km/h. Two Kits meeting head-on still travel 9–12% too far against the wall answer. Do not strengthen the Kit. It is already stiffer than real sedans at 56 km/h. |
+| 🧪 Strict CPU contact | 🟢 Stock 50 and 100 km/h openings complete 143 steps with zero rigid projections. The fixed slope passes simultaneous impacts. The [legacy moving surface](../v1-acceptance.md#localize-work-before-changing-the-solver) passes and is an active test. | 🟢 Stock Kits [back apart after 100 and 60 km/h impacts](../v1-evidence.md#v8). Velocity contact keeps rigid projection only for a step its laws leave unresolved, and used none in 20 crashes. 🟢 Stock Kits now complete [flat wall impacts](../v1-evidence.md#v8) at 56 and 100 km/h. Two Kits meeting head-on still travel 9–12% too far against the wall answer. Do not strengthen the Kit. It is already stiffer than real sedans at 56 km/h. |
 | 🚨 V8 pileup | 🟢 Strict run completes 600 steps without detected structural crossings. | 🔴 Only cars 0–5 exchange impulses by 300 ms. Cars 6 and 7 arrive at 343 and 345 ms. Strict then stops at step 709 with an unresolved contact. Keep the deadline and isolated pair control. |
 | 🚨 X1 car and canopy | 🟢 The weak brackets release and the canopy strikes the roof at 515.5 ms. Strong brackets hold. | 🔴 Both show +8.82 J peak step work in ordinary mode. Strict mode removes it, but the test does not select strict yet. 🟠 Weak case roof paint crosses by 29.9 mm while nodes stay 0.49 mm clear. [Run the clearance check](../integration-baselines.md#inspect-the-paint-and-live-faces-together). Compare the rest crown with the live collision faces before changing skin weights. |
 | Assemblies | 🟢 [Corner fasteners](../v1-evidence.md#v3), [bay support](../v1-evidence.md#b1) and [three-floor collapse](../v1-evidence.md#b7) have limited CPU proofs. | 🔴 [Full-height breach](../v1-evidence.md#b2) and [cross-building work](../v1-evidence.md#b8) remain open. ⚪ No full-scale demonstration qualifies yet. |

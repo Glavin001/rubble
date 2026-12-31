@@ -1,7 +1,7 @@
 //! Free spring punch and a single skin with a resolved square shear band.
 use super::*;
 
-fn panel() -> ExplicitBeams {
+pub(super) fn panel() -> ExplicitBeams {
     let mut nodes = vec![json!(["id", "posX", "posY", "posZ"])];
     let mut beams = vec![
         json!(["id1:", "id2:"]),
@@ -118,6 +118,8 @@ fn strike(record: bool, hard: bool, rim: f32, show_work: bool) -> Report {
     let speed = if hard { 5. } else { 0.6 };
     let tool = punch(0., 0., speed);
     let (mut w, witness_speed) = launch(s, tool, rim);
+    // The plug: the contact that velocity contact replaced (`Dat::velocity_laws`).
+    w.continuous.as_mut().unwrap().velocity_laws = !hard;
     let witness_energy = 0.25 * witness_speed * witness_speed;
     let mut before_rim = 0.;
     let scene = recording::plug(hard, rim, show_work);

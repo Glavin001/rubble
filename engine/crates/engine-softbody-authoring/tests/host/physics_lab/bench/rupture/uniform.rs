@@ -277,6 +277,8 @@ mod retained;
 mod base;
 #[cfg(test)]
 mod elastic;
+#[cfg(test)]
+mod launches;
 mod replay;
 mod stand_off;
 

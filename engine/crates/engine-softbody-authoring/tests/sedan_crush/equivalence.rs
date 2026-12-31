@@ -11,6 +11,9 @@ fn setup(t: &Template) -> (ExplicitBeamsWorld, ExplicitBeamsWorld) {
     let mut pair = approach(spawn(1.).0, spawn(-1.).0);
     for w in [&mut wall, &mut pair] {
         let d = w.continuous.as_mut().unwrap();
+        // (The turning-support response gives up a step in which a car also touches itself, which
+        // the laws find.)
+        d.velocity_laws = false;
         d.support_projection = true;
         d.support_rotation = true;
         d.measure_energy = true;

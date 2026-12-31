@@ -1,5 +1,5 @@
 use super::{ExplicitBeams, Vec3};
-use crate::{explicit_beams::NODE_CONTACTER, explicit_surface::segment_kind};
+use crate::{explicit_beams::{ExplicitKind, NODE_CONTACTER}, explicit_surface::segment_kind};
 
 /// A vehicle's live collision surface: its triangles (not torn, not anti-clip only) and
 /// their edges, each once, with the sides of its torn triangles that still hold
@@ -112,7 +112,8 @@ impl Surface {
 /// The unbroken beams between two contact points of `v`, at least one of them on none of its live
 /// triangles, but for those that are edges already (a torn triangle's strips).
 /// Such a point is stopped by another body's panel. If the panel's edge could pass through the
-/// point's own beams, the panel would end up behind it and hold the bodies together.
+/// point's own beams, the panel would end up behind it and hold the bodies together. Not a support:
+/// it only pushes two parts apart when they press together, and nothing is there to meet.
 fn internal_members(v: &ExplicitBeams, s: &Surface) -> Vec<[u32; 2]> {
     let on = |list: &[u32], i: u32| list.binary_search(&i).is_ok();
     let mut skin: Vec<u32> = s.tris.iter().flatten().copied().collect();
@@ -121,6 +122,7 @@ fn internal_members(v: &ExplicitBeams, s: &Surface) -> Vec<[u32; 2]> {
         .beams
         .iter()
         .filter(|b| !b.broken && b.a != b.b && segment_kind(b.kind))
+        .filter(|b| !matches!(b.kind, ExplicitKind::Support | ExplicitKind::JbeamSupport))
         .filter(|b| on(&s.external, b.a) && on(&s.external, b.b) && !(on(&skin, b.a) && on(&skin, b.b)))
         .map(|b| [b.a.min(b.b), b.a.max(b.b)])
         .filter(|m| s.edges.binary_search(m).is_err())

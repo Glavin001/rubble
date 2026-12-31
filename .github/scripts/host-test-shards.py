@@ -34,6 +34,8 @@ RUN_SECONDS = {
     ("engine-softbody-authoring", "test", "continuous_contact_hard"): 897,
     ("engine-softbody-authoring", "test", "continuous_contact"): 427,
     ("engine-softbody-authoring", "test", "continuous_backs_apart"): 480,
+    # 1,037 s in run 52704682683 (2026-12-30), with velocity contact as it was then.
+    ("engine-softbody-authoring", "test", "velocity_contact_shifts"): 1040,
     ("engine-softbody-authoring", "test", "sedan_crush"): 234,
     ("engine-softbody-authoring", "test", "showcase_car"): 227,
     ("engine-softbody-authoring", "test", "kit_bumper"): 224,
