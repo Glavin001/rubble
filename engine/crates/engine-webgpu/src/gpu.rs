@@ -529,7 +529,7 @@ pub struct WgpuSim {
     /// One dispatch per soft particle colour (comparison control).
     soft_unfused: bool,
     device: wgpu::Device,
-    queue: wgpu::Queue,
+    queue: held_writes::SceneQueue,
     capacity: WorldCapacity,
     params: AvbdParams,
     pipes: HashMap<String, Pipe>,
@@ -1238,7 +1238,7 @@ impl WgpuSim {
             wg_only: features.wg_only,
             wg_skip: features.wg_skip,
             device,
-            queue,
+            queue: held_writes::SceneQueue::new(queue, &bufs[0], capacity.max_bodies, &bufs[2]),
             capacity,
             params: AvbdParams::default(),
             pipes,
@@ -1380,9 +1380,7 @@ impl WgpuSim {
         self.add_bodies(std::slice::from_ref(&body)).start
     }
 
-    /// Append a scene-sized batch with one upload for current poses and one for
-    /// previous poses. A write per body can exhaust Metal staging allocations
-    /// before the first submission on half-million-body scenes.
+    /// Append a batch, its records in the current and the previous rows alike.
     pub fn add_bodies(&mut self, bodies: &[BodyState]) -> std::ops::Range<u32> {
         self.mark_rest_stale();
         let start = self.body_count;
@@ -1393,16 +1391,7 @@ impl WgpuSim {
             self.capacity.max_bodies
         );
         if count > 0 {
-            let stride = std::mem::size_of::<BodyState>() as u64;
-            let bytes = bytemuck::cast_slice(bodies);
-            self.queue
-                .write_buffer(&self.bufs[0], u64::from(start) * stride, bytes);
-            // WGSL packs previous poses at gBodies[maxBodies + i].
-            self.queue.write_buffer(
-                &self.bufs[0],
-                (u64::from(self.capacity.max_bodies) + u64::from(start)) * stride,
-                bytes,
-            );
+            self.queue.hold_bodies(start, bodies);
             self.host_bodies.extend_from_slice(bodies);
             self.body_count += count;
             self.manifolds_valid = false;
@@ -1552,11 +1541,7 @@ impl WgpuSim {
             self.has_height_field |= f.height_field;
             self.has_filters |= f.filters;
             self.manifolds_valid = false;
-            self.queue.write_buffer(
-                &self.bufs[2],
-                u64::from(start) * std::mem::size_of::<Collider>() as u64,
-                bytemuck::cast_slice(colliders),
-            );
+            self.queue.hold_colliders(start, colliders);
             self.host_cols.extend_from_slice(colliders);
             self.hier_geometry = None;
             self.collider_count += count;
@@ -1910,11 +1895,7 @@ impl WgpuSim {
         if cols.is_empty() {
             return;
         }
-        self.queue.write_buffer(
-            &self.bufs[2],
-            u64::from(first) * std::mem::size_of::<Collider>() as u64,
-            bytemuck::cast_slice(cols),
-        );
+        self.queue.hold_colliders(first, cols);
         use engine_schema::convex::CollisionFilter;
         // Any filter left: only a replaced filtered collider can clear the flag, and
         // only then is every collider scanned again.
@@ -4845,24 +4826,13 @@ impl VehicleBackend for WgpuSim {
 
     fn write_body(&mut self, index: u32, body: &BodyState) {
         self.mark_rest_stale();
-        let stride = std::mem::size_of::<BodyState>() as u64;
-        self.queue
-            .write_buffer(&self.bufs[0], u64::from(index) * stride, bytes_of(body));
-        self.queue.write_buffer(
-            &self.bufs[0],
-            (u64::from(self.capacity.max_bodies) + u64::from(index)) * stride,
-            bytes_of(body),
-        );
+        self.queue.hold_bodies(index, std::slice::from_ref(body));
         self.host_bodies[index as usize] = *body;
     }
 
     fn write_collider(&mut self, index: u32, collider: &Collider) {
         self.mark_rest_stale();
-        self.queue.write_buffer(
-            &self.bufs[2],
-            u64::from(index) * std::mem::size_of::<Collider>() as u64,
-            bytes_of(collider),
-        );
+        self.queue.hold_colliders(index, std::slice::from_ref(collider));
         if !same_sizes(&self.host_cols[index as usize..=index as usize], std::slice::from_ref(collider)) {
             self.hier_geometry = None;
         }
@@ -4889,6 +4859,8 @@ impl VehicleBackend for WgpuSim {
     }
 }
 
+#[path = "held_writes.rs"]
+mod held_writes;
 #[path = "gpu_host_state.rs"]
 mod host_state;
 #[path = "gpu_warm.rs"]

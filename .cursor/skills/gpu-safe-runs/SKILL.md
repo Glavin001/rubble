@@ -21,6 +21,9 @@ and prints its name before it starts: the last line names the one that never end
 stops there by itself after 20 s (a virtual Mac locks up soon after, and its log is lost with it).
 `RUBBLE_GPU_TRACE=n` starts at the nth launch, so that a long run is quick up to there. Find it
 where a hang costs nothing (CUDA on Modal, GitHub's Macs), never first on someone's own Mac.
+When it stops at a step's first launch (`begin`), no kernel hangs: the submission waits for what
+was queued before it. Native wgpu makes a buffer for every `write_buffer`, and Metal never ended
+one that waited for 158,000 of them; send a scene's records in runs (`engine-webgpu/src/held_writes.rs`).
 
 ## Where to run: CUDA on Modal
 Modal's target is CUDA (`engine-cuda`): nvcc compiles the kernels locally (free), Modal

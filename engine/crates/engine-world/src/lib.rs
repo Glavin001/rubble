@@ -2310,6 +2310,7 @@ impl World {
         use engine_webgpu::host_profile::span;
         let _whole = span("world.step");
         let mut part = span("world.prep");
+        self.sim.send_records();
         let host_t = std::env::var("RUBBLE_HOST_TIMING")
             .is_ok()
             .then(web_time::Instant::now);

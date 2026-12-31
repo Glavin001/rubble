@@ -126,11 +126,24 @@ impl WgpuSim {
     /// `last_contact_offset`, `StepCounters::contact_count` of them, dead rows included)
     /// and the step counters (binding 7, `StepCounters`, written by the GPU).
     pub fn body_buffer(&self) -> &wgpu::Buffer {
+        self.queue.send();
         &self.bufs[0]
     }
 
     pub fn collider_buffer(&self) -> &wgpu::Buffer {
+        self.queue.send();
         &self.bufs[2]
+    }
+
+    /// The body and collider records written so far sent to the GPU, for a caller about to
+    /// submit through its own clone of the queue (`held_writes.rs`).
+    pub fn send_records(&self) {
+        self.queue.send();
+    }
+
+    /// The writes the body and collider records have taken so far.
+    pub fn record_writes(&self) -> u64 {
+        self.queue.writes()
     }
 
     pub fn contact_buffer(&self) -> &wgpu::Buffer {
@@ -258,15 +271,7 @@ impl WgpuSim {
         if count == 0 {
             return;
         }
-        let stride = std::mem::size_of::<BodyState>() as u64;
-        let bytes = bytemuck::cast_slice(bodies);
-        self.queue
-            .write_buffer(&self.bufs[0], u64::from(first) * stride, bytes);
-        self.queue.write_buffer(
-            &self.bufs[0],
-            (u64::from(self.capacity.max_bodies) + u64::from(first)) * stride,
-            bytes,
-        );
+        self.queue.hold_bodies(first, bodies);
         self.host_bodies[first as usize..(first + count) as usize].copy_from_slice(bodies);
         self.manifolds_valid = false;
         self.wake_pending = true;
