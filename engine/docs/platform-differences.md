@@ -53,7 +53,8 @@ PLATFORM`: the shared tests, the scorecard and held-out hits against the T4's ke
 destruction matrix, a film's loads, forces and the inside of its hit, and with `BASE=REF` the
 rigid scenes against a commit. GitHub's Macs run it in parts: the tests on a pull request
 labelled `platforms` (`.github/workflows/platforms.yml`), the rest when one is given the label
-`platform-scorecard` (`platform-scorecard.yml`).
+`platform-scorecard` (`platform-scorecard.yml`). Those are in Chrome; `platforms-metal` and
+`platform-scorecard-metal` are the same natively on Metal.
 
 What a browser cannot do as a native program does (block on a result, read a file) is
 `cfg(target_arch = "wasm32")` in the host code, behind `engine-gpu-wait`; it is no

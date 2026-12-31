@@ -7,8 +7,9 @@ name: Platforms
 #   whose buffers differ, fails.
 # metal: the shared World tests (engine/tools/platform-tests) on an Apple GPU: the macOS
 #   runners' (Apple silicon, Metal through Apple's paravirtual device). On a pull request
-#   labelled `platforms`, on main, or by hand.
-# chrome: the same tests in Chrome on that GPU, through WebGPU; at the same times.
+#   labelled `platforms-metal`, on main, or by hand.
+# chrome: the same tests in Chrome on that GPU, through WebGPU. On a pull request labelled
+#   `platforms`, on main, or by hand. (There are few macOS runners: a label each.)
 # The same tests on an NVIDIA GPU run on Modal (engine/tools/modal/README.md).
 
 on:
@@ -83,7 +84,7 @@ jobs:
 
   metal-build:
     name: World tests for Metal (build)
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'platforms')
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'platforms-metal')
     runs-on: macos-15
     timeout-minutes: 60
     steps:

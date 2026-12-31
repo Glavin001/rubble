@@ -1,13 +1,14 @@
 name: Platform scorecard
 
-# Rubble's tools on an Apple GPU, natively (Metal) and in Chrome (WebGPU): the destruction
+# Rubble's tools on an Apple GPU, in Chrome (WebGPU) and natively (Metal): the destruction
 # scorecard and the held-out hits against the T4's kept results (stress-oracle/scripts/
-# platform_agreement.py's rule), the destruction matrix, a film with its loads, forces and the
-# inside of a hit, and on Metal the rigid scenes against the pull request's base.
+# platform_agreement.py's rule), the destruction matrix, a film's simulation with its loads,
+# forces and the inside of a hit, and on Metal the rigid scenes against the pull request's base.
 #
 # It takes hours of the few macOS runners there are, so it runs when a pull request is given the
-# label `platform-scorecard` (again: take the label off and put it back), or by hand. A push
-# does not start or stop it. The shared World tests are in platforms.yml.
+# label `platform-scorecard` (Chrome) or `platform-scorecard-metal` (again: take the label off
+# and put it back), or by hand (both). A push does not start or stop it. The shared World tests
+# are in platforms.yml.
 
 on:
   pull_request:
@@ -32,7 +33,7 @@ defaults:
 jobs:
   metal-build:
     name: Tools for Metal (build)
-    if: github.event_name != 'pull_request' || github.event.label.name == 'platform-scorecard'
+    if: github.event_name != 'pull_request' || github.event.label.name == 'platform-scorecard-metal'
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -62,7 +63,7 @@ jobs:
 
   base-build:
     name: The base's rigid scenes for Metal (build)
-    if: github.event_name != 'pull_request' || github.event.label.name == 'platform-scorecard'
+    if: github.event_name != 'pull_request' || github.event.label.name == 'platform-scorecard-metal'
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -187,6 +188,7 @@ jobs:
           kept=docs/measurements/destruction-scorecard/platforms/t4-cuda
           code=0
           for platform in metal chrome; do
+            [ -n "$(ls -d "$RUNNER_TEMP"/parts/scorecard-$platform-* 2>/dev/null)" ] || continue
             for set in "" -holdouts; do
               cat "$RUNNER_TEMP"/parts/scorecard-$platform-*/$platform$set.jsonl > "$RUNNER_TEMP/$platform$set.jsonl" || true
               echo "## $platform$set" >> "$GITHUB_STEP_SUMMARY"
@@ -247,7 +249,7 @@ jobs:
 
   chrome-tools:
     name: Matrix and film in Chrome
-    needs: [metal-build, chrome-build]
+    needs: chrome-build
     runs-on: macos-15
     timeout-minutes: 240
     steps:
@@ -257,21 +259,16 @@ jobs:
         with:
           name: chrome-tools
           path: ${{ runner.temp }}/web
-      - uses: actions/download-artifact@v4
-        with:
-          name: metal-tools
-          path: ${{ runner.temp }}/tools
       - name: The destruction matrix
         working-directory: engine
         run: |
-          chmod +x "$RUNNER_TEMP"/tools/*
           python3 tools/platform-tests/chrome.py --files "$RUNNER_TEMP/out" --timeout 7200 "$RUNNER_TEMP/web" \
             destruction_matrix --out matrix | tee "$RUNNER_TEMP/matrix.txt"
-      - name: The film, its forces and the inside of its hit
+      # (film.sh or destruction_film draws it, on any machine; the picture names what simulated it.)
+      - name: The film's simulation
         if: always()
         working-directory: engine
-        env: { RUBBLE_GPU: metal }
-        run: tools/platform-tests/film.sh "$RUNNER_TEMP/tools/destruction_film" "$RUNNER_TEMP/out/film" "$RUNNER_TEMP/web"
+        run: tools/platform-tests/film.sh "" "$RUNNER_TEMP/out/film" "$RUNNER_TEMP/web"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
