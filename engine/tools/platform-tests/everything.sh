@@ -10,7 +10,8 @@
 # 4. with BASE=REF: the rigid scenes' step time and hashes against that commit, builds alternating.
 #
 # A part that fails does not stop the others. Results: out/platforms/PLATFORM (OUT=DIR), the
-# summary last and in summary.txt. ONLY="tests scorecard matrix rigid" picks parts.
+# summary last and in summary.txt. ONLY="tests scorecard matrix rigid" picks parts. SMOKE=1: one
+# test, scene and row of each, to see that every part runs.
 # (bash 3.2, macOS's.)
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -19,12 +20,22 @@ out=${OUT:-$PWD/out/platforms/$platform}
 only=${ONLY:-tests scorecard matrix rigid}
 mkdir -p "$out"
 : > "$out/summary.txt"
-features=()
-[[ $platform = cuda ]] && features=(--features cuda)
+features=gpu
+[[ $platform = cuda ]] && features=cuda
 export RUBBLE_GPU=$platform
 TOOLS=${RUBBLE_TOOLS:-$HOME/.cache/rubble-tools}
 # shellcheck source=/dev/null
 . scripts/slangc.sh
+
+tests=() scenes=() rows=() same=() held=yes
+if [[ ${SMOKE:-} = 1 ]]; then
+    tests=(--only '^strike_through::a_light_shot_goes_through_a_wall$')
+    scenes=(--only '^plate_weight$' --sets shots)
+    same=(--only '^plate_weight$')
+    rows=(plate_weight.load_path)
+    held=
+    export GATE_SCENES="Wall Smash (2k)" STEPS=${STEPS:-30} WARM=${WARM:-5}
+fi
 
 say() { echo "$*" | tee -a "$out/summary.txt"; }
 part() { # NAME LOG-LINES COMMAND...: runs it into NAME.txt, then its verdict and its last lines
@@ -34,24 +45,24 @@ part() { # NAME LOG-LINES COMMAND...: runs it into NAME.txt, then its verdict an
     "$@" > "$out/$name.txt" 2>&1 || code=$?
     say ""
     say "$([[ $code = 0 ]] && echo ok || echo "FAILED ($code)"): $name, $((SECONDS - start)) s"
-    grep -vE '^(pass|warning|   Compiling|help)' "$out/$name.txt" | tail -n "$lines" | sed 's/^/    /' | tee -a "$out/summary.txt"
+    grep -vE '^pass |^(warning|help)|^ *([0-9]* *\||-->|= (note|help)|(Compiling|Finished|Running|Downloaded|Downloading) )|^ *$' "$out/$name.txt" | tail -n "$lines" | sed 's/^/    /' | tee -a "$out/summary.txt"
     return "$code"
 }
 wants() { [[ " $only " = *" $1 "* ]]; }
 
 say "$(git rev-parse --short HEAD) on $platform, $(date -u +%Y-%m-%dT%H:%MZ), $(uname -sm)"
 if wants tests; then
-    part world-tests 40 tools/platform-tests/run.sh "$platform" --timeout 1800 --out "$out"
-    [[ $platform = metal ]] && part chrome-tests 40 tools/platform-tests/run.sh chrome --timeout 1800 --out "$out" --timed pyramid,wall
+    part world-tests 40 tools/platform-tests/run.sh "$platform" --timeout 1800 --out "$out" ${tests[@]+"${tests[@]}"}
+    [[ $platform = metal ]] && part chrome-tests 40 tools/platform-tests/run.sh chrome --timeout 1800 --out "$out" --timed pyramid,wall ${tests[@]+"${tests[@]}"}
 fi
-bench() { (cd stress-oracle && cargo build --locked --release -p stress-rubble ${features[@]+"${features[@]}"} --example stress_bench); }
+bench() { (cd stress-oracle && cargo build --locked --release -p stress-rubble --features "$features" --example stress_bench); }
 if wants scorecard && part build-bench 3 bench; then
-    part scorecard 12 python3 stress-oracle/scripts/platform_scorecard.py --platform "$platform" --out "$out/scorecard" stress-oracle/target/release/examples/stress_bench
+    part scorecard 12 python3 stress-oracle/scripts/platform_scorecard.py --platform "$platform" --out "$out/scorecard" ${scenes[@]+"${scenes[@]}"} stress-oracle/target/release/examples/stress_bench
     t4=docs/measurements/destruction-scorecard/platforms/t4-cuda
-    part agrees-with-the-t4 45 python3 stress-oracle/scripts/platform_agreement.py --base $t4.jsonl --other "$out/scorecard/$platform.jsonl" --md "$out/agreement.md"
-    part agrees-with-the-t4-held-out 20 python3 stress-oracle/scripts/platform_agreement.py --base $t4-holdouts.jsonl --other "$out/scorecard/$platform-holdouts.jsonl" --md "$out/agreement-holdouts.md"
+    part agrees-with-the-t4 45 python3 stress-oracle/scripts/platform_agreement.py --base $t4.jsonl --other "$out/scorecard/$platform.jsonl" --md "$out/agreement.md" ${same[@]+"${same[@]}"}
+    [[ -z $held ]] || part agrees-with-the-t4-held-out 20 python3 stress-oracle/scripts/platform_agreement.py --base $t4-holdouts.jsonl --other "$out/scorecard/$platform-holdouts.jsonl" --md "$out/agreement-holdouts.md"
 fi
-wants matrix && part destruction-matrix 25 tools/destruction-matrix/run.sh --on "$platform" --out "$out/matrix"
+wants matrix && part destruction-matrix 25 tools/destruction-matrix/run.sh --on "$platform" --out "$out/matrix" ${rows[@]+"${rows[@]}"}
 if wants rigid && [[ -n ${BASE:-} ]]; then
     rigid() {
         local base="$out/base" k b

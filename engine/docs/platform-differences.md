@@ -48,6 +48,10 @@ when a row is no longer true. `all`: the file or directory is a platform's own.
 | `crates/engine-scenes/` | all | That host's benchmarks |
 | `crates/engine-viewer/` | all | That host's viewer |
 
+Everything that is to hold on one platform runs with one command, `tools/platform-tests/everything.sh
+PLATFORM`: the shared tests, the scorecard and held-out hits against the T4's kept results, the
+destruction matrix, and with `BASE=REF` the rigid scenes against a commit.
+
 What a browser cannot do as a native program does (block on a result, read a file) is
 `cfg(target_arch = "wasm32")` in the host code, behind `engine-gpu-wait`; it is no
 difference between GPUs. The shared tests run in Chrome as they are, too

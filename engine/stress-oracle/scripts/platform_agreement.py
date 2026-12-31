@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import statistics
 import sys
 from collections import Counter
@@ -102,10 +103,11 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--base", required=True, type=Path, nargs="+")
     ap.add_argument("--other", required=True, type=Path, nargs="+")
+    ap.add_argument("--only", default=".", help="a regex of scenes")
     ap.add_argument("--md", type=Path)
     ap.add_argument("--json", type=Path)
     a = ap.parse_args(argv)
-    r = compare(*([l for p in ps for l in ds.load_lines(p)] for ps in (a.base, a.other)))
+    r = compare(*([l for p in ps for l in ds.load_lines(p) if re.search(a.only, l["regime"])] for ps in (a.base, a.other)))
     md = markdown(r)
     sys.stdout.write(md)
     if a.md:
