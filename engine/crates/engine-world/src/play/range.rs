@@ -132,6 +132,9 @@ pub struct Range {
     /// Every shot fired: (frame, from, velocity), for the camera and the report.
     pub log: Vec<(u32, [f32; 3], [f32; 3])>,
     pub total: Report,
+    /// Every shot's speed is multiplied by it (1): a hair off shows how far a take's outcome
+    /// is chance.
+    pub shot_speed: f32,
     /// Free play: shots asked for by the page, fired before the next step.
     pending: Vec<([f32; 3], [f32; 3])>,
     /// Chunks crushed so far (hidden: their mass is in `splinters`).
@@ -271,6 +274,7 @@ impl Range {
             balls: Balls::new(MAX_BALLS, MAX_STRIKING),
             log: Vec::new(),
             total: Report::default(),
+            shot_speed: 1.0,
             pending: Vec::new(),
             crushed: vec![false; chunks as usize],
             splinters: Vec::new(),
@@ -308,6 +312,7 @@ impl Range {
     /// A cannonball from `from` at `v` (the shared ball pool: the oldest goes past
     /// [`MAX_BALLS`], a full shot table's oldest striker leaves it).
     pub fn spawn_ball(&mut self, from: [f32; 3], v: [f32; 3]) -> anyhow::Result<()> {
+        let v = v.map(|x| x * self.shot_speed);
         self.balls.fire(
             &mut self.world,
             &cannonball(),

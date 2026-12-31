@@ -15,6 +15,9 @@
 use rubble::*;
 use stress_ref::capability::Profile;
 
+#[path = "support/spread.rs"]
+mod spread;
+
 /// The capacity the lab's `ThresholdWorld` gives the scene.
 fn capacity(asset: &DestructibleAssetDesc, model: StrengthModel) -> WorldCapacity {
     let stress = asset.stress.as_ref().unwrap();
@@ -56,8 +59,8 @@ fn models() -> Vec<StrengthModel> {
 }
 
 /// The lab's shot at the scene's centre from straight in front: origin, velocity, radius
-/// and mass, in the asset frame.
-fn lab_shot(lab: &engine_fracture::Scene, model: StrengthModel) -> ([f64; 3], [f64; 3], f64, f64) {
+/// and mass, in the asset frame. Its velocity is multiplied by `hair` (1, or a hair off it).
+fn lab_shot(lab: &engine_fracture::Scene, model: StrengthModel, hair: f32) -> ([f64; 3], [f64; 3], f64, f64) {
     let c = lab.center;
     let origin = [c[0], c[1], c[2] + 3.0 * lab.extent.max(1.0)];
     // The analytic strike holes a wall only above its ballistic limit: the lab's default shot
@@ -75,7 +78,7 @@ fn lab_shot(lab: &engine_fracture::Scene, model: StrengthModel) -> ([f64; 3], [f
         Some(speed),
         lab.projectile_arc,
     );
-    (origin, v, lab.projectile_radius, lab.projectile_mass)
+    (origin, v.map(|x| x * f64::from(hair)), lab.projectile_radius, lab.projectile_mass)
 }
 
 /// Frames before any lab shot here arrives (the first strike lands at frame 13). The two
@@ -121,7 +124,7 @@ fn run_world(
     lab: &engine_fracture::Scene,
     model: StrengthModel,
     frames: u32,
-    shot: bool,
+    shot: Option<f32>,
 ) -> (World, DestructibleId, Outcome) {
     let stress = asset.stress.as_ref().unwrap();
     let offset = stress.placement().map(|x| -x as f32);
@@ -156,8 +159,8 @@ fn run_world(
             ..DestructibleDef::new(a)
         })
         .unwrap();
-    if shot {
-        let (origin, v, r, m) = lab_shot(lab, model);
+    if let Some(hair) = shot {
+        let (origin, v, r, m) = lab_shot(lab, model, hair);
         let at = [0, 1, 2].map(|k| (origin[k] + offset[k] as f64) as f32);
         // The lab's shots are continuous-collision bodies when the contact fracture is on.
         let contact = profile(model).contact_fracture().unwrap() > 0;
@@ -229,13 +232,14 @@ fn run_lab(
     lab: &engine_fracture::Scene,
     model: StrengthModel,
     frames: u32,
+    hair: f32,
 ) -> Outcome {
     let (info, device, queue) = engine_webgpu::default_device().unwrap();
     let gpu = stress_gpu::gpu::Gpu::from_device(info, device, queue);
     let stress = asset.stress.as_ref().unwrap();
     let solver = asset.solver_for(model).unwrap();
     let scene = stress.stress_scene(model, 1.0, solver.dt).unwrap();
-    let (origin, v, r, m) = lab_shot(lab, model);
+    let (origin, v, r, m) = lab_shot(lab, model, hair);
     let p = stress.placement();
     let zup = |v: [f64; 3]| [v[0], -v[2], v[1]];
     let mut world =
@@ -293,10 +297,19 @@ fn house_1story() -> (DestructibleAssetDesc, engine_fracture::Scene) {
 /// The world and the lab on one scene under `model`: the same first break, the broken
 /// bonds as sets within `tolerance` of each other (Jaccard distance), the bodies within
 /// the same.
-fn check(name: &str, (asset, lab): &(DestructibleAssetDesc, engine_fracture::Scene), model: StrengthModel) {
+fn check(name: &str, scene: &(DestructibleAssetDesc, engine_fracture::Scene), model: StrengthModel) {
+    // The cascade after the first split follows the body slots the pieces take (see the
+    // module comment): within a third, as tests/threshold.rs holds the threshold model.
+    let agree = |hair| vec![agreement(name, scene, model, hair)];
+    spread::at_least(&format!("{name} {}", model.name()), &["broken sets' Jaccard"], 0.67, agree(1.0), agree);
+}
+
+/// The two broken sets' Jaccard index for a shot at `hair` times its speed; the first break and
+/// the count of bodies are held here.
+fn agreement(name: &str, (asset, lab): &(DestructibleAssetDesc, engine_fracture::Scene), model: StrengthModel, hair: f32) -> f64 {
     let frames = 120;
-    let (_, _, world) = run_world(asset, lab, model, frames, true);
-    let lab_run = run_lab(asset, lab, model, frames);
+    let (_, _, world) = run_world(asset, lab, model, frames, Some(hair));
+    let lab_run = run_lab(asset, lab, model, frames, hair);
     let both = world
         .intact
         .iter()
@@ -334,13 +347,6 @@ fn check(name: &str, (asset, lab): &(DestructibleAssetDesc, engine_fracture::Sce
         "{name} {}: the first break",
         model.name()
     );
-    // The cascade after the first split follows the body slots the pieces take (see the
-    // module comment): within a third, as tests/threshold.rs holds the threshold model.
-    assert!(
-        jaccard >= 0.67,
-        "{name} {}: broken sets' Jaccard {jaccard:.3}",
-        model.name()
-    );
     let ratio = world.bodies as f64 / lab_run.bodies as f64;
     assert!(
         (0.75..=1.33).contains(&ratio),
@@ -349,6 +355,7 @@ fn check(name: &str, (asset, lab): &(DestructibleAssetDesc, engine_fracture::Sce
         world.bodies,
         lab_run.bodies
     );
+    jaccard
 }
 
 #[test]
@@ -376,7 +383,7 @@ fn blast_gpu_forces_are_the_reference_solve() {
     use stress_ref::blast_bond::{AngLin, BlastSolver};
     use stress_ref::math::Vec3;
     let (asset, lab) = house_1story();
-    let (mut w, _, _) = run_world(&asset, &lab, StrengthModel::BlastGpu, 0, false);
+    let (mut w, _, _) = run_world(&asset, &lab, StrengthModel::BlastGpu, 0, None);
     let graph = w.stress_blast_graph().expect("Blast's graph");
     let mut reference = BlastSolver::new(graph.clone());
     reference.device_precision = true;

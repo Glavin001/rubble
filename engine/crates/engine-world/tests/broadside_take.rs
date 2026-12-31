@@ -7,13 +7,23 @@ use rubble::play::broadside::*;
 use rubble::GpuContext;
 use web_time::Instant;
 
+#[path = "support/spread.rs"]
+mod spread;
+
 fn glb() -> Vec<u8> {
     rubble::play::repo_asset("galleon-stern.glb").unwrap()
 }
 
 #[test]
 fn the_take() {
+    let wrecked = ["stairs (his)", "stairs (port)", "balustrade", "breast"];
+    spread::at_least("the take, share loose", &wrecked, 0.9, take(1.0, &wrecked), |speed| take(speed, &wrecked));
+}
+
+/// The whole take with its shots' speed times `speed`: the share of each part knocked loose.
+fn take(speed: f32, parts: &[&str]) -> Vec<f64> {
     let mut b = Broadside::new(GpuContext::Default, &glb()).unwrap();
+    b.shot_speed = speed;
     // The reference poses once the first step's readback has placed every body.
     b.step().unwrap();
     b.poll_blocking().unwrap();
@@ -39,15 +49,14 @@ fn the_take() {
         b.total.shots <= targets().len() + finale_targets().len(),
         "every point shot at most once"
     );
-    for (name, chunks, share) in loose {
-        if ["stairs (his)", "stairs (port)", "balustrade", "breast"].contains(&name) {
-            assert!(
-                chunks > 0 && share >= 0.9,
-                "{name}: {:.0}% of {chunks} chunks loose",
-                100.0 * share
-            );
-        }
-    }
+    parts
+        .iter()
+        .map(|part| {
+            let &(_, chunks, share) = loose.iter().find(|l| l.0 == *part).expect("a part of the ship");
+            assert!(chunks > 0, "{part}: no chunks");
+            f64::from(share)
+        })
+        .collect()
 }
 
 /// The closing volley alone, early (profiling its frames).

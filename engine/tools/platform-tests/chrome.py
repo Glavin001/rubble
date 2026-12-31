@@ -211,6 +211,9 @@ class Chrome:
             os.killpg(chrome.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+        except PermissionError:  # macOS's answer when all that is left of the group has ended
+            if chrome.poll() is None:
+                chrome.kill()
         try:
             chrome.wait(30)
         except subprocess.TimeoutExpired:  # stuck in the GPU's driver: nothing ends it
