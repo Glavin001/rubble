@@ -171,6 +171,7 @@ void ccd_validate(uint3 tid : SV_DispatchThreadID)
         uint slot = ccdSlotOf(cf.body, bf);
         if (slot == CCD_NO_PAIR) continue;
         BodyState bo = gBodies[co.body];
+        if ((bf.flags & bo.flags & BODY_STRUCK) != 0u) continue;
         float3 xf0; float4 qf0; stepStartPose(bf, xf0, qf0);
         float3 xo0; float4 qo0; stepStartPose(bo, xo0, qo0);
         // A body that cannot move this step (static, kinematic, asleep or held,

@@ -23,6 +23,20 @@ pub const FLAG_POST_STAB: u32 = 4096;
 /// flagged `BODY_CCD` get uncapped reach and time-of-impact contacts.
 pub const FLAG_SPEC_VELOCITY: u32 = 16384;
 
+/// `AvbdParams::flags` bit: a `BODY_CCD` body gets its contacts in the step it touches at any
+/// speed. Without it one that moves less than `contact_offset` a step meets what it touches a
+/// step late, by a contact that already overlaps. A world with the in-step contact fracture
+/// sets it: a hit is worked out from the step's contacts.
+pub const FLAG_TOUCH_IN_STEP: u32 = 33_554_432;
+
+/// `AvbdParams::flags` of a world with the strike window: a striker's contacts in the step it
+/// touches ([`FLAG_TOUCH_IN_STEP`]), and everything's as far as it goes in a step
+/// ([`FLAG_SPEC_VELOCITY`]): what broke off strikes what it meets, and is no `BODY_CCD` body.
+pub const FLAGS_STRIKE_WINDOW: u32 = FLAG_TOUCH_IN_STEP | FLAG_SPEC_VELOCITY;
+/// Such a world's largest look-ahead of one collider (m; 480 m/s at 60 steps a second), in
+/// place of the 0.5 m a piece at 30 m/s goes past.
+pub const STRIKE_WINDOW_REACH: f32 = 8.0;
+
 /// `AvbdParams::flags` bit: the primal inertial block uses the world inertia
 /// `R·diag(I)·Rᵀ`. Without it (three-avbd) principal moments act on world axes.
 pub const FLAG_WORLD_INERTIA: u32 = 64;

@@ -170,7 +170,7 @@ version = "0.38.0+1.3.281"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0bb44936d800fea8f016d7f2311c6a4f97aebd5dc86f09906139ec848cf3a46f"
 dependencies = [
- "libloading",
+ "libloading 0.8.9",
 ]
 
 [[package]]
@@ -460,6 +460,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 
 [[package]]
+name = "cudarc"
+version = "0.19.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7359bf1de037ddada72729c3acec9b040f3468400c6e9e740b01ba0cd2e89562"
+dependencies = [
+ "libloading 0.9.1",
+]
+
+[[package]]
 name = "cursor-icon"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -493,7 +502,7 @@ version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a"
 dependencies = [
- "libloading",
+ "libloading 0.8.9",
 ]
 
 [[package]]
@@ -540,6 +549,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
+name = "engine-cuda-device"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cudarc",
+ "engine-kernel-manifest",
+ "engine-slang-build",
+ "wgpu",
+]
+
+[[package]]
 name = "engine-exec"
 version = "0.1.0"
 dependencies = [
@@ -569,8 +589,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "engine-gpu"
+version = "0.1.0"
+dependencies = [
+ "engine-cuda-device",
+ "engine-gpu-wait",
+ "js-sys",
+ "wgpu",
+]
+
+[[package]]
 name = "engine-gpu-wait"
 version = "0.1.0"
+dependencies = [
+ "pollster",
+]
 
 [[package]]
 name = "engine-kernel-manifest"
@@ -588,6 +621,7 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
+ "web-time",
 ]
 
 [[package]]
@@ -651,6 +685,7 @@ dependencies = [
  "anyhow",
  "bytemuck",
  "engine-exec",
+ "engine-gpu",
  "engine-gpu-wait",
  "engine-kernel-manifest",
  "engine-schema",
@@ -1369,7 +1404,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6aae1df220ece3c0ada96b8153459b67eebe9ae9212258bb0134ae60416fdf76"
 dependencies = [
  "libc",
- "libloading",
+ "libloading 0.8.9",
  "pkg-config",
 ]
 
@@ -1396,6 +1431,16 @@ name = "libloading"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d7c4b02199fee7c5d21a5ae7d8cfa79a6ef5bb2fc834d6e9058e89c825efdc55"
+dependencies = [
+ "cfg-if",
+ "windows-link 0.2.1",
+]
+
+[[package]]
+name = "libloading"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1832accd5a4ca2795ace4d05d15c4039be15b62d3b950eff99746a990e3cc10"
 dependencies = [
  "cfg-if",
  "windows-link 0.2.1",
@@ -2827,6 +2872,7 @@ name = "stress-gpu"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "engine-gpu",
  "engine-gpu-wait",
  "naga",
  "pollster",
@@ -3540,7 +3586,7 @@ dependencies = [
  "js-sys",
  "khronos-egl",
  "libc",
- "libloading",
+ "libloading 0.8.9",
  "log",
  "naga",
  "naga-types",
@@ -3969,7 +4015,7 @@ dependencies = [
  "as-raw-xcb-connection",
  "gethostname",
  "libc",
- "libloading",
+ "libloading 0.8.9",
  "once_cell",
  "rustix 1.1.6",
  "x11rb-protocol",

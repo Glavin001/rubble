@@ -218,6 +218,60 @@ fn grid_awake_broadphase_pairs_equal_the_full_pass_at_every_awake_fraction() {
     assert!(n >= 149, "compared {n}");
 }
 
+/// The uniform rest query's lanes (`EngineFeatures::rest_query_lanes`, the default) against
+/// a thread per listed collider, from one saved state each compared step: the same
+/// candidates as a multiset at every compared step (the kernel's whole output), then the
+/// bodies one step later. The candidates' append order follows the threads' atomics in
+/// either mode, and native wgpu is not reproducible run to run once many bodies are awake:
+/// bodies are compared where two runs of each mode agree, and must be equal as the demo
+/// plans the pass (few awake); with the pass forced at every awake fraction
+/// (`set_uniform_rest_always`) mismatches are only reported, like main's own drift.
+/// Brick Ring 28k (its rolling ball, sleep on).
+#[test]
+fn ring_rest_query_lanes_equal_the_thread_query() {
+    for always in [false, true] {
+        let (mut w, _) = scene("Brick Ring (28k)");
+        w.sim_mut().set_uniform_rest_always(always);
+        let (mut compared, mut bodies_compared, mut drift) = (0, 0, 0);
+        for s in 0..400u32 {
+            w.poll_blocking().unwrap();
+            if s % 5 == 0 && w.sim().awake_broadphase_planned() {
+                let saved = w.save_state().unwrap();
+                let mut runs = Vec::new();
+                for lanes in [true, false, true, false] {
+                    w.restore_state(&saved).unwrap();
+                    w.sim_mut().set_rest_query_lanes(lanes);
+                    let sim = w.sim_mut();
+                    let scratch = sim.debug_copy_binding(21);
+                    let pairs = sorted(sim.debug_broadphase_pairs());
+                    sim.debug_restore_binding(21, &scratch);
+                    w.step().unwrap();
+                    w.poll_blocking().unwrap();
+                    let bodies: Vec<u32> = bytemuck::cast_slice(&w.sim().download_bodies()).to_vec();
+                    runs.push((pairs, bodies));
+                }
+                w.restore_state(&saved).unwrap();
+                w.sim_mut().set_rest_query_lanes(true);
+                for r in &runs[1..] {
+                    assert!(r.0 == runs[0].0, "step {s} (always {always}): the candidates differ ({} against {})", r.0.len(), runs[0].0.len());
+                }
+                let d = |a: usize, b: usize| runs[a].1.iter().zip(&runs[b].1).filter(|(x, y)| x != y).count();
+                if d(0, 2) == 0 && d(1, 3) == 0 {
+                    assert!(always || d(0, 1) == 0, "step {s}: body words differ after the step");
+                    drift += usize::from(d(0, 1) != 0);
+                    bodies_compared += 1;
+                }
+                compared += 1;
+            }
+            w.step().unwrap();
+        }
+        eprintln!("ring (always {always}): {compared} steps compared, bodies at {bodies_compared} (both modes reproducible), lanes and thread differ at {drift}");
+        // (As the demo plans it the awake pass runs only once few bodies are awake: late.)
+        assert!(compared >= if always { 70 } else { 1 }, "compared {compared}");
+        assert!(always || bodies_compared >= 1, "bodies compared at {bodies_compared} of {compared}");
+    }
+}
+
 /// The city (threshold houses: a GPU fracture that re-parents colliders and re-frames
 /// bodies between steps, with no host write): every step of a war compared with the full
 /// pass, pairs and bounds. A struck house's static remainder is re-framed by its split; the

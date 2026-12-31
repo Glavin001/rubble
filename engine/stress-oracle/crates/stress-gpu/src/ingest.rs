@@ -21,6 +21,8 @@ pub struct EngineBuffers<'a> {
     pub colliders: &'a wgpu::Buffer,
     pub contacts: &'a wgpu::Buffer,
     pub counters: &'a wgpu::Buffer,
+    /// The engine's scratch words (its sweep list).
+    pub scratch: &'a wgpu::Buffer,
 }
 
 /// The coupling module's binding slots (`stress_layout::ingest_setup::BINDINGS`).

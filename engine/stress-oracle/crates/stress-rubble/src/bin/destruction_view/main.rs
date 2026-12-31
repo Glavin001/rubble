@@ -441,7 +441,7 @@ impl ApplicationHandler for App {
             .with_inner_size(winit::dpi::LogicalSize::new(self.opts.size.0, self.opts.size.1))
             .with_resizable(self.opts.record.is_none());
         let window = Arc::new(el.create_window(attrs).expect("window"));
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let instance = stress_gpu::gpu::instance();
         let surface = instance.create_surface(window.clone()).expect("surface");
         let gpu = match pollster::block_on(Gpu::with_instance(&instance, Some(&surface))) {
             Ok(g) => g,

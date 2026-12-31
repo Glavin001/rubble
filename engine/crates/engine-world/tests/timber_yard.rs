@@ -5,9 +5,11 @@
 #![cfg(feature = "stress")]
 
 use rubble::*;
-use std::time::Instant;
+use web_time::Instant;
 
-const GLB: &[u8] = include_bytes!("../../engine-webgpu/fracture/assets/timber-yard.glb");
+fn glb() -> Vec<u8> {
+    rubble::play::repo_asset("timber-yard.glb").unwrap()
+}
 
 /// Crushing for the yard's wood (the stress import's `timber`: structural softwood, the
 /// stress oracle's preset); the concrete sills are anchored.
@@ -48,7 +50,7 @@ fn yard_stands_under_its_own_weight() {
 }
 
 fn stands(level: u8) {
-    let asset = DestructibleAssetDesc::from_glb(GLB, level).unwrap();
+    let asset = DestructibleAssetDesc::from_glb(&glb(), level).unwrap();
     let solver = asset.solver_for(StrengthModel::Threshold).unwrap();
     let def = WorldDef {
         capacity: capacity(&asset),

@@ -511,3 +511,28 @@ fn unpack_inverts_pack_bit_for_bit() {
         assert_eq!(ConvexHull::unpack(&out, base).unwrap(), hull);
     }
 }
+
+/// A world's retired and spare shapes (tiny, colliding with nothing) outnumber its real ones
+/// once pieces are crushed or removed: the grid stays the real shapes' grid.
+#[test]
+fn shapes_that_collide_with_nothing_do_not_size_the_grid() {
+    let ball = |radius: f32| crate::Collider {
+        body: 0,
+        shape: crate::ShapeType::Sphere as u32,
+        material: 0,
+        generation: 0,
+        local_pos: [0.0; 3],
+        density: 1000.0,
+        local_rot: [0.0, 0.0, 0.0, 1.0],
+        params: [radius, 0.0, 0.0, radius],
+    };
+    let real: Vec<crate::Collider> = (0..8).map(|i| ball(0.4 + 0.01 * i as f32)).collect();
+    let mut spare = ball(1e-3);
+    CollisionFilter { category_bits: 0, mask_bits: 1, group_index: 0 }.apply(&mut spare);
+    assert!(CollisionFilter::collides_with_nothing(&spare) && !CollisionFilter::collides_with_nothing(&real[0]));
+    assert!(real.iter().chain([&spare]).all(|c| !CollisionFilter::allows(c, &spare)));
+    let mut all = real.clone();
+    all.extend(vec![spare; 100]);
+    assert_eq!(HierGridGeometry::new(&all), HierGridGeometry::new(&real));
+    assert_eq!(HierGridGeometry::new(&vec![spare; 3]), None);
+}

@@ -5,7 +5,9 @@
 Builds the selection with cargo (release), plus engine-webgpu's `gpu_adapter` probe,
 strips the executables and writes OUT_DIR/archive.tar.gz holding only:
 
-* bin/<name>        the stripped executables (cargo's hash suffix dropped),
+* bin/<name>        the stripped executables (cargo's hash suffix dropped), and World's
+                    CUDA kernels (bin/kernels.cudalib; a prebuilt executable's own beside
+                    it as <name>.cudalib: engine-cuda-device's library.rs looks there),
 * data/<abs path>   the small run-time files they read, at the absolute paths the
                     binaries have baked in (/repo/..., and their build scripts'
                     generated WGSL under the target dir), plus OUT/stage/** (files
@@ -104,9 +106,10 @@ def main() -> None:
     is_test = any(a in ("--test", "--tests", "--lib", "--bench", "--benches", "--doc") for a in cargo_args)
     cmd = (["test", "--no-run"] if is_test else ["build"]) + cargo_args
 
-    # The CUDA route (engine-cuda: device code built here by nvcc, nothing compiled on
-    # the GPU host) needs no Vulkan adapter probe.
-    cuda = "engine-cuda" in cargo_args
+    # The CUDA route (engine-cuda, or a crate with its `cuda` feature: device code built here
+    # by nvcc, nothing compiled on the GPU host) needs no Vulkan adapter probe.
+    named = " ".join(cargo_args).replace("--features=", "--features ").split("--features ")[1:]
+    cuda = "engine-cuda" in cargo_args or any("cuda" in [f.split("/")[-1] for f in n.split()[0].split(",")] for n in named)
     probe = [] if cuda else cargo_json(["build", "-p", "engine-webgpu", "--bin", "gpu_adapter"])
     msgs = probe + cargo_json(cmd)
     exes: list[dict] = []
@@ -249,6 +252,11 @@ def main() -> None:
                 stripped.unlink()
                 manifest["exes"].append({k: e[k] for k in ("name", "kind", "cwd", "role")}
                                         | {"file": arc} | ({"tests": e["tests"]} if "tests" in e else {}))
+                if Path(f"{e['path']}.cudalib").is_file():
+                    tar.add(f"{e['path']}.cudalib", arcname=f"{arc}.cudalib", filter=norm)
+            for od in out_dirs:
+                if (od / "kernels.cudalib").is_file():
+                    tar.add(od / "kernels.cudalib", arcname="bin/kernels.cudalib", filter=norm)
             for key, f in sorted([*files.items(), *staged.items()]):
                 tar.add(f, arcname="data" + key, filter=norm)
             blob = json.dumps(manifest, indent=1).encode()

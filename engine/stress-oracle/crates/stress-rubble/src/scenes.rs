@@ -89,9 +89,21 @@ pub fn later(mut s: Scene, frames: usize) -> Scene {
     s
 }
 
+/// A pack's JSON, in a page whose server has the file too.
+fn pack_json(path: &Path) -> serde_json::Value {
+    let bytes = engine_gpu_wait::read_file(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    serde_json::from_slice(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
 /// The house-1story pack.
 pub fn house() -> Scene {
-    stress_ref::scene_pack::import(&packs_dir().join("house-1story.json"), "house-1story", "structure").expect("house-1story pack")
+    let json = pack_json(&packs_dir().join("house-1story.json"));
+    let options = stress_ref::scene_pack::ImportOptions::default();
+    let (mut scene, notes) = stress_ref::scene_pack::import_value_with(&json, "house-1story", "structure", "house-1story.json", options).expect("house-1story pack");
+    for note in notes {
+        scene.description = format!("{} ({note})", scene.description);
+    }
+    scene
 }
 
 /// A Wrecking Yard structure (`stress_ref::wrecking`) as the lab's stress modes load it
@@ -447,6 +459,159 @@ pub fn impacts(seconds: f64) -> Vec<(&'static str, Scene)> {
     out
 }
 
+/// The hits rubble's own `World` is held to end to end (engine-world tests/strike_through.rs;
+/// `examples/world_hits.rs` writes the reference's side): a steel sphere and one or two concrete
+/// walls, each hit one the reference agrees with itself on as its step is halved.
+/// - `through_free`: `wall_ball_ram` (200 kg at 40 m/s into a free wall, no gravity: a closed
+///   system, its momentum is the ball's);
+/// - `through_standing`: `b5_ball_v20` (1000 kg at 20 m/s into a standing wall, gravity);
+/// - `two_in_a_step`: `wall_row2_ball` (two free walls 0.1 m apart: the ball reaches both within
+///   a step, 0.67 m of travel);
+/// - `two_apart`: the same two walls 1.5 m apart, reached some steps apart;
+/// - `light_through`, `light_two`: `wall_shot_perforate` and `wall_row_shot` (4.1 kg at 250 m/s
+///   into one standing wall and into two, reached within a step);
+/// - `held_tap`: 30 kg at 1 m/s into the standing wall, which stops it;
+/// - `held_lean`: 1000 kg at 0.2 m/s against the standing wall, slower than any hit that can
+///   break it by itself (a load);
+/// - `box_free`, `box_two`: `through_free`'s and `two_in_a_step`'s hits by a box of the ball's
+///   mass, 0.4 by 0.6 by 0.3 m, its face to the wall;
+/// - `box_corner`: `box_free`'s turned 30 degrees about the vertical, an edge first;
+/// - `box_standing`: 1000 kg, 0.7 by 1.2 by 0.5 m (a small vehicle's body), at 15 m/s into the
+///   standing wall;
+/// - `box_tap`: a 0.2 m, 63 kg steel cube at 0.5 m/s against the standing wall, which stops it;
+/// - `block_free`: a piece of another building, 0.3 m of the wall's own concrete in 27 chunks
+///   (65 kg), at 40 m/s into `through_free`'s wall, off its grid. It breaks as the wall does. No
+///   impactor: the last body is the striker;
+/// - `block_two`: the same into `two_in_a_step`'s walls.
+pub fn world_hits(seconds: f64) -> Vec<(&'static str, Scene)> {
+    let impact = |name: &str| impacts(seconds).into_iter().find(|(n, _)| *n == name).expect("an impact scene").1;
+    // A 4.1 kg ball at 250 m/s: contacts left over from before the break weigh most on it.
+    let shot = |name: &str| shots(seconds).into_iter().find(|(n, _)| *n == name).expect("a shot").1;
+    let standing = |radius: f64, mass: f64, speed: f64| {
+        let mut s = anchored_wall(20, "standing");
+        s.materials.insert("projectile".into(), stress_ref::builders::elastic_steel());
+        let mut shot = aimed_ball(&s, radius, mass, [0.0, 0.0, 1.0], [0.0, speed, 0.0]);
+        // A slow ball falls on its way: it starts almost touching, half a step off.
+        shot.position[1] = -(radius + 0.5 * speed * s.sim.frame_dt);
+        s.impactors.push(shot);
+        realtime(s, seconds)
+    };
+    // The scene's ball as a box of its mass, turned about the vertical, its front where the
+    // ball's was.
+    let boxed = |mut s: Scene, half: [f64; 3], degrees: f64| {
+        let shot = &mut s.impactors[0];
+        let stress_ref::scene::ImpactorShape::Sphere { radius } = shot.shape else { panic!("a ball") };
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        shot.position[1] -= half[0] * sin + half[1] * cos - radius;
+        let (hs, hc) = (0.5 * degrees.to_radians()).sin_cos();
+        shot.orientation = [hc, 0.0, 0.0, hs]; // w first
+        shot.shape = stress_ref::scene::ImpactorShape::Box { half_extents: half };
+        s
+    };
+    // The scene's ball as a block of the wall's concrete, its front where the ball's was.
+    let block = |mut s: Scene| {
+        use stress_ref::builders::{auto_bonds, body, grid};
+        let shot = s.impactors.pop().expect("a ball");
+        let stress_ref::scene::ImpactorShape::Sphere { radius } = shot.shape else { panic!("a ball") };
+        let [x, y, z] = shot.position;
+        let chunks = grid(stress_ref::math::Vec3::new(x - 0.12, y + radius - 0.3, z - 0.11), [3; 3], stress_ref::math::Vec3::splat(0.1), "concrete");
+        let bonds = auto_bonds(&chunks, |_, _| "concrete".into());
+        s.bodies.push(stress_ref::scene::BodyDesc { linear_velocity: shot.velocity, ..body("block", chunks, bonds) });
+        s
+    };
+    let mut apart = impact("wall_row2_ball");
+    apart.bodies[1].position[1] += 1.4;
+    // `aimed_ball` starts 1.5 steps and 0.15 m off: nearer, so that it touches as its second
+    // step begins and has 0.63 m of it left.
+    let mut both = impact("wall_row2_ball");
+    both.impactors[0].position[1] += 0.45 * 40.0 / 60.0 + 0.15;
+    let mut out = vec![
+        ("through_free", impact("wall_ball_ram")),
+        ("through_standing", impact("b5_ball_v20")),
+        ("two_in_a_step", both),
+        ("two_apart", apart),
+        ("light_through", shot("wall_shot_perforate")),
+        ("light_two", shot("wall_row_shot")),
+        ("held_tap", standing(0.0977, steel_ball_mass(0.0977), 1.0)),
+        ("held_lean", standing(0.2, 1000.0, 0.2)),
+        ("box_free", boxed(impact("wall_ball_ram"), [0.2, 0.3, 0.15], 0.0)),
+        ("box_two", {
+            let mut s = impact("wall_row2_ball");
+            s.impactors[0].position[1] += 0.45 * 40.0 / 60.0 + 0.15;
+            boxed(s, [0.2, 0.3, 0.15], 0.0)
+        }),
+        ("box_corner", boxed(impact("wall_ball_ram"), [0.2, 0.3, 0.15], 30.0)),
+        ("box_standing", boxed(standing(0.25, 1000.0, 15.0), [0.35, 0.6, 0.25], 0.0)),
+        ("box_tap", boxed(standing(0.1, 7850.0 * 0.008, 0.5), [0.1; 3], 0.0)),
+        ("block_free", block(impact("wall_ball_ram"))),
+        ("block_two", {
+            let mut s = impact("wall_row2_ball");
+            s.impactors[0].position[1] += 0.45 * 40.0 / 60.0 + 0.15;
+            block(s)
+        }),
+    ];
+    for (label, s) in &mut out {
+        s.name = label.to_string();
+    }
+    out
+}
+
+/// The held-out hits of the load-based destruction work (`stress_bench --set holdouts` and the
+/// oracle on it): other speeds, masses, angles and walls than the scorecard's shots and impacts
+/// sets. Chosen on 2026-12-30, before the impact model they judge was written: score a finished
+/// model on them, never tune one on them (`engine/docs/load-based-destruction.md`). Every
+/// striker is a steel-surfaced sphere started by [`aimed_ball`]'s rule.
+/// - `ho_panel_shot_v90`, `ho_thick_shot_v300`: the shots set's 4.1 kg ball into a 0.1 m and a
+///   0.3 m wall;
+/// - `ho_tall_ball_v45`, `_v110`: the 30 kg ball into the three-storey wall;
+/// - `ho_glance30_v45`, `ho_glance60_v80`: 30 and 60 degrees from b5's wall's normal;
+/// - `ho_b5_heavy_v6` (2500 kg, r 0.3 m), `ho_b5_ball_v25` (500 kg, r 0.15 m),
+///   `ho_b5_corner_v50` (the 30 kg ball by the free top corner);
+/// - `ho_house_ball_v100` (30 kg), `ho_house_ram_v20` (400 kg), `ho_house_heavy_v12` (2000 kg);
+/// - `ho_brick_ball_v20`, `_v60`: a 30 kg, r 0.15 m ball into a running-bond brick wall in
+///   mortar (benchmark 7's).
+pub fn holdouts(seconds: f64) -> Vec<(&'static str, Scene)> {
+    let hit = |mut s: Scene, radius: f64, mass: f64, target: [f64; 3], v: [f64; 3]| {
+        s.impactors.clear();
+        s.probes.clear(); // they may watch the striker taken away
+        s.materials.entry("projectile".into()).or_insert_with(stress_ref::builders::elastic_steel);
+        let shot = aimed_ball(&s, radius, mass, target, v);
+        s.impactors.push(shot);
+        realtime(s, seconds)
+    };
+    let house_hit = |radius: f64, mass: f64, speed: f64| {
+        let s = house();
+        let (lo, hi) = stress_ref::scenes::bounds(&s);
+        let mid = (lo + hi) * 0.5;
+        hit(s, radius, mass, [0.0, mid.y, mid.z], [speed, 0.0, 0.0])
+    };
+    let at = |speed: f64, degrees: f64| [speed * degrees.to_radians().sin(), speed * degrees.to_radians().cos(), 0.0];
+    let (shot, ball) = (0.05, 0.0977);
+    let (shot_kg, ball_kg) = (steel_ball_mass(shot), steel_ball_mass(ball));
+    let b5 = || anchored_wall(20, "b5");
+    let brick = |speed: f64| hit(stress_ref::builders::masonry_wall(speed, "brick"), 0.15, 30.0, [0.0, 0.0, 0.75], [0.0, speed, 0.0]);
+    let mut out = vec![
+        ("ho_panel_shot_v90", hit(shot_wall(1, true), shot, shot_kg, [0.05, 0.0, 0.55], at(90.0, 0.0))),
+        ("ho_thick_shot_v300", hit(shot_wall(3, true), shot, shot_kg, [0.05, 0.0, 0.55], at(300.0, 0.0))),
+        ("ho_tall_ball_v45", hit(anchored_wall(60, "tall"), ball, ball_kg, [0.0, 0.0, 2.6], at(45.0, 0.0))),
+        ("ho_tall_ball_v110", hit(anchored_wall(60, "tall"), ball, ball_kg, [0.0, 0.0, 2.6], at(110.0, 0.0))),
+        ("ho_glance30_v45", hit(b5(), ball, ball_kg, [0.0, 0.0, 1.0], at(45.0, 30.0))),
+        ("ho_glance60_v80", hit(b5(), ball, ball_kg, [0.0, 0.0, 1.0], at(80.0, 60.0))),
+        ("ho_b5_heavy_v6", hit(b5(), 0.3, 2500.0, [0.0, 0.0, 1.2], at(6.0, 0.0))),
+        ("ho_b5_ball_v25", hit(b5(), 0.15, 500.0, [0.3, 0.0, 1.3], at(25.0, 0.0))),
+        ("ho_b5_corner_v50", hit(b5(), ball, ball_kg, [0.85, 0.0, 1.85], at(50.0, 0.0))),
+        ("ho_house_ball_v100", house_hit(ball, ball_kg, 100.0)),
+        ("ho_house_ram_v20", house_hit(0.15, 400.0, 20.0)),
+        ("ho_house_heavy_v12", house_hit(0.4, 2000.0, 12.0)),
+        ("ho_brick_ball_v20", brick(20.0)),
+        ("ho_brick_ball_v60", brick(60.0)),
+    ];
+    for (label, s) in &mut out {
+        s.name = label.to_string();
+    }
+    out
+}
+
 /// The scale scene of the portable fracture fixtures: `nx` by `ny` anchored walls of
 /// [`shot_wall`]'s (2 layers: 220 chunks each), 1.5 m apart along x and 0.5 m along +y,
 /// and a 4.1 kg steel ball at `speed` into each wall of the front row, the ball into column
@@ -490,7 +655,7 @@ pub fn shot_grid(nx: usize, ny: usize, speed: f64, seconds: f64) -> Scene {
 /// 35 m/s into the wall's middle) as its impactor (stress-rubble tests/threshold_crush.rs).
 pub fn crush_wall(profile: stress_ref::capability::Profile) -> Scene {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../crates/engine-webgpu/fracture/packs/crush-wall.json");
-    let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("crush-wall pack")).expect("crush-wall json");
+    let json = pack_json(&path);
     let (scene, _) = stress_ref::scene_pack::import_value_with(&json, "crush-wall", "structure", "crush-wall", profile.import_options()).expect("crush-wall import");
     scene.validate().expect("crush-wall scene");
     let mut scene = scene.with_derived();

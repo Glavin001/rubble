@@ -17,7 +17,7 @@
 use stress_gpu::gpu::Gpu;
 use stress_ref::capability::{ImpactResponse, Profile, PulseModel, StrikeModel};
 use stress_ref::impact_local::{self, Impact, Target};
-use stress_ref::load_path::{Dof, LOWER};
+use stress_ref::load_path::{Dof, Settling, LOWER};
 use stress_ref::scene::{Methods, Scene};
 use stress_rubble::scenes::{cantilever_plate, shot_at, shot_wall};
 use stress_rubble::threshold::{FractureOptions, ThresholdWorld};
@@ -91,6 +91,46 @@ fn load_path_matches_its_host_twin() {
     }
     println!("largest bond force {scale:.1}, GPU against host {worst:.3e}");
     assert!(worst <= 1e-3 * scale, "GPU bond forces differ from the host's by {worst:e} (of {scale:e})");
+}
+
+/// As above for a free body, whose momentum grows (`load_path::Momentum::PerBody`): a loose wall
+/// set down on the ground, each frame of the GPU's sweeps against the twin's from the state the
+/// GPU had before it, contacts coming and going. Loose, it floats: no chunk holds still.
+#[test]
+fn a_free_bodys_load_path_matches_its_host_twin() {
+    let _serial = stress_gpu::gpu::serial();
+    let gpu = Gpu::new().expect("GPU");
+    let mut scene = shot_wall(2, false);
+    scene.ground = Some(stress_ref::scene::GroundDesc { height: 0.0, friction: 0.6, material: "concrete".into() });
+    let mut w = world(&gpu, scene, Profile::LoadPath, 0.1, 1.0);
+    let net = w.load_path_network();
+    let alive = vec![true; net.bonds.len()];
+    let chunk = stress_gpu::fracture::LP_CHUNK_WORDS as usize;
+    let force = |i: usize, x: &[Dof]| net.force(i, x);
+    let (mut largest, mut restarts) = (0.0f64, 0);
+    for frame in 0..12 {
+        let before: Vec<[f32; 4]> = gpu.read_range(&w.fracture.lp, 0, chunk * net.chunks.len());
+        w.step_frame(&gpu).expect("frame");
+        assert!(w.fracture.bonds_intact(&gpu).iter().all(|b| *b), "frame {frame}: the twin has every bond");
+        let loads = w.fracture.lp_loads(&gpu);
+        assert!(loads.iter().all(|l| l[0][3] == 0.0), "a loose wall's chunks float");
+        let f: Vec<Dof> = loads.iter().map(dof).collect();
+        let at = |c: &[[f32; 4]], i: usize| dof(&[c[i], c[i + 1]]);
+        let records = before.chunks_exact(chunk);
+        let mut state = Settling { x: records.clone().map(|c| at(c, 4)).collect(), y: records.clone().map(|c| at(c, 0)).collect(), count: records.map(|c| c[4][3] as f64).collect() };
+        let count = state.count[0];
+        assert!(net.settle(&f, &net.held(&alive), &alive, &mut state, stress_ref::capability::LOAD_PATH_SWEEPS));
+        let after: Vec<[f32; 4]> = gpu.read_range(&w.fracture.lp, 0, chunk * net.chunks.len());
+        // (At rest the test for it is the sign of a sum of round-off: they may differ.)
+        restarts += (state.count[0] < count && after[4][3] as f64 == state.count[0]) as u32;
+        let x_gpu: Vec<Dof> = w.fracture.lp_displacements(&gpu).iter().map(dof).collect();
+        let size = |i: usize, x: &[Dof]| force(i, x).lin.norm() + force(i, x).ang.norm();
+        largest = (0..net.bonds.len()).map(|i| size(i, &state.x)).fold(largest, f64::max);
+        let worst = (0..net.bonds.len()).map(|i| (force(i, &state.x).lin - force(i, &x_gpu).lin).norm() + (force(i, &state.x).ang - force(i, &x_gpu).ang).norm()).fold(0.0, f64::max);
+        println!("frame {frame}: largest bond force so far {largest:.1}, GPU against host {worst:.3e}");
+        assert!(worst <= 1e-3 * largest.max(1.0), "frame {frame}: GPU bond forces differ from the host's by {worst:e} (of {largest:e})");
+    }
+    assert!(largest > 10.0 && restarts > 0, "loads came ({largest} N at most) and turned both momentums round ({restarts} times)");
 }
 
 /// A weight resting on a cantilever plate's tip breaks the plate at its root (the bonds

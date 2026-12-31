@@ -1,0 +1,81 @@
+{
+ "args": "--seconds 0.5",
+ "by": "stress_bench --solver oracle --set holdouts --config realtime on branch claude/happy-ritchie-zj8kky, 2026-12",
+ "line": {
+  "broken_bonds": 547.0,
+  "config": "realtime",
+  "damage": {
+   "class": "toppled",
+   "structures": [
+    {
+     "class": "toppled",
+     "fragments": 137,
+     "main_mass_fraction": 0.31190476190475563,
+     "path_chunks": 46,
+     "path_chunks_off": 46,
+     "structure": "wall",
+     "supported": true
+    }
+   ]
+  },
+  "digest": "fcca251eafc0286c",
+  "features": [],
+  "fragments": 137.0,
+  "frame_dt": 0.016666666666666666,
+  "frame_ms": [
+   99.795249,
+   99.33726700000001,
+   2877.738354,
+   3309.778026,
+   2974.612799,
+   2777.977759,
+   2663.814767,
+   2615.0693149999997,
+   2603.202795,
+   2533.881342,
+   2494.471864,
+   2477.809991,
+   2455.420127,
+   2443.124218,
+   2420.424006,
+   2415.616613,
+   2413.96087,
+   2384.520877,
+   2394.5620870000002,
+   2407.822924,
+   2411.580061,
+   2409.4766449999997,
+   2368.528335,
+   2392.9671470000003,
+   2407.982918,
+   2349.1011049999997,
+   2358.5691070000003,
+   2388.124389,
+   2352.8056579999998,
+   2302.935969
+  ],
+  "frame_wait_ms": [],
+  "metrics": {},
+  "profile": null,
+  "ram": 52.75838539663557,
+  "redone_frames": 0,
+  "regime": "ho_glance60_v80",
+  "repeat": 0,
+  "seconds": 0.5,
+  "shot_depth": 17.350600047605347,
+  "shot_v": [
+   51.61215862193782,
+   -9.85147939477317,
+   -4.7519118024451235
+  ],
+  "shot_v0": [
+   69.28203230275508,
+   40.00000000000001,
+   0.0
+  ],
+  "solver": "oracle",
+  "unverified_fractures": 0
+ },
+ "regime": "ho_glance60_v80",
+ "set": "holdouts"
+}

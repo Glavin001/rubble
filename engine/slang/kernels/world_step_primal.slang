@@ -737,6 +737,7 @@ void extract_velocity_sleep(uint3 tid : SV_DispatchThreadID)
         b.flags |= BODY_AWAKE;
     }
     if ((b.flags & BODY_CCD_FAST) != 0u) b.flags = ccdFastLatch(b.flags, b.linearVel, dt);
+    b.flags &= ~(BODY_STRUCK | BODY_REFRAMED);
     gBodies[i].linearVel = b.linearVel;
     gBodies[i].angularVel = b.angularVel;
     gBodies[i].sleepTimer = b.sleepTimer;

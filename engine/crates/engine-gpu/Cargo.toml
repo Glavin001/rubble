@@ -1,0 +1,21 @@
+[package]
+name = "engine-gpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The one place that picks the platform: NVIDIA CUDA, Apple Metal, Vulkan or WebGPU, all as a wgpu device"
+
+[dependencies]
+wgpu.workspace = true
+engine-gpu-wait.workspace = true
+engine-cuda-device = { workspace = true, optional = true }
+
+# A page's `RUBBLE_GPU` and the browser's own words for its adapter (wgpu passes on little).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+
+[features]
+# NVIDIA CUDA (its kernels are built with slangc and nvcc).
+cuda = ["dep:engine-cuda-device"]
+# The CUDA kernels inside the binary.
+cuda-embed = ["cuda", "engine-cuda-device/embed"]

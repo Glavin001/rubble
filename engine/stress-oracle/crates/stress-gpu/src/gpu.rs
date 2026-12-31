@@ -71,28 +71,58 @@ pub fn serial() -> std::sync::MutexGuard<'static, ()> {
     LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+type WgslEdit = Box<dyn Fn(&str, &str) -> String>;
+
+thread_local! {
+    static WGSL_EDIT: std::cell::RefCell<Option<WgslEdit>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` with every shader this thread's `Gpu`s build in it edited: `edit(set, wgsl)`. For
+/// tests that put a fixed bug back to show they catch it, on the platforms that compile WGSL.
+#[doc(hidden)]
+pub fn with_wgsl_edit<T>(edit: impl Fn(&str, &str) -> String + 'static, f: impl FnOnce() -> T) -> T {
+    struct Clear;
+    impl Drop for Clear {
+        fn drop(&mut self) {
+            WGSL_EDIT.set(None);
+        }
+    }
+    WGSL_EDIT.set(Some(Box::new(edit)));
+    let _clear = Clear;
+    f()
+}
+
+/// An instance to make a surface on, whether an adapter is the CPU at work, and the platform
+/// and device as every result records them.
+pub use engine_gpu::{describe, instance, software};
+
 impl Gpu {
-    /// The default high-performance adapter (Metal on macOS, WebGPU in a browser).
+    /// The device `RUBBLE_GPU` picks (`engine_gpu`: CUDA, Metal, Vulkan; WebGPU in a browser).
     /// `STRESS_GPU_SHADERS=metallib|msl|wgsl` picks the shader path (default: the Metal
-    /// library on Metal, WGSL elsewhere).
+    /// library on Metal, WGSL elsewhere). `STRESS_REQUIRE_GPU=1` refuses a software renderer,
+    /// as every `RUBBLE_GPU` that names a GPU does.
     pub fn new() -> Result<Gpu, String> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        pollster::block_on(Self::with_instance(&instance, None))
+        engine_gpu::block_on(Self::open(None, None))
+    }
+
+    /// The platform and device, as every result records them (`Apple Metal, Apple M4 Max`).
+    pub fn device_line(&self) -> String {
+        engine_gpu::describe(&self.adapter_info)
     }
 
     /// A device on `instance` able to present to `surface` (if given).
     pub async fn with_instance(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> Result<Gpu, String> {
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: surface,
-                ..Default::default()
-            })
-            .await
-            .map_err(|e| format!("no GPU adapter: {e}"))?;
-        let adapter_info = adapter.get_info();
-        let metal = adapter_info.backend == wgpu::Backend::Metal;
-        let passthrough = metal && adapter.features().contains(wgpu::Features::PASSTHROUGH_SHADERS);
+        Self::open(Some(instance), surface).await
+    }
+
+    async fn open(instance: Option<&wgpu::Instance>, surface: Option<&wgpu::Surface<'_>>) -> Result<Gpu, String> {
+        // GPU timestamps for profiling, and Metal libraries, where the platform has them.
+        let features = wgpu::Features::PASSTHROUGH_SHADERS | wgpu::Features::TIMESTAMP_QUERY;
+        let engine_gpu::Opened { adapter, info: adapter_info, device, queue } = engine_gpu::open(engine_gpu::Request { label: "stress-gpu", features, instance, surface }).await?;
+        if software(&adapter_info) && std::env::var("STRESS_REQUIRE_GPU").is_ok_and(|v| v == "1") {
+            return Err(format!("STRESS_REQUIRE_GPU=1: {}", engine_gpu::describe(&adapter_info)));
+        }
+        let passthrough = adapter_info.backend == wgpu::Backend::Metal && device.features().contains(wgpu::Features::PASSTHROUGH_SHADERS);
         let requested = std::env::var("STRESS_GPU_SHADERS").ok();
         let shader_path = match (requested.as_deref(), passthrough) {
             (Some("wgsl"), _) | (None, false) => ShaderPath::Wgsl,
@@ -100,18 +130,6 @@ impl Gpu {
             (Some("metallib") | None, true) => ShaderPath::MetalLib,
             (Some(other), _) => return Err(format!("STRESS_GPU_SHADERS={other}: expected wgsl, or msl/metallib on the Metal backend")),
         };
-        let mut required_features = if passthrough { wgpu::Features::PASSTHROUGH_SHADERS } else { wgpu::Features::empty() };
-        // GPU timestamps for profiling, where available.
-        required_features |= adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
-                label: Some("stress-gpu"),
-                required_features,
-                required_limits: adapter.limits(),
-                ..Default::default()
-            })
-            .await
-            .map_err(|e| format!("no GPU device: {e}"))?;
         let fast_math = match std::env::var("STRESS_GPU_MATH").as_deref() {
             Ok("fast") => true,
             Ok("precise") | Err(_) => false,
@@ -125,7 +143,7 @@ impl Gpu {
                 _ => return Err(format!("STRESS_GPU_STORAGE_LIMIT={v}: expected a count up to the device's {device_limit}")),
             },
         };
-        Ok(Gpu { adapter: Some(adapter), device, queue, adapter_info, shader_path, passthrough, fast_math, storage_limit, uploads: Default::default() })
+        Ok(Gpu { adapter, device, queue, adapter_info, shader_path, passthrough, fast_math, storage_limit, uploads: Default::default() })
     }
 
     /// A device the host already opened (rubble's `World`: the fracture runs on the
@@ -165,9 +183,31 @@ impl Gpu {
         true
     }
 
+    /// Whether one kernel may bind every buffer `set` declares: within the device's storage
+    /// buffers per stage (WebGPU: 10) and its buffers of every kind (Metal: 29).
+    fn whole_group_fits(&self, set: &ShaderSet) -> bool {
+        use crate::reflection::{module_buffers, module_storage};
+        module_storage(set.name).unwrap_or(0) <= self.storage_limit
+            && module_buffers(set.name).unwrap_or(0) <= self.device.limits().max_buffers_and_acceleration_structures_per_shader_stage
+    }
+
+    /// The form `set`'s kernels run in: a Metal library binds its module's whole group 0, so
+    /// where that is more buffers than the device allows they run from WGSL, each binding its own.
+    fn path(&self, set: &ShaderSet) -> ShaderPath {
+        if self.whole_group_fits(set) { self.shader_path } else { ShaderPath::Wgsl }
+    }
+
     /// The shader module of a Slang file, in the form this device runs.
     pub fn module(&self, set: &ShaderSet) -> wgpu::ShaderModule {
-        let path = match self.shader_path {
+        if let Some(wgsl) = WGSL_EDIT.with_borrow(|e| e.as_ref().map(|edit| edit(set.name, set.wgsl))) {
+            assert!(self.path(set) == ShaderPath::Wgsl, "a WGSL edit needs the WGSL path");
+            // Another name where the text is another: a platform that runs the kernel built
+            // from the Slang source (CUDA) has none by it and says so, instead of running the
+            // kernel as it was.
+            let label = if wgsl == set.wgsl { set.name.to_string() } else { format!("{} (edited WGSL)", set.name) };
+            return self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(&label), source: wgpu::ShaderSource::Wgsl(wgsl.into()) });
+        }
+        let path = match self.path(set) {
             ShaderPath::MetalLib if set.metallib.is_empty() => ShaderPath::MetalSource,
             p => p,
         };
@@ -228,7 +268,7 @@ impl Gpu {
         // not): there the generated WGSL's declarations, the shader's own, say read or
         // read-write.
         let wgsl_bindings;
-        let bindings = if self.shader_path == ShaderPath::Wgsl {
+        let bindings = if self.path(set) == ShaderPath::Wgsl {
             wgsl_bindings = wgsl_access(set.wgsl, bindings);
             &wgsl_bindings[..]
         } else {
@@ -264,7 +304,7 @@ impl Gpu {
     /// Whether `entry` of `set` binds no more storage buffers than this device allows per
     /// stage (on the Metal path a pipeline binds its module's whole group 0).
     pub fn entry_fits(&self, set: &ShaderSet, entry: &str) -> bool {
-        let storage = if self.shader_path == ShaderPath::Wgsl { crate::reflection::entry_storage(set.name, entry) } else { crate::reflection::module_storage(set.name) };
+        let storage = if self.path(set) == ShaderPath::Wgsl { crate::reflection::entry_storage(set.name, entry) } else { crate::reflection::module_storage(set.name) };
         storage.unwrap_or(0) <= self.storage_limit
     }
 
@@ -280,11 +320,11 @@ impl Gpu {
         Staged { kernels: entries.iter().map(|e| self.compute(set, e, bindings)).collect() }
     }
 
-    /// The bindings `entry`'s own layout holds, when its module declares more storage
-    /// buffers than this device allows per stage (`None`: the module's whole group 0, as
-    /// always on the Metal path, whose buffer slots follow the layout's order).
+    /// The bindings `entry`'s own layout holds, when its module declares more buffers than
+    /// this device allows per stage (`None`: the module's whole group 0, as always for a Metal
+    /// library, whose buffer slots follow the layout's order).
     fn entry_subset(&self, set: &ShaderSet, entry: &str) -> Option<&'static [u32]> {
-        if self.shader_path != ShaderPath::Wgsl || crate::reflection::module_storage(set.name).unwrap_or(0) <= self.storage_limit {
+        if self.whole_group_fits(set) {
             return None;
         }
         Some(crate::reflection::entry_bindings(set.name, entry).unwrap_or_else(|| panic!("no binding reflection for {}::{entry}", set.name)))

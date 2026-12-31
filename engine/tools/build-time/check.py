@@ -17,6 +17,8 @@ Exits 1 with one line per broken rule:
 - Every loop cap in slang/kernels names its loop by an id of its own
   (`EB_END(ID, ..)`, `EB_PASS(ID, ..)`, `ebLoopCapHit(ID)`; explicit_loop_cap.slang),
   each used once (engine-webgpu's tests/explicit_loop_cap.rs checks the same).
+- What names a platform is listed with its reason in docs/platform-differences.md, and every
+  test of a World is in the set all platforms run (platforms.py).
 - Function size: no Rust function over 200 lines, except those in
   fn-size-allowlist.txt, each at most its listed size (they may shrink, not grow).
   rustc compiles a function as one unit: an edit inside one of 3000 lines rebuilt the
@@ -33,6 +35,8 @@ import os
 import re
 import subprocess
 import sys
+
+import platforms
 
 ENGINE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ALLOWLIST = os.path.join(ENGINE, "tools", "build-time", "size-allowlist.txt")
@@ -273,6 +277,7 @@ def main():
     check_crates(problems)
     check_spawns(problems)
     check_loop_ids(problems)
+    platforms.check(ENGINE, problems)
     check_sizes(problems, shrink)
     check_fn_sizes(problems, shrink, False)
     for p in problems:

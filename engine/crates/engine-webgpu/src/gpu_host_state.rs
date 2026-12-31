@@ -126,11 +126,24 @@ impl WgpuSim {
     /// `last_contact_offset`, `StepCounters::contact_count` of them, dead rows included)
     /// and the step counters (binding 7, `StepCounters`, written by the GPU).
     pub fn body_buffer(&self) -> &wgpu::Buffer {
+        self.queue.send();
         &self.bufs[0]
     }
 
     pub fn collider_buffer(&self) -> &wgpu::Buffer {
+        self.queue.send();
         &self.bufs[2]
+    }
+
+    /// The body and collider records written so far sent to the GPU, for a caller about to
+    /// submit through its own clone of the queue (`held_writes.rs`).
+    pub fn send_records(&self) {
+        self.queue.send();
+    }
+
+    /// The writes the body and collider records have taken so far.
+    pub fn record_writes(&self) -> u64 {
+        self.queue.writes()
     }
 
     pub fn contact_buffer(&self) -> &wgpu::Buffer {
@@ -194,6 +207,7 @@ impl WgpuSim {
             steps_done: self.steps_done,
             host_modes: format!("{:?}", self.step_modes()),
             movable_radius: self.movable_radius,
+            spec_reach_max: self.spec_reach_max,
         };
         (header, blobs)
     }
@@ -257,15 +271,7 @@ impl WgpuSim {
         if count == 0 {
             return;
         }
-        let stride = std::mem::size_of::<BodyState>() as u64;
-        let bytes = bytemuck::cast_slice(bodies);
-        self.queue
-            .write_buffer(&self.bufs[0], u64::from(first) * stride, bytes);
-        self.queue.write_buffer(
-            &self.bufs[0],
-            (u64::from(self.capacity.max_bodies) + u64::from(first)) * stride,
-            bytes,
-        );
+        self.queue.hold_bodies(first, bodies);
         self.host_bodies[first as usize..(first + count) as usize].copy_from_slice(bodies);
         self.manifolds_valid = false;
         self.wake_pending = true;
@@ -571,9 +577,8 @@ impl WgpuSim {
         Ok(self.save_into(Vec::new(), Some(&sizes)))
     }
 
-    /// A compact snapshot, waiting for the measure (native hosts; the web maps
+    /// A compact snapshot, waiting for the measure (a page that must not wait maps
     /// [`StateMeasure::buffer`] itself).
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn save_state_compact(&self) -> anyhow::Result<SimSnapshot> {
         let m = self.measure_state();
         let slice = m.staging.slice(..);
@@ -582,7 +587,7 @@ impl WgpuSim {
             let _ = tx.send(r);
         });
         let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
-        rx.recv()??;
+        engine_gpu_wait::recv(&rx)?;
         let extents: Vec<u32> = bytemuck::cast_slice(&slice.get_mapped_range().expect("mapped")).to_vec();
         m.staging.unmap();
         self.save_state_measured(&m, &extents)

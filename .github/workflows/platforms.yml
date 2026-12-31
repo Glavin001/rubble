@@ -1,0 +1,203 @@
+name: Platforms
+
+# One engine, every platform (engine/docs/platform-differences.md).
+#
+# kernels: every kernel of the one list (engine-kernel-manifest) built as WGSL (WebGPU,
+#   Metal and Vulkan through wgpu) and as CUDA device code; a kernel one of them lacks, or
+#   whose buffers differ, fails.
+# metal: the shared World tests (engine/tools/platform-tests) on an Apple GPU: the macOS
+#   runners' (Apple silicon, Metal through Apple's paravirtual device). On a pull request
+#   labelled `platforms-metal`, on main, or by hand.
+# chrome: the same tests in Chrome on that GPU, through WebGPU. On a pull request labelled
+#   `platforms`, on main, or by hand. (There are few macOS runners: a label each.)
+# The same tests on an NVIDIA GPU run on Modal (engine/tools/modal/README.md).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - engine/slang/**
+      - engine/crates/**
+      - engine/stress-oracle/crates/**
+      - engine/tools/platform-tests/**
+      - engine/tools/cuda/**
+      - .github/workflows/platforms.yml
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - engine/slang/**
+      - engine/crates/**
+      - engine/stress-oracle/crates/**
+      - engine/tools/platform-tests/**
+      - engine/tools/cuda/**
+      - .github/workflows/platforms.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# (With the Macs a run takes hours: a push then waits for it, the newest one only.)
+concurrency:
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'platforms') }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTUP_TOOLCHAIN: stable
+
+jobs:
+  kernels:
+    name: Every kernel for every platform
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    env:
+      SLANGC: /opt/slang/bin/slangc
+      NVCC: /usr/local/cuda-12.8/bin/nvcc
+      # No kernel without device code, and the T4's.
+      ENGINE_CUDA_REQUIRE_PTX: "1"
+      ENGINE_CUDA_SASS: "75"
+      ENGINE_CUDA_FATBIN_CACHE: ${{ github.workspace }}/.world-cuda-fatbins
+      RUBBLE_BUILD_JOBS: "4"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install slangc and nvcc
+        run: sudo engine/tools/cuda/install_linux_toolchain.sh
+      - uses: dtolnay/rust-toolchain@stable
+      # A kernel whose CUDA source, nvcc and flags are unchanged is not compiled again
+      # (engine-cuda.yml has the same cache for the soft-body host's kernels).
+      - uses: actions/cache/restore@v4
+        with:
+          path: .world-cuda-fatbins
+          key: world-cuda-fatbins-${{ github.run_id }}
+          restore-keys: world-cuda-fatbins-
+      - name: Build them, and compare the two lists
+        working-directory: engine
+        run: |
+          mkdir -p "$ENGINE_CUDA_FATBIN_CACHE" && touch "$RUNNER_TEMP/start"
+          cargo test --profile fast -p engine-webgpu --features cuda --test cuda_library
+          find "$ENGINE_CUDA_FATBIN_CACHE" -type f ! -newer "$RUNNER_TEMP/start" -delete
+      - uses: actions/cache/save@v4
+        if: ${{ !cancelled() }}
+        with:
+          path: .world-cuda-fatbins
+          key: world-cuda-fatbins-${{ github.run_id }}
+
+  metal-build:
+    name: World tests for Metal (build)
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'platforms-metal')
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lfs-pull
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache slangc
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/rubble-tools
+          key: rubble-slangc-${{ runner.os }}-${{ hashFiles('engine/scripts/slangc.sh') }}
+      - name: Build
+        working-directory: engine
+        run: |
+          TOOLS="$HOME/.cache/rubble-tools"
+          . scripts/slangc.sh
+          RUBBLE_BUILD_ONLY="$RUNNER_TEMP/programs" bash tools/platform-tests/run.sh metal
+      - uses: actions/upload-artifact@v4
+        with:
+          name: metal-programs
+          path: ${{ runner.temp }}/programs
+          retention-days: 3
+
+  metal:
+    name: World tests on Metal, ${{ matrix.shard }}/4
+    needs: metal-build
+    runs-on: macos-15
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lfs-pull
+      - uses: actions/download-artifact@v4
+        with:
+          name: metal-programs
+          path: ${{ runner.temp }}/programs
+      - name: Run them
+        working-directory: engine/crates/engine-world
+        run: |
+          chmod +x "$RUNNER_TEMP"/programs/*
+          python3 ../../tools/platform-tests/runner.py --platform metal --virtual --shard ${{ matrix.shard }}/4 \
+            --jobs 1 --timeout 900 --out "$RUNNER_TEMP/out" "$RUNNER_TEMP"/programs/*
+      # (A job past its time counts as cancelled: what it did until then is still a result.)
+      - name: Results
+        if: always()
+        run: |
+          grep -vE '^pass' "$RUNNER_TEMP/out/metal/summary.txt" | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: metal-results-${{ matrix.shard }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+
+  chrome-build:
+    name: World tests for Chrome (build)
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'platforms')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lfs-pull
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Cache slangc, wasm-pack and wasm-bindgen
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/rubble-tools
+            ~/.cache/.wasm-pack
+          key: rubble-tools-${{ runner.os }}-platform-tests-${{ hashFiles('engine/scripts/slangc.sh', 'engine/scripts/wasm-pack.sh', 'engine/crates/engine-world-web-tests/Cargo.toml') }}
+      - name: Build
+        working-directory: engine
+        run: RUBBLE_WEB_TESTS_OUT="$RUNNER_TEMP/web-tests" bash tools/platform-tests/run.sh chrome --build-only
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chrome-programs
+          path: ${{ runner.temp }}/web-tests
+          retention-days: 3
+
+  chrome:
+    name: World tests in Chrome, ${{ matrix.shard }}/4
+    needs: chrome-build
+    runs-on: macos-15
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lfs-pull
+      - uses: actions/download-artifact@v4
+        with:
+          name: chrome-programs
+          path: ${{ runner.temp }}/web-tests
+      - name: Run them
+        working-directory: engine
+        run: |
+          RUBBLE_WEB_TESTS="$RUNNER_TEMP/web-tests" bash tools/platform-tests/run.sh chrome --virtual --shard ${{ matrix.shard }}/4 \
+            --jobs 1 --timeout 900 --out "$RUNNER_TEMP/out" ${{ matrix.shard == 1 && '--timed pyramid,wall' || '' }}
+      - name: Results
+        if: always()
+        run: |
+          cat "$RUNNER_TEMP/out/chrome/device.txt" >> "$GITHUB_STEP_SUMMARY" || true
+          grep -vE '^pass' "$RUNNER_TEMP/out/chrome/summary.txt" | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chrome-results-${{ matrix.shard }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14

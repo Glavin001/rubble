@@ -690,6 +690,7 @@ impl RigidStep {
                     kinematic: bits & 2 != 0,
                     impulses: bits & 4 != 0,
                     look_ahead: self.params.flags & engine_schema::FLAG_SPEC_VELOCITY != 0,
+                    touch: self.params.flags & engine_schema::FLAG_TOUCH_IN_STEP != 0,
                     projectiles: c(19),
                     characters: c(20),
                     queries: c(21),

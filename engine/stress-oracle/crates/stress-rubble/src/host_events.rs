@@ -76,7 +76,8 @@ impl ThresholdWorld {
         let lp_chunk = stress_gpu::fracture::LP_CHUNK_WORDS as u64;
         for (k, d) in x.iter().enumerate() {
             let rec = [[d[0] as f32, d[1] as f32, d[2] as f32, 0.0], [d[3] as f32, d[4] as f32, d[5] as f32, 0.0]];
-            for copy in 0..2u64 {
+            // (Its third copy: at rest, whichever way its body is swept.)
+            for copy in 0..3 {
                 gpu.write_buffer(&self.fracture.lp, 16 * (lp_chunk * k as u64 + 2 * copy), bytemuck::cast_slice(&rec));
             }
         }
@@ -181,17 +182,7 @@ pub struct SceneEvents {
     written: Option<Vec<ChunkLoad>>,
     /// What was done, frame by frame (for the bench's line).
     pub log: Vec<serde_json::Value>,
-    /// Every call made, before which frame (for a portable world's `world.host_calls`).
-    pub calls: Vec<HostCall>,
     frame: usize,
-}
-
-/// A host call [`SceneEvents`] made, before frame `frame`.
-#[derive(Clone, Debug, PartialEq)]
-pub enum HostCall {
-    Remove { frame: usize, chunks: Vec<u32> },
-    Supports { frame: usize, changes: Vec<(u32, bool)> },
-    Loads { frame: usize, loads: Vec<ChunkLoad> },
 }
 
 struct Event {
@@ -228,7 +219,7 @@ impl SceneEvents {
         });
         let mut reference = stress_ref::world::World::new(scene);
         let base = w.scene_chunk_loads(&mut reference, 0.0)?;
-        Ok(SceneEvents { events, reference, constant, base, ramps: Vec::new(), removed: Default::default(), written: None, log: Vec::new(), calls: Vec::new(), frame: 0 })
+        Ok(SceneEvents { events, reference, constant, base, ramps: Vec::new(), removed: Default::default(), written: None, log: Vec::new(), frame: 0 })
     }
 
     /// The scene's loads at the start.
@@ -269,11 +260,9 @@ impl SceneEvents {
             if support {
                 let changes: Vec<(u32, bool)> = chunks.iter().map(|&k| (k, false)).collect();
                 w.set_supports(gpu, &changes)?;
-                self.calls.push(HostCall::Supports { frame: f, changes });
                 self.log.push(serde_json::json!({"frame": f, "time": next, "supports_off": chunks, "ramp_s": duration}));
             } else {
                 let r = w.remove_chunks(&chunks)?;
-                self.calls.push(HostCall::Remove { frame: f, chunks: chunks.clone() });
                 self.removed.extend(r.chunks.iter().copied());
                 self.log.push(serde_json::json!({"frame": f, "time": next, "removed": r.chunks, "removed_mass": r.mass, "bonds_cut": r.bonds.len(), "ramp_s": duration}));
             }
@@ -323,7 +312,6 @@ impl SceneEvents {
         let loads = self.current(t);
         if self.written.as_ref() != Some(&loads) {
             w.set_chunk_loads(gpu, &loads)?;
-            self.calls.push(HostCall::Loads { frame: self.frame, loads: loads.clone() });
             self.written = Some(loads);
         }
         Ok(())

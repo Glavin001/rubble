@@ -170,6 +170,9 @@ def main():
     md = ds.markdown(r3)
     assert "Lost-support score" in md and "collapses (3 fallen, 30 % of the mass; down at +0.150 s) (first break +0.010 s)" in md, md
     assert "| hangs | **cracks** (first break +0.050 s)" in md, md
+    # A run whose fracture raised an error bit finished, and still scores nothing.
+    bad = ds.score([rl], {"overflowed": [{**runs["same"][0], "profile": {"error": 512}}]}, {})["scenes"][0]["configs"]["overflowed"]
+    assert bad == {"failed": "error bits 512", "score": 0.0}, bad
     print("test_destruction_score: ok")
 
 

@@ -245,17 +245,28 @@ groupshared float4 g_sum_b;
 groupshared float4 g_part_a[32];
 groupshared float4 g_part_b[32];
 
-// Sums of two float4 over a group of N threads, the same on every thread and on every
-// run (no float atomics): on Metal and CUDA a SIMD-group sum, then the partials in
-// SIMD-group order (two barriers); elsewhere (WGSL, N = THREADS) a fixed tree.
+// Thread 0's sums, on every thread. WGSL's load is a barrier too; elsewhere Slang makes it a plain read.
+void read_sums(out float4 a, out float4 b)
+{
+    __target_switch
+    {
+    case wgsl:
+        a = workgroupUniformLoad(g_sum_a);
+        b = workgroupUniformLoad(g_sum_b);
+    default:
+        GroupMemoryBarrierWithGroupSync();
+        a = g_sum_a;
+        b = g_sum_b;
+    }
+}
+
+// Two float4 summed over a group of N threads, the same on every thread and run: a fixed tree (N = THREADS); Metal: SIMD-group sums, their partials in order.
 void group_sum2<let N : uint>(uint tid, inout float4 a, inout float4 b)
 {
     __target_switch
     {
     case metal:
-    case cuda:
-        // SIMD groups of 32 lanes in thread order (Apple GPUs and NVIDIA; CuMetal requires
-        // it). Slang does not pass the lane builtins to kernels that reach this through
+        // SIMD groups of 32 lanes in thread order. Slang does not pass the lane builtins to kernels that reach this through
         // helper calls, so the lane is taken from the thread index.
         float4 wa = WaveActiveSum(a);
         float4 wb = WaveActiveSum(b);
@@ -300,8 +311,7 @@ void group_sum2<let N : uint>(uint tid, inout float4 a, inout float4 b)
             g_sum_a = g_red_a[0];
             g_sum_b = g_red_b[0];
         }
-        a = workgroupUniformLoad(g_sum_a);
-        b = workgroupUniformLoad(g_sum_b);
+        read_sums(a, b);
         GroupMemoryBarrierWithGroupSync();
     }
 }
@@ -737,13 +747,12 @@ bool pair_point(Box ba, Box bb, uint na, uint e, out float3 p, out float3 n, out
 }
 
 // Sums over the lanes of a candidate pair (`params.pair_lanes`: one SIMD group of 32
-// lanes per pair on Metal and CUDA, aligned to the group; one thread elsewhere).
+// lanes per pair on Metal, aligned to the group; one thread elsewhere).
 float pair_sum(float x, uint lanes)
 {
     __target_switch
     {
     case metal:
-    case cuda:
         return lanes > 1 ? WaveActiveSum(x) : x;
     default:
         return x;
@@ -755,21 +764,19 @@ float3 pair_sum3(float3 x, uint lanes)
     __target_switch
     {
     case metal:
-    case cuda:
         return lanes > 1 ? WaveActiveSum(x) : x;
     default:
         return x;
     }
 }
 
-// Lanes per pair: as the host asks on Metal and CUDA; one elsewhere (extra threads of a
+// Lanes per pair: as the host asks on Metal; one elsewhere (extra threads of a
 // larger dispatch then find nothing to do).
 uint pair_lane_count()
 {
     __target_switch
     {
     case metal:
-    case cuda:
         return max(params.pair_lanes, 1u);
     default:
         return 1u;
@@ -781,7 +788,6 @@ bool pair_any(bool x, uint lanes)
     __target_switch
     {
     case metal:
-    case cuda:
         return lanes > 1 ? WaveActiveAnyTrue(x) : x;
     default:
         return x;
@@ -793,7 +799,6 @@ uint pair_count_sum(uint x, uint lanes)
     __target_switch
     {
     case metal:
-    case cuda:
         return lanes > 1 ? WaveActiveSum(x) : x;
     default:
         return x;
@@ -2028,11 +2033,11 @@ void island_frame_at<let INLINE_BONDS : uint, let FOLD_SUMS : uint, let GROUP : 
         if (FOLD_SUMS != 0 && contact_island)
         {
             Island sentinel = islands[params.halt_index];
-            stop_seen(sentinel, info.w + 1);
             // The sums as the sums dispatch made them: unless a split in an earlier
             // substep stopped the batch (one in this substep, by another island of this
             // dispatch, records this substep).
             g_sums = (sentinel.info.y != 0 && sentinel.info.y <= info.w) ? 0 : 1;
+            stop_seen(sentinel, info.w + 1);
         }
     }
     GroupMemoryBarrierWithGroupSync();

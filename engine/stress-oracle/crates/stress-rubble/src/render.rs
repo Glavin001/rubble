@@ -534,6 +534,15 @@ impl CameraPose {
         self.target + Vec3::new(self.yaw.cos() * cp, self.yaw.sin() * cp, sp) * self.distance
     }
 
+    /// Where a point is drawn: x and y in pixels from the top left, and its distance along the
+    /// view. `None` behind the camera.
+    pub fn project(&self, p: Vec3, width: u32, height: u32) -> Option<(f64, f64, f64)> {
+        let m = self.view_proj(width as f64 / height as f64);
+        let at = |r: usize| m[0][r] as f64 * p.x + m[1][r] as f64 * p.y + m[2][r] as f64 * p.z + m[3][r] as f64;
+        let w = at(3);
+        (w > 1e-3).then(|| ((0.5 + 0.5 * at(0) / w) * width as f64, (0.5 - 0.5 * at(1) / w) * height as f64, w))
+    }
+
     fn view_proj(&self, aspect: f64) -> [[f32; 4]; 4] {
         let eye = self.eye();
         let f = (self.target - eye).normalized();
@@ -1282,10 +1291,31 @@ impl Renderer {
 
     /// Render the solver's current state from `cam`; returns tightly packed RGBA (sRGB).
     pub fn render(&self, gpu: &Gpu, solver: &ReferenceSolver, impactors: &[Impactor], cam: &CameraPose) -> Vec<u8> {
+        self.image(gpu, |encoder, view| self.draw(gpu, encoder, view, solver, impactors, cam.view_proj(self.width as f64 / self.height as f64), cam.eye()))
+    }
+
+    /// [`Self::render`] with the poses and colours the caller gives, each (rotation, position,
+    /// colour (sRGB) and surface): every structure's chunks in order, then the impactors.
+    /// `None` is not drawn.
+    pub fn render_posed(&self, gpu: &Gpu, poses: &[Option<(Mat3, Vec3, [f32; 4])>], cam: &CameraPose) -> Vec<u8> {
+        assert_eq!(poses.len() + 1, self.extra_base as usize, "a pose for every chunk and impactor");
+        let hidden = Object { rows: [[0.0; 4]; 3], color: [0.0; 4] };
+        let mut objs = vec![hidden; self.object_count];
+        for (o, p) in objs[1..].iter_mut().zip(poses) {
+            if let Some((r, t, color)) = *p {
+                *o = Object { rows: rows(r, t), color };
+            }
+        }
+        gpu.queue.write_buffer(&self.objects, 0, bytemuck::cast_slice(&objs));
+        self.image(gpu, |encoder, view| self.draw_resident(gpu, encoder, view, cam.view_proj(self.width as f64 / self.height as f64), cam.eye(), 0, None))
+    }
+
+    /// What `draw` records into the offscreen image, read back.
+    fn image(&self, gpu: &Gpu, draw: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::TextureView)) -> Vec<u8> {
         let (resolve, readback) = (self.resolve.as_ref().expect("an offscreen renderer (`new`)"), self.readback.as_ref().expect("an offscreen renderer"));
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         let view = resolve.create_view(&Default::default());
-        self.draw(gpu, &mut encoder, &view, solver, impactors, cam.view_proj(self.width as f64 / self.height as f64), cam.eye());
+        draw(&mut encoder, &view);
         encoder.copy_texture_to_buffer(
             resolve.as_image_copy(),
             wgpu::TexelCopyBufferInfo { buffer: readback, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(self.row), rows_per_image: Some(self.height) } },
@@ -1555,6 +1585,25 @@ impl Overlay<'_> {
                 let p = &mut self.rgba[((yy as u32 * self.width + xx as u32) * 4) as usize..][..3];
                 for i in 0..3 {
                     p[i] = (p[i] as f32 * (1.0 - alpha) + color[i] as f32 * alpha).round() as u8;
+                }
+            }
+        }
+    }
+
+    /// A line `width` pixels wide with soft edges, blended like [`Self::rect`].
+    pub fn line(&mut self, a: (f64, f64), b: (f64, f64), width: f64, color: [u8; 3], alpha: f32) {
+        let (r, d) = (0.5 * width, (b.0 - a.0, b.1 - a.1));
+        let len2 = (d.0 * d.0 + d.1 * d.1).max(1e-9);
+        let span = |p: f64, q: f64, size: u32| ((p.min(q) - r - 1.0).max(0.0) as i32, (p.max(q) + r + 2.0).min(size as f64) as i32);
+        let ((x0, x1), (y0, y1)) = (span(a.0, b.0, self.width), span(a.1, b.1, self.height));
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let p = (x as f64 + 0.5 - a.0, y as f64 + 0.5 - a.1);
+                let t = ((p.0 * d.0 + p.1 * d.1) / len2).clamp(0.0, 1.0);
+                let off = ((p.0 - t * d.0).powi(2) + (p.1 - t * d.1).powi(2)).sqrt();
+                let cover = (r + 0.5 - off).clamp(0.0, 1.0) as f32;
+                if cover > 0.0 {
+                    self.rect(x, y, 1, 1, color, alpha * cover);
                 }
             }
         }

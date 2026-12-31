@@ -1,8 +1,7 @@
 //! The GPU fracture's plain data (stress-gpu `fracture`, `shaders/fracture.slang`): what it
 //! is made from (its tables), what its tables hold room for, where its `work`, `atom`,
 //! `frames` and `lp` arrays keep each thing ([`Layout`]), and its uniforms' records, with
-//! no GPU types: shared by every host of the fracture (wgpu today; CUDA by the same data,
-//! engine/docs/world-on-cuda.md C6). [`crate::fracture_setup`] turns them into buffers,
+//! no GPU types: [`crate::fracture_setup`] turns them into buffers,
 //! [`crate::fracture_writes`] into the host's writes.
 
 use stress_ref::capability::{LoadModel, StrikeModel};
@@ -58,6 +57,9 @@ pub struct FractureTables {
     /// A strike's structural response through the load path (`capability::ImpactResponse`;
     /// `None`: off). Needs the load path.
     pub impact_response: Option<stress_ref::capability::ImpactResponse>,
+    /// The strike window (`fracture.slang` `fr_sw_*`; `PulseModel::Window`), opt-in: `None`
+    /// builds and runs none of it.
+    pub window: Option<WindowTables>,
     /// Gravity (the stress frame), for the load path.
     pub gravity: [f32; 3],
     /// The load path's and the analytic strike's tables (empty for neither).
@@ -72,11 +74,149 @@ pub struct FractureTables {
     /// The engine's contact rows a step holds at most (its `max_contacts`): the in-step
     /// contact fracture reads that many at most.
     pub max_contacts: u32,
+    /// The engine's colliders, at most (the strike window's).
+    pub max_colliders: u32,
     /// Chunk crushing (`fracture.slang` `fr_crush_*`), opt-in: `None` runs none of it.
     pub crush: Option<CrushTables>,
     /// The host's events (chunks removed, supports changed, per-chunk loads;
     /// `crate::host_events`), opt-in: `None` builds and runs none of it.
     pub host: Option<crate::host_events::HostTables>,
+}
+
+/// What the strike window runs with (stress-ref `strike_window`, `fracture.slang` `fr_sw_*`).
+/// Each bond's dashpot ratio and each chunk's added inertia are in the `ext` tables.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowTables {
+    /// Substeps of a window, at most: a multiple of [`WINDOW_ROUND`].
+    pub steps: u32,
+    /// One substep (s).
+    pub substep: f32,
+    /// Its length (s) at least; it lasts to the end of the step.
+    pub span: f32,
+    /// The contacts' dashpot over critical.
+    pub loose: f32,
+    /// The engine's colliders, at most.
+    pub colliders: u32,
+    /// Room for the pieces struck structures have in one step, and for those pieces' joints
+    /// (each counted on both). More is an error ([`ERROR_WINDOW`]), never a silent drop.
+    pub pieces: u32,
+    pub sides: u32,
+}
+
+/// The pieces struck structures may have in one step, and their joints' sides, at most.
+pub const WINDOW_PIECES: u32 = 1 << 15;
+pub const WINDOW_SIDES: u32 = 1 << 18;
+/// A window's length is whole rounds of this many substeps (`fr_sw_strikers`).
+pub const WINDOW_ROUND: u32 = 6;
+/// `Counters::error` bit: more struck, or more strikers, than the window's room.
+pub const ERROR_WINDOW: u32 = 512;
+/// `Counters::error` bit: a striker's collider in the window that is no sphere or box.
+pub const ERROR_SHAPE: u32 = 1024;
+/// float4s of the window's fixed records, a piece's and a joint side's (strike_window.slangh
+/// `sw_piece(0)`, `SW_PIECE`, `SW_SIDE`).
+pub const SW_HEAD: u32 = SW_MOVERS_AT + 14 * SW_SHAPES;
+/// Where the strikers' colliders and the strikers begin (`sw_shape(0)`, `sw_mover(0)`).
+pub const SW_SHAPES_AT: u32 = 4;
+pub const SW_MOVERS_AT: u32 = SW_SHAPES_AT + 4 * SW_SHAPES;
+pub const SW_PIECE: u32 = 16;
+pub const SW_SIDE: u32 = 13;
+/// Strikers' colliders in one window, at most.
+pub const SW_SHAPES: u32 = 128;
+/// Struck structures and pieces of them in one window, at most.
+pub const SW_BODIES: u32 = 4096;
+/// Its fixed `atom` words, and a piece's (`SW_FIXED`, `SW_SUM`).
+pub const SW_FIXED: u32 = 16 + 4 * (SW_BODIES + 1) + 3 * SW_SHAPES + 6 * SW_SHAPES + SW_BODIES;
+pub const SW_SUM: u32 = 36;
+/// The groups a window's pieces are shared out to: threads each, pieces each at most, and how
+/// many there is always room for (strike_tiles.slangh `SW_LANES`, `SW_TILE`, `SW_TILES`).
+pub const SW_LANES: u32 = 256;
+pub const SW_TILE: u32 = 96;
+pub const SW_TILES: u32 = 64;
+/// `atom` words a tile keeps beside its lists (`SW_T`).
+pub const SW_T: u32 = 10;
+/// How often a group looks for a word of another's before it ends its launch
+/// (`FractureParams::sw_wait`): far longer than a substep takes.
+pub const SW_WAIT: u32 = 2_000;
+
+impl WindowTables {
+    /// One window for two sets of structures: the smaller substep, as many as the longer needs,
+    /// room for both.
+    pub fn with(&self, other: &WindowTables) -> WindowTables {
+        let substep = self.substep.min(other.substep);
+        let length = (self.steps as f32 * self.substep).max(other.steps as f32 * other.substep);
+        WindowTables {
+            steps: if substep == self.substep && substep == other.substep { self.steps.max(other.steps) } else { ((length / substep).ceil() as u32).next_multiple_of(WINDOW_ROUND) },
+            substep,
+            span: self.span.max(other.span),
+            loose: self.loose.max(other.loose),
+            colliders: self.colliders.max(other.colliders),
+            pieces: (self.pieces + other.pieces).min(WINDOW_PIECES),
+            sides: (self.sides + other.sides).min(WINDOW_SIDES),
+        }
+    }
+
+    /// Words of `atom` it takes, with `bodies` body slots of the fracture's and the engine's
+    /// `max_bodies`.
+    pub fn atom_words(&self, bodies: u32, max_bodies: u32) -> u32 {
+        let tile = SW_T + (self.pieces / 32 + 1) + 2 * 8 * SW_SHAPES;
+        SW_FIXED + self.colliders + max_bodies + 2 * bodies + (SW_SUM + 2 * 16) * self.pieces + 2 * self.sides + tile * self.tiles()
+    }
+
+    /// The groups of pieces there is room for (strike_tiles.slangh `sw_tile_room`).
+    fn tiles(&self) -> u32 {
+        self.pieces.div_ceil(SW_TILE).max(SW_TILES)
+    }
+
+    /// float4s of its buffer (`sw`).
+    pub fn words(&self) -> u64 {
+        SW_HEAD as u64 + SW_PIECE as u64 * self.pieces as u64 + (SW_SIDE + 2 + 4 + 2) as u64 * self.sides as u64 + 4 * SW_SHAPES as u64 * self.tiles() as u64
+    }
+}
+
+/// What the last strike window worked out, in the stress frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StrikeWindow {
+    /// From the first touch to its end, in the step (s).
+    pub start: f32,
+    pub end: f32,
+    /// The struck structures' pieces in it.
+    pub pieces: u32,
+    pub strikers: Vec<WindowStriker>,
+}
+
+/// A striker's velocity as it came to the window and as the hit left it (m/s).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowStriker {
+    /// The engine's body slot.
+    pub body: u32,
+    pub before: [f32; 3],
+    pub after: [f32; 3],
+}
+
+impl StrikeWindow {
+    /// From the first `SW_HEAD` records of the window's buffer (strike_window.slangh `sw`).
+    pub fn read(w: &[[f32; 4]]) -> StrikeWindow {
+        let at = |m: usize| SW_MOVERS_AT as usize + 14 * m;
+        let v3 = |r: [f32; 4]| [r[0], r[1], r[2]];
+        StrikeWindow {
+            start: w[0][1],
+            end: w[0][2],
+            pieces: w[1][0].to_bits(),
+            strikers: (0..w[1][1].to_bits().min(SW_SHAPES) as usize).map(|m| WindowStriker { body: w[at(m) + 1][3].to_bits(), before: v3(w[at(m) + 3]), after: v3(w[at(m) + 6]) }).collect(),
+        }
+    }
+}
+
+impl std::fmt::Display for StrikeWindow {
+    /// The window in a line, its fastest striker at most.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "window {:.3} to {:.3} ms, {} pieces, {} strikers", self.start * 1e3, self.end * 1e3, self.pieces, self.strikers.len())?;
+        let speed = |v: [f32; 3]| v.iter().map(|x| x * x).sum::<f32>().sqrt();
+        if let Some(s) = self.strikers.iter().max_by(|a, b| speed(a.before).total_cmp(&speed(b.before))) {
+            write!(f, "; body {}: {:.4?} to {:.4?} m/s", s.body, s.before, s.after)?;
+        }
+        Ok(())
+    }
 }
 
 /// What chunk crushing is made from (engine/docs/destruction-reactions.md section 1).
@@ -169,16 +309,23 @@ pub struct ExtTables {
     /// Per bond (as `bonds`): centroid, normal, t1 (structure frame), then its JointBond
     /// (stress-layout `GpuJointBond`, its material an index into `materials`).
     pub bonds: Vec<[[f32; 4]; 10]>,
-    /// Per chunk: ((first, count) of its bonds in `adjacency`, as bits); the analytic
+    /// Per chunk: ((first, count) of its bonds in `adjacency`, as bits; the strike window's:
+    /// its inertia's ease, its material's friction); the analytic
     /// strike's material: (density, tensile, compressive, shear); (DIF reference rate,
     /// exponent, transition rate, high exponent); (DIF max (0: none), Poisson's ratio,
-    /// Young's modulus, -).
+    /// Young's modulus, the first of its entries in `near` and 1 more, as bits; 0: none).
     pub chunks: Vec<[[f32; 4]; 4]>,
     /// Each chunk's bonds (ascending), in chunk order.
     pub adjacency: Vec<u32>,
     /// stress-layout `GpuJointMaterial`s.
     pub materials: Vec<[[f32; 4]; 5]>,
+    /// The strike window's: for each chunk, those next to it in its structure with no joint
+    /// between (they run into each other when a hit lets them go); the last has `NEAR_LAST`.
+    pub near: Vec<u32>,
 }
+
+/// The last of a chunk's entries in [`ExtTables::near`].
+pub const NEAR_LAST: u32 = 1 << 31;
 
 /// Per entry of `adjacency` (`fracture.slang` `lp_side`, in `ext` at `ext_sides`): what a
 /// load-path sweep takes of that bond for that chunk. Its arms are f32 differences of the
@@ -208,21 +355,27 @@ pub fn sides(ext: &ExtTables, chunks: &[ChunkRecord], bonds: &[[u32; 4]]) -> Vec
 }
 
 impl ExtTables {
-    pub fn words(&self) -> (Vec<[f32; 4]>, u32, u32, u32) {
+    /// Its float4s, and where the chunks', the adjacency's, the materials' and `near`'s begin.
+    pub fn words(&self) -> (Vec<[f32; 4]>, u32, u32, u32, u32) {
+        let packed = |list: &[u32], w: &mut Vec<[f32; 4]>| {
+            for q in list.chunks(4) {
+                let mut v = [0.0f32; 4];
+                for (i, &b) in q.iter().enumerate() {
+                    v[i] = f32::from_bits(b);
+                }
+                w.push(v);
+            }
+        };
         let mut w: Vec<[f32; 4]> = self.bonds.iter().flatten().copied().collect();
         let chunks = w.len() as u32;
         w.extend(self.chunks.iter().flatten().copied());
         let adj = w.len() as u32;
-        for q in self.adjacency.chunks(4) {
-            let mut v = [0.0f32; 4];
-            for (i, &b) in q.iter().enumerate() {
-                v[i] = f32::from_bits(b);
-            }
-            w.push(v);
-        }
+        packed(&self.adjacency, &mut w);
         let mat = w.len() as u32;
         w.extend(self.materials.iter().flatten().copied());
-        (w, chunks, adj, mat)
+        let near = w.len() as u32;
+        packed(&self.near, &mut w);
+        (w, chunks, adj, mat, near)
     }
 }
 
@@ -313,6 +466,8 @@ pub struct FractureParams {
     pub gx: f32,
     pub gy: f32,
     pub gz: f32,
+    /// The load path's recurrence; `lp_c1` negative: on free bodies too
+    /// (`stress_ref::load_path::Momentum`).
     pub lp_c1: f32,
     pub lp_c2: f32,
     pub ext_chunks: u32,
@@ -329,7 +484,26 @@ pub struct FractureParams {
     pub gi_mode: u32,
     pub gi_scale: f32,
     pub gi_sweeps: u32,
-    pub gi_pad: u32,
+    pub ext_near: u32,
+    pub sw_steps: u32,
+    pub sw_atom: u32,
+    pub sw_pieces: u32,
+    pub sw_sides: u32,
+    pub sw_colliders: u32,
+    pub sw_span: f32,
+    pub sw_loose: f32,
+    pub sw_h: f32,
+    pub sw_groups: u32,
+    pub sw_wait: u32,
+    pub sw_film: u32,
+    pub sw_pad: u32,
+}
+
+/// The load path's displacement in chunk record `c` (`fracture.slang` `lp_swings`): on a free
+/// body in the step's place.
+pub fn lp_settled(c: &[[f32; 4]]) -> [[f32; 4]; 2] {
+    let at = if c[4][3] < 0.0 { 0 } else { 4 };
+    [c[at], c[at + 1]]
 }
 
 /// What a fracture's tables hold room for (stress-gpu `GpuFracture::with_capacity`): its layout is
@@ -509,14 +683,14 @@ impl Layout {
     pub fn a_strike(&self) -> u32 {
         self.a_counters() + COUNTER_WORDS as u32
     }
-    /// Per body slot 14 words of the load path's sums.
+    /// Per body slot 16 words of the load path's sums.
     pub fn a_lp(&self) -> u32 {
         self.a_strike() + 9 * self.b
     }
     /// Per body slot 6 words of the analytic strike: its run's end, its tube's count, its
     /// plug's mass, its tube's start and fill.
     pub fn a_il(&self) -> u32 {
-        self.a_lp() + 14 * self.b
+        self.a_lp() + 16 * self.b
     }
     /// Per shot ([`MAX_SHOTS`]) the earliest strike time of the frame.
     pub fn a_first(&self) -> u32 {

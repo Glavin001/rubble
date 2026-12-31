@@ -609,7 +609,17 @@ dependencies = [
  "glam",
  "log",
  "serde_json",
- "stress-layout",
+]
+
+[[package]]
+name = "engine-cuda-device"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cudarc",
+ "engine-kernel-manifest",
+ "engine-slang-build",
+ "wgpu",
 ]
 
 [[package]]
@@ -677,8 +687,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "engine-gpu"
+version = "0.1.0"
+dependencies = [
+ "engine-cuda-device",
+ "engine-gpu-wait",
+ "js-sys",
+ "wgpu",
+]
+
+[[package]]
 name = "engine-gpu-wait"
 version = "0.1.0"
+dependencies = [
+ "pollster",
+]
 
 [[package]]
 name = "engine-kernel-manifest"
@@ -738,6 +761,7 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
+ "web-time",
 ]
 
 [[package]]
@@ -894,12 +918,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "engine-web-test-macro"
+version = "0.1.0"
+
+[[package]]
 name = "engine-webgpu"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytemuck",
  "engine-exec",
+ "engine-gpu",
  "engine-gpu-wait",
  "engine-kernel-manifest",
  "engine-scenes",
@@ -1010,6 +1039,7 @@ dependencies = [
  "engine-exec",
  "engine-fracture",
  "engine-fracture-wasm",
+ "engine-gpu",
  "engine-gpu-wait",
  "engine-schema",
  "engine-softbody",
@@ -1029,6 +1059,36 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "wgpu",
+]
+
+[[package]]
+name = "engine-world-web-tests"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "engine-exec",
+ "engine-fracture",
+ "engine-gpu",
+ "engine-gpu-wait",
+ "engine-scenes",
+ "engine-schema",
+ "engine-softbody",
+ "engine-terrain",
+ "engine-vehicle",
+ "engine-web-test-macro",
+ "engine-webgpu",
+ "engine-world",
+ "glam",
+ "js-sys",
+ "serde",
+ "serde_json",
+ "stress-gpu",
+ "stress-ref",
+ "stress-rubble",
+ "wasm-bindgen",
+ "web-time",
  "wgpu",
 ]
 
@@ -2600,6 +2660,7 @@ name = "stress-gpu"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "engine-gpu",
  "engine-gpu-wait",
  "naga",
  "pollster",

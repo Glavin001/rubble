@@ -161,15 +161,25 @@ groupshared float2 g_blast_red[BLAST_THREADS];
 groupshared float2 g_blast_part[32];
 groupshared float2 g_blast_sum;
 
-// Sum of a float2 over the group, the same on every thread and every run (no float atomics):
-// on Metal and CUDA SIMD-group sums then their partials in order; elsewhere (WGSL) a fixed
-// tree, read back with `workgroupUniformLoad` so it may steer the group's barriers.
+// Thread 0's sum, on every thread. WGSL's load is a barrier too; elsewhere Slang makes it a plain read.
+float2 blast_sum_read()
+{
+    __target_switch
+    {
+    case wgsl:
+        return workgroupUniformLoad(g_blast_sum);
+    default:
+        GroupMemoryBarrierWithGroupSync();
+        return g_blast_sum;
+    }
+}
+
+// A float2's sum over the group, the same on every thread and run: a fixed tree (read back so it may steer barriers); Metal: SIMD-group sums.
 public float2 blast_group_sum(uint tid, float2 v)
 {
     __target_switch
     {
     case metal:
-    case cuda:
         float2 w = WaveActiveSum(v);
         if (tid % 32 == 0)
             g_blast_part[tid / 32] = w;
@@ -190,7 +200,7 @@ public float2 blast_group_sum(uint tid, float2 v)
         }
         if (tid == 0)
             g_blast_sum = g_blast_red[0];
-        float2 s = workgroupUniformLoad(g_blast_sum);
+        float2 s = blast_sum_read();
         GroupMemoryBarrierWithGroupSync();
         return s;
     }

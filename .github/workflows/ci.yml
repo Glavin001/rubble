@@ -157,7 +157,7 @@ jobs:
           path: |
             ~/.cache/rubble-tools
             ~/.cache/.wasm-pack
-          key: rubble-tools-${{ runner.os }}-${{ matrix.part }}-${{ hashFiles('engine/scripts/build-web.sh', 'engine/scripts/slangc.sh', 'engine/crates/*-wasm/Cargo.toml', 'engine/stress-oracle/crates/stress-web/Cargo.toml') }}
+          key: rubble-tools-${{ runner.os }}-${{ matrix.part }}-${{ hashFiles('engine/scripts/build-web.sh', 'engine/scripts/slangc.sh', 'engine/scripts/wasm-pack.sh', 'engine/crates/*-wasm/Cargo.toml', 'engine/stress-oracle/crates/stress-web/Cargo.toml') }}
       # The key covers every input of cache_key in engine/crates/engine-webgpu/build.rs.
       - name: Cache compiled Slang kernels (SPIR-V, WGSL)
         uses: actions/cache@v4

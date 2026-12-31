@@ -66,6 +66,12 @@ Contact archiveRestRow(Contact c, BodyState ba, BodyState bb)
     return archiveWarmContact(c, ba, bb, PARAMS);
 }
 #endif
+// Whether contact row `prev` was made before a split wrote `b`'s frame anew.
+bool madeInOldFrame(Contact prev, BodyState b)
+{
+    return (b.flags & BODY_REFRAMED) != 0u && asuint(prev._pad1) < b.generation;
+}
+
 Contact persistContact(uint i, Contact c, bool reused, BodyState ba, BodyState bb)
 {
     AvbdParams p = PARAMS;
@@ -110,6 +116,12 @@ Contact persistContact(uint i, Contact c, bool reused, BodyState ba, BodyState b
             }
         }
         uint bestJ = CONTACT_HASH_EMPTY;
+        // Rows of a body whose frame a split wrote since: their anchors are metres off.
+        if (((ba.flags | bb.flags) & BODY_REFRAMED) != 0u && startJ != CONTACT_HASH_EMPTY)
+        {
+            Contact prev = READ_CONTACT(prevOff + startJ);
+            if (madeInOldFrame(prev, ba) || madeInOldFrame(prev, bb)) startJ = CONTACT_HASH_EMPTY;
+        }
         if (startJ != CONTACT_HASH_EMPTY)
         {
             // Feature IDs are quantized on the reference face, so all four corners

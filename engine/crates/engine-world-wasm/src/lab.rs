@@ -155,7 +155,7 @@ fn def_of(v: JsValue, bytes: Option<Vec<u8>>, prebuilt: Option<(&JsScene, bool)>
                 impact_response: match d.impact_response.as_deref().filter(|s| stress && *s != "off") {
                     None => None,
                     Some(s) => Some(rubble::ImpactResponse {
-                        pulse: rubble::ImpactPulse::parse(s).ok_or_else(|| anyhow::anyhow!("impactResponse {s}: off, static or dynamic"))?,
+                        pulse: rubble::ImpactPulse::parse(s).ok_or_else(|| anyhow::anyhow!("impactResponse {s}: off, static, dynamic or window"))?,
                         scale_pct: (d.impact_scale.unwrap_or(1.0) * 100.0).round().max(0.0) as u32,
                     }),
                 },

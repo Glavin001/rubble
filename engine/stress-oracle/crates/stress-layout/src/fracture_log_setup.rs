@@ -1,10 +1,10 @@
 //! The fracture's change log's buffers as data (stress-gpu `fracture_log.rs`,
-//! `shaders/fracture_log.slang`; engine/docs/world-on-cuda.md C6): its parameters, every
+//! `shaders/fracture_log.slang`): its parameters, every
 //! buffer it owns with its size and first contents, and the order its kernels bind them in
 //! ([`BINDINGS`]). Its entries are dispatched by the fracture's plan (`plan::log`).
 
 use crate::fracture::{FrameRecord, Layout};
-use crate::fracture_setup::{Access, BufferSpec, Init, Kind};
+use crate::fracture_setup::{Access, BufferSpec, Init, Kind, NONE};
 
 /// The log's header words, and each section's words per entry (bonds, chunks, frames).
 pub const HEADER: u32 = 8;
@@ -87,18 +87,22 @@ impl Bind {
     }
 }
 
-/// A log over a fracture of layout `l`, starting from the state its tables describe: every
-/// bond intact, each chunk on `chunk_body`, each slot at `frames`. Every buffer, in
-/// [`Buffer::ALL`] order (stress-gpu `Gpu::uniform` and `Gpu::storage` sizes).
-pub fn setup(l: &Layout, chunk_body: &[u32], frames: &[FrameRecord]) -> (LogParams, Vec<BufferSpec<Buffer>>) {
+/// A log over a fracture of layout `l`, starting from the state its tables describe: the
+/// `bonds` placed intact, each chunk on `chunk_body`, each slot at `frames`; the room for
+/// more as the fracture holds it (a free bond broken, a free chunk's body NONE). Every
+/// buffer, in [`Buffer::ALL`] order (stress-gpu `Gpu::uniform` and `Gpu::storage` sizes).
+pub fn setup(l: &Layout, bonds: u32, chunk_body: &[u32], frames: &[FrameRecord]) -> (LogParams, Vec<BufferSpec<Buffer>>) {
     let params = LogParams::of(l);
-    let mut track: Vec<u32> = vec![1; l.e as usize];
+    let mut track: Vec<u32> = vec![1; bonds as usize];
+    track.resize(l.e as usize, 0);
     track.extend_from_slice(chunk_body);
+    track.resize((l.e + l.n) as usize, NONE);
     for f in frames {
         for v in f {
             track.extend(v.iter().map(|x| x.to_bits()));
         }
     }
+    assert_eq!(track.len() as u32, l.e + l.n + 8 * l.b, "the fracture log's tables cover every body slot");
     let bytes = |words: &[u32]| {
         let mut b: Vec<u8> = bytemuck::cast_slice(words).to_vec();
         if b.len() < 16 {

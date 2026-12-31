@@ -147,6 +147,7 @@ fn a_sleeper_on_a_roof_comes_down_with_the_building() {
             bonds: LabBonds::Model(StrengthModel::Threshold),
             support_loss: true,
             blast_loading: true,
+            gpu_timing: GpuTiming::Off,
             ..LabSettings::default()
         },
     };
@@ -211,7 +212,7 @@ fn a_sleeper_on_a_roof_comes_down_with_the_building() {
 #[test]
 fn a_sleeper_drops_when_the_chunk_under_it_is_crushed_to_dust() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../engine-webgpu/fracture/packs/crush-wall.json");
-    let asset = DestructibleAssetDesc::from_pack(&std::fs::read(path).unwrap()).unwrap();
+    let asset = DestructibleAssetDesc::from_pack(&engine_gpu_wait::read_file(path).unwrap()).unwrap();
     let stress = asset.stress.as_ref().unwrap();
     let solver = asset.sleeping_solver_for(StrengthModel::Threshold).unwrap();
     let scene = stress.threshold_scene(1.0, solver.dt).unwrap();

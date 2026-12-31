@@ -12,6 +12,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
+#[path = "convex_slang_cpu/resting.rs"]
+mod resting;
+
 const MARGIN: f32 = 0.01;
 /// Separations this close to zero may legitimately disagree (f32 vs exhaustive).
 const AMBIGUOUS: f32 = 2e-4;
@@ -62,6 +65,8 @@ struct Scene {
     colliders: Vec<Collider>,
     shapes: Vec<Shape>,
     arena: Option<HullArena>,
+    /// `AvbdParams::flags` bits set beside the defaults.
+    flags: u32,
 }
 
 impl Scene {
@@ -182,7 +187,8 @@ fn run_mode(scene: &Scene, candidates: &[CandidatePair], mode: u32, grid_words: 
     let head = [0x3158_5643u32, scene.bodies.len() as u32, scene.colliders.len() as u32, candidates.len() as u32, arena.len() as u32, max_contacts, mode, grid_words];
     bytes.extend_from_slice(bytemuck::cast_slice(&head));
     let (base, levels) = hierarchical_grid(&scene.colliders, &scene.bodies);
-    let params = AvbdParams { contact_offset: MARGIN, grid_cell_size: base, ..AvbdParams::default() };
+    let default = AvbdParams::default();
+    let params = AvbdParams { contact_offset: MARGIN, grid_cell_size: base, flags: default.flags | scene.flags, ..default };
     bytes.extend_from_slice(bytemuck::bytes_of(&params));
     let mut scratch = [0u32; 64];
     scratch[1] = scene.bodies.len() as u32; // collider AABBs start after body slots
@@ -622,23 +628,6 @@ fn kernels_are_deterministic_and_hints_keep_features() {
         v
     };
     assert_eq!(key(&a), key(&h), "hints changed contact features on an unchanged pose");
-}
-
-#[test]
-fn resting_box_on_hull_gives_four_point_face_manifold() {
-    let mut s = Scene::new();
-    let base = s.body(Vec3::ZERO, Quat::IDENTITY);
-    s.add(base, Shape::Hull(ConvexHull::cuboid(Vec3::new(2.0, 0.5, 2.0)), 1.0), Vec3::ZERO, Quat::IDENTITY);
-    let top = s.body(Vec3::new(0.1, 0.5 + 0.25 - 0.004, -0.05), Quat::from_rotation_y(0.3));
-    s.add(top, Shape::Box(Vec3::new(0.4, 0.25, 0.3)), Vec3::ZERO, Quat::IDENTITY);
-    let cands = s.candidates(&Default::default());
-    let out = run(&s, &cands);
-    check(&s, &cands, &out, "resting box");
-    assert_eq!(out.contacts.len(), 4, "box face on hull face keeps four corners");
-    for c in &out.contacts {
-        assert!((Vec3::from_array(c.normal) - Vec3::Y).length() < 1e-4);
-        assert!((c.c0_n - MARGIN + 0.004).abs() < 1e-4, "depth {}", c.c0_n - MARGIN);
-    }
 }
 
 #[test]

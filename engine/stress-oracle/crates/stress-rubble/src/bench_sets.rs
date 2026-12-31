@@ -6,7 +6,7 @@
 //! no Slang) runs the same scenes: this file and `scenes.rs` need nothing but stress-ref
 //! and serde_json (`cpu_run.py` compiles them with only those).
 
-use std::time::Instant;
+use web_time::Instant;
 
 use stress_ref::scene::{Scene, SolveMode};
 

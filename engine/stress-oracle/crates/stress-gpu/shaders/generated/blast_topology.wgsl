@@ -283,10 +283,6 @@ fn bt_union(@builtin(global_invocation_id) id_2 : vec3<u32>)
         var _S13 : u32 = max(a_1, c_1);
         var _S14 : u32 = min(a_1, c_1);
         var _S15 : u32 = atomicCompareExchangeWeak(&(topo_0[t_parent_0() + _S13]), _S13, _S14).old_value;
-        if(_S15 == _S13)
-        {
-            return;
-        }
         var _S16 : u32 = guard_1 + u32(1);
         a_0 = _S13;
         c_0 = _S14;

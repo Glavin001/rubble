@@ -42,6 +42,26 @@ impl Kernel {
     }
 }
 
+#[cfg(feature = "gpu")]
+impl Kernel {
+    /// `entry` of this module as a compute pipeline, its bindings laid out as the kernel
+    /// declares them.
+    pub fn pipeline(&self, device: &wgpu::Device, entry: &str) -> wgpu::ComputePipeline {
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some(self.name),
+            source: wgpu::ShaderSource::Wgsl(self.text().into()),
+        });
+        device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(entry),
+            layout: None,
+            module: &module,
+            entry_point: Some(entry),
+            compilation_options: Default::default(),
+            cache: None,
+        })
+    }
+}
+
 impl std::ops::Deref for Kernel {
     type Target = str;
     fn deref(&self) -> &str {
@@ -75,3 +95,13 @@ macro_rules! kernel {
     };
 }
 pub(crate) use kernel;
+
+/// A module of the kernel list (`engine_kernel_manifest::world::MODULES`) by its name: a new
+/// module needs a line there, and nothing here. An unknown name is a programming error.
+pub fn module(name: &'static str) -> Kernel {
+    #[cfg(not(kernels_at_runtime))]
+    let found = crate::direct::MODULES.iter().copied().find(|k| k.name() == name);
+    #[cfg(kernels_at_runtime)]
+    let found = Some(Kernel::runtime(name));
+    found.unwrap_or_else(|| panic!("no kernel module `{name}` in engine-kernel-manifest's world::MODULES"))
+}

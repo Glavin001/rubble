@@ -230,7 +230,7 @@ No tolerance, iteration count or contact was changed; the remaining difference i
 
 ### Not done / open
 
-- `query_batch` (63,092 inlined lines) and `projectile_step` (46,267) carry the same casts several times over. No CI job compiles them on the virtual GPU today; a host that prewarms them there would be near the same limit.
+- `query_batch` carried its casts several times over (28,126 inlined statements, 15.4 s predicted) and failed on GitHub's virtual Apple GPU when the World tests first ran there (2026-12-30). The grid walk is now an iterator with one visit site and one visitor for rays, spheres and capsules: 3,803 statements, 0.5 s predicted. `projectile_step` is 10,944 statements, 2.9 s.
 - Chrome was not measured.
 
 ## 2026-11-22: measuring without a browser, and the burn-down list

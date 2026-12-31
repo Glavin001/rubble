@@ -1,0 +1,279 @@
+name: Platform scorecard
+
+# Rubble's tools on an Apple GPU, in Chrome (WebGPU) and natively (Metal): the destruction
+# scorecard and the held-out hits against the T4's kept results (stress-oracle/scripts/
+# platform_agreement.py's rule), the destruction matrix, a film's simulation with its loads,
+# forces and the inside of a hit, and on Metal the rigid scenes against the pull request's base.
+#
+# It takes hours of the few macOS runners there are, so it runs when a pull request is given the
+# label `platform-scorecard` (Chrome) or `platform-scorecard-metal` (again: take the label off
+# and put it back), or by hand (both). A push does not start or stop it. The shared World tests
+# are in platforms.yml.
+
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: The commit to hold the rigid scenes against
+        default: main
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTUP_TOOLCHAIN: stable
+
+defaults:
+  run:
+    shell: bash # (with pipefail)
+
+jobs:
+  metal-build:
+    name: Tools for Metal (build)
+    if: github.event_name != 'pull_request' || github.event.label.name == 'platform-scorecard-metal'
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lfs-pull
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache slangc
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/rubble-tools
+          key: rubble-slangc-${{ runner.os }}-${{ hashFiles('engine/scripts/slangc.sh') }}
+      - name: Build
+        working-directory: engine
+        run: |
+          TOOLS="$HOME/.cache/rubble-tools"
+          . scripts/slangc.sh
+          mkdir -p "$RUNNER_TEMP/tools"
+          (cd stress-oracle && cargo build --locked --release -p stress-rubble --features gpu --example stress_bench --example destruction_matrix)
+          cargo build --locked --release -p engine-world-lab --example destruction_film --example rigid_gate
+          cp {stress-oracle/,}target/release/examples/{stress_bench,destruction_matrix,destruction_film,rigid_gate} "$RUNNER_TEMP/tools" 2>/dev/null || true
+          ls "$RUNNER_TEMP"/tools/{stress_bench,destruction_matrix,destruction_film,rigid_gate}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: metal-tools
+          path: ${{ runner.temp }}/tools
+          retention-days: 3
+
+  base-build:
+    name: The base's rigid scenes for Metal (build)
+    if: github.event_name != 'pull_request' || github.event.label.name == 'platform-scorecard-metal'
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || inputs.base }}
+      - uses: ./.github/actions/lfs-pull
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        working-directory: engine
+        run: |
+          TOOLS="$HOME/.cache/rubble-tools"
+          . scripts/slangc.sh
+          cargo build --locked --release -p engine-world-lab --example rigid_gate
+      - uses: actions/upload-artifact@v4
+        with:
+          name: base-tools
+          path: engine/target/release/examples/rigid_gate
+          retention-days: 3
+
+  chrome-build:
+    name: Tools for Chrome (build)
+    if: github.event_name != 'pull_request' || github.event.label.name == 'platform-scorecard'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lfs-pull
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Cache slangc, wasm-pack and wasm-bindgen
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/rubble-tools
+            ~/.cache/.wasm-pack
+          key: rubble-tools-${{ runner.os }}-platform-tests-${{ hashFiles('engine/scripts/slangc.sh', 'engine/scripts/wasm-pack.sh', 'engine/crates/engine-world-web-tests/Cargo.toml') }}
+      - name: Build
+        working-directory: engine
+        run: RUBBLE_WEB_TESTS_OUT="$RUNNER_TEMP/web" bash tools/platform-tests/run.sh chrome --build-only
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chrome-tools
+          path: ${{ runner.temp }}/web
+          retention-days: 3
+
+  metal:
+    name: Scorecard on Metal, ${{ matrix.shard }}/3
+    needs: metal-build
+    runs-on: macos-15
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lfs-pull
+      - uses: actions/download-artifact@v4
+        with:
+          name: metal-tools
+          path: ${{ runner.temp }}/tools
+      - name: Run it
+        working-directory: engine
+        run: |
+          chmod +x "$RUNNER_TEMP"/tools/*
+          python3 stress-oracle/scripts/platform_scorecard.py --platform metal --out "$RUNNER_TEMP/out" \
+            --shard ${{ matrix.shard }}/3 --jobs 1 --timeout 2400 "$RUNNER_TEMP/tools/stress_bench"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scorecard-metal-${{ matrix.shard }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+
+  chrome:
+    name: Scorecard in Chrome, ${{ matrix.shard }}/3
+    needs: chrome-build
+    runs-on: macos-15
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lfs-pull
+      - uses: actions/download-artifact@v4
+        with:
+          name: chrome-tools
+          path: ${{ runner.temp }}/web
+      - name: Run it
+        working-directory: engine
+        run: |
+          python3 stress-oracle/scripts/platform_scorecard.py --platform chrome --out "$RUNNER_TEMP/out" \
+            --shard ${{ matrix.shard }}/3 --jobs 1 --timeout 2400 "$RUNNER_TEMP/web"
+          rm -rf "$RUNNER_TEMP"/out/chrome/profile-*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scorecard-chrome-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/out
+            !${{ runner.temp }}/out/chrome/profile-*
+          retention-days: 14
+
+  agreement:
+    name: The scorecards against the T4's
+    needs: [metal, chrome]
+    if: always() && (needs.metal.result != 'skipped' || needs.chrome.result != 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: scorecard-*
+          path: ${{ runner.temp }}/parts
+      - name: Compare
+        working-directory: engine
+        run: |
+          kept=docs/measurements/destruction-scorecard/platforms/t4-cuda
+          code=0
+          for platform in metal chrome; do
+            [ -n "$(ls -d "$RUNNER_TEMP"/parts/scorecard-$platform-* 2>/dev/null)" ] || continue
+            for set in "" -holdouts; do
+              cat "$RUNNER_TEMP"/parts/scorecard-$platform-*/$platform$set.jsonl > "$RUNNER_TEMP/$platform$set.jsonl" || true
+              echo "## $platform$set" >> "$GITHUB_STEP_SUMMARY"
+              python3 stress-oracle/scripts/platform_agreement.py --base "$kept$set.jsonl" --other "$RUNNER_TEMP/$platform$set.jsonl" --md "$RUNNER_TEMP/$platform$set.md" || code=1
+              cat "$RUNNER_TEMP/$platform$set.md" >> "$GITHUB_STEP_SUMMARY" || true
+            done
+          done
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scorecards
+          path: ${{ runner.temp }}/*.*
+          retention-days: 14
+
+  metal-tools:
+    name: Matrix, film and rigid scenes on Metal
+    needs: [metal-build, base-build]
+    if: ${{ !cancelled() && needs.metal-build.result == 'success' }}
+    runs-on: macos-15
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lfs-pull
+      - uses: actions/download-artifact@v4
+        with:
+          name: metal-tools
+          path: ${{ runner.temp }}/tools
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: base-tools
+          path: ${{ runner.temp }}/base
+      - name: The destruction matrix
+        working-directory: engine
+        env: { RUBBLE_GPU: metal }
+        run: |
+          chmod +x "$RUNNER_TEMP"/{tools,base}/* || true
+          "$RUNNER_TEMP/tools/destruction_matrix" --out "$RUNNER_TEMP/out/matrix" | tee "$RUNNER_TEMP/matrix.txt"
+      - name: The film, its forces and the inside of its hit
+        if: always()
+        working-directory: engine
+        env: { RUBBLE_GPU: metal }
+        run: tools/platform-tests/film.sh "$RUNNER_TEMP/tools/destruction_film" "$RUNNER_TEMP/out/film"
+      - name: The rigid scenes against the base
+        if: always()
+        working-directory: engine
+        env: { RUBBLE_GPU: metal }
+        run: tools/platform-tests/rigid.sh "$RUNNER_TEMP/base/rigid_gate" "$RUNNER_TEMP/tools/rigid_gate" "$RUNNER_TEMP/out/rigid" | tee "$RUNNER_TEMP/out/rigid.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tools-metal
+          path: |
+            ${{ runner.temp }}/out
+            ${{ runner.temp }}/matrix.txt
+          retention-days: 14
+
+  chrome-tools:
+    name: Matrix and film in Chrome
+    needs: chrome-build
+    runs-on: macos-15
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lfs-pull
+      - uses: actions/download-artifact@v4
+        with:
+          name: chrome-tools
+          path: ${{ runner.temp }}/web
+      - name: The destruction matrix
+        working-directory: engine
+        run: |
+          python3 tools/platform-tests/chrome.py --files "$RUNNER_TEMP/out" --timeout 7200 "$RUNNER_TEMP/web" \
+            destruction_matrix --out matrix | tee "$RUNNER_TEMP/matrix.txt"
+      # (film.sh or destruction_film draws it, on any machine; the picture names what simulated it.)
+      - name: The film's simulation
+        if: always()
+        working-directory: engine
+        run: tools/platform-tests/film.sh "" "$RUNNER_TEMP/out/film" "$RUNNER_TEMP/web"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tools-chrome
+          path: |
+            ${{ runner.temp }}/out
+            ${{ runner.temp }}/matrix.txt
+          retention-days: 14

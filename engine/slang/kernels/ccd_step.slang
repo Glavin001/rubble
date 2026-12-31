@@ -370,9 +370,16 @@ float3 triangleClosest(float3 a, float3 b, float3 c, out uint mask)
         mask = 6u;
         return b + (c - b) * ((d4 - d3) / max((d4 - d3) + (d5 - d6), 1e-30));
     }
-    float denom = 1.0 / max(va + vb + vc, 1e-30);
     mask = 7u;
-    return a + ab * (vb * denom) + ac * (vc * denom);
+    // The face: the origin onto its plane, the normal from the two shorter edges (as Jolt's
+    // GetClosestPointOnTriangle). From corner weights the point is off by their rounding
+    // times the triangle's size: on a floor 200 m across a cast stalled 2 mm short, or,
+    // with fused multiply-adds, missed.
+    float3 bc = c - b;
+    float lab = dot(ab, ab), lac = dot(ac, ac), lbc = dot(bc, bc);
+    float3 fn = lac <= lbc ? cross(ab, ac) : cross(ab, bc);
+    if (lab > lac && lab > lbc) fn = cross(ac, bc);
+    return fn * (dot(a, fn) / max(dot(fn, fn), 1e-30));
 }
 
 // Origin and d on opposite sides of plane (a, b, c) (or a degenerate face).
@@ -615,10 +622,12 @@ float3 ccdRelativeMotion(BodyState bf, BodyState bo)
 
 // A TOI shapes the step only if moving the whole step would carry the fast
 // body deeper than the contact depth past it; grazing and sliding contacts
-// keep the ordinary prediction.
+// keep the ordinary prediction. With FLAG_TOUCH_IN_STEP a touch from apart does
+// however shallow it ends: it is a contact of this step, not of the next.
 bool ccdTOIMatters(float t, float3 n, float3 r)
 {
-    return (1.0 - t) * dot(r, n) > PARAMS.contactOffset;
+    bool touch = (PARAMS.flags & FLAG_TOUCH_IN_STEP) != 0u && t > 0.0;
+    return (1.0 - t) * dot(r, n) > (touch ? 0.0 : PARAMS.contactOffset);
 }
 
 // gCandidates[i]._pad after ccd_toi: 0 none, else asuint(t) + 1 (bit 31 clear,

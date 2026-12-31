@@ -295,7 +295,7 @@ fn main() {
     let out = std::path::PathBuf::from(arg::<String>(&args, "--out").unwrap_or_else(|| format!("out/strike_demand/{name}")));
     let reference = !args.iter().any(|a| a == "--no-reference");
     std::fs::create_dir_all(&out).expect("out dir");
-    let list: Vec<(&'static str, Scene)> = scenes::shots(seconds).into_iter().chain(scenes::impacts(seconds)).collect();
+    let list: Vec<(&'static str, Scene)> = scenes::shots(seconds).into_iter().chain(scenes::impacts(seconds)).chain(scenes::holdouts(seconds)).collect();
     let (_, scene) = list.into_iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("no scene {name} in the shots or impacts set"));
     let (mut scene, _) = bench_sets::prepare(scene, "realtime", &[], &[]);
     let frame_dt = scene.sim.frame_dt;

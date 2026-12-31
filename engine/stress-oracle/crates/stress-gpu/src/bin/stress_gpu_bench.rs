@@ -39,7 +39,7 @@ fn main() {
         }
     }
     let gpu = Gpu::new().expect("GPU");
-    eprintln!("{} ({:?}), shaders {:?}, {substeps} substeps per run", gpu.adapter_info.name, gpu.adapter_info.backend, gpu.shader_path);
+    eprintln!("{}, shaders {:?}, {substeps} substeps per run", gpu.device_line(), gpu.shader_path);
     let mut cases: Vec<(&str, Scene)> = vec![
         ("slab 12x6x2", scenes::slab([12, 6, 2])),
         ("slab 16x8x2", scenes::slab([16, 8, 2])),

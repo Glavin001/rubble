@@ -17,7 +17,7 @@ use engine_schema::BodyState;
 
 impl ResidentEngine for RubbleEngine {
     fn engine_buffers(&self) -> EngineBuffers<'_> {
-        EngineBuffers { bodies: self.sim.body_buffer(), colliders: self.sim.collider_buffer(), contacts: self.sim.contact_buffer(), counters: self.sim.counters_buffer() }
+        EngineBuffers { bodies: self.sim.body_buffer(), colliders: self.sim.collider_buffer(), contacts: self.sim.contact_buffer(), counters: self.sim.counters_buffer(), scratch: self.sim.scratch_buffer() }
     }
 
     fn engine_capacity(&self) -> (u32, u32) {

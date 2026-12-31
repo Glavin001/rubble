@@ -75,6 +75,12 @@ impl CollisionFilter {
         (fa.category_bits & fb.mask_bits) != 0 && (fb.category_bits & fa.mask_bits) != 0
     }
 
+    /// True when [`Self::allows`] is false with every collider: no category, or no mask.
+    pub fn collides_with_nothing(c: &crate::Collider) -> bool {
+        let f = Self::of(c);
+        f.group_index <= 0 && (f.category_bits == 0 || f.mask_bits == 0)
+    }
+
     /// True when the collider carries any non-default filter.
     pub fn is_set(c: &crate::Collider) -> bool {
         c.generation != 0 || c.material >> 16 != 0

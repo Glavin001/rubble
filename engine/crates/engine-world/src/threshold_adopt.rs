@@ -2,6 +2,14 @@
 // and `World`'s fields.
 use super::*;
 
+/// Where each moved chunk ends up, by chunk, if that is not where `chunk_body` has it. The GPU
+/// lists a chunk each time it moves, in that order: twice in a step whose hit splits its body
+/// and whose loads then split the piece it went with.
+fn last_moves(moved: &[(u32, u32)], chunk_body: &[u32]) -> Vec<(u32, u32)> {
+    let last: std::collections::BTreeMap<u32, u32> = moved.iter().copied().collect();
+    last.into_iter().filter(|&(c, to)| chunk_body.get(c as usize).is_some_and(|&from| from != to)).collect()
+}
+
 impl crate::World {
         /// Sparse adoption of broken bonds and moved chunks (shared and own fractures alike).
         #[allow(clippy::too_many_arguments)]
@@ -24,18 +32,7 @@ impl crate::World {
                 .collect();
             broken.sort_unstable();
             broken.dedup();
-            let mut moved_pairs: Vec<(u32, u32)> = moved_in
-                .iter()
-                .copied()
-                .filter(|&(c, nb)| {
-                    t.chunk_body
-                        .get(c as usize)
-                        .copied()
-                        .is_some_and(|ob| ob != nb)
-                })
-                .collect();
-            moved_pairs.sort_unstable_by_key(|&(c, _)| c);
-            moved_pairs.dedup_by_key(|p| p.0);
+            let moved_pairs = last_moves(moved_in, &t.chunk_body);
             if broken.is_empty() && moved_pairs.is_empty() {
                 return Ok(Vec::new());
             }
@@ -188,4 +185,15 @@ impl crate::World {
             Ok(out)
         }
 
+}
+
+#[cfg(test)]
+mod tests {
+    /// Chunks 1 and 2 leave body 0 for body 7 in the hit, then chunk 2 leaves that for body 8:
+    /// it ends on 8. Chunk 3 goes and comes back: it has not moved. Chunk 9 is none of ours.
+    #[test]
+    fn a_chunk_that_moves_twice_ends_where_it_moved_last() {
+        let moved = [(2, 7), (3, 7), (1, 7), (9, 7), (2, 8), (3, 0)];
+        assert_eq!(super::last_moves(&moved, &[0, 0, 0, 0]), [(1, 7), (2, 8)]);
+    }
 }

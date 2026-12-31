@@ -45,8 +45,7 @@ impl World {
     /// [`World::save_state`] in a fraction of the GPU memory when the world's buffers
     /// are mostly unused (a scene before it runs): each buffer is copied up to its
     /// last non-zero word and restored with zeros past it, the same bytes. Waits for
-    /// the GPU's measure (native hosts; the web uses [`World::measure_state`]).
-    #[cfg(not(target_arch = "wasm32"))]
+    /// the GPU's measure (a page that must not wait uses [`World::measure_state`]).
     pub fn save_state_compact(&self) -> anyhow::Result<WorldSnapshot> {
         self.check_restorable()?;
         self.snapshot_with(self.sim.save_state_compact()?)
@@ -266,5 +265,21 @@ impl World {
             }
             self.joints[i].alive = true;
         }
+    }
+}
+
+impl World {
+    /// `World::step`'s part before the rigid step: the explicit vehicles' emit, then
+    /// (measurement only, `RUBBLE_REPLAY_AB_AT`) the rigid step replayed from this state,
+    /// the emit's records on the GPU first (`engine_webgpu::replay::env_ab_hook`).
+    pub(crate) fn explicit_before_rigid(&mut self, enc: &mut wgpu::CommandEncoder) -> anyhow::Result<()> {
+        self.explicit_before_step(enc)?;
+        if std::env::var_os("RUBBLE_REPLAY_AB_AT").is_some() {
+            let label = wgpu::CommandEncoderDescriptor { label: Some("world step") };
+            let done = std::mem::replace(enc, self.sim.device().create_command_encoder(&label));
+            self.sim.queue().submit([done.finish()]);
+            engine_webgpu::replay::env_ab_hook(&mut self.sim);
+        }
+        Ok(())
     }
 }

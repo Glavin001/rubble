@@ -8,19 +8,38 @@
 //! `statics.rs`, linear, without damage. The loads `f` are gravity and the engine's
 //! contact forces and torques, with inertia relief on a free body (its rigid acceleration's
 //! d'Alembert loads, so a free body's loads balance and only its deformation loads its
-//! bonds). A body's chunks hold still where it is supported; a body without a support holds
-//! its lowest chunk (its loads balance, so the pin carries nothing but round-off).
+//! bonds). A body's chunks hold still where it is supported; a free body floats
+//! ([`Network::held`]; a direct solve holds its lowest chunk, [`Network::fixed`]: its loads
+//! balance, so the pin carries nothing but round-off).
 //!
-//! The solve is block Jacobi accelerated by Chebyshev's recurrence at its limit (Saad,
-//! Iterative Methods for Sparse Linear Systems, 2nd ed., Alg. 12.1, with the block
-//! diagonal as the preconditioner; its coefficients constant, the step carried over): a
-//! fixed number of sweeps a frame from the last frame's displacements and step, as Blast's
-//! stress solver iterates a few times a frame and carries its state over. Block Jacobi's
-//! preconditioned spectrum lies in (0, 2]: every bond's term `B^T k B` is at most twice
-//! its two diagonal blocks (`(p - q)^T k (p - q) <= 2 (p^T k p + q^T k q)`). Restarting
-//! the recurrence each frame (or conjugate gradients restarted each frame) loses the slow
-//! modes' progress: on a slender cantilever it converges 8 to 18 times slower (the test
-//! below).
+//! The solve is block Jacobi, a fixed number of sweeps a frame from the last frame's
+//! displacements, as Blast's stress solver iterates a few times a frame and carries its state
+//! over. Block Jacobi's preconditioned spectrum lies in (0, 2]: every bond's term `B^T k B`
+//! is at most twice its two diagonal blocks (`(p - q)^T k (p - q) <= 2 (p^T k p + q^T k q)`).
+//! What carries the sweeps on depends on the body ([`Momentum`]):
+//!
+//! - **On supports** ([`Network::sweep`]): Chebyshev's recurrence at its limit (Saad,
+//!   Iterative Methods for Sparse Linear Systems, 2nd ed., Alg. 12.1, with the block diagonal
+//!   as the preconditioner; its coefficients constant). It is a mass on the structure's own
+//!   springs with little damping (the block diagonal for a mass), so it swings: a load that
+//!   comes at once peaks near twice what it settles to, as it does in the structure (whatever
+//!   the mass), a slow one hardly over it. What it gets wrong is the time: that mass is far
+//!   more than the structure's, so the swing takes 46 to 163 frames where the structure's
+//!   takes a tenth to half a second.
+//! - **Free** ([`Network::settle`]): a momentum that grows from nothing (the optimized
+//!   gradient method: Kim and Fessler, Optimized first-order methods for smooth convex
+//!   minimization, 2016) and starts again when it carries the body the wrong way (O'Donoghue
+//!   and Candes, Adaptive restart for accelerated gradient schemes, 2015). A free body's
+//!   loads are the engine's contacts, balanced by its acceleration step by step, and a car or
+//!   a piece of debris rings through many times a step: it carries what it settles to, and
+//!   does not swing. By the recurrence a car's joints broke of its own weight. On nine
+//!   structures of 50 to 1444 chunks after a change of load: within 5 % after 1 to 109 frames
+//!   (one over 200) and at most 1.06 times on the way, against up to 2.04.
+//!
+//! (On supports the exact answer without the swing is the wrong one: frame `b8_frame_sudden`
+//! stood where the reference collapses. The structure's own mass in this solve needs its load
+//! to cross the building in a step: conjugate gradients take 60 to 400 iterations for that, a
+//! multigrid 4 to 25 cycles. docs/load-based-destruction.md.)
 
 use crate::bond::{BondGeometry, BondStiffness, Local6};
 use crate::math::{Mat3, Vec3};
@@ -29,7 +48,8 @@ use crate::math::{Mat3, Vec3};
 pub type Dof = [f64; 6];
 
 /// The interval of the preconditioned spectrum the recurrence is tuned to: its upper end
-/// 2 as above; its lower end [`LOWER`] (modes below it still converge, more slowly).
+/// 2 as above (also [`Network::settle`]'s step, `1 / UPPER`); its lower end [`LOWER`] (modes
+/// below it still converge, more slowly).
 pub const LOWER: f64 = 1e-6;
 pub const UPPER: f64 = 2.0;
 
@@ -53,6 +73,66 @@ pub fn momentum_coefficients(lower: f64) -> (f64, f64) {
     let sigma = theta / delta;
     let rho = 1.0 / (sigma + (sigma * sigma - 1.0).sqrt());
     (rho * rho, 2.0 * rho / delta)
+}
+
+/// The optimized gradient method's two coefficients after `count` sweeps since it (re)started:
+/// `(theta_k - 1) / theta_k+1` and `theta_k / theta_k+1` with `theta_k = (k + 2) / 2`.
+pub fn growing_momentum(count: f64) -> (f64, f64) {
+    (count / (count + 3.0), (count + 2.0) / (count + 3.0))
+}
+
+/// How the load path carries its sweeps on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Momentum {
+    /// [`Network::sweep`] at [`LOWER`] on a body that stands on supports, [`Network::settle`]
+    /// on a free one.
+    PerBody,
+    /// [`Network::sweep`] on every body, a free one's lowest chunk pinned.
+    Constant,
+}
+
+thread_local! {
+    static ASKED: std::cell::Cell<Option<Momentum>> = const { std::cell::Cell::new(None) };
+}
+
+impl Momentum {
+    /// Runs `f` with this in place of what the environment says, for what this thread sets up in
+    /// it: a test's control, on every platform (a page has no environment).
+    pub fn during<T>(self, f: impl FnOnce() -> T) -> T {
+        let before = ASKED.replace(Some(self));
+        let out = f();
+        ASKED.set(before);
+        out
+    }
+
+    /// Per body, or `STRESS_LOAD_PATH_MOMENTUM=per-body|constant` (native runs).
+    pub fn from_env() -> Result<Momentum, String> {
+        if let Some(asked) = ASKED.get() {
+            return Ok(asked);
+        }
+        match std::env::var("STRESS_LOAD_PATH_MOMENTUM").ok().as_deref() {
+            None | Some("per-body") => Ok(Momentum::PerBody),
+            Some("constant") => Ok(Momentum::Constant),
+            Some(v) => Err(format!("STRESS_LOAD_PATH_MOMENTUM={v}: per-body or constant")),
+        }
+    }
+}
+
+/// The load path's state between frames ([`Network::settle`]).
+#[derive(Clone, Debug)]
+pub struct Settling {
+    /// The displacements: the last sweep's gradient point.
+    pub x: Vec<Dof>,
+    /// The point the next sweep starts from, `x` carried on.
+    pub y: Vec<Dof>,
+    /// Sweeps since the chunk's body (re)started.
+    pub count: Vec<f64>,
+}
+
+impl Settling {
+    pub fn at(x: Vec<Dof>) -> Settling {
+        Settling { y: x.clone(), count: vec![0.0; x.len()], x }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -235,6 +315,15 @@ impl Network {
         self.chunks.iter().enumerate().map(|(k, c)| c.support || (!supported[c.body] && lowest[c.body] == k)).collect()
     }
 
+    /// Which chunks [`Network::settle`] holds still: the supports, and a chunk with no intact
+    /// bond (nothing to solve). A body without supports floats: its relieved loads balance, so
+    /// its rigid motion meets no force and none builds up. (A pin is needed only by a direct
+    /// solve. Held by its lowest chunk, a car rocked about that chunk's light joints: 57 to 79
+    /// frames to settle against 6 to 10.)
+    pub fn held(&self, alive: &[bool]) -> Vec<bool> {
+        self.chunks.iter().enumerate().map(|(k, c)| c.support || !self.list[self.start[k]..self.start[k + 1]].iter().any(|&i| alive[i])).collect()
+    }
+
     /// Inertia relief: every unsupported body's loads less the d'Alembert loads of the
     /// rigid acceleration they give it (`a = F / M`, `alpha = I^-1 tau` about its centre of
     /// mass), so they balance.
@@ -309,6 +398,54 @@ impl Network {
                     d[k][j] = c1 * d[k][j] + c2 * z[j];
                     x[k][j] += d[k][j];
                 }
+            }
+        }
+        ok
+    }
+
+    /// `sweeps` sweeps of the optimized gradient method on `K x = f` (the module's notes),
+    /// from `s`; a body whose momentum works against its loads starts again. Returns whether
+    /// every free chunk's block factored.
+    pub fn settle(&self, f: &[Dof], fixed: &[bool], alive: &[bool], s: &mut Settling, sweeps: u32) -> bool {
+        let (factors, ok) = self.factors(fixed, alive);
+        // One sweep's gradient point of every chunk, from the extrapolated one.
+        let step = |y: &[Dof], r: &[Dof]| -> Vec<Dof> {
+            (0..y.len())
+                .map(|k| {
+                    let Some(l) = &factors[k] else { return y[k] };
+                    let z = solve6(l, &r[k]);
+                    std::array::from_fn(|j| y[k][j] + z[j] / UPPER)
+                })
+                .collect()
+        };
+        let bodies = self.chunks.iter().map(|c| c.body + 1).max().unwrap_or(0);
+        let mut along = vec![0.0; bodies];
+        let r = self.residual(f, &s.y, alive);
+        for (k, x) in step(&s.y, &r).iter().enumerate() {
+            if factors[k].is_some() && s.count[k] > 0.0 {
+                along[self.chunks[k].body] += (0..6).map(|j| r[k][j] * (x[j] - s.x[k][j])).sum::<f64>();
+            }
+        }
+        for (k, c) in self.chunks.iter().enumerate() {
+            if along[c.body] < 0.0 {
+                s.count[k] = 0.0;
+            }
+        }
+        for _ in 0..sweeps {
+            let r = self.residual(f, &s.y, alive);
+            let x = step(&s.y, &r);
+            for k in 0..x.len() {
+                if factors[k].is_none() {
+                    s.x[k] = s.y[k];
+                    s.count[k] = 0.0;
+                    continue;
+                }
+                let (carry, over) = growing_momentum(s.count[k]);
+                for j in 0..6 {
+                    s.y[k][j] = x[k][j] + carry * (x[k][j] - s.x[k][j]) + over * (x[k][j] - s.y[k][j]);
+                }
+                s.x[k] = x[k];
+                s.count[k] += 1.0;
             }
         }
         ok
@@ -468,10 +605,11 @@ mod tests {
         println!("root force {force:?} (weight {w:?}), moment {about_centroid:?} ({moment:?})");
         assert!((force - w).norm() <= 1e-9 * w.norm(), "root force {force:?} against the weight {w:?}");
         assert!((about_centroid - moment).norm() <= 1e-9 * moment.norm(), "root moment {about_centroid:?} against {moment:?}");
-        // Frames of 16 sweeps reach the direct solution's bond forces (to 1e-3): from rest,
-        // and from the settled beam after a sideways load at its tip. Measured (2026-10-24,
-        // this beam): 189 and 237 frames; restarted PCG of 16 iterations a frame takes 3443
-        // and 3219, a lower end of 1e-4 796 and 791.
+        // Frames of 16 sweeps reach the direct solution's bond forces (to 1e-3) and stay
+        // there: from rest, and from the settled beam after a sideways load at its tip, by
+        // the recurrence and by the growing momentum. Measured (2026-10-24, this beam) for
+        // the recurrence: 189 and 237 frames; restarted PCG of 16 iterations a frame takes
+        // 3443 and 3219, a lower end of 1e-4 796 and 791.
         let close = |y: &[Dof], q: &Local6| {
             let p = net.force(root, y);
             (p.lin - q.lin).norm() / q.lin.norm() + (p.ang - q.ang).norm() / q.ang.norm()
@@ -494,6 +632,94 @@ mod tests {
         net.solve(&f2, &fixed, &alive, &mut x2, 1e-13, 10_000);
         let tip = frames_to(&f2, &x, &net.force(root, &x2));
         println!("frames of 16 sweeps to 1e-3: {rest} from rest, {tip} after a tip load");
+        let settled_in = |f: &[Dof], start: &[Dof], q: &Local6| {
+            let mut s = Settling::at(start.to_vec());
+            let mut last_out = 0;
+            for frame in 1..=600 {
+                assert!(net.settle(f, &fixed, &alive, &mut s, 16), "every free block factors");
+                if close(&s.x, q) > 1e-3 {
+                    last_out = frame;
+                }
+            }
+            assert!(last_out < 600, "not within 1e-3 after 600 frames: {:e}", close(&s.x, q));
+            last_out + 1
+        };
+        let (rest, tip) = (settled_in(&f, &vec![[0.0; 6]; net.chunks.len()], &q), settled_in(&f2, &x, &net.force(root, &x2)));
+        println!("growing momentum, within 1e-3 for good: {rest} from rest, {tip} after a tip load");
+    }
+
+    /// Set down on its wheels, a car's joints take its weight without swinging far past it.
+    /// Its wheels' joints stand at 0.57 of their strength, so a swing to 1.75 times breaks a
+    /// parked car: while 16 sweeps a frame settle, no joint shows more than 1.25 times the
+    /// largest true stress, and every joint is within 5 % of that for good inside a quarter
+    /// of a second. Chebyshev's constant recurrence with the pinned chunk, which broke it,
+    /// swings past 1.75 times (the control).
+    #[test]
+    fn a_car_set_down_settles_without_swinging_past_its_weight() {
+        let still = crate::vehicles::Placement { at: [0.0; 3], heading: 0.0 };
+        let base = crate::wrecking::Structure {
+            key: "car",
+            title: "car",
+            chunks: Vec::new(),
+            bonds: Vec::new(),
+            aim: crate::wrecking::Aim { target: [0.0; 3], direction: [1.0, 0.0, 0.0] },
+            ball: crate::wrecking::BALLS[0],
+            charges: Vec::new(),
+        };
+        let pack = crate::vehicles::compose("car", "car", base, Vec::new(), &[(crate::vehicles::car("car"), still, None)]).to_pack();
+        let (scene, _) = crate::scene_pack::import_value_with(&pack, "car", "structure", "car", crate::scene_pack::ImportOptions { pack_masses: true, ..Default::default() }).expect("the car's pack");
+        let sv = ReferenceSolver::new(&scene);
+        let net = network_of(&sv);
+        let area: Vec<f64> = sv.structures[0].bonds.iter().map(|b| b.geometry.area).collect();
+        let wheels: Vec<usize> = (0..net.chunks.len()).filter(|&k| scene.bodies[0].chunks[k].groups.iter().any(|g| g.contains("wheel"))).collect();
+        assert_eq!(wheels.len(), 4, "the car's wheels");
+        let g = Vec3::new(0.0, 0.0, -9.81);
+        let weight: f64 = net.chunks.iter().map(|c| c.mass * 9.81).sum();
+        let mut f = gravity_loads(&net, g);
+        for &k in &wheels {
+            f[k][2] += weight / 4.0;
+        }
+        let f = net.relieve(&f);
+        let alive = vec![true; net.bonds.len()];
+        let (fixed, held) = (net.fixed(), net.held(&alive));
+        // A joint's nominal stress: its force over its area, its moment over a square's modulus.
+        let stress = |x: &[Dof]| -> Vec<f64> {
+            (0..net.bonds.len())
+                .map(|i| {
+                    let q = net.force(i, x);
+                    q.lin.norm() / area[i] + 6.0 * q.ang.norm() / area[i].powf(1.5)
+                })
+                .collect()
+        };
+        let mut x = vec![[0.0; 6]; net.chunks.len()];
+        net.solve(&f, &fixed, &alive, &mut x, 1e-12, 10_000);
+        let truth = stress(&x);
+        let top = truth.iter().fold(0.0, |a: f64, &b| a.max(b));
+        // (highest stress on the way over the true one, the frame from which all is within 5 %).
+        let watch = |frame: &mut dyn FnMut() -> Vec<Dof>| {
+            let (mut peak, mut last_out) = (0.0f64, 0);
+            for k in 1..=240 {
+                let now = stress(&frame());
+                peak = now.iter().fold(peak, |a, &b| a.max(b / top));
+                if now.iter().zip(&truth).any(|(a, b)| (a - b).abs() > 0.05 * top) {
+                    last_out = k;
+                }
+            }
+            (peak, last_out + 1)
+        };
+        let mut s = Settling::at(vec![[0.0; 6]; net.chunks.len()]);
+        let (peak, frames) = watch(&mut || {
+            assert!(net.settle(&f, &held, &alive, &mut s, 16));
+            s.x.clone()
+        });
+        let (mut y, mut d) = (vec![[0.0; 6]; net.chunks.len()], vec![[0.0; 6]; net.chunks.len()]);
+        let (old_peak, old_frames) = watch(&mut || {
+            assert!(net.sweep(&f, &fixed, &alive, &mut y, &mut d, 16, LOWER));
+            y.clone()
+        });
+        println!("growing momentum: peak {peak:.2}, settled by frame {frames}; constant: {old_peak:.2}, {old_frames}");
+        assert!(peak <= 1.25 && frames <= 15, "peak {peak:.3} times the true stress, settled by frame {frames}");
+        assert!(old_peak > 1.75, "the control swings to {old_peak:.3} times only");
     }
 
     /// A free beam (the cantilever unsupported) under gravity alone falls freely: inertia

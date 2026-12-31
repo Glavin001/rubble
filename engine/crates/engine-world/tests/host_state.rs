@@ -33,6 +33,37 @@ fn y_after(w: &mut World, b: BodyId, steps: u32) -> f32 {
     w.read_body_state(b).unwrap().transform.position[1]
 }
 
+/// A scene built one body and one shape at a time goes to the GPU in a few writes, not some for
+/// each body (Metal ends no submission that waits for 150,000 of them), and every record as it
+/// was last written.
+#[test]
+fn a_scene_built_piece_by_piece_goes_up_in_a_few_writes() {
+    let mut w = World::new(GpuContext::Default, &WorldDef::default()).unwrap();
+    let at = |i: usize| [(i % 25) as f32 * 2.0, 5.0 + i as f32 * 0.01, (i / 25) as f32 * 2.0];
+    let before = w.sim().record_writes();
+    let ids: Vec<BodyId> = (0..500)
+        .map(|i| {
+            let b = w.create_body(&BodyDef { body_type: BodyType::Dynamic, position: at(i), ..BodyDef::default() }).unwrap();
+            w.create_box_shape(b, &ShapeDef::default(), [0.5; 3]).unwrap();
+            b
+        })
+        .collect();
+    w.step_sync().unwrap();
+    let writes = w.sim().record_writes() - before;
+    assert!(writes <= 6, "{writes} writes for 500 bodies");
+    for (i, &b) in ids.iter().enumerate() {
+        let (p, q) = (w.read_body_state(b).unwrap().transform.position, at(i));
+        assert!((0..3).all(|k| (p[k] - q[k]).abs() < 0.01), "body {i} at {p:?}, put at {q:?}");
+    }
+    // Written again after the first step, and one more body: both before the next step.
+    w.destroy_body(ids[7]).unwrap();
+    let late = w.create_body(&BodyDef { body_type: BodyType::Dynamic, position: [3.0, 50.0, 3.0], ..BodyDef::default() }).unwrap();
+    w.create_box_shape(late, &ShapeDef::default(), [0.5; 3]).unwrap();
+    w.step_sync().unwrap();
+    assert!((w.read_body_state(late).unwrap().transform.position[1] - 50.0).abs() < 0.01);
+    assert!(w.read_body_state(ids[7]).is_err(), "destroyed");
+}
+
 /// A restore returns the world to the save: the same steps fall the same way.
 #[test]
 fn restore_repeats_the_steps_after_a_save() {

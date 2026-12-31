@@ -31,7 +31,7 @@ void ccd_respond(uint3 tid : SV_DispatchThreadID)
     Collider co = gColliders[ALOAD(gScratchAtomics[r + 9u])];
     BodyState bf = gBodies[fast];
     BodyState bo = gBodies[other];
-    if (!bodyIsDynamic(bo) || !bodyIsDynamic(bf)) return;
+    if (!bodyIsDynamic(bo) || !bodyIsDynamic(bf) || (bf.flags & bo.flags & BODY_STRUCK) != 0u) return;
     // The TOI normal again, from the step-start poses (a held partner did not
     // move) along the step's relative motion.
     BodyState bf0 = bf;
@@ -224,9 +224,73 @@ bool pointNearCollider(float3 p, Collider c, float3 pos, float4 rot, float pad)
     return all(abs(l - hullLocalCenter(h)) <= hullLocalHalf(h) + pad);
 }
 
+// When box `a`, moving by `r` against box `b`, first meets it as both are turned now: the time
+// `t` in (0, 1) at which the last of the fifteen axes that part them closes, and that axis `n`
+// (a → b). False for boxes that overlap already or go past each other.
+bool boxesMeet(Collider a, float3 pa, float4 qa, Collider b, float3 pb, float4 qb, float3 r, out float t, out float3 n)
+{
+    t = 0.0;
+    n = float3(0, 0, 0);
+    float3 axes[6];
+    for (uint k = 0u; k < 3u; k++)
+    {
+        float3 e = float3(k == 0u ? 1.0 : 0.0, k == 1u ? 1.0 : 0.0, k == 2u ? 1.0 : 0.0);
+        axes[k] = quatRotate(qa, e);
+        axes[3u + k] = quatRotate(qb, e);
+    }
+    float3 d = pb - pa;
+    float leave = 1.0;
+    for (uint i = 0u; i < 15u; i++)
+    {
+        float3 l = axes[i % 6u];
+        if (i >= 6u) l = cross(axes[(i - 6u) / 3u], axes[3u + (i - 6u) % 3u]);
+        float len = length(l);
+        if (len < 1e-3) continue; // parallel edges: the faces' axes part them
+        l /= len;
+        float reach = 0.0;
+        for (uint k = 0u; k < 3u; k++) reach += a.params[k] * abs(dot(l, axes[k])) + b.params[k] * abs(dot(l, axes[3u + k]));
+        float off = dot(d, l);
+        float v = dot(r, l);
+        if (abs(v) < 1e-9)
+        {
+            if (abs(off) >= reach) return false;
+            continue;
+        }
+        float t0 = (off - reach) / v;
+        float t1 = (off + reach) / v;
+        if (min(t0, t1) > t)
+        {
+            t = min(t0, t1);
+            n = v > 0.0 ? l : -l;
+        }
+        leave = min(leave, max(t0, t1));
+        if (t >= leave) return false;
+    }
+    return t > 0.0;
+}
+
+// Whether a pair that no CCD body leads with (FLAG_TOUCH_IN_STEP) is apart now and meets within
+// the step: when, and its normal (f → o). Boxes and spheres have no contact of their own until
+// they overlap (`collideBoxesCached`), a step late; hulls have theirs (their look-ahead margin).
+bool meetsInStep(CandidatePair pair, Collider cf, BodyState bf, Collider co, BodyState bo, float3 r, out float t, out float3 n)
+{
+    t = 0.0;
+    n = float3(0, 0, 0);
+    bool swept = (cf.shape == SHAPE_SPHERE || cf.shape == SHAPE_CAPSULE || cf.shape == SHAPE_BOX)
+        && (co.shape == SHAPE_SPHERE || co.shape == SHAPE_CAPSULE || co.shape == SHAPE_BOX);
+    if (!swept || pair._pad == CCD_BEYOND || (pair._pad & CONVEX_DEFER) != 0u) return false;
+    if (((cf.material | co.material) & COLLIDER_SENSOR) != 0u || dot(r, r) <= PARAMS.contactOffset * PARAMS.contactOffset) return false;
+    if (cf.shape != SHAPE_BOX || co.shape != SHAPE_BOX)
+        return ccdCast(cf, bf, co, bo, r, t, n) == CAST_HIT && t > 0.0 && t < 1.0 && dot(r, n) > 0.0;
+    float3 pf; float4 qf; colliderPose(cf, bf, pf, qf);
+    float3 po; float4 qo; colliderPose(co, bo, po, qo);
+    return boxesMeet(cf, pf, qf, co, po, qo, r, t, n);
+}
+
 // One thread per candidate (work slot 64); the CCD winners (ccd_mark) build
 // their manifold at the TOI pose and emit it as a speculative contact whose
-// rows hold the gap along the path.
+// rows hold the gap along the path. With FLAG_TOUCH_IN_STEP so does every other
+// pair that meets within the step.
 [shader("compute")]
 [numthreads(64, 1, 1)]
 void ccd_emit(uint3 tid : SV_DispatchThreadID)
@@ -234,7 +298,8 @@ void ccd_emit(uint3 tid : SV_DispatchThreadID)
     uint win = dispatchIndex(tid);
     if (win >= min(ALOAD(gCounters[0].candidateCount), HOST_S(2))) return;
     CandidatePair pair = gCandidates[win];
-    if (!ccdOwnsPair(pair)) return;
+    bool owned = ccdOwnsPair(pair);
+    if (!owned && (PARAMS.flags & FLAG_TOUCH_IN_STEP) == 0u) return;
     Collider ca = gColliders[pair.colliderA];
     Collider cb = gColliders[pair.colliderB];
     BodyState ba = gBodies[ca.body];
@@ -252,7 +317,11 @@ void ccd_emit(uint3 tid : SV_DispatchThreadID)
     // at TOI 0 is borderline in f32 and can come out differently here, so a
     // miss falls back to the TOI ccd_toi stored and a stopper normal along the
     // relative motion (the pair would otherwise have no contact at all).
-    if (dot(r, r) < 1e-20 || ccdCast(cf, bf, co, bo, r, t, n) != CAST_HIT)
+    if (!owned)
+    {
+        if (!meetsInStep(pair, cf, bf, co, bo, r, t, n)) return;
+    }
+    else if (dot(r, r) < 1e-20 || ccdCast(cf, bf, co, bo, r, t, n) != CAST_HIT)
     {
         t = clamp(asfloat((pair._pad & ~CCD_WIN) - 1u), 0.0, 1.0);
         n = dot(r, r) > 1e-20 ? normalize(r) : float3(0, -1, 0);
@@ -342,10 +411,10 @@ void ccd_emit(uint3 tid : SV_DispatchThreadID)
     // Diagnostics (ball traces): the TOI normal, fast → other, in the slot's
     // carry words 29-31 (nothing in the step reads them).
     uint slotF = ccdSlotOf(fastIsA ? ca.body : cb.body, bf);
-    if (slotF != CCD_NO_PAIR) ccdStoreVec(CCD_CARRY_BASE + CCD_CARRY_WORDS * slotF + 29u, n);
+    if (owned && slotF != CCD_NO_PAIR) ccdStoreVec(CCD_CARRY_BASE + CCD_CARRY_WORDS * slotF + 29u, n);
     // Pair order: rows run A → B.
     if (!fastIsA) mf = flipManifold(mf);
-    emitToiManifold(pair, ba, bb, ca, cb, mf, fastIsA ? r * t : float3(0, 0, 0), fastIsA ? float3(0, 0, 0) : r * t);
+    emitToiManifold(pair, ba, bb, ca, cb, mf, fastIsA ? r * t : float3(0, 0, 0), fastIsA ? float3(0, 0, 0) : r * t, owned);
 }
 
 // ---------------------------------------------------------------------------

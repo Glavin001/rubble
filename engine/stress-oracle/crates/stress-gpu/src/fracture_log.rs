@@ -5,11 +5,13 @@
 //! frames' readbacks still finds every change in step order, and an overflow (more unread
 //! changes than a section holds) is flagged for one full read.
 
+use crate::fracture::{Base, FractureTables, FrameRecord};
 use crate::gpu::{Binding, Gpu, Kernel};
 use crate::shaders;
 
 // The log's parameters, buffers and binding slots as data live in stress-layout
 // (`fracture_log_setup`); this host makes, binds and dispatches them.
+use stress_layout::fracture_setup::NONE;
 use stress_layout::fracture_log_setup::{self as setup, Bind, Buffer, LogParams, BOND_WORDS, CHUNK_WORDS, FRAME_WORDS, HEADER};
 
 /// The log module's binding slots (`stress_layout::fracture_log_setup::BINDINGS`).
@@ -57,17 +59,16 @@ pub struct FractureLog {
 }
 
 impl FractureLog {
-    /// A log over `work` and `frames` (`fracture.slang`'s), starting from the state the
-    /// tables describe: every bond intact, each chunk on `chunk_body`, each slot at `frames0`.
+    /// A log over `work` and `frames` (`fracture.slang`'s), starting from the state `t`
+    /// describes.
     pub fn new(
         gpu: &Gpu,
         layout: crate::fracture::Layout,
         work: &wgpu::Buffer,
         frames: &wgpu::Buffer,
-        chunk_body: &[u32],
-        frames0: &[crate::fracture::FrameRecord],
+        t: &FractureTables,
     ) -> FractureLog {
-        let (params, specs) = setup::setup(&layout, chunk_body, frames0);
+        let (params, specs) = setup::setup(&layout, t.bond_count(), &t.chunk_body, &t.frames);
         // Every buffer as the set-up describes it, in `Buffer::ALL` order.
         let [params_buf, track, buffer] = [Buffer::Params, Buffer::Track, Buffer::Log].map(|b| crate::fracture::make(gpu, specs.iter().find(|s| s.buf == b).expect("a log buffer")));
         let kernels = ["log_bonds", "log_chunks", "log_frames"]
@@ -99,6 +100,28 @@ impl FractureLog {
     #[doc(hidden)]
     pub fn owned_buffers(&self) -> Vec<(Buffer, &wgpu::Buffer)> {
         vec![(Buffer::Params, &self.params_buf), (Buffer::Track, &self.track), (Buffer::Log, &self.buffer)]
+    }
+
+    /// What a placement (`GpuFracture::append`) wrote is no change to log: its bonds intact,
+    /// its chunks on their bodies, its slots at their frames.
+    pub(crate) fn placed(&self, gpu: &Gpu, at: Base, t: &FractureTables, frames: &[(u32, FrameRecord)]) {
+        self.seen(gpu, at.bond, &vec![1u32; t.bond_count() as usize]);
+        self.seen(gpu, self.params.bond_count + at.chunk, &t.chunk_body);
+        for (slot, frame) in frames {
+            self.seen(gpu, self.params.bond_count + self.params.chunk_count + 8 * slot, bytemuck::cast_slice(frame));
+        }
+    }
+
+    /// Nor is what a retired one leaves (`GpuFracture::retire`).
+    pub(crate) fn freed(&self, gpu: &Gpu, at: Base, chunks: u32, bonds: u32) {
+        self.seen(gpu, at.bond, &vec![0u32; bonds as usize]);
+        self.seen(gpu, self.params.bond_count + at.chunk, &vec![NONE; chunks as usize]);
+    }
+
+    fn seen(&self, gpu: &Gpu, word: u32, state: &[u32]) {
+        if !state.is_empty() {
+            gpu.write_buffer(&self.track, 4 * u64::from(word), bytemuck::cast_slice(state));
+        }
     }
 
     /// The log's bytes (one readback copy of the whole ring).

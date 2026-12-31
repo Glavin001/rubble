@@ -7,14 +7,19 @@ one GPU, so several agents can run them at once.
 engine/tools/modal/gpu_run.sh [options] -- <cargo selection> [-- <run args>]
 ```
 
-Two routes, picked by the selection:
+Two routes, picked by the selection (and headless Chrome: [Chrome WebGPU](#chrome-webgpu)):
+
+> **2026-12-30: Modal no longer gives this workspace Vulkan.** Its containers have the
+> driver's compute part only, so the WebGPU (Vulkan) route below stops at `gpu_adapter`
+> and Chrome finds no GPU. Everything said of that route was measured in November.
+> CUDA is not affected. What is blocked, and how that was found: [Chrome WebGPU](#chrome-webgpu).
 
 - **WebGPU (Vulkan)**: any engine-webgpu / engine-world test or example, unchanged, on
   the NVIDIA driver's Vulkan. The driver compiles each pipeline on the GPU host (billed);
   the runner warms them in parallel and caches them per kernel version.
-- **CUDA** (`-p engine-cuda`): the same Slang kernels, built to device code locally in
-  Docker by nvcc; the GPU host only runs them (seconds). `examples/explicit_ab` is the
-  old-vs-new harness.
+- **CUDA** (`-p engine-cuda`, or any crate with `--features cuda`: World and all above it):
+  the same Slang kernels, built to device code locally in Docker by nvcc; the GPU host only
+  runs them (seconds). `examples/explicit_ab` is the soft bodies' old-vs-new harness.
 
 ## Which route for which job
 
@@ -289,7 +294,7 @@ words stayed zero, its repeat was bit for bit). `WORLD_MS=2.5` also fails a row 
 World adds more than that; unset, a T4's timing is reported, not judged. Measured
 2026-11-22: 8 rows in 16.4 s of replay, 20.8 container seconds, $0.0038; the World adds
 0.30 to 1.05 ms on a T4 (0.49 to 1.43 ms on the Mac the same day, wall). Numbers by row:
-`engine/docs/world-on-cuda.md` §6, "C4".
+`engine/docs/world-on-cuda.md`, "C4".
 
 What to know before reading a number from it:
 
@@ -317,32 +322,21 @@ What to know before reading a number from it:
   `cargo test -p engine-cuda --release --test world world_test_modules -- --nocapture`
   prints (7.9 container seconds, $0.0023).
 
-## The destruction matrix on CUDA (`tools/destruction-matrix/run.sh`)
+## World and everything above it on CUDA
 
-The fracture world (every stress model, crushing, the quiet gate, the host's breaks, a
-10,560-chunk scale row) replayed on CUDA from portable fixtures written on the Mac, in one
-T4 container (2 cores, 4 GiB), through `gpu_run.sh`:
+A selection with the `cuda` feature runs through CUDA (`RUBBLE_GPU=cuda` is set, so nothing
+else can answer; no driver compile): tests, examples, films, the scorecard's bench.
 
 ```sh
 cd engine
-tools/destruction-matrix/make.sh                 # once, on the Mac (GPU lock): the fixtures
-tools/destruction-matrix/run.sh                  # one build: table + time by kernel (~20 s container)
-tools/destruction-matrix/run.sh --noise          # the build against itself (the threshold's noise)
+tools/modal/platform_tests.sh cuda               # the shared World tests, one T4 (about 25 min, ~$0.35)
+tools/modal/gpu_run.sh -- -p engine-world --features cuda --test live_scale
+tools/destruction-matrix/run.sh                  # seventeen fracture worlds: breaks, repeats, ms a frame
 tools/destruction-matrix/run.sh --base REF [--head REF]   # two commits (build_ref.sh, local Docker)
 ```
 
-Rows, columns, the pass rule, the noise measured and where the time goes:
-`docs/measurements/destruction-cuda-profile.md`. The sanitizers over the fracture tests:
-`tools/modal/run_cuda_tests.sh --features stress --tests fracture_world --sanitize
-synccheck --filter bit_for_bit` (and `memcheck`).
-
-## The rest of the World on CUDA
-
-Terrain is not on CUDA yet, so it still needs the Vulkan route and its cold compiles (the
-fracture world runs on CUDA from fixtures: above; the World's own destruction suites do
-not yet); so do the rigid step's riders the matrix does not use
-(raycast wheels, characters, queries, the sleep archive). The plan, the inventory of
-passes, the host work each needs and the cost per verdict: `engine/docs/world-on-cuda.md`.
+How it works and what a CUDA build must hold to: `engine/docs/world-on-cuda.md`. The matrix's
+pass rule and the noise measured: `docs/measurements/destruction-cuda-profile.md`.
 
 ## Two builds, head to head (commit against commit)
 
@@ -1127,7 +1121,8 @@ Findings that decided this:
 ## What does not work
 
 - macOS-only code: `engine-metal`, `metal_interop`, anything that wants Metal.
-- The browser, Chrome WebGPU, the web demos; Node tests (`*.test.mjs`).
+- Chrome WebGPU, since Modal took Vulkan away (next section); the web demos; Node tests
+  (`*.test.mjs`).
 - Shell wrappers (`fleet.sh`, `with-gpu-lock.py`): pass the cargo command they run
   (see above). `perl -e 'alarm ...'` is not needed: `--timeout` is the kill timer.
 - engine-world tests whose data is not shipped (too large, or outside the repo):
@@ -1148,7 +1143,7 @@ Findings that decided this:
   (the bake differs by platform: `scripts/fracture-assets.lock` records a Darwin arm64
   bake that is not the committed one). A Git LFS pointer is refused (`git lfs pull`
   first). Reset: `modal volume delete rubble-gpu-run-assets`.
-  `gpu_run.sh --asset engine/crates/engine-webgpu/fracture/assets/veneer-house.glb -- -p engine-world --features stress --test destruction`
+  `gpu_run.sh --asset engine/crates/engine-webgpu/fracture/assets/veneer-house.glb -- -p engine-world --features cuda --test destruction`
 - Files outside the repo other than `@sedan`: put them in the repo (a gitignored
   `out/` works) and pass `--data`. `RUBBLE_INSPIRATION` (Rigs of Rods content) is not
   shipped, so tests that need it skip as they do without it locally.
@@ -1159,8 +1154,76 @@ Findings that decided this:
   tells a compile (GPU 0 %, a core busy) from GPU work.
 - `engine-cuda` (the CUDA host) has its own runner, `run_cuda_tests.sh` (below).
 
+## Chrome WebGPU
+
+World's shared tests (`platforms.rs` and the device's own, the same files every platform
+runs) and timed scenes, in headless Chrome:
+
+```bash
+engine/tools/modal/platform_tests.sh chrome --jobs 2 --timed pyramid,wall  # on Modal
+engine/tools/platform-tests/run.sh chrome --gpu nvidia --timed pyramid,wall # on a machine with the GPU
+```
+
+Both build the tests for a page (`crates/engine-world-web-tests`) and run each in a Chrome of
+its own (`tools/platform-tests/chrome.py`). `--timed` builds and steps a scene live: the time
+to the end of its first step with nothing cached and again with Chrome's cache (the difference
+is the first load's kernel compiles), then each step's GPU time. Every result names the device.
+
+**Nothing but the GPU that was asked for.** `engine_gpu` checks the device it opened, for the
+tests as for any page that sets `globalThis.RUBBLE_GPU`: `gpu` refuses a software renderer or
+Chrome's fallback adapter, `nvidia` also every other GPU. The run opens the device before the
+first test and stops there with exit 1:
+
+```
+STOPPED, no test was run: Chrome did not give the device that was asked for (RUBBLE_GPU=nvidia, ...) [1]
+RUBBLE_GPU=nvidia got WebGPU (browser), SwiftShader Device (Subzero) (software renderer, not a GPU): a GPU was asked for
+```
+
+**On Modal it stops today (2026-12-30), and that is Modal's plan, not our image.** Chrome
+reaches an NVIDIA GPU on Linux through NVIDIA's Vulkan driver only, which belongs to the
+driver's `graphics` capability. For our containers Modal logs
+
+```
+GPU capability “graphics” isn’t supported on Starter or Team plans. Your app may fall back to CPU or fail.
+```
+
+and its [GPU guide](https://modal.com/docs/guide/gpu#graphics-processing-and-profiling) says the
+same: off by default, for Enterprise plans on request to support@modal.com. What that does,
+measured in our own image with every library the driver needs (driver 620.70.10):
+
+| Looked at | Found |
+|---|---|
+| Libraries mounted (T4, L4, A10, L40S, A100, RTX PRO 6000) | compute only: `nvidia_icd.json` is there, the `libGLX_nvidia.so.0` it names is not |
+| `vulkaninfo`, Chrome (four sets of flags), T4 | "Found no drivers!"; `requestAdapter()` gives null |
+| The same with NVIDIA's own 620.70.10 graphics libraries put in the image, T4 | the driver loads and starts no instance: `NV_ESC_RM_ALLOC` of class 0x70 (`NV01_MEMORY_VIRTUAL`) is answered 0x22 (`NV_ERR_INVALID_CLASS`), 32 times |
+| gVisor's source (`nvproxy/version.go`) | it allows that class only to containers with the `graphics` or `video` capability |
+
+So the libraries were missing as suspected, and putting them back is not enough. We did not
+look for a way around it: it is Modal's limit to lift. In November the same T4 ran Vulkan here
+(driver 620.70.06, below), so it may also return without our doing anything:
+`platform_tests.sh chrome --only '^device::'` says so in under a minute.
+
+**Elsewhere.** The second command needs a Linux machine with an NVIDIA GPU, its full driver
+(on Ubuntu `libnvidia-gl-<branch>`, not only the compute packages), `libvulkan1`, Chrome 137 or
+newer and Python; without Rust, copy a build (`run.sh chrome --build-only`, `out/web-tests`) and
+pass `RUBBLE_WEB_TESTS`. Not run on such a machine yet. Where to get one (prices of 2026-12-30):
+
+| Machine | GPU | Price | Note |
+|---|---|---|---|
+| Google Colab, by hand | T4 | free tier | Google's own [guide to headless Chrome WebGPU](https://developer.chrome.com/docs/web-platform/webgpu/colab-headless) uses it, with these flags and `libnvidia-gl` |
+| AWS `g4dn.xlarge` (4 cores, 16 GB) | T4 | [$0.526 an hour, spot about $0.27](https://instances.vantage.sh/aws/ec2/g4dn.xlarge) | the cheapest whole machine that can be scripted; an hour is more than a run needs |
+| Google Compute Engine, `n1` | T4 | [$0.35 an hour](https://cloud.google.com/products/compute/gpus-pricing) and the machine | |
+| GitHub Actions, GPU runner | T4 | [$0.052 a minute](https://docs.github.com/en/billing/reference/actions-runner-pricing) ($3.12 an hour) | Team and Enterprise Cloud organisations |
+| Modal, Enterprise plan | any | by contract | `platform_tests.sh chrome` as it is |
+
+Without a GPU, `--gpu software` checks this harness on Chrome's SwiftShader and proves nothing
+about a GPU. It runs the device's tests and those that step no World: compiling the kernels of
+one step takes minutes, and Chrome's GPU process aborts (exit code 5) near 15 GB, also in a
+container of 56 GB.
+
 ## Under the hood
 
+(As of November; since then the graphics part is missing, see above.)
 Modal's GPU containers mount the NVIDIA driver with all capabilities, including its
 Vulkan ICD (`/etc/vulkan/icd.d/nvidia_icd.json` → `libGLX_nvidia.so.0`). The ICD needs
 the Vulkan loader plus `libEGL.so.1`, `libX11` and `libXext` from the image; without

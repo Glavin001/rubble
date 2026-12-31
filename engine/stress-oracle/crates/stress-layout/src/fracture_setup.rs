@@ -1,4 +1,4 @@
-//! The fracture's buffers as data (engine/docs/world-on-cuda.md C6): for a fracture's
+//! The fracture's buffers as data: for a fracture's
 //! tables and room, every buffer it owns, by a stable id, with its byte size, its kind and
 //! its first contents, and the order its kernels bind them in ([`BINDINGS`]). A host
 //! allocates what [`setup`] lists, fills each from its [`Init`], and binds each kernel's
@@ -8,6 +8,7 @@
 use crate::fracture::{self as fr, Capacity, CrushParams, FractureParams, FractureTables, Layout, ScanParams, CRUSH_POOL_SPAN, LP_CHUNK, LP_SCALE, MAX_SHOTS};
 use crate::plan::arg;
 use stress_ref::capability::{LoadModel, PulseModel, StrikeModel};
+use stress_ref::load_path::Momentum;
 
 /// A chunk's body before it is placed, and a free slot's (`ingest.rs` `NONE`).
 pub const NONE: u32 = u32::MAX;
@@ -46,10 +47,12 @@ pub enum Buffer {
     CrushTab,
     CrushRw,
     CrushParams,
+    /// The strike window's records (`fr_sw_*`).
+    Window,
 }
 
 impl Buffer {
-    pub const ALL: [Buffer; 25] = [
+    pub const ALL: [Buffer; 26] = [
         Buffer::Params,
         Buffer::Chunks,
         Buffer::Bonds,
@@ -75,6 +78,7 @@ impl Buffer {
         Buffer::CrushTab,
         Buffer::CrushRw,
         Buffer::CrushParams,
+        Buffer::Window,
     ];
 
     /// The plan's buffers the fracture owns (`plan::Buf`).
@@ -177,6 +181,9 @@ pub enum Bind {
     /// Crush state, bills, events.
     CrushRw,
     CrushParams,
+    Window,
+    /// The engine's scratch words (the strike window reads its sweep list).
+    EngineScratch,
 }
 
 /// How a slot is bound.
@@ -188,7 +195,7 @@ pub enum Access {
 }
 
 /// The fracture module's binding slots, in order (`fracture.slang`'s parameter block).
-pub const BINDINGS: [Bind; 29] = [
+pub const BINDINGS: [Bind; 31] = [
     Bind::Params,
     Bind::Chunks,
     Bind::Bonds,
@@ -218,14 +225,16 @@ pub const BINDINGS: [Bind; 29] = [
     Bind::CrushTab,
     Bind::CrushRw,
     Bind::CrushParams,
+    Bind::Window,
+    Bind::EngineScratch,
 ];
 
 impl Bind {
     pub const fn access(self) -> Access {
         match self {
             Bind::Params | Bind::Scan | Bind::ViewParams | Bind::CrushParams => Access::Uniform,
-            Bind::Chunks | Bind::Bonds | Bind::Parts | Bind::IngestManifolds | Bind::IngestSort | Bind::Info | Bind::ViewChunks | Bind::ShotBodies | Bind::Geometry | Bind::Shots | Bind::Ext | Bind::CrushTab => Access::Read,
-            Bind::Work | Bind::Atom | Bind::Frames | Bind::EngineBodies | Bind::EngineColliders | Bind::IngestColliderInfo | Bind::Loads | Bind::Sizes | Bind::Objects | Bind::Lines | Bind::Lp | Bind::EngineContacts | Bind::CrushRw => Access::ReadWrite,
+            Bind::Chunks | Bind::Bonds | Bind::Parts | Bind::IngestManifolds | Bind::IngestSort | Bind::Info | Bind::ViewChunks | Bind::ShotBodies | Bind::Geometry | Bind::Shots | Bind::Ext | Bind::CrushTab | Bind::EngineScratch => Access::Read,
+            Bind::Work | Bind::Atom | Bind::Frames | Bind::EngineBodies | Bind::EngineColliders | Bind::IngestColliderInfo | Bind::Loads | Bind::Sizes | Bind::Objects | Bind::Lines | Bind::Lp | Bind::EngineContacts | Bind::CrushRw | Bind::Window => Access::ReadWrite,
         }
     }
 
@@ -256,7 +265,8 @@ impl Bind {
             Bind::CrushTab => Buffer::CrushTab,
             Bind::CrushRw => Buffer::CrushRw,
             Bind::CrushParams => Buffer::CrushParams,
-            Bind::EngineBodies | Bind::EngineColliders | Bind::IngestColliderInfo | Bind::IngestManifolds | Bind::IngestSort | Bind::EngineContacts => return None,
+            Bind::Window => Buffer::Window,
+            Bind::EngineBodies | Bind::EngineColliders | Bind::IngestColliderInfo | Bind::IngestManifolds | Bind::IngestSort | Bind::EngineContacts | Bind::EngineScratch => return None,
         })
     }
 }
@@ -275,6 +285,8 @@ pub struct Setup {
     pub crush_on: bool,
     /// The load path's, analytic strike's and in-step contact fracture's kernels are built.
     pub models_on: bool,
+    /// The strike window's kernels are built.
+    pub window_on: bool,
     /// The host's events' kernels are built, and `atom` holds their words
     /// (`FractureTables::host`; `crate::host_events`).
     pub host_on: bool,
@@ -341,14 +353,22 @@ pub fn setup(t: &FractureTables, room: Capacity) -> Result<Setup, String> {
     let mut buffers = buffers;
     buffers.extend([crush_tab, crush_rw, uniform(Buffer::CrushParams, "fracture crush params", bytemuck::bytes_of(&crush))]);
     buffers.sort_by_key(|s| Buffer::ALL.iter().position(|&b| b == s.buf));
-    Ok(Setup { layout, params, crush, crush_on: t.crush.is_some(), models_on: needs_ext || t.contact_sweeps > 0, host_on: t.host.is_some(), buffers })
+    Ok(Setup { layout, params, crush, crush_on: t.crush.is_some(), models_on: needs_ext || t.contact_sweeps > 0, window_on: t.window.is_some(), host_on: t.host.is_some(), buffers })
+}
+
+/// `atom`'s words before the strike window's.
+fn base_atom_words(t: &FractureTables, layout: &Layout) -> u32 {
+    match &t.host {
+        None => layout.atom_words() + if t.crush.is_some() { layout.cover_words() } else { 0 },
+        Some(h) => crate::host_events::host_init(layout, h).0,
+    }
 }
 
 /// The fracture's uniform at set-up, after the models' checks.
 fn params(t: &FractureTables, room: Capacity, layout: &Layout, needs_ext: bool) -> Result<FractureParams, String> {
     let (n, e) = (layout.n, layout.e);
     let [scale_m, scale_s, scale_j] = t.scales();
-    let (ext_words, ext_chunks, ext_adj, ext_mat) = t.ext.words();
+    let (ext_words, ext_chunks, ext_adj, ext_mat, ext_near) = t.ext.words();
     if needs_ext && (t.ext.bonds.len() != e as usize || t.ext.chunks.len() != n as usize) {
         return Err("fracture: the load path's and analytic strike's tables do not match the bonds and chunks".into());
     }
@@ -360,6 +380,17 @@ fn params(t: &FractureTables, room: Capacity, layout: &Layout, needs_ext: bool) 
     }
     if t.impact_response.is_some() && t.geometry.len() != n as usize {
         return Err("fracture: a strike's structural response needs the strike geometry".into());
+    }
+    if (t.impact_response.map(|r| r.pulse) == Some(PulseModel::Window)) != t.window.is_some() {
+        return Err("fracture: the strike window's response and its tables go together".into());
+    }
+    if let Some(w) = &t.window {
+        if t.contact_sweeps == 0 {
+            return Err("fracture: the strike window runs in the step's contact fracture, which is off".into());
+        }
+        if w.steps == 0 || w.steps % fr::WINDOW_ROUND != 0 {
+            return Err(format!("fracture: {} strike-window substeps; a multiple of {}", w.steps, fr::WINDOW_ROUND));
+        }
     }
     if t.contact_sweeps % 2 != 0 {
         return Err(format!("fracture: {} contact-fracture sweeps; an even count", t.contact_sweeps));
@@ -374,6 +405,7 @@ fn params(t: &FractureTables, room: Capacity, layout: &Layout, needs_ext: bool) 
                 return Err(format!("fracture: {sweeps} load-path sweeps; an even count of at least 2"));
             }
             let (c1, c2) = stress_ref::load_path::momentum_coefficients(stress_ref::load_path::LOWER);
+            let c1 = if Momentum::from_env()? == Momentum::Constant { -c1 } else { c1 };
             (sweeps, c1 as f32, c2 as f32)
         }
         LoadModel::Threshold => (0, 0.0, 0.0),
@@ -417,6 +449,7 @@ fn params(t: &FractureTables, room: Capacity, layout: &Layout, needs_ext: bool) 
         ext_chunks,
         ext_adj,
         ext_mat,
+        ext_near,
         ext_sides: ext_words.len() as u32,
         lp_scale: LP_SCALE,
         cs_sweeps: t.contact_sweeps,
@@ -432,9 +465,21 @@ fn params(t: &FractureTables, room: Capacity, layout: &Layout, needs_ext: bool) 
             Some(PulseModel::Energy) => 5,
             Some(PulseModel::PulseLine) => 6,
             Some(PulseModel::PulsePlug) => 7,
+            // The strike window's own kernels.
+            Some(PulseModel::Window) => 0,
         },
         gi_scale: t.impact_response.map_or(1.0, |r| r.scale_pct as f32 * 0.01),
         gi_sweeps: stress_ref::capability::RESPONSE_SWEEPS_MAX,
+        sw_steps: t.window.map_or(0, |w| w.steps),
+        sw_atom: t.window.map_or(0, |_| base_atom_words(t, layout)),
+        sw_pieces: t.window.map_or(0, |w| w.pieces),
+        sw_sides: t.window.map_or(0, |w| w.sides),
+        sw_colliders: t.window.map_or(0, |w| w.colliders),
+        sw_span: t.window.map_or(0.0, |w| w.span),
+        sw_h: t.window.map_or(0.0, |w| w.substep),
+        sw_groups: t.window.map_or(0, |_| 1),
+        sw_wait: fr::SW_WAIT,
+        sw_loose: t.window.map_or(0.0, |w| w.loose),
         ..Default::default()
     };
     if !t.geometry.is_empty() && t.geometry.len() != t.chunk_count() as usize {
@@ -471,14 +516,15 @@ fn buffers(t: &FractureTables, room: Capacity, layout: &Layout, params: &Fractur
     words[layout.w_alive() as usize..(layout.w_alive() + t.bond_count()) as usize].fill(1);
     words[layout.w_free() as usize..(layout.w_free() + b) as usize].copy_from_slice(&t.free);
     out.push(storage(Buffer::Work, "fracture work", bytes(&words)));
-    let cover = if t.crush.is_some() { layout.cover_words() } else { 0 };
+    // The strike window's words are its last.
+    let window = t.window.map_or(0, |w| w.atom_words(b, t.max_bodies));
     // With the host's events their words follow the contact patches' room (crushing's or
     // not), their header written at set-up.
     let atom = match &t.host {
-        None => storage_sized(Buffer::Atom, "fracture atom", 4 * (layout.atom_words() + cover) as u64, Vec::new()),
+        None => storage_sized(Buffer::Atom, "fracture atom", 4 * (base_atom_words(t, layout) + window) as u64, Vec::new()),
         Some(h) => {
-            let (words, head) = crate::host_events::host_init(layout, h);
-            storage_sized(Buffer::Atom, "fracture atom", 4 * words as u64, head)
+            let (_, head) = crate::host_events::host_init(layout, h);
+            storage_sized(Buffer::Atom, "fracture atom", 4 * (base_atom_words(t, layout) + window) as u64, head)
         }
     };
     out.push(atom);
@@ -496,8 +542,9 @@ fn buffers(t: &FractureTables, room: Capacity, layout: &Layout, params: &Fractur
     out.push(storage_sized(Buffer::Shots, "fracture strike shots", 16 * fr::SHOT_WORDS as u64 * MAX_SHOTS as u64, Vec::new()));
     // + per contact row 2 (`fracture.slang` `lp_anchor`).
     let mut lp_words = vec![[0.0f32; 4]; (layout.lp_words() + 2 * t.max_contacts) as usize];
+    // (Its third copy: at rest, whichever way its body is swept.)
     for (k, x) in t.lp_init.iter().enumerate() {
-        for copy in 0..2 {
+        for copy in 0..3 {
             lp_words[LP_CHUNK as usize * k + 2 * copy] = x[0];
             lp_words[LP_CHUNK as usize * k + 2 * copy + 1] = x[1];
         }
@@ -512,6 +559,7 @@ fn buffers(t: &FractureTables, room: Capacity, layout: &Layout, params: &Fractur
     for (buf, label) in [(Buffer::ViewChunksPlaceholder, "fracture view placeholder"), (Buffer::ObjectsPlaceholder, "fracture view placeholder"), (Buffer::LinesPlaceholder, "fracture view placeholder"), (Buffer::ShotBodiesPlaceholder, "fracture view placeholder")] {
         out.push(storage_sized(buf, label, 16, Vec::new()));
     }
+    out.push(storage_sized(Buffer::Window, "fracture strike window", 16 * t.window.map_or(1, |w| w.words()), Vec::new()));
     out.push(uniform(Buffer::ViewParamsPlaceholder, "fracture view placeholder", &[0u8; VIEW_PARAMS_BYTES as usize]));
     out
 }

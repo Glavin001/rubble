@@ -44,11 +44,11 @@ fn the_binding_table_names_each_slot_once() {
         Access::Read => 'R',
         Access::ReadWrite => 'W',
     }).collect();
-    assert_eq!(access, "URRRWWWWWWRRWWURURWWRRRRWWRWU");
+    assert_eq!(access, "URRRWWWWWWRRWWURURWWRRRRWWRWUWR");
     // Every slot but the engine's and the ingest's is the fracture's own, of the slot's kind.
     let s = setup::setup(&row(4), room(&row(4))).expect("set-up");
     for b in BINDINGS {
-        let external = matches!(b, Bind::EngineBodies | Bind::EngineColliders | Bind::EngineContacts | Bind::IngestColliderInfo | Bind::IngestManifolds | Bind::IngestSort);
+        let external = matches!(b, Bind::EngineBodies | Bind::EngineColliders | Bind::EngineContacts | Bind::IngestColliderInfo | Bind::IngestManifolds | Bind::IngestSort | Bind::EngineScratch);
         match b.own() {
             None => assert!(external, "{b:?}"),
             Some(own) => {

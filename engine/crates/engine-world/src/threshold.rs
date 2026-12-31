@@ -119,6 +119,8 @@ pub struct IslandStrike {
 
 #[cfg(feature = "stress")]
 pub(crate) use imp::*;
+#[cfg(feature = "stress")]
+pub use imp::StressRun;
 
 #[cfg(not(feature = "stress"))]
 #[derive(Default)]
@@ -203,6 +205,7 @@ mod imp {
                 pulse: match r.pulse {
                     crate::ImpactPulse::Static => stress_ref::capability::PulseModel::Static,
                     crate::ImpactPulse::Dynamic => stress_ref::capability::PulseModel::Dynamic,
+                    crate::ImpactPulse::Window => stress_ref::capability::PulseModel::Window,
                 },
                 scale_pct: r.scale_pct,
             }),
@@ -219,9 +222,29 @@ mod imp {
         blast: std::sync::OnceLock<Result<Scene, String>>,
     }
 
+    /// What a stress fracture ran ([`World::stress_runs`]).
+    #[doc(hidden)]
+    #[derive(Clone, Debug)]
+    pub struct StressRun {
+        pub profile: &'static str,
+        /// The in-step contact fracture.
+        pub in_step: bool,
+        /// Strikes predicted at the end of the step before.
+        pub predicted: bool,
+        pub impact: Option<stress_ref::capability::PulseModel>,
+        /// Contacts taken as strikes within a step, and joints broken by them there, so far.
+        pub strikes: u32,
+        pub in_step_breaks: u32,
+        /// Joints broken in all.
+        pub broken: u32,
+        pub error: u32,
+        /// The last strike window (stress frame).
+        pub window: Option<stress_gpu::fracture::StrikeWindow>,
+    }
+
     /// What a fracture's error bits mean (`fracture.slang` `C_ERROR`).
     pub(crate) fn fracture_error_text(bits: u32) -> String {
-        const BITS: [(u32, &str); 8] = [
+        const BITS: [(u32, &str); 10] = [
             (1, "no free body slot"),
             (2, "a mass sum out of range"),
             (4, "a union did not settle"),
@@ -230,6 +253,7 @@ mod imp {
             (32, "more crushes than the crush events' room"),
             (64, "a load-path block was not positive definite"),
             (128, "an event list was full"),
+            (512, "more struck or more strikers than the strike window's room"), (1024, "a striker in the strike window that is neither a sphere nor a box"),
         ];
         let named: Vec<&str> = BITS.iter().filter(|b| bits & b.0 != 0).map(|b| b.1).collect();
         if named.is_empty() {
@@ -465,7 +489,7 @@ mod imp {
     pub(crate) struct ThresholdSlot {
         pub destructible: u32,
         /// Its first chunk, bond and part in the shared tables.
-        base: fracture::Base,
+        pub base: fracture::Base,
         tables: FractureTables,
         /// Its tables' fixed-point mass-sum scales (the shared fracture uses the smallest).
         scales: [f32; 3],
@@ -478,11 +502,11 @@ mod imp {
         /// Per chunk: its shape slots.
         chunk_shapes: Vec<Vec<u32>>,
         /// Per chunk its body slot, per bond whether it holds, as last read back.
-        chunk_body: Vec<u32>,
+        pub chunk_body: Vec<u32>,
         /// Persistent per-body chunk lists (sorted ascending by chunk index), maintained
         /// incrementally on splits so `support_loss` and `reframe_piece` never scan `chunk_body`.
         body_chunks: std::collections::HashMap<u32, Vec<u32>>,
-        intact: Vec<bool>,
+        pub intact: Vec<bool>,
         pub nodes: Vec<Option<u32>>,
         /// Blast loading's state (`DestructibleDef::blast_loading`).
         blast: Option<blast::BlastSlot>,
@@ -492,7 +516,7 @@ mod imp {
         crush: Option<CrushSlot>,
         /// Its own ingest and fracture (crushing, blast loading), else `None`: it is in the
         /// world's shared fracture at `base`.
-        own: Option<Own>,
+        pub own: Option<Own>,
         /// Kept while its fracture is laid out anew at each placement (a shared fracture
         /// whose model's records cannot be appended, [`Shared::rebuild`]): its clusters'
         /// body frames, its colliders' contact sides (its own chunk numbering) and Blast's
@@ -521,7 +545,7 @@ mod imp {
     /// GPU state (its material laws, fragment pool, crush events) and blast loading's are
     /// per fracture (`fracture::CrushTables`), so those destructibles do not join the
     /// world's shared fracture; each costs its own ingest and fracture kernels per step.
-    struct Own {
+    pub(crate) struct Own {
         ingest: EngineIngest,
         fracture: GpuFracture,
         /// Reserved body slots no piece has taken yet.
@@ -819,7 +843,7 @@ mod imp {
     /// has one) and destructibles are placed into free ranges of them.
     pub(crate) struct Shared {
         ingest: EngineIngest,
-        fracture: GpuFracture,
+        pub fracture: GpuFracture,
         chunks: Ranges,
         bonds: Ranges,
         parts: Ranges,
@@ -842,17 +866,20 @@ mod imp {
         stepped: bool,
         /// The stress view's last readback (`World::set_stress_view`): per chunk of the
         /// shared tables, its largest failure index by mode. Empty until a frame brings one.
-        view: Vec<[f32; 4]>,
+        pub view: Vec<[f32; 4]>,
+        /// The force view's (`World::set_stress_forces`): per bond, then per chunk.
+        pub forces: Vec<[f32; 4]>,
     }
 
     /// The world's threshold destructibles.
     #[derive(Default)]
     pub(crate) struct Fracture {
-        gpu: Option<Gpu>,
+        pub gpu: Option<Gpu>,
         pub slots: Vec<Option<ThresholdSlot>>,
-        shared: Option<Shared>,
+        pub shared: Option<Shared>,
         /// `World::set_stress_view`: kept for a shared fracture made or rebuilt later.
-        stress_view: bool,
+        pub stress_view: bool,
+        pub force_view: bool,
         /// Reserved body slots no piece has taken yet: one pool for every destructible
         /// (a split takes the lowest free slot, whoever reserved it).
         spare: std::collections::BTreeSet<u32>,
@@ -941,6 +968,8 @@ mod imp {
         /// or its largest demand over capacity (the contact-force rule's, one word).
         View,
         ViewWords,
+        /// The force view: per bond, then per chunk (`GpuFracture::force_view_range`).
+        Forces,
         /// A destructible with its own fracture (crushing, blast loading): its counters,
         /// sparse event lists (broken bonds, moved chunks, changed body frames) and this
         /// frame's crush events (`GpuFracture::crush_events_range`).
@@ -972,6 +1001,7 @@ mod imp {
             colliders: sim.collider_buffer(),
             contacts: sim.contact_buffer(),
             counters: sim.counters_buffer(),
+            scratch: sim.scratch_buffer(),
         }
     }
 
@@ -1450,6 +1480,7 @@ mod imp {
                 band: (scene.gravity[2].abs() * scene.sim.frame_dt) as f32,
                 dt: scene.sim.frame_dt as f32,
                 strike_speed: stress_ref::world::tiered_impact_speed() as f32,
+                max_colliders: capacity.max_colliders,
                 frames: vec![[[0.0; 4], [0.0, 0.0, 0.0, 1.0]]; body_count as usize],
                 free: vec![0; body_count as usize],
                 ..Default::default()
@@ -2241,6 +2272,7 @@ mod imp {
                 rebuild,
                 stepped: false,
                 view: Vec::new(),
+                forces: Vec::new(),
             });
             if let Some(n) = self.fracture_pieces {
                 // The world's piece pool: parked static slots any split may take.
@@ -2270,6 +2302,7 @@ mod imp {
                 band: sh.band,
                 dt: sh.dt,
                 strike_speed: stress_ref::world::tiered_impact_speed() as f32,
+                max_colliders: capacity.max_colliders,
                 frames: vec![[[0.0; 4], [0.0, 0.0, 0.0, 1.0]]; capacity.max_bodies as usize],
                 free: vec![0; capacity.max_bodies as usize],
                 ..Default::default()
@@ -2292,7 +2325,13 @@ mod imp {
                     t.max_contacts = l.max_contacts;
                     t.impact_peak = l.impact_peak;
                     t.gravity = l.gravity;
+                    t.strike_speed = l.strike_speed;
+                    t.window = l.window;
                     first = false;
+                } else if let (Some(w), Some(own)) = (t.window, &l.window) {
+                    // The slowest hit that can break any of them, and one window for all.
+                    t.strike_speed = t.strike_speed.min(l.strike_speed);
+                    t.window = Some(w.with(own));
                 }
                 let (n, e, p) = (l.chunks.len() as u32, l.bonds.len() as u32, l.parts.len() as u32);
                 let base = fracture::Base {
@@ -2313,7 +2352,7 @@ mod imp {
                 t.parts.extend(&l.parts);
                 t.chunk_body.extend(&l.chunk_body);
                 t.geometry.extend(&l.geometry);
-                let (adj, mats) = (t.ext.adjacency.len() as u32, t.ext.materials.len() as u32);
+                let (adj, mats, near) = (t.ext.adjacency.len() as u32, t.ext.materials.len() as u32, t.ext.near.len() as u32);
                 t.ext.bonds.extend(l.ext.bonds.iter().map(|b| {
                     let mut b = *b;
                     b[9][0] = f32::from_bits(b[9][0].to_bits() + mats);
@@ -2322,10 +2361,14 @@ mod imp {
                 t.ext.chunks.extend(l.ext.chunks.iter().map(|c| {
                     let mut c = *c;
                     c[0][0] = f32::from_bits(c[0][0].to_bits() + adj);
+                    if c[3][3].to_bits() != 0 {
+                        c[3][3] = f32::from_bits(c[3][3].to_bits() + near);
+                    }
                     c
                 }));
                 t.ext.adjacency.extend(l.ext.adjacency.iter().map(|&b| b + base.bond));
                 t.ext.materials.extend(&l.ext.materials);
+                t.ext.near.extend(l.ext.near.iter().map(|&k| k + base.chunk));
                 t.lp_init.extend(&l.lp_init);
                 for &(body, frame) in &slot.cluster_frames {
                     t.frames[body as usize] = frame;
@@ -2360,6 +2403,7 @@ mod imp {
                 colliders: self.sim.collider_buffer(),
                 contacts: self.sim.contact_buffer(),
                 counters: self.sim.counters_buffer(),
+                scratch: self.sim.scratch_buffer(),
             };
             // The ingest's per-chunk records are laid out for its chunk count, which the
             // fracture reads at its own: a new ingest for the fracture's (every collider the
@@ -2385,6 +2429,7 @@ mod imp {
                 f.set_blast(gpu, frame).map_err(|e| anyhow::anyhow!("{e}"))?;
             }
             f.stress_view = sh.fracture.stress_view;
+            f.set_force_view(self.fracture.force_view).map_err(|e| anyhow::anyhow!("{e}"))?;
             sh.fracture = f;
             sh.chunks = chunks;
             sh.bonds = bonds;
@@ -2497,6 +2542,33 @@ mod imp {
             Some(sh.fracture.blast()?.solver.impulses())
         }
 
+        /// Diagnostic (waits on the GPU): what the stress destructibles really ran with, from
+        /// the fractures themselves and their GPU counters, one line's worth each: the world's
+        /// shared one first, then those with their own.
+        #[doc(hidden)]
+        pub fn stress_runs(&self) -> Vec<StressRun> {
+            let Some(gpu) = self.fracture.gpu.as_ref() else { return Vec::new() };
+            let shared = self.fracture.shared.iter().map(|s| (&s.setup, &s.fracture));
+            let own = self.fracture.slots.iter().flatten().filter_map(|t| t.own.as_ref()).map(|o| (&o.setup, &o.fracture));
+            shared
+                .chain(own)
+                .map(|(setup, f)| {
+                    let c = f.counters(gpu);
+                    StressRun {
+                        profile: setup.profile.name(),
+                        in_step: setup.contact_sweeps > 0,
+                        predicted: setup.predict_strikes,
+                        impact: setup.impact_response.map(|r| r.pulse),
+                        strikes: c.contact_strikes,
+                        in_step_breaks: c.contact_breaks,
+                        broken: c.broken,
+                        error: c.error,
+                        window: f.strike_window(gpu),
+                    }
+                })
+                .collect()
+        }
+
         /// Diagnostic (waits on the GPU): whether the quiet gate skipped the shared
         /// fracture's last frame, and how many words its skipped passes would have changed
         /// (stress-gpu `GpuFracture::quiet_frame`; zero when the skip is exact).
@@ -2552,6 +2624,9 @@ mod imp {
             }
             for f in fractures.iter_mut() {
                 f.set_contact_rows(&gpu, rows);
+            }
+            if fractures.iter().any(|f| f.has_strike_window()) {
+                stress_rubble::threshold::follow_strikes(&mut self.sim);
             }
             self.sim
                 .step_encode_with(enc, stress_rubble::threshold::CONTACT_PHASE, &mut |e| {
@@ -2679,6 +2754,9 @@ mod imp {
                     16 * l.f_events() as u64,
                     48 * l.events.frames as u64,
                 );
+                if let Some((buffer, at, size)) = f.force_view_range() {
+                    push(FractureRead::Forces, buffer, at, size);
+                }
                 if f.stress_view {
                     if let Some(blast) = f.blast() {
                         // Blast's: a word per node (its chunk), stress over the fatal limit.
@@ -2770,6 +2848,10 @@ mod imp {
             if let (Some(view), Some(sh)) = (find(FractureRead::View), self.fracture.shared.as_mut()) {
                 sh.view.clear();
                 sh.view.extend_from_slice(bytemuck::cast_slice::<u8, [f32; 4]>(view));
+            }
+            if let (Some(forces), Some(sh)) = (find(FractureRead::Forces), self.fracture.shared.as_mut()) {
+                sh.forces.clear();
+                sh.forces.extend_from_slice(bytemuck::cast_slice::<u8, [f32; 4]>(forces));
             }
             if let (Some(view), Some(sh)) = (find(FractureRead::ViewWords), self.fracture.shared.as_mut()) {
                 sh.view.clear();
@@ -3324,46 +3406,6 @@ mod imp {
             }
         }
 
-        /// The stress view: from the next step on, each step also brings every chunk's
-        /// load against its strength (`Self::destructible_chunk_stress`), for a host to
-        /// draw: the load path's failure indices, or the contact-force rule's demand over
-        /// capacity (`Threshold`, `ImpactLocal`), or `BlastGpu`'s bond stress over its fatal
-        /// limit. Off by default, and
-        /// the steps' breaks are the same with it or without.
-        pub fn set_stress_view(&mut self, on: bool) {
-            self.fracture.stress_view = on;
-            if let Some(sh) = self.fracture.shared.as_mut() {
-                sh.fracture.stress_view = on;
-                if !on {
-                    sh.view.clear();
-                }
-            }
-        }
-
-        /// Per chunk of a stress destructible, the largest failure index of its intact
-        /// bonds as of the last polled step (0: unloaded; 1: a bond at its strength), by
-        /// mode in the load path's order and overall. `None` until the stress view
-        /// (`Self::set_stress_view`) has brought a frame, and for a model that solves no
-        /// load.
-        pub fn destructible_chunk_stress(
-            &self,
-            id: DestructibleId,
-        ) -> anyhow::Result<Option<&[[f32; 4]]>> {
-            let i = self.live_destructible(id)?;
-            let k = self.destructibles[i].threshold.ok_or_else(|| {
-                anyhow::anyhow!("destructible {} is not a threshold one", id.index())
-            })? as usize;
-            let t = self.fracture.slots[k].as_ref().expect("live slot");
-            if t.own.is_some() {
-                return Ok(None);
-            }
-            let Some(sh) = self.fracture.shared.as_ref() else {
-                return Ok(None);
-            };
-            let (from, n) = (t.base.chunk as usize, t.chunk_body.len());
-            Ok(sh.view.get(from..from + n))
-        }
-
         /// What a stress destructible's fracture has decided so far (blocking: for tools,
         /// tests and a host's readout): its analytic strikes by outcome, the strikes'
         /// records of the last frame that had one, the load path's largest failure index
@@ -3883,7 +3925,8 @@ Ok(if particles {
             | FractureRead::Moved
             | FractureRead::Frames
             | FractureRead::View
-            | FractureRead::ViewWords => u32::MAX,
+            | FractureRead::ViewWords
+            | FractureRead::Forces => u32::MAX,
         }
     }
 

@@ -1,4 +1,4 @@
-//! The fracture host's writes as data (engine/docs/world-on-cuda.md C6): each thing a host
+//! The fracture host's writes as data: each thing a host
 //! changes between frames (the frame's state when off its sequence, the quiet gate's
 //! streak, the host's breaks, the shots, the contact rows, placed and retired tables, the
 //! crush flow and blast loads) as the bytes it writes where, in order. A host applies them
@@ -356,6 +356,8 @@ pub struct FrameHost {
     /// The stress solver decides the bonds.
     pub solver: bool,
     pub stress_view: bool,
+    /// What each joint carries (`fr_lp_view_force`): the load path with the strike window only.
+    pub force_view: bool,
     /// The frame opens its event lists ([`FrameState::frame_events`]).
     pub events: bool,
     /// The host's breaks this frame ([`FrameState::host_breaks`]).
@@ -387,6 +389,7 @@ pub fn frame_opts(p: &FractureParams, l: &Layout, c: &CrushParams, h: FrameHost)
         response: p.gi_mode != 0,
         shots: p.shot_count,
         stress_view: h.stress_view,
+        force_view: h.force_view,
         events: h.events,
         host_breaks: h.host_breaks,
         timed: h.timed,
@@ -402,5 +405,5 @@ pub fn contact_opts(p: &FractureParams, l: &Layout, events: bool, timed: bool, s
         return None;
     }
     let load_path = p.load_model == 1;
-    Some(plan::ContactOpts { events, rows_word: l.w_cs_rows() as u64, load_path, analytic: !load_path && p.strike_model == 1, response: p.gi_mode != 0, plug: p.gi_mode == 7, timed, split })
+    Some(plan::ContactOpts { events, rows_word: l.w_cs_rows() as u64, load_path, analytic: !load_path && p.strike_model == 1, response: p.gi_mode != 0, plug: p.gi_mode == 7, window: p.sw_groups, timed, split })
 }

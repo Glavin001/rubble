@@ -47,7 +47,15 @@ default = ["stress"]
 stress = ["dep:stress-gpu", "dep:stress-ref", "dep:stress-rubble", "dep:serde_json"]
 # The destruction-reactions harness (tests/support/reactions.rs) counts every reaction
 # without them now; kept as no-ops for scripts that pass them.
+# NVIDIA CUDA among the platforms (`engine-gpu`, RUBBLE_GPU=cuda).
+cuda = ["engine-webgpu/cuda"]
 reactions-crush = ["stress"]
 reactions-blast = ["stress"]
 reactions-support = ["stress"]
 
+
+# Every test file above as one program, for tools/platform-tests (`cargo test` already runs
+# each by itself).
+[[test]]
+name = "platforms"
+test = false

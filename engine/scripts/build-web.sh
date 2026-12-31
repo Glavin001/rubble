@@ -56,7 +56,6 @@ done
 # part NAME: whether this run builds that part.
 part() { [[ "$PARTS" == *" $1 "* ]]; }
 
-WASM_PACK_VERSION=0.14.0
 # Binaryen's wasm-opt makes the stress solver's Asyncify build (browsers without JSPI).
 BINARYEN_VERSION=123
 
@@ -162,22 +161,8 @@ if part kernels || part world || part stress; then
 fi
 
 # wasm-pack: the vehicle and fracture wasm modules.
-if { part kernels || part world || part stress; } && ! command -v wasm-pack >/dev/null 2>&1; then
-  case "$os-$arch" in
-    Linux-x86_64) target="x86_64-unknown-linux-musl" ;;
-    Linux-aarch64) target="aarch64-unknown-linux-musl" ;;
-    Darwin-arm64) target="aarch64-apple-darwin" ;;
-    Darwin-x86_64) target="x86_64-apple-darwin" ;;
-    *) echo "no wasm-pack release for $os-$arch; cargo install wasm-pack" >&2; exit 1 ;;
-  esac
-  name="wasm-pack-v$WASM_PACK_VERSION-$target"
-  if [[ ! -x "$TOOLS/$name/wasm-pack" ]]; then
-    echo "==> Downloading $name"
-    mkdir -p "$TOOLS"
-    curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "https://github.com/wasm-bindgen/wasm-pack/releases/download/v$WASM_PACK_VERSION/$name.tar.gz" \
-      | tar -xz -C "$TOOLS"
-  fi
-  export PATH="$TOOLS/$name:$PATH"
+if part kernels || part world || part stress; then
+  . "$ENGINE/scripts/wasm-pack.sh"
 fi
 
 # The fracture lab's assets are in Git LFS; pointer files would load as broken GLBs.

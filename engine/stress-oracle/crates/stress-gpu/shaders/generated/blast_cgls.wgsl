@@ -140,6 +140,12 @@ var<workgroup> g_blast_red_0 : array<vec2<f32>, i32(1024)>;
 
 var<workgroup> g_blast_sum_0 : vec2<f32>;
 
+fn blast_sum_read_0() -> vec2<f32>
+{
+    var _S9 : vec2<f32> = (workgroupUniformLoad(&((g_blast_sum_0))));
+    return _S9;
+}
+
 fn blast_group_sum_0( tid_0 : u32,  v_0 : vec2<f32>) -> vec2<f32>
 {
     g_blast_red_0[tid_0] = v_0;
@@ -165,7 +171,7 @@ fn blast_group_sum_0( tid_0 : u32,  v_0 : vec2<f32>) -> vec2<f32>
     {
         g_blast_sum_0 = g_blast_red_0[i32(0)];
     }
-    var s_1 : vec2<f32> = (workgroupUniformLoad(&((g_blast_sum_0))));
+    var s_1 : vec2<f32> = blast_sum_read_0();
     workgroupBarrier();
     return s_1;
 }
@@ -189,10 +195,10 @@ fn bond_slot_0( node_count_1 : u32,  bond_0 : u32) -> u32
 fn gather_0( node_1 : u32,  from_x_0 : bool,  ang_0 : ptr<function, vec3<f32>>,  lin_0 : ptr<function, vec3<f32>>)
 {
     var n_0 : BlastNode_std430_0 = nodes_0[node_1];
-    var _S9 : vec3<f32> = vec3<f32>(0.0f);
+    var _S10 : vec3<f32> = vec3<f32>(0.0f);
     var r_0 : u32 = n_0.ref_begin_0;
-    var acc_a_0 : vec3<f32> = _S9;
-    var acc_l_0 : vec3<f32> = _S9;
+    var acc_a_0 : vec3<f32> = _S10;
+    var acc_l_0 : vec3<f32> = _S10;
     loop
     {
         if(r_0 < (n_0.ref_end_0))
@@ -214,19 +220,19 @@ fn gather_0( node_1 : u32,  from_x_0 : bool,  ang_0 : ptr<function, vec3<f32>>, 
         var ya_0 : vec3<f32>;
         if(from_x_0)
         {
-            var _S10 : u32 = j_0 * u32(2);
-            var _S11 : vec3<f32> = vec3<f32>(b_1.s_0);
-            var _S12 : vec3<f32> = x_0[_S10].xyz * _S11;
-            yl_0 = x_0[_S10 + u32(1)].xyz * _S11;
-            ya_0 = _S12;
+            var _S11 : u32 = j_0 * u32(2);
+            var _S12 : vec3<f32> = vec3<f32>(b_1.s_0);
+            var _S13 : vec3<f32> = x_0[_S11].xyz * _S12;
+            yl_0 = x_0[_S11 + u32(1)].xyz * _S12;
+            ya_0 = _S13;
         }
         else
         {
             var t_0 : u32 = bond_slot_0(params_0.node_count_0, j_0);
-            var _S13 : vec3<f32> = vec3<f32>(b_1.s_0);
-            var _S14 : vec3<f32> = scratch_0[t_0].xyz * _S13;
-            yl_0 = scratch_0[t_0 + u32(1)].xyz * _S13;
-            ya_0 = _S14;
+            var _S14 : vec3<f32> = vec3<f32>(b_1.s_0);
+            var _S15 : vec3<f32> = scratch_0[t_0].xyz * _S14;
+            yl_0 = scratch_0[t_0 + u32(1)].xyz * _S14;
+            ya_0 = _S15;
         }
         var acc_a_1 : vec3<f32>;
         var acc_l_1 : vec3<f32>;
@@ -255,15 +261,15 @@ fn bond_term_0( b_2 : ptr<function, BlastBond_std430_0>,  vec_0 : u32,  ang_1 : 
 {
     var m0_0 : BlastNode_std430_0 = nodes_0[(*b_2).n0_0];
     var m1_0 : BlastNode_std430_0 = nodes_0[(*b_2).n1_0];
-    var _S15 : u32 = node_slot_0((*b_2).n0_0, vec_0);
-    var a0_0 : vec3<f32> = scratch_0[_S15].xyz * vec3<f32>(m0_0.w_ang_0);
-    var l0_0 : vec3<f32> = scratch_0[_S15 + u32(1)].xyz * vec3<f32>(m0_0.w_lin_0);
-    var _S16 : u32 = node_slot_0((*b_2).n1_0, vec_0);
-    var a1_0 : vec3<f32> = scratch_0[_S16].xyz * vec3<f32>(m1_0.w_ang_0);
-    var l1_0 : vec3<f32> = scratch_0[_S16 + u32(1)].xyz * vec3<f32>(m1_0.w_lin_0);
-    var _S17 : vec3<f32> = vec3<f32>((*b_2).s_0);
-    (*ang_1) = (a0_0 - a1_0) * _S17;
-    (*lin_1) = (l0_0 - l1_0 + (cross((*b_2).o0_0.xyz, a0_0) - cross((*b_2).o1_0.xyz, a1_0))) * _S17;
+    var _S16 : u32 = node_slot_0((*b_2).n0_0, vec_0);
+    var a0_0 : vec3<f32> = scratch_0[_S16].xyz * vec3<f32>(m0_0.w_ang_0);
+    var l0_0 : vec3<f32> = scratch_0[_S16 + u32(1)].xyz * vec3<f32>(m0_0.w_lin_0);
+    var _S17 : u32 = node_slot_0((*b_2).n1_0, vec_0);
+    var a1_0 : vec3<f32> = scratch_0[_S17].xyz * vec3<f32>(m1_0.w_ang_0);
+    var l1_0 : vec3<f32> = scratch_0[_S17 + u32(1)].xyz * vec3<f32>(m1_0.w_lin_0);
+    var _S18 : vec3<f32> = vec3<f32>((*b_2).s_0);
+    (*ang_1) = (a0_0 - a1_0) * _S18;
+    (*lin_1) = (l0_0 - l1_0 + (cross((*b_2).o0_0.xyz, a0_0) - cross((*b_2).o1_0.xyz, a1_0))) * _S18;
     return;
 }
 
@@ -283,9 +289,9 @@ fn blast_solve(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoca
     }
     var range_0 : vec4<u32> = islands_0[k_1];
     var n0_1 : u32 = range_0.x;
-    var _S18 : u32 = range_0.y;
+    var _S19 : u32 = range_0.y;
     var b0_0 : u32 = range_0.z;
-    var _S19 : u32 = range_0.w;
+    var _S20 : u32 = range_0.w;
     var last_0 : vec4<u32> = report_0[k_1];
     var last_flags_0 : u32 = group_uniform_0(report_0[k_1].y, tid_1);
     var warm_1 : bool = (params_0.warm_0) != u32(0);
@@ -310,12 +316,12 @@ fn blast_solve(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoca
     var p_0 : u32;
     if(converged_0)
     {
-        var _S20 : u32 = n0_1 + tid_1;
+        var _S21 : u32 = n0_1 + tid_1;
         target_0 = 0.0f;
-        p_0 = _S20;
+        p_0 = _S21;
         loop
         {
-            if(p_0 < _S18)
+            if(p_0 < _S19)
             {
             }
             else
@@ -323,15 +329,15 @@ fn blast_solve(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoca
                 break;
             }
             var i_0 : u32 = lists_0[p_0];
-            var _S21 : u32 = i_0 * u32(2);
-            var _S22 : u32 = node_slot_0(i_0, u32(8));
-            if((any((accel_0[_S21] != scratch_0[_S22]))))
+            var _S22 : u32 = i_0 * u32(2);
+            var _S23 : u32 = node_slot_0(i_0, u32(8));
+            if((any((accel_0[_S22] != scratch_0[_S23]))))
             {
                 converged_0 = true;
             }
             else
             {
-                converged_0 = (any((accel_0[_S21 + u32(1)] != scratch_0[_S22 + u32(1)])));
+                converged_0 = (any((accel_0[_S22 + u32(1)] != scratch_0[_S23 + u32(1)])));
             }
             if(converged_0)
             {
@@ -339,8 +345,8 @@ fn blast_solve(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoca
             }
             p_0 = p_0 + u32(1024);
         }
-        var _S23 : vec2<f32> = blast_group_sum_0(tid_1, vec2<f32>(target_0, 0.0f));
-        if((_S23.x) == 0.0f)
+        var _S24 : vec2<f32> = blast_group_sum_0(tid_1, vec2<f32>(target_0, 0.0f));
+        if((_S24.x) == 0.0f)
         {
             if(tid_1 == u32(0))
             {
@@ -349,12 +355,12 @@ fn blast_solve(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoca
             return;
         }
     }
-    var _S24 : u32 = n0_1 + tid_1;
-    p_0 = _S24;
+    var _S25 : u32 = n0_1 + tid_1;
+    p_0 = _S25;
     target_0 = 0.0f;
     loop
     {
-        if(p_0 < _S18)
+        if(p_0 < _S19)
         {
         }
         else
@@ -363,9 +369,9 @@ fn blast_solve(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoca
         }
         var i_1 : u32 = lists_0[p_0];
         var n_1 : BlastNode_std430_0 = nodes_0[i_1];
-        var _S25 : u32 = i_1 * u32(2);
-        var a_ang_0 : vec4<f32> = accel_0[_S25];
-        var a_lin_0 : vec4<f32> = accel_0[_S25 + u32(1)];
+        var _S26 : u32 = i_1 * u32(2);
+        var a_ang_0 : vec4<f32> = accel_0[_S26];
+        var a_lin_0 : vec4<f32> = accel_0[_S26 + u32(1)];
         if((n_1.w_ang_0) > 0.0f)
         {
             ia_0 = 1.0f / n_1.w_ang_0;
@@ -385,12 +391,12 @@ fn blast_solve(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoca
         var b_ang_0 : vec3<f32> = (vec3<f32>(0) - a_ang_0.xyz) * vec3<f32>(ia_0);
         var b_lin_0 : vec3<f32> = (vec3<f32>(0) - a_lin_0.xyz) * vec3<f32>(il_0);
         var target_1 : f32 = target_0 + norm2_0(b_ang_0, b_lin_0);
-        var _S26 : u32 = node_slot_0(i_1, u32(0));
-        scratch_0[_S26] = vec4<f32>(b_ang_0, 0.0f);
-        scratch_0[_S26 + u32(1)] = vec4<f32>(b_lin_0, 0.0f);
-        var _S27 : u32 = node_slot_0(i_1, u32(8));
-        scratch_0[_S27] = a_ang_0;
-        scratch_0[_S27 + u32(1)] = a_lin_0;
+        var _S27 : u32 = node_slot_0(i_1, u32(0));
+        scratch_0[_S27] = vec4<f32>(b_ang_0, 0.0f);
+        scratch_0[_S27 + u32(1)] = vec4<f32>(b_lin_0, 0.0f);
+        var _S28 : u32 = node_slot_0(i_1, u32(8));
+        scratch_0[_S28] = a_ang_0;
+        scratch_0[_S28 + u32(1)] = a_lin_0;
         v_1 = u32(2);
         loop
         {
@@ -412,27 +418,27 @@ fn blast_solve(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoca
         v_1 = b0_0 + tid_1;
         loop
         {
-            if(v_1 < _S19)
+            if(v_1 < _S20)
             {
             }
             else
             {
                 break;
             }
-            var _S28 : u32 = lists_0[v_1] * u32(2);
-            var _S29 : vec4<f32> = vec4<f32>(0.0f);
-            x_0[_S28] = _S29;
-            x_0[_S28 + u32(1)] = _S29;
+            var _S29 : u32 = lists_0[v_1] * u32(2);
+            var _S30 : vec4<f32> = vec4<f32>(0.0f);
+            x_0[_S29] = _S30;
+            x_0[_S29 + u32(1)] = _S30;
             v_1 = v_1 + u32(1024);
         }
     }
     device_group_barrier_0();
     if(warm_1)
     {
-        p_0 = _S24;
+        p_0 = _S25;
         loop
         {
-            if(p_0 < _S18)
+            if(p_0 < _S19)
             {
             }
             else
@@ -443,15 +449,15 @@ fn blast_solve(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoca
             var ya_1 : vec3<f32>;
             var yl_1 : vec3<f32>;
             gather_0(i_2, true, &(ya_1), &(yl_1));
-            var _S30 : u32 = node_slot_0(i_2, u32(0));
-            scratch_0[_S30] = vec4<f32>(scratch_0[_S30].xyz - ya_1, 0.0f);
-            var _S31 : u32 = _S30 + u32(1);
-            scratch_0[_S31] = vec4<f32>(scratch_0[_S31].xyz - yl_1, 0.0f);
+            var _S31 : u32 = node_slot_0(i_2, u32(0));
+            scratch_0[_S31] = vec4<f32>(scratch_0[_S31].xyz - ya_1, 0.0f);
+            var _S32 : u32 = _S31 + u32(1);
+            scratch_0[_S32] = vec4<f32>(scratch_0[_S32].xyz - yl_1, 0.0f);
             p_0 = p_0 + u32(1024);
         }
     }
-    var _S32 : vec2<f32> = blast_group_sum_0(tid_1, vec2<f32>(target_0, 0.0f));
-    var target2_0 : f32 = _S32.x * params_0.tolerance_0 * params_0.tolerance_0;
+    var _S33 : vec2<f32> = blast_group_sum_0(tid_1, vec2<f32>(target_0, 0.0f));
+    var target2_0 : f32 = _S33.x * params_0.tolerance_0 * params_0.tolerance_0;
     device_group_barrier_0();
     ia_0 = 0.0f;
     v_1 = u32(0);
@@ -471,7 +477,7 @@ fn blast_solve(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoca
         il_0 = 0.0f;
         loop
         {
-            if(q_0 < _S19)
+            if(q_0 < _S20)
             {
             }
             else
@@ -479,13 +485,13 @@ fn blast_solve(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoca
                 break;
             }
             var j_1 : u32 = lists_0[q_0];
-            var _S33 : BlastBond_std430_0 = bonds_0[j_1];
-            var _S34 : vec3<f32> = vec3<f32>(0.0f);
-            var ta_0 : vec3<f32> = _S34;
-            var tl_0 : vec3<f32> = _S34;
-            if((_S33.health_0) > 0.0f)
+            var _S34 : BlastBond_std430_0 = bonds_0[j_1];
+            var _S35 : vec3<f32> = vec3<f32>(0.0f);
+            var ta_0 : vec3<f32> = _S35;
+            var tl_0 : vec3<f32> = _S35;
+            if((_S34.health_0) > 0.0f)
             {
-                bond_term_0(&(_S33), u32(0), &(ta_0), &(tl_0));
+                bond_term_0(&(_S34), u32(0), &(ta_0), &(tl_0));
             }
             var zt_0 : f32 = il_0 + norm2_0(ta_0, tl_0);
             var t_1 : u32 = bond_slot_0(params_0.node_count_0, j_1);
@@ -494,8 +500,8 @@ fn blast_solve(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoca
             q_0 = q_0 + u32(1024);
             il_0 = zt_0;
         }
-        var _S35 : vec2<f32> = blast_group_sum_0(tid_1, vec2<f32>(il_0, 0.0f));
-        var z_0 : f32 = _S35.x;
+        var _S36 : vec2<f32> = blast_group_sum_0(tid_1, vec2<f32>(il_0, 0.0f));
+        var z_0 : f32 = _S36.x;
         if(z_0 <= target2_0)
         {
             converged_0 = true;
@@ -519,11 +525,11 @@ fn blast_solve(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoca
         {
             target_0 = 0.0f;
         }
-        p_0 = _S24;
+        p_0 = _S25;
         var qq_0 : f32 = 0.0f;
         loop
         {
-            if(p_0 < _S18)
+            if(p_0 < _S19)
             {
             }
             else
@@ -534,44 +540,44 @@ fn blast_solve(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoca
             var wa_0 : vec3<f32>;
             var wl_0 : vec3<f32>;
             gather_0(i_3, false, &(wa_0), &(wl_0));
-            var _S36 : u32 = node_slot_0(i_3, u32(0));
-            var _S37 : u32 = node_slot_0(i_3, u32(2));
-            var _S38 : u32 = _S37 + u32(1);
-            var pl_0 : vec3<f32> = scratch_0[_S36 + u32(1)].xyz + scratch_0[_S38].xyz * vec3<f32>(target_0);
-            var _S39 : u32 = node_slot_0(i_3, u32(4));
-            var qa_0 : vec3<f32> = wa_0 + scratch_0[_S39].xyz * vec3<f32>(target_0);
-            var _S40 : u32 = _S39 + u32(1);
-            var ql_0 : vec3<f32> = wl_0 + scratch_0[_S40].xyz * vec3<f32>(target_0);
-            scratch_0[_S37] = vec4<f32>(scratch_0[_S36].xyz + scratch_0[_S37].xyz * vec3<f32>(target_0), 0.0f);
-            scratch_0[_S38] = vec4<f32>(pl_0, 0.0f);
-            scratch_0[_S39] = vec4<f32>(qa_0, 0.0f);
-            scratch_0[_S40] = vec4<f32>(ql_0, 0.0f);
+            var _S37 : u32 = node_slot_0(i_3, u32(0));
+            var _S38 : u32 = node_slot_0(i_3, u32(2));
+            var _S39 : u32 = _S38 + u32(1);
+            var pl_0 : vec3<f32> = scratch_0[_S37 + u32(1)].xyz + scratch_0[_S39].xyz * vec3<f32>(target_0);
+            var _S40 : u32 = node_slot_0(i_3, u32(4));
+            var qa_0 : vec3<f32> = wa_0 + scratch_0[_S40].xyz * vec3<f32>(target_0);
+            var _S41 : u32 = _S40 + u32(1);
+            var ql_0 : vec3<f32> = wl_0 + scratch_0[_S41].xyz * vec3<f32>(target_0);
+            scratch_0[_S38] = vec4<f32>(scratch_0[_S37].xyz + scratch_0[_S38].xyz * vec3<f32>(target_0), 0.0f);
+            scratch_0[_S39] = vec4<f32>(pl_0, 0.0f);
+            scratch_0[_S40] = vec4<f32>(qa_0, 0.0f);
+            scratch_0[_S41] = vec4<f32>(ql_0, 0.0f);
             var qq_1 : f32 = qq_0 + norm2_0(qa_0, ql_0);
             p_0 = p_0 + u32(1024);
             qq_0 = qq_1;
         }
-        var _S41 : vec2<f32> = blast_group_sum_0(tid_1, vec2<f32>(qq_0, 0.0f));
-        var q2_0 : f32 = _S41.x;
-        var _S42 : bool;
+        var _S42 : vec2<f32> = blast_group_sum_0(tid_1, vec2<f32>(qq_0, 0.0f));
+        var q2_0 : f32 = _S42.x;
+        var _S43 : bool;
         if(!(q2_0 > 0.0f))
         {
-            _S42 = true;
+            _S43 = true;
         }
         else
         {
-            _S42 = !isfinite_0(q2_0);
+            _S43 = !isfinite_0(q2_0);
         }
-        if(_S42)
+        if(_S43)
         {
             converged_0 = false;
             il_0 = z_0;
             break;
         }
-        var _S43 : f32 = z_0 / q2_0;
-        var p_1 : u32 = _S24;
+        var _S44 : f32 = z_0 / q2_0;
+        var p_1 : u32 = _S25;
         loop
         {
-            if(p_1 < _S18)
+            if(p_1 < _S19)
             {
             }
             else
@@ -579,31 +585,31 @@ fn blast_solve(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoca
                 break;
             }
             var i_4 : u32 = lists_0[p_1];
-            var _S44 : u32 = node_slot_0(i_4, u32(6));
-            var _S45 : u32 = node_slot_0(i_4, u32(2));
-            var _S46 : vec3<f32> = vec3<f32>(_S43);
-            scratch_0[_S44] = vec4<f32>(scratch_0[_S44].xyz + scratch_0[_S45].xyz * _S46, 0.0f);
-            var _S47 : u32 = _S44 + u32(1);
-            scratch_0[_S47] = vec4<f32>(scratch_0[_S47].xyz + scratch_0[_S45 + u32(1)].xyz * _S46, 0.0f);
-            var _S48 : u32 = node_slot_0(i_4, u32(0));
-            var _S49 : u32 = node_slot_0(i_4, u32(4));
-            scratch_0[_S48] = vec4<f32>(scratch_0[_S48].xyz - scratch_0[_S49].xyz * _S46, 0.0f);
-            var _S50 : u32 = _S48 + u32(1);
-            scratch_0[_S50] = vec4<f32>(scratch_0[_S50].xyz - scratch_0[_S49 + u32(1)].xyz * _S46, 0.0f);
+            var _S45 : u32 = node_slot_0(i_4, u32(6));
+            var _S46 : u32 = node_slot_0(i_4, u32(2));
+            var _S47 : vec3<f32> = vec3<f32>(_S44);
+            scratch_0[_S45] = vec4<f32>(scratch_0[_S45].xyz + scratch_0[_S46].xyz * _S47, 0.0f);
+            var _S48 : u32 = _S45 + u32(1);
+            scratch_0[_S48] = vec4<f32>(scratch_0[_S48].xyz + scratch_0[_S46 + u32(1)].xyz * _S47, 0.0f);
+            var _S49 : u32 = node_slot_0(i_4, u32(0));
+            var _S50 : u32 = node_slot_0(i_4, u32(4));
+            scratch_0[_S49] = vec4<f32>(scratch_0[_S49].xyz - scratch_0[_S50].xyz * _S47, 0.0f);
+            var _S51 : u32 = _S49 + u32(1);
+            scratch_0[_S51] = vec4<f32>(scratch_0[_S51].xyz - scratch_0[_S50 + u32(1)].xyz * _S47, 0.0f);
             p_1 = p_1 + u32(1024);
         }
-        var _S51 : u32 = iterations_0 + u32(1);
+        var _S52 : u32 = iterations_0 + u32(1);
         device_group_barrier_0();
-        var _S52 : u32 = v_1 + u32(1);
+        var _S53 : u32 = v_1 + u32(1);
         ia_0 = z_0;
-        v_1 = _S52;
-        iterations_0 = _S51;
+        v_1 = _S53;
+        iterations_0 = _S52;
     }
     device_group_barrier_0();
     q_0 = b0_0 + tid_1;
     loop
     {
-        if(q_0 < _S19)
+        if(q_0 < _S20)
         {
         }
         else
@@ -611,23 +617,23 @@ fn blast_solve(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoca
             break;
         }
         var j_2 : u32 = lists_0[q_0];
-        var _S53 : BlastBond_std430_0 = bonds_0[j_2];
-        if(!((_S53.health_0) > 0.0f))
+        var _S54 : BlastBond_std430_0 = bonds_0[j_2];
+        if(!((_S54.health_0) > 0.0f))
         {
-            var _S54 : u32 = j_2 * u32(2);
-            var _S55 : vec4<f32> = vec4<f32>(0.0f);
-            x_0[_S54] = _S55;
-            x_0[_S54 + u32(1)] = _S55;
+            var _S55 : u32 = j_2 * u32(2);
+            var _S56 : vec4<f32> = vec4<f32>(0.0f);
+            x_0[_S55] = _S56;
+            x_0[_S55 + u32(1)] = _S56;
             q_0 = q_0 + u32(1024);
             continue;
         }
         var ta_1 : vec3<f32>;
         var tl_1 : vec3<f32>;
-        bond_term_0(&(_S53), u32(6), &(ta_1), &(tl_1));
-        var _S56 : u32 = j_2 * u32(2);
-        x_0[_S56] = vec4<f32>(x_0[_S56].xyz + ta_1, 0.0f);
-        var _S57 : u32 = _S56 + u32(1);
-        x_0[_S57] = vec4<f32>(x_0[_S57].xyz + tl_1, 0.0f);
+        bond_term_0(&(_S54), u32(6), &(ta_1), &(tl_1));
+        var _S57 : u32 = j_2 * u32(2);
+        x_0[_S57] = vec4<f32>(x_0[_S57].xyz + ta_1, 0.0f);
+        var _S58 : u32 = _S57 + u32(1);
+        x_0[_S58] = vec4<f32>(x_0[_S58].xyz + tl_1, 0.0f);
         q_0 = q_0 + u32(1024);
     }
     if(tid_1 == u32(0))

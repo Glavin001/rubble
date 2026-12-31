@@ -498,7 +498,7 @@ pub fn repo_asset(name: &str) -> anyhow::Result<Vec<u8>> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../engine-webgpu/fracture/assets")
         .join(name);
-    std::fs::read(&path).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))
+    engine_gpu_wait::read_file(&path).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))
 }
 
 impl Playground {
@@ -605,7 +605,7 @@ impl Playground {
         if let Stage::Placed { world, .. } = &mut self.stage {
             self.director.prepare(world)?;
             while self.director.pending(world) {
-                std::thread::yield_now();
+                engine_gpu_wait::pause();
             }
             self.director.before_frame(world, dt, None)?;
         }

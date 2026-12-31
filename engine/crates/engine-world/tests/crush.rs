@@ -19,7 +19,7 @@ fn crush_wall_json() -> serde_json::Value {
         env!("CARGO_MANIFEST_DIR"),
         "/../engine-webgpu/fracture/packs/crush-wall.json"
     );
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    serde_json::from_slice(&engine_gpu_wait::read_file(path).unwrap()).unwrap()
 }
 
 /// The wall without its footing, lowered onto the ground: one free cluster.
@@ -1088,12 +1088,12 @@ fn crush_needs_parameters_and_the_threshold_model() {
 /// child process of this test binary.
 #[test]
 fn eight_storage_buffers_place_without_crush_and_refuse_crush() {
+    // The child's name in this program: alone, or a module of `platforms.rs`.
+    let child = module_path!().split_once("::").map_or(String::new(), |(_, m)| format!("{m}::")) + "eight_storage_buffers_child";
     let out = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
-            "--exact",
-            "eight_storage_buffers_child",
-            "--ignored",
-            "--nocapture",
+            "--exact", &child,
+            "--ignored", "--nocapture",
             "--test-threads=1",
         ])
         .env("STRESS_GPU_STORAGE_LIMIT", "8")

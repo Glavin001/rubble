@@ -379,7 +379,7 @@ void emitContactManifold(
     BoxManifold points, float margin)
 {
     if (lookAheadOn()) points = closingPoints(points, ba, ca, bb, cb);
-    emitManifoldRows(pair, ba, bb, ca, cb, points, margin, false, ba, bb);
+    emitManifoldRows(pair, ba, bb, ca, cb, points, margin, false, false, ba, bb);
 }
 
 // A CCD body's winning pair (ccd_emit): points found at the time-of-impact
@@ -389,20 +389,20 @@ void emitContactManifold(
 // stops the body at the TOI. No closing-point filter: they close by construction.
 void emitToiManifold(
     CandidatePair pair, BodyState ba, BodyState bb, Collider ca, Collider cb,
-    BoxManifold points, float3 shiftA, float3 shiftB)
+    BoxManifold points, float3 shiftA, float3 shiftB, bool fast)
 {
     BodyState aT = ba;
     BodyState bT = bb;
     aT.position += shiftA;
     bT.position += shiftB;
-    emitManifoldRows(pair, aT, bT, ca, cb, points, PARAMS.contactOffset, true, ba, bb);
+    emitManifoldRows(pair, aT, bT, ca, cb, points, PARAMS.contactOffset, true, fast, ba, bb);
 }
 
 // Rows from bodies (rowA, rowB); `toi` re-evaluates their offsets at the
-// step-start bodies (ba, bb), which also wake.
+// step-start bodies (ba, bb), which also wake. `fast`: a CCD body's contact.
 void emitManifoldRows(
     CandidatePair pair, BodyState rowA, BodyState rowB, Collider ca, Collider cb,
-    BoxManifold points, float margin, bool toi, BodyState ba, BodyState bb)
+    BoxManifold points, float margin, bool toi, bool fast, BodyState ba, BodyState bb)
 {
     int count = points.count;
     float3 nrm = points.normal;
@@ -470,9 +470,12 @@ void emitManifoldRows(
         // it asleep (this contact wakes it; ccd_unhold lifts the deferral): a
         // rigid row between a 200 t ball and a 20 kg brick both solved took
         // 5-9 m/s off the ball per brick that the brick never received.
+        // A pair no CCD body leads (`meetsInStep`) starts as its contact would a step
+        // later: a rigid row held a brick's fragment wedged between two others with
+        // 9e6 N, a load that then broke the wall it lay in.
         bool heldA = !bodyIsDynamic(ba) || ((bodyIsSleeping(ba) || wakePending(ba)) && !ccdUnholds(bb));
         bool heldB = !bodyIsDynamic(bb) || ((bodyIsSleeping(bb) || wakePending(bb)) && !ccdUnholds(ba));
-        if (toi && row.c0N >= 0.0 && (heldA || heldB)) row.kN = PARAMS.kMaxN;
+        if (fast && row.c0N >= 0.0 && (heldA || heldB)) row.kN = PARAMS.kMaxN;
         STORE_NEW_CONTACT(curOff + cStart + k, mslot, row);
     }
 #if defined(ENGINE_REUSE_COPY)
@@ -629,6 +632,14 @@ float speculativeMargin()
 // is never scaled down by α (contactC0NReg).
 static const uint FLAG_SPEC_VELOCITY = 16384u;
 static const float SPEC_REACH_MAX = 0.5;
+// params.flags bit 25: a CCD body looks ahead however slow it is, so its touch is a contact of
+// the step it happens in (engine-schema `FLAG_TOUCH_IN_STEP`: the in-step contact fracture).
+static const uint FLAG_TOUCH_IN_STEP = 33554432u;
+// Motion within the contact depth: caught by ordinary contacts, a step late at most.
+bool withinDepth(float motion, bool ccd)
+{
+    return motion <= PARAMS.contactOffset && !(ccd && (PARAMS.flags & FLAG_TOUCH_IN_STEP) != 0u);
+}
 // The cap a host sets (HOST_S(31), float bits; 0: SPEC_REACH_MAX).
 float specReachMax()
 {
@@ -697,7 +708,7 @@ float colliderReach(BodyState b, Collider c)
     float h = PARAMS.dt;
     float linear = length(b.linearVel) * h;
     float motion = linear + spinSweep(b, c);
-    if (motion <= PARAMS.contactOffset) return 0.0;
+    if (withinDepth(motion, ccd)) return 0.0;
     float reach = motion + abs(PARAMS.gravityY) * h * h;
     return ccd || kin ? reach : min(reach, specReachMax());
 }

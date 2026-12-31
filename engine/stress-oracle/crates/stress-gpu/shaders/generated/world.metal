@@ -3718,13 +3718,11 @@ void island_frame_at_0(uint gi_0, uint tid_4, KernelContext_0 thread* kernelCont
         *kernelContext_39->g_halt_0 = 0U;
         if(contact_island_0)
         {
-            Island_natural_0 sentinel_0 = *(kernelContext_39->islands_0+kernelContext_39->params_0->halt_index_0);
-            uint _S577 = info_4.w;
-            stop_seen_0(kernelContext_39->params_0->halt_index_0, _S577 + 1U, kernelContext_39);
-            uint _S578 = (uint4(sentinel_0.info_0) ).y;
+            uint _S577 = kernelContext_39->params_0->halt_index_0;
+            uint _S578 = (uint4((kernelContext_39->islands_0+kernelContext_39->params_0->halt_index_0)->info_0) ).y;
             if(_S578 != 0U)
             {
-                settled_0 = _S578 <= _S577;
+                settled_0 = _S578 <= (info_4.w);
             }
             else
             {
@@ -3740,6 +3738,7 @@ void island_frame_at_0(uint gi_0, uint tid_4, KernelContext_0 thread* kernelCont
                 _S579 = int(1);
             }
             *kernelContext_39->g_sums_0 = uint(_S579);
+            stop_seen_0(_S577, info_4.w + 1U, kernelContext_39);
         }
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
@@ -4415,13 +4414,11 @@ void island_frame_at_1(uint gi_1, uint tid_5, KernelContext_0 thread* kernelCont
         *kernelContext_40->g_halt_0 = 0U;
         if(contact_island_1)
         {
-            Island_natural_0 sentinel_1 = *(kernelContext_40->islands_0+kernelContext_40->params_0->halt_index_0);
-            uint _S656 = info_5.w;
-            stop_seen_0(kernelContext_40->params_0->halt_index_0, _S656 + 1U, kernelContext_40);
-            uint _S657 = (uint4(sentinel_1.info_0) ).y;
+            uint _S656 = kernelContext_40->params_0->halt_index_0;
+            uint _S657 = (uint4((kernelContext_40->islands_0+kernelContext_40->params_0->halt_index_0)->info_0) ).y;
             if(_S657 != 0U)
             {
-                settled_1 = _S657 <= _S656;
+                settled_1 = _S657 <= (info_5.w);
             }
             else
             {
@@ -4437,6 +4434,7 @@ void island_frame_at_1(uint gi_1, uint tid_5, KernelContext_0 thread* kernelCont
                 _S658 = int(1);
             }
             *kernelContext_40->g_sums_0 = uint(_S658);
+            stop_seen_0(_S656, info_5.w + 1U, kernelContext_40);
         }
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);

@@ -1,0 +1,12 @@
+# Tests a platform does not run, and why (runner.py): platform | test (a regex, whole name) | reason
+# A test that fails is not listed here: it fails. `metal-virtual`, `chrome-virtual`: only on a
+# virtual Mac (runner.py --virtual, GitHub's); a real one runs them.
+cuda | strike_through::caught_.* | puts a bug back by editing the kernel's WGSL text, which CUDA does not compile; it proves the checks, not the platform
+cuda | strike_through::an_exchange_that_fails_for_nothing_changes_no_split | edits the kernel's WGSL text, which CUDA does not compile; and CUDA's exchange never fails so
+chrome | crush::eight_storage_buffers_place_without_crush_and_refuse_crush | runs this program again as a child process with another device limit in its environment; a page can do neither
+metal-virtual | compare::(print_the_matrix|the_stress_view_.*|the_threshold_stress_view_.*) | GPU step times need timestamp queries, which the paravirtual GPU does not have
+metal-virtual | gpu_timing::.* | GPU step times need timestamp queries, which the paravirtual GPU does not have
+metal-virtual | kernel_replay::replay_times_every_dispatch_and_restores_the_state | GPU step times need timestamp queries, which the paravirtual GPU does not have
+chrome-virtual | compare::(print_the_matrix|the_stress_view_.*|the_threshold_stress_view_.*) | GPU step times need timestamp queries, which the paravirtual GPU does not have
+chrome-virtual | gpu_timing::.* | GPU step times need timestamp queries, which the paravirtual GPU does not have
+chrome-virtual | kernel_replay::replay_times_every_dispatch_and_restores_the_state | GPU step times need timestamp queries, which the paravirtual GPU does not have

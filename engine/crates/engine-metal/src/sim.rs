@@ -464,6 +464,7 @@ impl MetalSim {
             wheel_count: 0,
             motion: rigid_plan::MotionInputs {
                 look_ahead: self.params.flags & engine_schema::FLAG_SPEC_VELOCITY != 0,
+                touch: self.params.flags & engine_schema::FLAG_TOUCH_IN_STEP != 0,
                 impulses: self.terrain_impulses_pending,
                 ..self.motion
             },

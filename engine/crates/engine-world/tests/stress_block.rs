@@ -232,7 +232,7 @@ fn a_block_of_house_1story_stands_and_breaks_as_one_house() {
 #[test]
 fn a_block_of_fractured_towers_stands_and_breaks_as_one_tower() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../engine-webgpu/generated/vibe-city/fracturedTower.json");
-    let Ok(pack) = std::fs::read(path) else {
+    let Ok(pack) = engine_gpu_wait::read_file(path) else {
         eprintln!("no fracturedTower pack (engine/scenes/vibe-city: bun run export.ts fracturedTower); skipping");
         return;
     };

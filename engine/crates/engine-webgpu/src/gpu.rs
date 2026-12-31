@@ -75,6 +75,8 @@ impl Pipe {
 /// prewarm thread; another thread asking meanwhile waits for that compile).
 struct LazyKernel {
     pipeline: std::sync::OnceLock<wgpu::ComputePipeline>,
+    /// The entry `wgsl` is: a persistent world's `narrowphase` is `narrowphase_persistent`.
+    entry: String,
     wgsl: String,
     layout: wgpu::BindGroupLayout,
 }
@@ -84,7 +86,7 @@ impl LazyKernel {
         self.pipeline.get_or_init(|| scoped(device, || format!("pipeline {name}"), || {
             let (_t, off) = (crate::explicit_pipe_log::Timed::new(name), rigid_shader_checks_off(device, name));
             let module = crate::explicit_beams_gpu::shader_module_without(device, wgpu::ShaderModuleDescriptor {
-                label: Some(name),
+                label: Some(&self.entry),
                 source: wgpu::ShaderSource::Wgsl(self.wgsl.as_str().into()),
             }, off);
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -314,17 +316,17 @@ pub async fn creation_errors() -> Vec<String> {
 }
 
 /// One kernel over `bufs`: its bind group now, its pipeline on first use (`LazyKernel`).
-fn build_pipe(device: &wgpu::Device, name: &str, wgsl: String, bufs: &[wgpu::Buffer]) -> Pipe {
+fn build_pipe(device: &wgpu::Device, name: &str, entry: &str, wgsl: String, bufs: &[wgpu::Buffer]) -> Pipe {
     let storage = wgsl.matches("var<storage").count();
     let workgroup = wgsl.matches("var<workgroup>").count();
     scoped(
         device,
         || format!("kernel {name} ({storage} storage buffers, {workgroup} workgroup arrays)"),
-        || build_pipe_inner(device, name, wgsl, bufs),
+        || build_pipe_inner(device, name, entry, wgsl, bufs),
     )
 }
 
-fn build_pipe_inner(device: &wgpu::Device, name: &str, wgsl: String, bufs: &[wgpu::Buffer]) -> Pipe {
+fn build_pipe_inner(device: &wgpu::Device, name: &str, entry: &str, wgsl: String, bufs: &[wgpu::Buffer]) -> Pipe {
     let binds = bindings_of(&wgsl);
     let entries = warm::layout_entries(&binds);
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -336,6 +338,7 @@ fn build_pipe_inner(device: &wgpu::Device, name: &str, wgsl: String, bufs: &[wgp
     Pipe {
         kernel: Arc::new(LazyKernel {
             pipeline: std::sync::OnceLock::new(),
+            entry: entry.into(),
             wgsl,
             layout: layout.clone(),
         }),
@@ -476,6 +479,8 @@ pub struct WgpuSim {
     primal_tail: bool,
     /// The island gate's quiet rounds (`EngineFeatures::gate_quiet_rounds`).
     gate_quiet_rounds: bool,
+    /// The uniform rest query's lanes (`EngineFeatures::rest_query_lanes`).
+    rest_query_lanes: bool,
     /// The solver iterations in one workgroup while few are awake
     /// (`EngineFeatures::solve_loop`).
     solve_loop: bool,
@@ -524,7 +529,7 @@ pub struct WgpuSim {
     /// One dispatch per soft particle colour (comparison control).
     soft_unfused: bool,
     device: wgpu::Device,
-    queue: wgpu::Queue,
+    queue: held_writes::SceneQueue,
     capacity: WorldCapacity,
     params: AvbdParams,
     pipes: HashMap<String, Pipe>,
@@ -754,13 +759,7 @@ fn persistent_entry(name: &str) -> &str {
 /// `terrain_enable` (tests/indirect_args_writers.rs fails on any other writer). Debug
 /// builds keep the validation (wgpu's debug defaults). The browser validates indirect
 /// dispatches itself.
-pub fn instance_flags() -> wgpu::InstanceFlags {
-    let mut flags = wgpu::InstanceFlags::from_build_config();
-    if !cfg!(debug_assertions) {
-        flags -= wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL;
-    }
-    flags.with_env()
-}
+pub use engine_gpu::instance_flags;
 
 /// The host words as the scratch block (binding 21) starts a step: word 5, the
 /// uniform's last-step sleep events (`rigid_plan::host_words`), is the finer-scan
@@ -814,42 +813,18 @@ pub fn default_device_with(
     timestamps: bool,
 ) -> anyhow::Result<(wgpu::AdapterInfo, wgpu::Device, wgpu::Queue)> {
     hold_gpu_lock();
-    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-    desc.backends = wgpu::Backends::METAL | wgpu::Backends::VULKAN | wgpu::Backends::GL;
-    desc.flags = instance_flags();
-    let instance = wgpu::Instance::new(desc);
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::HighPerformance,
-        compatible_surface: None,
-        ..Default::default()
-    }))
-    .map_err(|e| anyhow::anyhow!("no wgpu adapter: {e}"))?;
-    let info = adapter.get_info();
-    let (device, queue) = pollster::block_on(
-        adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("engine-webgpu-sim"),
-            // Per-phase GPU timing (`RUBBLE_GPU_TIMING=1`, and the terrain's
-            // `RUBBLE_TERRAIN_TIMING` / `RUBBLE_TERRAIN_GPU_MS`) needs timestamp queries.
-            required_features: if timestamps
-                || [
-                    "RUBBLE_GPU_TIMING",
-                    "RUBBLE_TERRAIN_TIMING",
-                    "RUBBLE_TERRAIN_GPU_MS",
-                ]
-                .iter()
-                .any(|k| std::env::var(k).is_ok_and(|v| v == "1"))
-            {
-                adapter.features()
-                    & (wgpu::Features::TIMESTAMP_QUERY
-                        | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS)
-            } else {
-                wgpu::Features::empty()
-            },
-            required_limits: adapter.limits(),
-            ..Default::default()
-        }),
-    )?;
-    Ok((info, device, queue))
+    // Per-phase GPU timing (`RUBBLE_GPU_TIMING=1`, and the terrain's `RUBBLE_TERRAIN_TIMING` /
+    // `RUBBLE_TERRAIN_GPU_MS`) needs timestamp queries.
+    let timed = ["RUBBLE_GPU_TIMING", "RUBBLE_TERRAIN_TIMING", "RUBBLE_TERRAIN_GPU_MS"];
+    let timestamps = timestamps || timed.iter().any(|k| std::env::var(k).is_ok_and(|v| v == "1"));
+    let features = if timestamps {
+        wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
+    } else {
+        wgpu::Features::empty()
+    };
+    let request = engine_gpu::Request { label: "engine-webgpu-sim", features, ..Default::default() };
+    let o = engine_gpu::block_on(engine_gpu::open(request)).map_err(anyhow::Error::msg)?;
+    Ok((o.info, o.device, o.queue))
 }
 
 impl WgpuSim {
@@ -1046,12 +1021,11 @@ impl WgpuSim {
             anyhow::bail!("storage offset alignment {align} > {PASS_ALIGN}");
         }
 
-        let sizes = rigid_plan::buffer_sizes(&capacity, compact_contacts, persistent_contacts);
+        let mut sizes = rigid_plan::buffer_sizes(&capacity, compact_contacts, persistent_contacts);
         // Collider AABBs, then a 4-entry wheel-row block per vehicle and a
         // 4-entry ground block per wheel slot (two-body tyre rows); the vehicle
         // pool itself is binding 31.
         let aabb_tail = capacity.max_bodies + capacity.max_colliders;
-        let mut sizes = sizes;
         sizes[9] +=
             u64::from(4 * (vehicle_capacity.max_vehicles + vehicle_capacity.max_wheels)) * 32;
         sizes[31] = vehicle_capacity.bytes().max(16);
@@ -1199,7 +1173,7 @@ impl WgpuSim {
             {
                 continue;
             }
-            pipes.insert(name.clone(), build_pipe(&device, name, wgsl, &bufs));
+            pipes.insert(name.clone(), build_pipe(&device, name, entry, wgsl, &bufs));
         }
 
         let hull_records = capacity.max_hull_vertices;
@@ -1241,6 +1215,7 @@ impl WgpuSim {
             awake_body_passes: features.awake_body_passes,
             primal_tail: features.primal_tail,
             gate_quiet_rounds: features.gate_quiet_rounds,
+            rest_query_lanes: features.rest_query_lanes,
             solve_loop: features.solve_loop,
             colliderless: std::cell::Cell::new(None),
             archive_cold: features.archive_cold,
@@ -1263,7 +1238,7 @@ impl WgpuSim {
             wg_only: features.wg_only,
             wg_skip: features.wg_skip,
             device,
-            queue,
+            queue: held_writes::SceneQueue::new(queue, &bufs[0], capacity.max_bodies, &bufs[2]),
             capacity,
             params: AvbdParams::default(),
             pipes,
@@ -1405,9 +1380,7 @@ impl WgpuSim {
         self.add_bodies(std::slice::from_ref(&body)).start
     }
 
-    /// Append a scene-sized batch with one upload for current poses and one for
-    /// previous poses. A write per body can exhaust Metal staging allocations
-    /// before the first submission on half-million-body scenes.
+    /// Append a batch, its records in the current and the previous rows alike.
     pub fn add_bodies(&mut self, bodies: &[BodyState]) -> std::ops::Range<u32> {
         self.mark_rest_stale();
         let start = self.body_count;
@@ -1418,16 +1391,7 @@ impl WgpuSim {
             self.capacity.max_bodies
         );
         if count > 0 {
-            let stride = std::mem::size_of::<BodyState>() as u64;
-            let bytes = bytemuck::cast_slice(bodies);
-            self.queue
-                .write_buffer(&self.bufs[0], u64::from(start) * stride, bytes);
-            // WGSL packs previous poses at gBodies[maxBodies + i].
-            self.queue.write_buffer(
-                &self.bufs[0],
-                (u64::from(self.capacity.max_bodies) + u64::from(start)) * stride,
-                bytes,
-            );
+            self.queue.hold_bodies(start, bodies);
             self.host_bodies.extend_from_slice(bodies);
             self.body_count += count;
             self.manifolds_valid = false;
@@ -1577,11 +1541,7 @@ impl WgpuSim {
             self.has_height_field |= f.height_field;
             self.has_filters |= f.filters;
             self.manifolds_valid = false;
-            self.queue.write_buffer(
-                &self.bufs[2],
-                u64::from(start) * std::mem::size_of::<Collider>() as u64,
-                bytemuck::cast_slice(colliders),
-            );
+            self.queue.hold_colliders(start, colliders);
             self.host_cols.extend_from_slice(colliders);
             self.hier_geometry = None;
             self.collider_count += count;
@@ -1935,11 +1895,7 @@ impl WgpuSim {
         if cols.is_empty() {
             return;
         }
-        self.queue.write_buffer(
-            &self.bufs[2],
-            u64::from(first) * std::mem::size_of::<Collider>() as u64,
-            bytemuck::cast_slice(cols),
-        );
+        self.queue.hold_colliders(first, cols);
         use engine_schema::convex::CollisionFilter;
         // Any filter left: only a replaced filtered collider can clear the flag, and
         // only then is every collider scanned again.
@@ -3249,7 +3205,7 @@ impl WgpuSim {
     /// it timed (see [`WgpuSim::set_gpu_timing`]).
     fn encode_passes(&self, enc: &mut wgpu::CommandEncoder, cmds: &[rigid_plan::Cmd], mut hook: Option<(&str, &mut dyn FnMut(&mut wgpu::CommandEncoder))>) -> Vec<&'static str> {
         let split = std::env::var("RUBBLE_PASS_PER_PHASE").is_ok_and(|v| v == "1");
-        let per_dispatch = std::env::var("RUBBLE_GPU_TIMING_DISPATCH").is_ok_and(|v| v == "1");
+        let per_dispatch = crate::gpu_marks::per_dispatch();
         let queries = self
             .step_queries
             .as_ref()
@@ -3643,6 +3599,7 @@ impl WgpuSim {
             awake_body_passes: self.awake_body_passes,
             primal_tail: self.primal_tail,
             gate_quiet_rounds: self.gate_quiet_rounds,
+            rest_query_lanes: self.rest_query_lanes,
             solve_loop: self.solve_loop && self.solve_loop_built() && known,
             // Host commands that may move statics, sleepers, kinematics or colliders
             // (apply_commands, this step): every bound, and the table rebuilt.
@@ -3693,6 +3650,7 @@ impl WgpuSim {
                 ccd: self.has_ccd,
                 kinematic: self.has_kinematic,
                 look_ahead: self.params.flags & FLAG_SPEC_VELOCITY != 0,
+                touch: self.params.flags & engine_schema::FLAG_TOUCH_IN_STEP != 0,
                 impulses: self.impulses_this_step,
                 projectiles: self.projectile_count,
                 characters: self.characters.len() as u32,
@@ -4868,24 +4826,13 @@ impl VehicleBackend for WgpuSim {
 
     fn write_body(&mut self, index: u32, body: &BodyState) {
         self.mark_rest_stale();
-        let stride = std::mem::size_of::<BodyState>() as u64;
-        self.queue
-            .write_buffer(&self.bufs[0], u64::from(index) * stride, bytes_of(body));
-        self.queue.write_buffer(
-            &self.bufs[0],
-            (u64::from(self.capacity.max_bodies) + u64::from(index)) * stride,
-            bytes_of(body),
-        );
+        self.queue.hold_bodies(index, std::slice::from_ref(body));
         self.host_bodies[index as usize] = *body;
     }
 
     fn write_collider(&mut self, index: u32, collider: &Collider) {
         self.mark_rest_stale();
-        self.queue.write_buffer(
-            &self.bufs[2],
-            u64::from(index) * std::mem::size_of::<Collider>() as u64,
-            bytes_of(collider),
-        );
+        self.queue.hold_colliders(index, std::slice::from_ref(collider));
         if !same_sizes(&self.host_cols[index as usize..=index as usize], std::slice::from_ref(collider)) {
             self.hier_geometry = None;
         }
@@ -4912,6 +4859,8 @@ impl VehicleBackend for WgpuSim {
     }
 }
 
+#[path = "held_writes.rs"]
+mod held_writes;
 #[path = "gpu_host_state.rs"]
 mod host_state;
 #[path = "gpu_warm.rs"]
@@ -4960,7 +4909,8 @@ pub struct SoftEvents {
 /// Whether two runs of colliders have the same shapes and sizes, one for one (what the
 /// hierarchical grid's kept geometry depends on).
 fn same_sizes(a: &[Collider], b: &[Collider]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.shape == y.shape && x.params == y.params)
+    let nothing = engine_schema::convex::CollisionFilter::collides_with_nothing;
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.shape == y.shape && x.params == y.params && nothing(x) == nothing(y))
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

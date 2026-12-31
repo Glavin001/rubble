@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # engine-cuda's explicit_replay built from a commit, for the two-build A/B on Modal
 # (tools/scenario-matrix/run.sh --cuda --base REF [--head REF]; gpu_run.sh --base/--head).
-# BUILD_REF_EXAMPLE=fracture_replay builds that example (feature `stress`, no explicit
-# modules: the fracture world launches none) for the destruction matrix
-# (tools/destruction-matrix/run.sh --base REF), and needs no fixture.
+# BUILD_REF_EXAMPLE=destruction_matrix builds stress-rubble's example with CUDA for the
+# destruction matrix (tools/destruction-matrix/run.sh --base REF), and needs no fixture.
 #
 #   engine/tools/modal/build_ref.sh REF OUT_FILE FIXTURE...   build (or reuse) and copy out
 #   engine/tools/modal/build_ref.sh --list                    the builds kept, newest first
@@ -67,9 +66,9 @@ fi
 
 example="${BUILD_REF_EXAMPLE:-explicit_replay}"
 case "$example" in
-  explicit_replay) features="" min_args=3 ;;
-  fracture_replay) features="stress" min_args=2 ;;
-  *) echo "build_ref: BUILD_REF_EXAMPLE is explicit_replay or fracture_replay, not $example" >&2; exit 2 ;;
+  explicit_replay) package="-p engine-cuda" min_args=3 ;;
+  destruction_matrix) package="--manifest-path stress-oracle/Cargo.toml -p stress-rubble --features cuda" min_args=2 ;;
+  *) echo "build_ref: BUILD_REF_EXAMPLE is explicit_replay or destruction_matrix, not $example" >&2; exit 2 ;;
 esac
 [ $# -ge "$min_args" ] || { echo "usage: build_ref.sh REF OUT_FILE FIXTURE... | --list | --prune N" >&2; exit 2; }
 ref="$1" out="$2"; shift 2
@@ -82,7 +81,7 @@ cache="$lib/${sha:0:12}-$key"
 write_info() {
   {
     echo "commit:   $sha"
-    echo "example:  $example${features:+ (features $features)}"
+    echo "example:  $example ($package)"
     echo "subject:  $(git -C "$repo" log -1 --format=%s "$sha")"
     echo "branches: $(git -C "$repo" branch --all --contains "$sha" --format='%(refname:short)' 2>/dev/null | head -5 | tr '\n' ' ')"
     echo "asked as: $ref"
@@ -93,12 +92,17 @@ write_info() {
     echo "built:    $1"
   } > "$cache/info.txt"
 }
+# The program, and World's CUDA kernels beside it (engine-cuda-device's library.rs).
+give() {
+  cp "$cache/$example" "$out"
+  if [ -f "$cache/$example.cudalib" ]; then cp "$cache/$example.cudalib" "$out.cudalib"; fi
+}
 if [ -x "$cache/$example" ]; then
   [ -f "$cache/info.txt" ] || write_info "(before info.txt was kept)"
   echo "build_ref: $ref (${sha:0:12}) from the library: $cache" >&2
   touch "$cache"
   mkdir -p "$(dirname "$out")"
-  cp "$cache/$example" "$out"
+  give
   exit 0
 fi
 refs="${XDG_CACHE_HOME:-$HOME/.cache}/rubble-gpu-run-refs"
@@ -146,7 +150,7 @@ if ! docker run --rm --platform "$platform" ${build_env[@]+"${build_env[@]}"} \
   -v rubble-cuda-kernels:/cache/kernels -v "$here/fatbin_cache.py:/opt/rubble/fatbin_cache.py:ro" \
   -e CARGO_HOME=/cache/cargo -e CARGO_TARGET_DIR=/cache/target \
   -e ENGINE_CUDA_FATBIN_CACHE=/cache/kernels/fatbins -e RUBBLE_SLANG_OBJ_CACHE=/cache/kernels/slang \
-  -e ENGINE_CUDA_REQUIRE_PTX=1 -e BIN="$bin" -e STRIP_BIN="$strip" -e EXAMPLE="$example" -e FEATURES="$features" \
+  -e ENGINE_CUDA_REQUIRE_PTX=1 -e BIN="$bin" -e STRIP_BIN="$strip" -e EXAMPLE="$example" -e PACKAGE="$package" \
   -e CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="env LD_LIBRARY_PATH=/usr/x86_64-linux-gnu/lib" \
   -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 6)}" -e RUBBLE_BUILD_JOBS="${RUBBLE_BUILD_JOBS:-12}" \
   "$image" bash -c '
@@ -161,8 +165,11 @@ if ! docker run --rm --platform "$platform" ${build_env[@]+"${build_env[@]}"} \
       mods=none
     fi
     echo "$mods" > /out/modules.txt
-    ENGINE_CUDA_EXPLICIT_MODULES="$mods" cargo build -q --release -p engine-cuda ${FEATURES:+--features $FEATURES} --example "$EXAMPLE"
-    "$STRIP_BIN" --strip-debug -o "/out/$EXAMPLE" "$BIN"'; then
+    ENGINE_CUDA_EXPLICIT_MODULES="$mods" cargo build -q --release $PACKAGE --example "$EXAMPLE"
+    "$STRIP_BIN" --strip-debug -o "/out/$EXAMPLE" "$BIN"
+    if [ "$EXAMPLE" = destruction_matrix ]; then
+      cp "$(ls -t /cache/target/release/build/engine-cuda-device*/out/kernels.cudalib /cache/target/release/build/engine-cuda-device/*/out/kernels.cudalib /cache/target/x86_64-unknown-linux-gnu/release/build/engine-cuda-device*/out/kernels.cudalib 2>/dev/null | head -1)" "/out/$EXAMPLE.cudalib"
+    fi'; then
   rm -rf "$cache"
   echo "build_ref: the build of $ref failed" >&2
   exit 1
@@ -171,4 +178,4 @@ secs=$(( $(date +%s) - t0 ))
 write_info "$(date '+%Y-%m-%d %H:%M:%S') in ${secs} s"
 echo "build_ref: $ref built in $secs s: $cache" >&2
 mkdir -p "$(dirname "$out")"
-cp "$cache/$example" "$out"
+give

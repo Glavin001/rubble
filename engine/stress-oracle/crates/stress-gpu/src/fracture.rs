@@ -17,7 +17,7 @@ use crate::ingest::{EngineBuffers, EngineIngest, NONE};
 use crate::shaders;
 use stress_layout::plan::{self, arg, Buf, Cmd};
 use stress_layout::fracture::{CrushParams, FractureParams, BODY_WORDS, CS_STATE, LP_CHUNK};
-pub use stress_layout::fracture::{
+pub use stress_layout::fracture::{StrikeWindow, WindowStriker, WindowTables, ERROR_WINDOW, NEAR_LAST, WINDOW_PIECES, WINDOW_ROUND, WINDOW_SIDES, 
     Base, Capacity, ChunkRecord, Counters, CrushTables, Events, ExtTables, FractureTables, FrameRecord, Layout, PartRecord, Shot, ShotPart, COUNTER_WORDS, CRUSH_ERROR_EVENTS, CRUSH_ERROR_FRAGMENTS, CRUSH_EVENT_WORDS, CRUSH_POOL_SPAN, C_CRUSH_EVENTS, ERROR_EVENTS, INFO_SUPPORT, LP_BODY, LP_CHUNK as LP_CHUNK_WORDS, MAX_SHOTS,
 };
 use stress_layout::fracture_setup::{self as setup, Bind, Buffer};
@@ -111,6 +111,7 @@ const ARG_STRIKE_GI_SOLVE: u64 = arg::STRIKE_GI_SOLVE;
 const ARG_CRUSH_BONDS: u64 = arg::CRUSH_BONDS;
 const ARG_CRUSH_MARK: u64 = arg::CRUSH_MARK;
 
+
 /// An in-step contact strike's record (`fr_cs_record`), per body slot struck in the last
 /// step that had one: the contact point and the direction the striker pushes in (the
 /// stress frame), its closing speed, the strike's effective mass and impulse `J = m_eff v`,
@@ -154,10 +155,10 @@ pub struct StrikeRecord {
 }
 
 /// The fracture module's binding slots (`stress_layout::fracture_setup::BINDINGS`).
-const BINDINGS: [Binding; 29] = {
-    let mut out = [Binding::Uniform; 29];
+const BINDINGS: [Binding; setup::BINDINGS.len()] = {
+    let mut out = [Binding::Uniform; setup::BINDINGS.len()];
     let mut i = 0;
-    while i < 29 {
+    while i < out.len() {
         out[i] = match setup::BINDINGS[i].access() {
             setup::Access::Uniform => Binding::Uniform,
             setup::Access::Read => Binding::Storage,
@@ -192,14 +193,17 @@ pub const CRUSH_ENTRIES: [&str; 14] = [
 /// fracture run (`FractureTables::load_model`, `strike_model`, `contact_sweeps`): built only
 /// with one of them, so the threshold rule needs no more storage buffers per stage than its
 /// core kernels bind (8, WebGPU's default limit; `fr_cs_solve` binds 10).
-pub const MODEL_ENTRIES: [&str; 52] = [
+pub const MODEL_ENTRIES: [&str; 55] = [
     "fr_gi_begin",
     "fr_gi_solve",
     "fr_lp_view",
+    "fr_lp_view_force",
     "fr_lp_clear",
     "fr_lp_sum",
     "fr_lp_relief",
     "fr_lp_block",
+    "fr_lp_along",
+    "fr_lp_restart",
     "fr_lp_sweep_even",
     "fr_lp_sweep_odd",
     "fr_lp_breaks",
@@ -247,6 +251,49 @@ pub const MODEL_ENTRIES: [&str; 52] = [
     "fr_gp_clean",
 ];
 
+/// The entry points only the strike window runs (`FractureTables::window`): built only with it.
+pub const WINDOW_ENTRIES: [&str; 29] = [
+    "fr_sw_clear",
+    "fr_sw_find",
+    "fr_sw_strikers",
+    "fr_sw_mask",
+    "fr_sw_path",
+    "fr_sw_reach",
+    "fr_sw_key",
+    "fr_sw_index",
+    "fr_sw_touches",
+    "fr_sw_near",
+    "fr_sw_count",
+    "fr_sw_pack",
+    "fr_sw_tie",
+    "fr_sw_touch",
+    "fr_sw_meets",
+    "fr_sw_sort",
+    "fr_sw_gate",
+    "fr_sw_tiles",
+    "fr_sw_beside",
+    "fr_sw_twin",
+    "fr_sw_run",
+    "fr_sw_breaks",
+    "fr_sw_rows_a",
+    "fr_sw_rep",
+    "fr_sw_sum",
+    "fr_sw_apply",
+    "fr_sw_leave",
+    "fr_sw_rows_b",
+    "fr_sw_clean",
+];
+
+/// What a group of the strike window's keeps in its own memory (strike_tiles.slangh `g_sw_*`).
+const WINDOW_GROUP_BYTES: u32 = 32 << 10;
+
+/// The groups of a launch the window's pieces are shared out to at first; where a device does not
+/// run as many side by side, the kernels go on with fewer (strike_tiles.slangh `fr_sw_beside`).
+/// `STRESS_WINDOW_GROUPS` asks for another number (tests).
+fn window_groups() -> u32 {
+    std::env::var("STRESS_WINDOW_GROUPS").ok().and_then(|v| v.parse().ok()).unwrap_or(40).clamp(1, stress_layout::fracture::SW_TILES)
+}
+
 /// Every fracture entry point (`fracture.slang`), crush ones included.
 /// `fr_il_run`'s groups per row (`fracture.slang` `IL_RUN_ROW`).
 #[allow(dead_code)]
@@ -256,7 +303,7 @@ pub fn entries() -> &'static [&'static str] {
     &ENTRIES
 }
 
-const ENTRIES: [&str; 109] = [
+const ENTRIES: [&str; 141] = [
     "fr_loads",
     "fr_breaks",
     "fr_gate",
@@ -291,6 +338,8 @@ const ENTRIES: [&str; 109] = [
     "fr_lp_sum",
     "fr_lp_relief",
     "fr_lp_block",
+    "fr_lp_along",
+    "fr_lp_restart",
     "fr_lp_sweep_even",
     "fr_lp_sweep_odd",
     "fr_lp_breaks",
@@ -353,6 +402,7 @@ const ENTRIES: [&str; 109] = [
     "fr_frame_begin",
     "fr_quiet",
     "fr_lp_view",
+    "fr_lp_view_force",
     "fr_stress_clear",
     "fr_stress_breaks",
     "fr_strike_radial",
@@ -367,6 +417,35 @@ const ENTRIES: [&str; 109] = [
     "fr_host_apply",
     "fr_strike_gate",
     "fr_crush_bonds_gate",
+    "fr_sw_clear",
+    "fr_sw_find",
+    "fr_sw_strikers",
+    "fr_sw_mask",
+    "fr_sw_path",
+    "fr_sw_reach",
+    "fr_sw_key",
+    "fr_sw_index",
+    "fr_sw_touches",
+    "fr_sw_near",
+    "fr_sw_count",
+    "fr_sw_pack",
+    "fr_sw_tie",
+    "fr_sw_touch",
+    "fr_sw_meets",
+    "fr_sw_sort",
+    "fr_sw_gate",
+    "fr_sw_tiles",
+    "fr_sw_beside",
+    "fr_sw_twin",
+    "fr_sw_run",
+    "fr_sw_breaks",
+    "fr_sw_rows_a",
+    "fr_sw_rep",
+    "fr_sw_sum",
+    "fr_sw_apply",
+    "fr_sw_leave",
+    "fr_sw_rows_b",
+    "fr_sw_clean",
 ];
 
 pub use stress_layout::host_events::{ChunkLoad, HostTables, Removal, HOST_ENTRIES, SOLVER_SUPPORTS};
@@ -455,7 +534,7 @@ pub struct GpuFracture {
     room: Capacity,
     /// One per `ENTRIES` entry; `None` for the crush entries without crushing.
     kernels: Vec<Option<Kernel>>,
-    params: FractureParams,
+    pub(crate) params: FractureParams,
     params_buf: wgpu::Buffer,
     scan_new: wgpu::Buffer,
     scan_free: wgpu::Buffer,
@@ -479,9 +558,15 @@ pub struct GpuFracture {
     /// mode into `lp` at [`Layout::lp_view`], for a host to draw. Off by default; the load
     /// path only. The frame's breaks are the same with it or without.
     pub stress_view: bool,
+    /// What each joint carries and how far each chunk is from balance ([`Self::set_force_view`]).
+    force_view: bool,
+    /// [`Self::film_window`].
+    pub(crate) film: Option<crate::window_film::WindowFilm>,
     /// Per engine contact row the in-step contact fracture's saved anchors (2 float4).
     /// `STRESS_CS_TIMING=1`: its stages' timestamps.
     cs_timing: Option<CsTiming>,
+    /// `RUBBLE_GPU_TRACE`: every kernel of the frame submitted alone, and named.
+    trace: Option<(wgpu::Device, wgpu::Queue)>,
     /// This step's event lists were opened by the in-step contact fracture (which records
     /// its breaks and splits into them before the frame's own): the frame keeps them.
     events_opened: bool,
@@ -492,6 +577,8 @@ pub struct GpuFracture {
     /// Chunk crushing's tables, state and params (placeholders without it).
     pub crush_tab: wgpu::Buffer,
     pub crush_rw: wgpu::Buffer,
+    /// The strike window's records (a placeholder without it), and its substeps' numbers.
+    pub window: wgpu::Buffer,
     crush_buf: wgpu::Buffer,
     crush: CrushParams,
     /// Bind groups per kernel (the scans: the new-piece scan's, then the free slots').
@@ -581,7 +668,7 @@ impl GpuFracture {
         ingest: &EngineIngest,
     ) -> Result<GpuFracture, String> {
         let s = setup::setup(t, room)?;
-        let (layout, params, crush) = (s.layout, s.params, s.crush);
+        let (layout, mut params, crush) = (s.layout, s.params, s.crush);
         let crush_on = s.crush_on;
         if crush_on {
             // The crush kernels bind more storage buffers than the core ones: on a device
@@ -608,18 +695,39 @@ impl GpuFracture {
                 ));
             }
         }
-        let host_on = s.host_on;
+        let (host_on, window_on) = (s.host_on, s.window_on);
+        if window_on {
+            let limits = gpu.device.limits();
+            if limits.max_compute_workgroup_storage_size < WINDOW_GROUP_BYTES || limits.max_compute_invocations_per_workgroup < stress_layout::fracture::SW_LANES {
+                return Err(format!(
+                    "fracture: the strike window's groups hold {} threads and {WINDOW_GROUP_BYTES} bytes and this device allows {} and {}: request a device with maxComputeInvocationsPerWorkgroup and maxComputeWorkgroupStorageSize of at least those, or use another impact response",
+                    stress_layout::fracture::SW_LANES,
+                    limits.max_compute_invocations_per_workgroup,
+                    limits.max_compute_workgroup_storage_size
+                ));
+            }
+            params.sw_groups = window_groups();
+            let most = WINDOW_ENTRIES.iter().filter_map(|e| crate::reflection::entry_storage(shaders::FRACTURE.name, e)).max().unwrap_or(0);
+            if most > gpu.storage_limit {
+                return Err(format!(
+                    "fracture: the strike window binds up to {most} storage buffers per shader stage and this device allows {} (WebGPU's default is 8): request a device with maxStorageBuffersPerShaderStage of at least {most}, or use another impact response",
+                    gpu.storage_limit
+                ));
+            }
+        }
         let kernels = ENTRIES
             .iter()
-            .map(|entry| ((crush_on || !CRUSH_ENTRIES.contains(entry)) && (models_on || !MODEL_ENTRIES.contains(entry)) && (host_on || !HOST_ENTRIES.contains(entry))).then(|| gpu.compute(&shaders::FRACTURE, entry, &BINDINGS)))
+            .map(|entry| ((crush_on || !CRUSH_ENTRIES.contains(entry)) && (models_on || !MODEL_ENTRIES.contains(entry)) && (host_on || !HOST_ENTRIES.contains(entry)) && (window_on || !WINDOW_ENTRIES.contains(entry))).then(|| gpu.compute(&shaders::FRACTURE, entry, &BINDINGS)))
             .collect();
         // Every buffer as the set-up describes it, in `Buffer::ALL` order.
         let mut made: Vec<Option<wgpu::Buffer>> = s.buffers.iter().map(|spec| Some(make(gpu, spec))).collect();
         let mut take = |b: Buffer| made[Buffer::ALL.iter().position(|&a| a == b).expect("a fracture buffer")].take().expect("set up once");
         let (work, frames) = (take(Buffer::Work), take(Buffer::Frames));
-        let log = crate::fracture_log::FractureLog::new(gpu, layout, &work, &frames, &t.chunk_body, &t.frames);
+        let log = crate::fracture_log::FractureLog::new(gpu, layout, &work, &frames, t);
         let mut f = GpuFracture {
             stress_view: false,
+            force_view: false,
+            film: None,
             layout,
             room,
             kernels,
@@ -641,11 +749,13 @@ impl GpuFracture {
             shots: take(Buffer::Shots),
             crush_tab: take(Buffer::CrushTab),
             crush_rw: take(Buffer::CrushRw),
+            window: take(Buffer::Window),
             crush_buf: take(Buffer::CrushParams),
             crush,
             ext: take(Buffer::Ext),
             lp: take(Buffer::Lp),
             cs_timing: CsTiming::new(gpu),
+            trace: engine_gpu::trace::on().then(|| (gpu.device.clone(), gpu.queue.clone())),
             events_opened: false,
             state: FrameState::of_setup(&s),
             engine_counters: None,
@@ -671,11 +781,12 @@ impl GpuFracture {
         self.state.reset_quiet();
         let group = |scan: &wgpu::Buffer, k: &Kernel| {
             // The slots in `stress_layout::fracture_setup::BINDINGS` order.
-            let buffers: [&wgpu::Buffer; 29] = std::array::from_fn(|i| match setup::BINDINGS[i] {
+            let buffers: [&wgpu::Buffer; setup::BINDINGS.len()] = std::array::from_fn(|i| match setup::BINDINGS[i] {
                 Bind::Scan => scan,
                 Bind::EngineBodies => engine.bodies,
                 Bind::EngineColliders => engine.colliders,
                 Bind::EngineContacts => engine.contacts,
+                Bind::EngineScratch => engine.scratch,
                 Bind::IngestColliderInfo => &ingest.collider_info,
                 Bind::IngestManifolds => &ingest.manifolds,
                 Bind::IngestSort => &ingest.sort,
@@ -684,7 +795,7 @@ impl GpuFracture {
             gpu.bind(&k.group, &buffers)
         };
         let binds = self.kernels.iter().map(|k| k.as_ref().map(|k| group(&self.scan_new, k))).collect();
-        let scan_binds = [10, 11, 12].iter().map(|&i| group(&self.scan_free, self.kernels[i].as_ref().expect("scan kernel"))).collect();
+        let scan_binds: Vec<wgpu::BindGroup> = [10, 11, 12].iter().map(|&i| group(&self.scan_free, self.kernels[i].as_ref().expect("scan kernel"))).collect();
         self.binds = binds;
         self.scan_binds = scan_binds;
         if let Some(v) = self.view.as_mut() {
@@ -716,6 +827,37 @@ impl GpuFracture {
         self.room
     }
 
+    /// Whether hits are worked out in the strike window.
+    /// The force view (`fr_lp_view_force`): each frame, what every joint carries and how far
+    /// every chunk's forces are from balance, for a host to draw ([`Self::force_view_range`]).
+    /// Off by default; the frame's breaks are the same with it or without. It goes in the strike
+    /// window's records, so it needs a load path with one.
+    pub fn set_force_view(&mut self, on: bool) -> Result<(), String> {
+        let room = self.params.sw_pieces as u64 * stress_layout::fracture::SW_PIECE as u64 + self.params.sw_sides as u64 * stress_layout::fracture::SW_SIDE as u64;
+        let need = (self.layout.e + self.layout.n) as u64;
+        if on && (self.params.load_model != 1 || need > room) {
+            return Err(format!("the force view needs the load path with a strike window of {need} records; this has {room}"));
+        }
+        self.force_view = on;
+        Ok(())
+    }
+
+    /// Where the force view is: its buffer, offset and size, per bond a float4 (its force along
+    /// its two tangents and its normal, pulled positive (N); its largest failure index), then per
+    /// chunk one (force left over, load (N); couple left over (N m); most of a joint (N)).
+    pub fn force_view_range(&self) -> Option<(&wgpu::Buffer, u64, u64)> {
+        self.force_view.then(|| (&self.window, 16 * stress_layout::fracture::SW_HEAD as u64, 16 * (self.layout.e + self.layout.n) as u64))
+    }
+
+    pub fn has_strike_window(&self) -> bool {
+        self.params.sw_pieces > 0
+    }
+
+    /// Diagnostic: where `atom` holds the strike window's words.
+    pub fn window_atom(&self) -> u32 {
+        self.params.sw_atom
+    }
+
     /// Chunks and bonds in use (the high-water marks [`Self::append`] raised).
     pub fn used(&self) -> (u32, u32) {
         (self.params.chunk_used, self.params.bond_used)
@@ -744,6 +886,9 @@ impl GpuFracture {
         let (parts_room, geometry_bytes) = (self.parts.size() / 32, self.geometry.size());
         let (ws, placed) = writes::append(&self.layout, &mut self.params, parts_room, geometry_bytes, at, t, frames, free, scales);
         self.apply_all(gpu, &ws);
+        if placed.is_ok() {
+            self.log.placed(gpu, at, t, frames);
+        }
         placed
     }
 
@@ -753,6 +898,7 @@ impl GpuFracture {
     pub fn retire(&self, gpu: &Gpu, at: Base, chunks: u32, bonds: u32, slots: &[u32]) {
         self.state.reset_quiet();
         self.apply_all(gpu, &writes::retire(&self.layout, at, chunks, bonds, slots));
+        self.log.freed(gpu, at, chunks, bonds);
     }
 
     /// The fracture's own buffer `b`.
@@ -770,6 +916,7 @@ impl GpuFracture {
             Buffer::Args => &self.args,
             Buffer::ScanNew => &self.scan_new,
             Buffer::ScanFree => &self.scan_free,
+            Buffer::Window => &self.window,
             Buffer::Info => &self.info,
             Buffer::ViewParamsPlaceholder => &self.placeholder_uniform,
             Buffer::ViewChunksPlaceholder => &self.placeholder[0],
@@ -968,7 +1115,7 @@ impl GpuFracture {
         // Opened before the step's in-step contact fracture, which recorded into them.
         let events = self.state.frame_events(&self.layout);
         let load_path = self.params.load_model == 1;
-        let host = writes::FrameHost { gated, solver: self.blast.is_some(), stress_view: self.stress_view, events, host_breaks, timed: self.cs_timing.is_some(), split: split_on(), host: host_events };
+        let host = writes::FrameHost { gated, solver: self.blast.is_some(), stress_view: self.stress_view, force_view: self.force_view, events, host_breaks, timed: self.cs_timing.is_some(), split: split_on(), host: host_events };
         let opts = writes::frame_opts(&self.params, &self.layout, &self.crush, host);
         self.replay(encoder, &plan::frame(&opts), merge.map(|m| (gpu, m.0, m.1, m.2, m.3)));
         if let (true, Some(t)) = (load_path, &self.cs_timing) {
@@ -1008,13 +1155,33 @@ impl GpuFracture {
                     });
                     let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label, timestamp_writes });
                     while let Some(&cmd) = cmds.get(i) {
+                        let traced = self.trace.clone().zip(match cmd {
+                            Cmd::Dispatch { entry, .. } | Cmd::DispatchRows { entry, .. } | Cmd::Indirect { entry, .. } => Some(entry),
+                            _ => None,
+                        });
                         match cmd {
-                            Cmd::Dispatch { module: plan::Module::Fracture, entry, items } => self.direct(&mut pass, entry, items as usize),
+                            Cmd::Dispatch { module: plan::Module::Fracture, entry, items } => {
+                                self.direct(&mut pass, entry, items as usize);
+                                // A filmed window: the launch ends at each copy, the next goes on.
+                                while entry == "fr_sw_run" && items == 1 && self.film.as_ref().is_some_and(|f| f.filming()) {
+                                    drop(pass);
+                                    self.film.as_mut().expect("filming").copy(encoder, &self.window, self.params.sw_pieces);
+                                    pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label, timestamp_writes: None });
+                                    self.direct(&mut pass, entry, items as usize);
+                                }
+                            }
                             Cmd::DispatchRows { module: plan::Module::Fracture, entry, groups, row } => self.direct_rows(&mut pass, entry, groups as usize, row),
-                            Cmd::Indirect { module: plan::Module::Fracture, entry, arg, scan } => self.indirect(&mut pass, entry, arg, scan.map(usize::from)),
+                            Cmd::Indirect { module: plan::Module::Fracture, entry, arg, scan } => {
+                                self.indirect(&mut pass, entry, arg, scan.map(usize::from));
+                            }
                             Cmd::Indirect { module: plan::Module::FractureLog, entry, arg, .. } => self.log.indirect(&mut pass, entry, &self.args, 12 * arg),
                             Cmd::Dispatch { .. } | Cmd::DispatchRows { .. } => unreachable!("the fracture log's entries are indirect"),
                             _ => break,
+                        }
+                        if let Some(((device, queue), entry)) = traced {
+                            drop(pass);
+                            engine_gpu::trace::ran(&device, &queue, encoder, entry);
+                            pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label, timestamp_writes: None });
                         }
                         i += 1;
                     }
@@ -1080,7 +1247,7 @@ impl GpuFracture {
             };
             drop(encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: Some(at(0)) }));
             let loads: &[&str] = if crush { &["fr_loads", "fr_crush_loads"] } else { &["fr_loads"] };
-            let stages: [&[&str]; 5] = [loads, &["fr_lp_clear", "fr_lp_sum", "fr_lp_relief"], &["fr_lp_block"], &[], &["fr_lp_breaks"]];
+            let stages: [&[&str]; 5] = [loads, &["fr_lp_clear", "fr_lp_sum", "fr_lp_relief"], &["fr_lp_block", "fr_lp_along", "fr_lp_restart"], &[], &["fr_lp_breaks"]];
             for (i, names) in stages.iter().enumerate() {
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: Some(at(i as u32 + 1)) });
                 for name in names.iter() {
@@ -1136,6 +1303,8 @@ impl GpuFracture {
                 self.direct(&mut pass, "fr_lp_sum", n);
                 self.direct(&mut pass, "fr_lp_relief", n);
                 self.direct(&mut pass, "fr_lp_block", n);
+                self.direct(&mut pass, "fr_lp_along", n);
+                self.direct(&mut pass, "fr_lp_restart", n);
                 for s in 0..self.params.sweeps {
                     self.direct(&mut pass, if s % 2 == 0 { "fr_lp_sweep_even" } else { "fr_lp_sweep_odd" }, n);
                 }
@@ -1539,6 +1708,14 @@ impl GpuFracture {
         }
     }
 
+    /// Diagnostic read (waits on the GPU): the last strike window's record, `None` without the
+    /// window. It stays until the next strike: `Counters::contact_strikes` grew in the steps
+    /// that had one.
+    pub fn strike_window(&self, gpu: &Gpu) -> Option<StrikeWindow> {
+        self.has_strike_window().then_some(())?;
+        Some(StrikeWindow::read(&gpu.read_range(&self.window, 0, stress_layout::fracture::SW_HEAD as usize)))
+    }
+
     /// Diagnostic read: each body slot's in-step contact strike record (meaningful for a
     /// body struck in the last step that had a strike).
     pub fn contact_strikes(&self, gpu: &Gpu) -> Vec<ContactStrike> {
@@ -1691,7 +1868,7 @@ impl GpuFracture {
     /// structure frame), as the last frame's sweeps left it.
     pub fn lp_displacements(&self, gpu: &Gpu) -> Vec<[[f32; 4]; 2]> {
         let w: Vec<[f32; 4]> = gpu.read_range(&self.lp, 0, (LP_CHUNK * self.layout.n) as usize);
-        w.chunks_exact(LP_CHUNK as usize).map(|c| [c[0], c[1]]).collect()
+        w.chunks_exact(LP_CHUNK as usize).map(stress_layout::fracture::lp_settled).collect()
     }
 
     /// Diagnostic read: each chunk's relieved load-path load (force with its fixed flag,

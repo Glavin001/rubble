@@ -163,7 +163,7 @@ impl ApplicationHandler for App {
 
 impl View {
     fn new(window: Arc<Window>, options: &Options) -> View {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let instance = engine_gpu::instance();
         let surface = instance.create_surface(window.clone()).expect("surface");
         let gpu = pollster::block_on(Gpu::with_instance(&instance, Some(&surface))).expect("GPU");
         let size = window.inner_size();

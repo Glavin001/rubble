@@ -1,0 +1,94 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>World test</title>
+<!-- One test (or the timed scene) of engine-world-web-tests in this page, reported to the
+     test server (chrome.py). The address says which, and what RUBBLE_GPU is. -->
+<script type="importmap">{"imports": {"rubble-gpu-wait": "/engine/crates/engine-webgpu/fracture/gpu-wait.mjs"}}</script>
+<script type="module">
+const asked = new URLSearchParams(location.search);
+for (const [key, value] of asked) if (key.startsWith('RUBBLE_')) globalThis[key] = value;
+globalThis.rubbleArgs = JSON.parse(asked.get('args') ?? '[]');
+const lines = [];
+globalThis.rubbleLine = (text) => { lines.push(text); };
+// (The engine says its device, and wgpu its errors, on the console.)
+for (const name of ['log', 'info', 'warn', 'error']) {
+  const say = console[name];
+  console[name] = (...args) => { lines.push(args.join(' ')); say.apply(console, args); };
+}
+// A file of engine/, synchronously (Rust asks in the middle of a test), as bytes.
+globalThis.rubbleFile = (path) => {
+  const r = new XMLHttpRequest();
+  r.open('GET', '/engine/' + path, false);
+  r.overrideMimeType('text/plain; charset=x-user-defined');
+  r.send();
+  if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
+  const text = r.responseText, bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+  return bytes;
+};
+// A file a tool leaves, by its path, before the tool goes on.
+globalThis.rubbleWrite = (path, bytes) => {
+  const r = new XMLHttpRequest();
+  r.open('POST', '/write' + location.search + '&path=' + encodeURIComponent(path), false);
+  r.send(bytes.slice());
+  if (r.status !== 204) throw new Error(`HTTP ${r.status}`);
+};
+const report = (path, body) => fetch(path + location.search, { method: 'POST', body });
+
+// Native wgpu panics on a GPU error nobody asked for, and a lost device ends the test:
+// here both fail it.
+const errors = [], devices = [];
+let pipelines = 0, said = 'Chrome gave no adapter';
+if (globalThis.GPUAdapter) {
+  const { requestAdapter } = GPU.prototype;
+  GPU.prototype.requestAdapter = async function (...args) {
+    const adapter = await requestAdapter.apply(this, args);
+    const words = ['vendor', 'architecture', 'device', 'description', 'backend', 'type', 'driver', 'isFallbackAdapter'];
+    if (adapter) said = Object.fromEntries(words.map((k) => [k, adapter.info[k]]));
+    return adapter;
+  };
+  const { requestDevice } = GPUAdapter.prototype;
+  GPUAdapter.prototype.requestDevice = async function (...args) {
+    const device = await requestDevice.apply(this, args);
+    devices.push(device);
+    device.addEventListener('uncapturederror', (e) => errors.push(`wgpu error: ${e.error.message}`));
+    device.lost.then((l) => { if (l.reason !== 'destroyed') errors.push(`wgpu error: device lost: ${l.message}`); });
+    return device;
+  };
+  for (const name of ['createComputePipeline', 'createComputePipelineAsync']) {
+    const create = GPUDevice.prototype[name];
+    GPUDevice.prototype[name] = function (d) { pipelines++; return create.call(this, d); };
+  }
+}
+
+let failed = false;
+try {
+  if (!('Suspending' in WebAssembly)) throw new Error('this browser has no JavaScript Promise Integration (Chrome 137 or newer)');
+  if (!navigator.gpu) throw new Error('this browser has no WebGPU');
+  const { default: init } = await import('/build/engine_world_web_tests.js');
+  const wasm = await init();
+  const run = wasm[asked.get('run')];
+  if (!run) throw new Error(`no export ${asked.get('run')}`);
+  // Every 5 s, what a run that never ends leaves: its lines, the GPU's errors, and whether the
+  // page still turns (its waits for the GPU go up) or is busy in its own code (nothing comes).
+  const { waitStats } = await import('rubble-gpu-wait');
+  const began = performance.now();
+  const beat = setInterval(() => {
+    const now = `(${((performance.now() - began) / 1000).toFixed(0)} s: ${waitStats.yields} turns waiting for the GPU, ${(waitStats.ms / 1000).toFixed(0)} s in all; ${pipelines} pipelines)`;
+    report('/so-far', [...lines, ...errors.slice(0, 5), now].join('\n'));
+  }, 5000);
+  try {
+    await WebAssembly.promising(run)();
+  } finally {
+    clearInterval(beat);
+  }
+} catch (e) {
+  // (A panic has said why; what follows it is only the trap that ends it.)
+  failed = true;
+  if (!lines.some((l) => l.startsWith('panicked at'))) lines.push(`panicked at ${e?.stack ?? e}`);
+}
+// (What the GPU has still to say of the last submissions.)
+await Promise.race([Promise.allSettled(devices.map((d) => d.queue.onSubmittedWorkDone())), new Promise((ok) => setTimeout(ok, 5000))]);
+await new Promise((ok) => setTimeout(ok, 0));
+await report('/done', JSON.stringify({ ok: !failed && !errors.length, lines, errors: errors.slice(0, 5), adapter: said, pipelines, agent: navigator.userAgent }));
+</script>

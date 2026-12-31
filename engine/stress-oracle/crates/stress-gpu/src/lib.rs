@@ -46,6 +46,7 @@ pub mod gpu_pass;
 pub mod gpu_split;
 pub mod ingest;
 pub mod fracture;
+pub mod window_film;
 pub mod resident;
 pub mod routing;
 pub mod gate;
@@ -65,6 +66,11 @@ pub mod reflection {
     /// Storage buffers `module` declares in group 0.
     pub fn module_storage(module: &str) -> Option<u32> {
         MODULE_STORAGE.iter().find(|m| m.0 == module).map(|m| m.1)
+    }
+
+    /// Buffers of every kind (storage and uniform) `module` declares in group 0.
+    pub fn module_buffers(module: &str) -> Option<u32> {
+        MODULE_STORAGE.iter().find(|m| m.0 == module).map(|m| m.2)
     }
 
     /// The group-0 bindings `entry` of `module` uses, ascending.
@@ -139,6 +145,7 @@ pub mod shaders {
         entries: WORLD.entries,
     };
     pub const SMOKE: ShaderSet = shader_set!("smoke", [("smoke", (64, 1, 1))]);
+    pub const TIMER_MARK: ShaderSet = shader_set!("timer_mark", [("timer_mark", (1, 1, 1))]);
     pub const STRESS_STEP: ShaderSet = shader_set!("stress_step", [("bond_forces", (64, 1, 1)), ("chunk_integrate", (64, 1, 1)), ("island_substeps", (256, 1, 1)), ("island_shared_substeps", (256, 1, 1))]);
     pub const JOINT_TEST: ShaderSet = shader_set!("joint_test", [("joint_eval_test", (64, 1, 1))]);
     pub const CRUSH_TEST: ShaderSet = shader_set!("crush_test", [("crush_step_test", (64, 1, 1))]);
@@ -322,10 +329,13 @@ pub mod shaders {
             ("fr_lp_sum", (64, 1, 1)),
             ("fr_lp_relief", (64, 1, 1)),
             ("fr_lp_block", (64, 1, 1)),
+            ("fr_lp_along", (64, 1, 1)),
+            ("fr_lp_restart", (64, 1, 1)),
             ("fr_lp_sweep_even", (64, 1, 1)),
             ("fr_lp_sweep_odd", (64, 1, 1)),
             ("fr_lp_breaks", (64, 1, 1)),
             ("fr_lp_view", (64, 1, 1)),
+            ("fr_lp_view_force", (64, 1, 1)),
             ("fr_stress_clear", (64, 1, 1)),
             ("fr_stress_breaks", (64, 1, 1)),
             ("fr_il_first_reset", (64, 1, 1)),
@@ -356,6 +366,35 @@ pub mod shaders {
             ("fr_cs_save", (64, 1, 1)),
             ("fr_cs_fix", (64, 1, 1)),
             ("fr_cs_clean", (64, 1, 1)),
+            ("fr_sw_clear", (64, 1, 1)),
+            ("fr_sw_find", (64, 1, 1)),
+            ("fr_sw_strikers", (64, 1, 1)),
+            ("fr_sw_mask", (64, 1, 1)),
+            ("fr_sw_path", (64, 1, 1)),
+            ("fr_sw_reach", (64, 1, 1)),
+            ("fr_sw_key", (64, 1, 1)),
+            ("fr_sw_index", (64, 1, 1)),
+            ("fr_sw_touches", (64, 1, 1)),
+            ("fr_sw_near", (64, 1, 1)),
+            ("fr_sw_count", (64, 1, 1)),
+            ("fr_sw_pack", (64, 1, 1)),
+            ("fr_sw_tie", (64, 1, 1)),
+            ("fr_sw_touch", (64, 1, 1)),
+            ("fr_sw_meets", (64, 1, 1)),
+            ("fr_sw_sort", (64, 1, 1)),
+            ("fr_sw_gate", (1, 1, 1)),
+            ("fr_sw_tiles", (256, 1, 1)),
+            ("fr_sw_beside", (1, 1, 1)),
+            ("fr_sw_twin", (64, 1, 1)),
+            ("fr_sw_run", (256, 1, 1)),
+            ("fr_sw_breaks", (64, 1, 1)),
+            ("fr_sw_rows_a", (64, 1, 1)),
+            ("fr_sw_rep", (64, 1, 1)),
+            ("fr_sw_sum", (64, 1, 1)),
+            ("fr_sw_apply", (64, 1, 1)),
+            ("fr_sw_leave", (64, 1, 1)),
+            ("fr_sw_rows_b", (64, 1, 1)),
+            ("fr_sw_clean", (64, 1, 1)),
             ("fr_csl_begin", (64, 1, 1)),
             ("fr_csl_tube_count", (64, 1, 1)),
             ("fr_csl_tube_base", (64, 1, 1)),
@@ -397,7 +436,7 @@ pub mod shaders {
 
     /// Every set (each Slang file with entry points).
     pub const ALL: &[ShaderSet] = &[
-        WORLD_IC, SMOKE, STRESS_STEP, JOINT_TEST, CRUSH_TEST, WORLD, STRESS_RENDER, DESTRUCTION_RENDER, COUPLING, RESIDENT, CASCADE, PLAN, LAYOUT, SPAWN, COLLIDERS, SHAPES, PASS, PASSLOG, ROUTING, PUNCH, SPLIT,
+        WORLD_IC, SMOKE, TIMER_MARK, STRESS_STEP, JOINT_TEST, CRUSH_TEST, WORLD, STRESS_RENDER, DESTRUCTION_RENDER, COUPLING, RESIDENT, CASCADE, PLAN, LAYOUT, SPAWN, COLLIDERS, SHAPES, PASS, PASSLOG, ROUTING, PUNCH, SPLIT,
         HUD_OVERLAY, THRESHOLD, FRACTURE, BLAST_CGLS, BLAST_MATERIAL, BLAST_TOPOLOGY, BLAST_FRACTURE, BLAST_NATIVE, FRACTURE_LOG, BLAST_NATIVE_WIDE, BLAST_MOTION, BLAST_VIRIAL, BLAST_WIDE_GATE, BLAST_VIEW,
     ];
 }

@@ -1,0 +1,48 @@
+[package]
+name = "engine-world-web-tests"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "World's shared tests (engine-world/tests/platforms.rs, unedited) as a module a browser runs, one test a page, and a timed scene; tools/platform-tests/run.sh chrome. Empty on native targets"
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+# The name the test files ask for (engine-world's own feature, which is on by default).
+[features]
+default = ["stress", "gpu"]
+stress = []
+# (stress-rubble's, which its programs ask for.)
+gpu = []
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+engine-web-test-macro = { path = "test-macro" }
+engine-gpu.workspace = true
+engine-gpu-wait.workspace = true
+js-sys = "0.3"
+wasm-bindgen = "=0.2.129"
+# What the tests use, as engine-world's own and its dev-dependencies.
+rubble = { package = "engine-world", path = "../engine-world" }
+engine-exec.workspace = true
+engine-fracture.workspace = true
+engine-schema.workspace = true
+engine-scenes = { path = "../engine-scenes", default-features = false }
+engine-softbody.workspace = true
+engine-terrain.workspace = true
+engine-vehicle.workspace = true
+engine-webgpu.workspace = true
+stress-gpu = { path = "../../stress-oracle/crates/stress-gpu" }
+stress-ref = { path = "../../stress-oracle/crates/stress-ref" }
+stress-rubble = { path = "../../stress-oracle/crates/stress-rubble", default-features = false, features = ["gpu"] }
+anyhow.workspace = true
+bytemuck.workspace = true
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+web-time.workspace = true
+wgpu.workspace = true

@@ -1,0 +1,22 @@
+name: Launch cost in Chrome
+
+# What a compute dispatch costs in Chrome on an Apple GPU (engine/tools/webgpu-profile/
+# launch-cost): a minute, when a pull request is given the label `launch-cost`, or by hand.
+
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chrome:
+    name: Launch cost in Chrome on a Mac
+    if: github.event_name != 'pull_request' || github.event.label.name == 'launch-cost'
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 engine/tools/webgpu-profile/launch-cost/run.py | tee -a "$GITHUB_STEP_SUMMARY"

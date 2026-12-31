@@ -142,6 +142,12 @@ var<workgroup> g_blast_red_0 : array<vec2<f32>, i32(1024)>;
 
 var<workgroup> g_blast_sum_0 : vec2<f32>;
 
+fn blast_sum_read_0() -> vec2<f32>
+{
+    var _S9 : vec2<f32> = (workgroupUniformLoad(&((g_blast_sum_0))));
+    return _S9;
+}
+
 fn blast_group_sum_0( tid_0 : u32,  v_1 : vec2<f32>) -> vec2<f32>
 {
     g_blast_red_0[tid_0] = v_1;
@@ -167,7 +173,7 @@ fn blast_group_sum_0( tid_0 : u32,  v_1 : vec2<f32>) -> vec2<f32>
     {
         g_blast_sum_0 = g_blast_red_0[i32(0)];
     }
-    var s_1 : vec2<f32> = (workgroupUniformLoad(&((g_blast_sum_0))));
+    var s_1 : vec2<f32> = blast_sum_read_0();
     workgroupBarrier();
     return s_1;
 }
@@ -195,47 +201,47 @@ fn group_uniform4_0( value_1 : vec4<u32>,  thread_1 : u32) -> vec4<u32>
     {
         g_group_uniform4_0 = value_1;
     }
-    var _S9 : vec4<u32> = (workgroupUniformLoad(&((g_group_uniform4_0))));
-    return _S9;
+    var _S10 : vec4<u32> = (workgroupUniformLoad(&((g_group_uniform4_0))));
+    return _S10;
 }
 
 fn carry_kept_0( c_0 : vec3<u32>,  count_0 : u32) -> bool
 {
     var gamma_0 : f32 = (bitcast<f32>((c_0.z)));
-    var _S10 : bool;
+    var _S11 : bool;
     if((params_0.carry_0) != u32(0))
     {
-        _S10 = (c_0.x) == count_0;
+        _S11 = (c_0.x) == count_0;
     }
     else
     {
-        _S10 = false;
+        _S11 = false;
     }
-    if(_S10)
+    if(_S11)
     {
-        _S10 = (c_0.y) < (u32(6) * count_0);
+        _S11 = (c_0.y) < (u32(6) * count_0);
     }
     else
     {
-        _S10 = false;
+        _S11 = false;
     }
-    if(_S10)
+    if(_S11)
     {
-        _S10 = gamma_0 > 0.0f;
+        _S11 = gamma_0 > 0.0f;
     }
     else
     {
-        _S10 = false;
+        _S11 = false;
     }
-    if(_S10)
+    if(_S11)
     {
-        _S10 = isfinite_0(gamma_0);
+        _S11 = isfinite_0(gamma_0);
     }
     else
     {
-        _S10 = false;
+        _S11 = false;
     }
-    return _S10;
+    return _S11;
 }
 
 fn device_group_barrier_0()
@@ -272,15 +278,15 @@ fn vl_0( n_2 : u32,  v_4 : u32) -> vec3<f32>
 
 fn set_v_0( n_3 : u32,  v_5 : u32,  a_1 : vec3<f32>,  l_0 : vec3<f32>)
 {
-    var _S11 : u32 = ns_0(n_3, v_5);
-    scratch_0[_S11] = vec4<f32>(a_1, 0.0f);
-    scratch_0[_S11 + u32(1)] = vec4<f32>(l_0, 0.0f);
+    var _S12 : u32 = ns_0(n_3, v_5);
+    scratch_0[_S12] = vec4<f32>(a_1, 0.0f);
+    scratch_0[_S12 + u32(1)] = vec4<f32>(l_0, 0.0f);
     return;
 }
 
 fn stiff_0( j_0 : u32,  which_0 : u32,  v_6 : vec3<f32>) -> vec3<f32>
 {
-    var _S12 : u32 = u32(6) * which_0;
+    var _S13 : u32 = u32(6) * which_0;
     var m_0 : array<f32, i32(6)>;
     var k_5 : u32 = u32(0);
     loop
@@ -292,14 +298,14 @@ fn stiff_0( j_0 : u32,  which_0 : u32,  v_6 : vec3<f32>) -> vec3<f32>
         {
             break;
         }
-        var _S13 : u32 = _S12 + k_5;
-        m_0[k_5] = stiffness_0[j_0 * u32(6) + _S13 / u32(4)][_S13 % u32(4)];
+        var _S14 : u32 = _S13 + k_5;
+        m_0[k_5] = stiffness_0[j_0 * u32(6) + _S14 / u32(4)][_S14 % u32(4)];
         k_5 = k_5 + u32(1);
     }
-    var _S14 : f32 = v_6.x;
-    var _S15 : f32 = v_6.y;
-    var _S16 : f32 = v_6.z;
-    return vec3<f32>(m_0[i32(0)] * _S14 + m_0[i32(3)] * _S15 + m_0[i32(4)] * _S16, m_0[i32(3)] * _S14 + m_0[i32(1)] * _S15 + m_0[i32(5)] * _S16, m_0[i32(4)] * _S14 + m_0[i32(5)] * _S15 + m_0[i32(2)] * _S16);
+    var _S15 : f32 = v_6.x;
+    var _S16 : f32 = v_6.y;
+    var _S17 : f32 = v_6.z;
+    return vec3<f32>(m_0[i32(0)] * _S15 + m_0[i32(3)] * _S16 + m_0[i32(4)] * _S17, m_0[i32(3)] * _S15 + m_0[i32(1)] * _S16 + m_0[i32(5)] * _S17, m_0[i32(4)] * _S15 + m_0[i32(5)] * _S16 + m_0[i32(2)] * _S17);
 }
 
 fn sym3_0( j_1 : u32,  which_1 : u32) -> mat3x3<f32>
@@ -312,10 +318,10 @@ fn sym3_0( j_1 : u32,  which_1 : u32) -> mat3x3<f32>
 
 fn skew_0( o_0 : vec3<f32>) -> mat3x3<f32>
 {
-    var _S17 : f32 = o_0.z;
-    var _S18 : f32 = o_0.y;
-    var _S19 : f32 = o_0.x;
-    return mat3x3<f32>(0.0f, - _S17, _S18, _S17, 0.0f, - _S19, - _S18, _S19, 0.0f);
+    var _S18 : f32 = o_0.z;
+    var _S19 : f32 = o_0.y;
+    var _S20 : f32 = o_0.x;
+    return mat3x3<f32>(0.0f, - _S18, _S19, _S18, 0.0f, - _S20, - _S19, _S20, 0.0f);
 }
 
 fn build_full_block_0( node_0 : u32) -> bool
@@ -355,19 +361,19 @@ fn build_full_block_0( node_0 : u32) -> bool
         {
             o_1 = b_1.o0_0.xyz;
         }
-        var _S20 : f32 = b_1.s_0;
-        var s2_0 : f32 = _S20 * _S20;
+        var _S21 : f32 = b_1.s_0;
+        var s2_0 : f32 = _S21 * _S21;
         var wl_0 : mat3x3<f32> = sym3_0(j_2, u32(3));
         var k_7 : mat3x3<f32> = skew_0(o_1);
-        var _S21 : mat3x3<f32> = (((wl_0) * (k_7)));
-        var _S22 : mat3x3<f32> = sym3_0(j_2, u32(1)) + (((transpose(k_7)) * (_S21)));
-        var _S23 : mat3x3<f32> = mat3x3<f32>(s2_0, s2_0, s2_0, s2_0, s2_0, s2_0, s2_0, s2_0, s2_0);
-        var _S24 : mat3x3<f32> = mat3x3<f32>(- s2_0, - s2_0, - s2_0, - s2_0, - s2_0, - s2_0, - s2_0, - s2_0, - s2_0);
-        var _S25 : mat3x3<f32> = al_0 + mat3x3<f32>(_S24[0] * _S21[0], _S24[1] * _S21[1], _S24[2] * _S21[2]);
-        var _S26 : mat3x3<f32> = ll_0 + mat3x3<f32>(_S23[0] * wl_0[0], _S23[1] * wl_0[1], _S23[2] * wl_0[2]);
-        aa_1 = aa_1 + mat3x3<f32>(_S23[0] * _S22[0], _S23[1] * _S22[1], _S23[2] * _S22[2]);
-        al_0 = _S25;
-        ll_0 = _S26;
+        var _S22 : mat3x3<f32> = (((wl_0) * (k_7)));
+        var _S23 : mat3x3<f32> = sym3_0(j_2, u32(1)) + (((transpose(k_7)) * (_S22)));
+        var _S24 : mat3x3<f32> = mat3x3<f32>(s2_0, s2_0, s2_0, s2_0, s2_0, s2_0, s2_0, s2_0, s2_0);
+        var _S25 : mat3x3<f32> = mat3x3<f32>(- s2_0, - s2_0, - s2_0, - s2_0, - s2_0, - s2_0, - s2_0, - s2_0, - s2_0);
+        var _S26 : mat3x3<f32> = al_0 + mat3x3<f32>(_S25[0] * _S22[0], _S25[1] * _S22[1], _S25[2] * _S22[2]);
+        var _S27 : mat3x3<f32> = ll_0 + mat3x3<f32>(_S24[0] * wl_0[0], _S24[1] * wl_0[1], _S24[2] * wl_0[2]);
+        aa_1 = aa_1 + mat3x3<f32>(_S24[0] * _S23[0], _S24[1] * _S23[1], _S24[2] * _S23[2]);
+        al_0 = _S26;
+        ll_0 = _S27;
         r_0 = r_0 + u32(1);
     }
     var m_1 : array<array<f32, i32(6)>, i32(6)>;
@@ -392,11 +398,11 @@ fn build_full_block_0( node_0 : u32) -> bool
                 break;
             }
             m_1[r_0][c_1] = aa_1[r_0][c_1] * n_4.w_ang_0 * n_4.w_ang_0;
-            var _S27 : u32 = c_1 + u32(3);
-            var _S28 : f32 = al_0[r_0][c_1] * n_4.w_ang_0 * n_4.w_lin_0;
-            m_1[r_0][_S27] = _S28;
-            m_1[_S27][r_0] = _S28;
-            m_1[r_0 + u32(3)][_S27] = ll_0[r_0][c_1] * n_4.w_lin_0 * n_4.w_lin_0;
+            var _S28 : u32 = c_1 + u32(3);
+            var _S29 : f32 = al_0[r_0][c_1] * n_4.w_ang_0 * n_4.w_lin_0;
+            m_1[r_0][_S28] = _S29;
+            m_1[_S28][r_0] = _S29;
+            m_1[r_0 + u32(3)][_S28] = ll_0[r_0][c_1] * n_4.w_lin_0 * n_4.w_lin_0;
             c_1 = c_1 + u32(1);
         }
         r_0 = r_0 + u32(1);
@@ -450,8 +456,8 @@ fn build_full_block_0( node_0 : u32) -> bool
         {
             break;
         }
-        var _S29 : u32 = u32(4) * q_0;
-        scratch_0[ns_0(node_0, u32(18) + q_0)] = vec4<f32>(packed_0[_S29], packed_0[_S29 + u32(1)], packed_0[_S29 + u32(2)], packed_0[_S29 + u32(3)]);
+        var _S30 : u32 = u32(4) * q_0;
+        scratch_0[ns_0(node_0, u32(18) + q_0)] = vec4<f32>(packed_0[_S30], packed_0[_S30 + u32(1)], packed_0[_S30 + u32(2)], packed_0[_S30 + u32(3)]);
         q_0 = q_0 + u32(1);
     }
     var l_1 : array<array<f32, i32(6)>, i32(6)>;
@@ -517,16 +523,16 @@ fn build_full_block_0( node_0 : u32) -> bool
             }
             if(r_0 == c_1)
             {
-                var _S30 : bool;
+                var _S31 : bool;
                 if(!(s_2 > 0.0f))
                 {
-                    _S30 = true;
+                    _S31 = true;
                 }
                 else
                 {
-                    _S30 = !isfinite_0(s_2);
+                    _S31 = !isfinite_0(s_2);
                 }
-                if(_S30)
+                if(_S31)
                 {
                     return false;
                 }
@@ -653,8 +659,8 @@ fn build_full_block_0( node_0 : u32) -> bool
         {
             break;
         }
-        var _S31 : u32 = u32(4) * q_0;
-        scratch_0[ns_0(node_0, u32(24) + q_0)] = vec4<f32>(packed_0[_S31], packed_0[_S31 + u32(1)], packed_0[_S31 + u32(2)], packed_0[_S31 + u32(3)]);
+        var _S32 : u32 = u32(4) * q_0;
+        scratch_0[ns_0(node_0, u32(24) + q_0)] = vec4<f32>(packed_0[_S32], packed_0[_S32 + u32(1)], packed_0[_S32 + u32(2)], packed_0[_S32 + u32(3)]);
         q_0 = q_0 + u32(1);
     }
     return true;
@@ -664,15 +670,15 @@ fn build_block_0( node_1 : u32) -> bool
 {
     if((params_0.rotation_0) == u32(2))
     {
-        var _S32 : bool = build_full_block_0(node_1);
-        return _S32;
+        var _S33 : bool = build_full_block_0(node_1);
+        return _S33;
     }
     var n_5 : BlastNode_std430_0 = nodes_0[node_1];
-    var _S33 : vec3<f32> = vec3<f32>(0.0f);
+    var _S34 : vec3<f32> = vec3<f32>(0.0f);
     var r_2 : u32 = n_5.ref_begin_0;
-    var diag_0 : vec3<f32> = _S33;
-    var offd_0 : vec3<f32> = _S33;
-    var ks_0 : vec3<f32> = _S33;
+    var diag_0 : vec3<f32> = _S34;
+    var offd_0 : vec3<f32> = _S34;
+    var ks_0 : vec3<f32> = _S34;
     var cs_0 : f32 = 0.0f;
     loop
     {
@@ -700,30 +706,30 @@ fn build_block_0( node_1 : u32) -> bool
         {
             o_2 = b_2.o0_0.xyz;
         }
-        var _S34 : f32 = b_2.s_0;
-        var s2_1 : f32 = _S34 * _S34;
+        var _S35 : f32 = b_2.s_0;
+        var s2_1 : f32 = _S35 * _S35;
         var diag_1 : vec3<f32>;
         var offd_1 : vec3<f32>;
         if((params_0.rotation_0) != u32(0))
         {
             var c1_1 : vec3<f32> = stiff_0(j_3, u32(1), vec3<f32>(0.0f, 1.0f, 0.0f));
             var c2_1 : vec3<f32> = stiff_0(j_3, u32(1), vec3<f32>(0.0f, 0.0f, 1.0f));
-            var _S35 : vec3<f32> = vec3<f32>(s2_1);
-            var _S36 : f32 = o_2.x;
-            var _S37 : f32 = o_2.y;
-            var _S38 : f32 = o_2.z;
-            var offd_2 : vec3<f32> = offd_0 + _S35 * (vec3<f32>(c1_1.x, c2_1.x, c2_1.y) - vec3<f32>(_S36 * _S37, _S36 * _S38, _S37 * _S38));
-            diag_1 = diag_0 + _S35 * (vec3<f32>(stiff_0(j_3, u32(1), vec3<f32>(1.0f, 0.0f, 0.0f)).x, c1_1.y, c2_1.z) + vec3<f32>(dot(o_2, o_2)) - o_2 * o_2);
+            var _S36 : vec3<f32> = vec3<f32>(s2_1);
+            var _S37 : f32 = o_2.x;
+            var _S38 : f32 = o_2.y;
+            var _S39 : f32 = o_2.z;
+            var offd_2 : vec3<f32> = offd_0 + _S36 * (vec3<f32>(c1_1.x, c2_1.x, c2_1.y) - vec3<f32>(_S37 * _S38, _S37 * _S39, _S38 * _S39));
+            diag_1 = diag_0 + _S36 * (vec3<f32>(stiff_0(j_3, u32(1), vec3<f32>(1.0f, 0.0f, 0.0f)).x, c1_1.y, c2_1.z) + vec3<f32>(dot(o_2, o_2)) - o_2 * o_2);
             offd_1 = offd_2;
         }
         else
         {
-            var _S39 : vec3<f32> = vec3<f32>(s2_1);
-            var _S40 : f32 = o_2.x;
-            var _S41 : f32 = o_2.y;
-            var _S42 : f32 = o_2.z;
-            var offd_3 : vec3<f32> = offd_0 + _S39 * (vec3<f32>(0) - vec3<f32>(_S40 * _S41, _S40 * _S42, _S41 * _S42));
-            diag_1 = diag_0 + _S39 * (vec3<f32>((1.0f + dot(o_2, o_2))) - o_2 * o_2);
+            var _S40 : vec3<f32> = vec3<f32>(s2_1);
+            var _S41 : f32 = o_2.x;
+            var _S42 : f32 = o_2.y;
+            var _S43 : f32 = o_2.z;
+            var offd_3 : vec3<f32> = offd_0 + _S40 * (vec3<f32>(0) - vec3<f32>(_S41 * _S42, _S41 * _S43, _S42 * _S43));
+            diag_1 = diag_0 + _S40 * (vec3<f32>((1.0f + dot(o_2, o_2))) - o_2 * o_2);
             offd_1 = offd_3;
         }
         var ks_1 : vec3<f32> = ks_0 + vec3<f32>(s2_1) * o_2;
@@ -734,56 +740,56 @@ fn build_block_0( node_1 : u32) -> bool
         cs_0 = cs_1;
         r_2 = r_2 + u32(1);
     }
-    var _S43 : f32 = n_5.w_ang_0;
-    var da_0 : f32 = _S43 * _S43;
+    var _S44 : f32 = n_5.w_ang_0;
+    var da_0 : f32 = _S44 * _S44;
     var c_2 : f32 = n_5.w_lin_0 * n_5.w_lin_0 * cs_0;
     var k_8 : vec3<f32> = ks_0 * vec3<f32>((n_5.w_ang_0 * n_5.w_lin_0));
     var a0_0 : vec4<f32> = vec4<f32>(diag_0 * vec3<f32>(da_0), offd_0.x * da_0);
-    var _S44 : f32 = offd_0.y * da_0;
-    var _S45 : f32 = offd_0.z * da_0;
-    var a1_0 : vec4<f32> = vec4<f32>(_S44, _S45, c_2, 0.0f);
-    var _S46 : u32 = ns_0(node_1, u32(18));
-    scratch_0[_S46] = a0_0;
-    scratch_0[_S46 + u32(1)] = a1_0;
-    scratch_0[_S46 + u32(2)] = vec4<f32>(k_8, 0.0f);
+    var _S45 : f32 = offd_0.y * da_0;
+    var _S46 : f32 = offd_0.z * da_0;
+    var a1_0 : vec4<f32> = vec4<f32>(_S45, _S46, c_2, 0.0f);
+    var _S47 : u32 = ns_0(node_1, u32(18));
+    scratch_0[_S47] = a0_0;
+    scratch_0[_S47 + u32(1)] = a1_0;
+    scratch_0[_S47 + u32(2)] = vec4<f32>(k_8, 0.0f);
     if(!(c_2 > 0.0f))
     {
         return false;
     }
     var ic_0 : f32 = 1.0f / c_2;
     var kk_0 : f32 = dot(k_8, k_8);
-    var _S47 : f32 = k_8.x;
-    var sxx_0 : f32 = a0_0.x + (_S47 * _S47 - kk_0) * ic_0;
-    var _S48 : f32 = k_8.y;
-    var syy_0 : f32 = a0_0.y + (_S48 * _S48 - kk_0) * ic_0;
-    var _S49 : f32 = k_8.z;
-    var szz_0 : f32 = a0_0.z + (_S49 * _S49 - kk_0) * ic_0;
-    var sxy_0 : f32 = a0_0.w + _S47 * _S48 * ic_0;
-    var sxz_0 : f32 = _S44 + _S47 * _S49 * ic_0;
-    var syz_0 : f32 = _S45 + _S48 * _S49 * ic_0;
+    var _S48 : f32 = k_8.x;
+    var sxx_0 : f32 = a0_0.x + (_S48 * _S48 - kk_0) * ic_0;
+    var _S49 : f32 = k_8.y;
+    var syy_0 : f32 = a0_0.y + (_S49 * _S49 - kk_0) * ic_0;
+    var _S50 : f32 = k_8.z;
+    var szz_0 : f32 = a0_0.z + (_S50 * _S50 - kk_0) * ic_0;
+    var sxy_0 : f32 = a0_0.w + _S48 * _S49 * ic_0;
+    var sxz_0 : f32 = _S45 + _S48 * _S50 * ic_0;
+    var syz_0 : f32 = _S46 + _S49 * _S50 * ic_0;
     var cxx_0 : f32 = syy_0 * szz_0 - syz_0 * syz_0;
     var cxy_0 : f32 = sxz_0 * syz_0 - sxy_0 * szz_0;
     var cxz_0 : f32 = sxy_0 * syz_0 - sxz_0 * syy_0;
     var det_0 : f32 = sxx_0 * cxx_0 + sxy_0 * cxy_0 + sxz_0 * cxz_0;
-    var _S50 : bool;
+    var _S51 : bool;
     if(!(det_0 > 0.0f))
     {
-        _S50 = true;
+        _S51 = true;
     }
     else
     {
-        _S50 = !isfinite_0(det_0);
+        _S51 = !isfinite_0(det_0);
     }
-    if(_S50)
+    if(_S51)
     {
         return false;
     }
     var id_0 : f32 = 1.0f / det_0;
     var cyz_0 : f32 = sxy_0 * sxz_0 - sxx_0 * syz_0;
-    var _S51 : u32 = ns_0(node_1, u32(21));
-    scratch_0[_S51] = vec4<f32>(cxx_0 * id_0, (sxx_0 * szz_0 - sxz_0 * sxz_0) * id_0, (sxx_0 * syy_0 - sxy_0 * sxy_0) * id_0, cxy_0 * id_0);
-    scratch_0[_S51 + u32(1)] = vec4<f32>(cxz_0 * id_0, cyz_0 * id_0, ic_0, 0.0f);
-    scratch_0[_S51 + u32(2)] = vec4<f32>(k_8 * vec3<f32>(ic_0), 0.0f);
+    var _S52 : u32 = ns_0(node_1, u32(21));
+    scratch_0[_S52] = vec4<f32>(cxx_0 * id_0, (sxx_0 * szz_0 - sxz_0 * sxz_0) * id_0, (sxx_0 * syy_0 - sxy_0 * sxy_0) * id_0, cxy_0 * id_0);
+    scratch_0[_S52 + u32(1)] = vec4<f32>(cxz_0 * id_0, cyz_0 * id_0, ic_0, 0.0f);
+    scratch_0[_S52 + u32(2)] = vec4<f32>(k_8 * vec3<f32>(ic_0), 0.0f);
     return true;
 }
 
@@ -794,30 +800,30 @@ fn bs_0( j_4 : u32) -> u32
 
 fn rot_a_0( j_5 : u32,  v_7 : vec3<f32>) -> vec3<f32>
 {
-    var _S52 : vec3<f32>;
+    var _S53 : vec3<f32>;
     if((params_0.rotation_0) != u32(0))
     {
-        _S52 = stiff_0(j_5, u32(0), v_7);
+        _S53 = stiff_0(j_5, u32(0), v_7);
     }
     else
     {
-        _S52 = v_7;
+        _S53 = v_7;
     }
-    return _S52;
+    return _S53;
 }
 
 fn rot_l_0( j_6 : u32,  v_8 : vec3<f32>) -> vec3<f32>
 {
-    var _S53 : vec3<f32>;
+    var _S54 : vec3<f32>;
     if((params_0.rotation_0) == u32(2))
     {
-        _S53 = stiff_0(j_6, u32(2), v_8);
+        _S54 = stiff_0(j_6, u32(2), v_8);
     }
     else
     {
-        _S53 = v_8;
+        _S54 = v_8;
     }
-    return _S53;
+    return _S54;
 }
 
 fn bond_term_0( b_3 : ptr<function, BlastBond_std430_0>,  j_7 : u32,  v_9 : u32,  ta_0 : ptr<function, vec3<f32>>,  tl_0 : ptr<function, vec3<f32>>)
@@ -830,14 +836,14 @@ fn bond_term_0( b_3 : ptr<function, BlastBond_std430_0>,  j_7 : u32,  v_9 : u32,
     var l1_0 : vec3<f32> = vl_0((*b_3).n1_0, v_9) * vec3<f32>(m1_0.w_lin_0);
     if((params_0.rotation_0) == u32(0))
     {
-        var _S54 : vec3<f32> = vec3<f32>((*b_3).s_0);
-        (*ta_0) = (a0_1 - a1_1) * _S54;
-        (*tl_0) = (l0_0 - l1_0 + (cross((*b_3).o0_0.xyz, a0_1) - cross((*b_3).o1_0.xyz, a1_1))) * _S54;
+        var _S55 : vec3<f32> = vec3<f32>((*b_3).s_0);
+        (*ta_0) = (a0_1 - a1_1) * _S55;
+        (*tl_0) = (l0_0 - l1_0 + (cross((*b_3).o0_0.xyz, a0_1) - cross((*b_3).o1_0.xyz, a1_1))) * _S55;
         return;
     }
-    var _S55 : vec3<f32> = vec3<f32>((*b_3).s_0);
-    (*ta_0) = rot_a_0(j_7, a0_1 - a1_1) * _S55;
-    (*tl_0) = rot_l_0(j_7, l0_0 - l1_0 + (cross((*b_3).o0_0.xyz, a0_1) - cross((*b_3).o1_0.xyz, a1_1))) * _S55;
+    var _S56 : vec3<f32> = vec3<f32>((*b_3).s_0);
+    (*ta_0) = rot_a_0(j_7, a0_1 - a1_1) * _S56;
+    (*tl_0) = rot_l_0(j_7, l0_0 - l1_0 + (cross((*b_3).o0_0.xyz, a0_1) - cross((*b_3).o1_0.xyz, a1_1))) * _S56;
     return;
 }
 
@@ -851,24 +857,24 @@ fn bond_term_1( b_4 : ptr<function, BlastBond_std430_0>,  j_8 : u32,  v_10 : u32
     var l1_1 : vec3<f32> = vl_0((*b_4).n1_0, v_10) * vec3<f32>(m1_1.w_lin_0);
     if((params_0.rotation_0) == u32(0))
     {
-        var _S56 : vec3<f32> = vec3<f32>((*b_4).s_0);
-        (*ta_1) = (a0_2 - a1_2) * _S56;
-        (*tl_1) = (l0_1 - l1_1 + (cross((*b_4).o0_0.xyz, a0_2) - cross((*b_4).o1_0.xyz, a1_2))) * _S56;
+        var _S57 : vec3<f32> = vec3<f32>((*b_4).s_0);
+        (*ta_1) = (a0_2 - a1_2) * _S57;
+        (*tl_1) = (l0_1 - l1_1 + (cross((*b_4).o0_0.xyz, a0_2) - cross((*b_4).o1_0.xyz, a1_2))) * _S57;
         return;
     }
-    var _S57 : vec3<f32> = vec3<f32>((*b_4).s_0);
-    (*ta_1) = rot_a_0(j_8, a0_2 - a1_2) * _S57;
-    (*tl_1) = rot_l_0(j_8, l0_1 - l1_1 + (cross((*b_4).o0_0.xyz, a0_2) - cross((*b_4).o1_0.xyz, a1_2))) * _S57;
+    var _S58 : vec3<f32> = vec3<f32>((*b_4).s_0);
+    (*ta_1) = rot_a_0(j_8, a0_2 - a1_2) * _S58;
+    (*tl_1) = rot_l_0(j_8, l0_1 - l1_1 + (cross((*b_4).o0_0.xyz, a0_2) - cross((*b_4).o1_0.xyz, a1_2))) * _S58;
     return;
 }
 
 fn gather_0( node_2 : u32,  from_t_0 : bool,  with_u_0 : bool,  ang_0 : ptr<function, vec3<f32>>,  lin_0 : ptr<function, vec3<f32>>)
 {
     var n_6 : BlastNode_std430_0 = nodes_0[node_2];
-    var _S58 : vec3<f32> = vec3<f32>(0.0f);
+    var _S59 : vec3<f32> = vec3<f32>(0.0f);
     var r_3 : u32 = n_6.ref_begin_0;
-    var acc_a_0 : vec3<f32> = _S58;
-    var acc_l_0 : vec3<f32> = _S58;
+    var acc_a_0 : vec3<f32> = _S59;
+    var acc_l_0 : vec3<f32> = _S59;
     loop
     {
         if(r_3 < (n_6.ref_end_0))
@@ -880,8 +886,8 @@ fn gather_0( node_2 : u32,  from_t_0 : bool,  with_u_0 : bool,  ang_0 : ptr<func
         }
         var ref_2 : u32 = refs_0[r_3];
         var j_9 : u32 = (ref_2 & (u32(2147483647)));
-        var _S59 : BlastBond_std430_0 = bonds_0[j_9];
-        if(!((_S59.health_0) > 0.0f))
+        var _S60 : BlastBond_std430_0 = bonds_0[j_9];
+        if(!((_S60.health_0) > 0.0f))
         {
             r_3 = r_3 + u32(1);
             continue;
@@ -890,21 +896,21 @@ fn gather_0( node_2 : u32,  from_t_0 : bool,  with_u_0 : bool,  ang_0 : ptr<func
         var yl_0 : vec3<f32>;
         if(from_t_0)
         {
-            var _S60 : u32 = bs_0(j_9);
-            var _S61 : vec3<f32> = scratch_0[_S60 + u32(1)].xyz;
-            ya_0 = scratch_0[_S60].xyz;
-            yl_0 = _S61;
+            var _S61 : u32 = bs_0(j_9);
+            var _S62 : vec3<f32> = scratch_0[_S61 + u32(1)].xyz;
+            ya_0 = scratch_0[_S61].xyz;
+            yl_0 = _S62;
         }
         else
         {
-            var _S62 : u32 = j_9 * u32(2);
-            var ya_1 : vec3<f32> = x_0[_S62].xyz;
-            var yl_1 : vec3<f32> = x_0[_S62 + u32(1)].xyz;
+            var _S63 : u32 = j_9 * u32(2);
+            var ya_1 : vec3<f32> = x_0[_S63].xyz;
+            var yl_1 : vec3<f32> = x_0[_S63 + u32(1)].xyz;
             if(with_u_0)
             {
                 var ta_2 : vec3<f32>;
                 var tl_2 : vec3<f32>;
-                bond_term_1(&(_S59), j_9, u32(6), &(ta_2), &(tl_2));
+                bond_term_1(&(_S60), j_9, u32(6), &(ta_2), &(tl_2));
                 var yl_2 : vec3<f32> = yl_1 + tl_2;
                 ya_0 = ya_1 + ta_2;
                 yl_0 = yl_2;
@@ -919,30 +925,30 @@ fn gather_0( node_2 : u32,  from_t_0 : bool,  with_u_0 : bool,  ang_0 : ptr<func
         var ya_2 : vec3<f32>;
         if((params_0.rotation_0) == u32(0))
         {
-            var _S63 : vec3<f32> = vec3<f32>(_S59.s_0);
-            var ya_3 : vec3<f32> = ya_0 * _S63;
-            yl_3 = yl_0 * _S63;
+            var _S64 : vec3<f32> = vec3<f32>(_S60.s_0);
+            var ya_3 : vec3<f32> = ya_0 * _S64;
+            yl_3 = yl_0 * _S64;
             ya_2 = ya_3;
         }
         else
         {
-            var _S64 : vec3<f32> = vec3<f32>(_S59.s_0);
-            var _S65 : vec3<f32> = rot_a_0(j_9, ya_0) * _S64;
-            yl_3 = rot_l_0(j_9, yl_0) * _S64;
-            ya_2 = _S65;
+            var _S65 : vec3<f32> = vec3<f32>(_S60.s_0);
+            var _S66 : vec3<f32> = rot_a_0(j_9, ya_0) * _S65;
+            yl_3 = rot_l_0(j_9, yl_0) * _S65;
+            ya_2 = _S66;
         }
         var acc_a_1 : vec3<f32>;
         var acc_l_1 : vec3<f32>;
         if(((ref_2 & (u32(2147483648)))) != u32(0))
         {
             var acc_l_2 : vec3<f32> = acc_l_0 - yl_3;
-            acc_a_1 = acc_a_0 + (cross(_S59.o1_0.xyz, yl_3) - ya_2);
+            acc_a_1 = acc_a_0 + (cross(_S60.o1_0.xyz, yl_3) - ya_2);
             acc_l_1 = acc_l_2;
         }
         else
         {
             var acc_l_3 : vec3<f32> = acc_l_0 + yl_3;
-            acc_a_1 = acc_a_0 + (ya_2 - cross(_S59.o0_0.xyz, yl_3));
+            acc_a_1 = acc_a_0 + (ya_2 - cross(_S60.o0_0.xyz, yl_3));
             acc_l_1 = acc_l_3;
         }
         acc_a_0 = acc_a_1;
@@ -979,8 +985,8 @@ fn rebuild_0( tid_1 : u32,  n0_1 : u32,  n1_1 : u32,  with_u_1 : bool) -> f32
         s_7 = s_8;
     }
     device_group_barrier_0();
-    var _S66 : vec2<f32> = blast_group_sum_0(tid_1, vec2<f32>(s_7, 0.0f));
-    return _S66.x;
+    var _S67 : vec2<f32> = blast_group_sum_0(tid_1, vec2<f32>(s_7, 0.0f));
+    return _S67.x;
 }
 
 fn float_bits_0( bits_0 : u32) -> f32
@@ -999,17 +1005,8 @@ fn frame_axis_0( k_10 : u32,  rotations_0 : u32,  kk_1 : u32) -> vec3<f32>
     {
         return vec3<f32>(frame_float_0(k_10, u32(4)), frame_float_0(k_10, u32(5)), frame_float_0(k_10, u32(6)));
     }
-    var _S67 : f32;
-    if(kk_1 == u32(0))
-    {
-        _S67 = 1.0f;
-    }
-    else
-    {
-        _S67 = 0.0f;
-    }
     var _S68 : f32;
-    if(kk_1 == u32(1))
+    if(kk_1 == u32(0))
     {
         _S68 = 1.0f;
     }
@@ -1018,7 +1015,7 @@ fn frame_axis_0( k_10 : u32,  rotations_0 : u32,  kk_1 : u32) -> vec3<f32>
         _S68 = 0.0f;
     }
     var _S69 : f32;
-    if(kk_1 == u32(2))
+    if(kk_1 == u32(1))
     {
         _S69 = 1.0f;
     }
@@ -1026,14 +1023,23 @@ fn frame_axis_0( k_10 : u32,  rotations_0 : u32,  kk_1 : u32) -> vec3<f32>
     {
         _S69 = 0.0f;
     }
-    return vec3<f32>(_S67, _S68, _S69);
+    var _S70 : f32;
+    if(kk_1 == u32(2))
+    {
+        _S70 = 1.0f;
+    }
+    else
+    {
+        _S70 = 0.0f;
+    }
+    return vec3<f32>(_S68, _S69, _S70);
 }
 
 fn frame_terms_0( k_11 : u32,  rotations_1 : u32,  i_1 : u32,  v_11 : u32,  s_9 : ptr<function, array<f32, i32(6)>>)
 {
     var n_7 : BlastNode_std430_0 = nodes_0[i_1];
     var lin_1 : vec3<f32> = vl_0(i_1, v_11) / vec3<f32>(n_7.w_lin_0);
-    var _S70 : vec3<f32> = va_0(i_1, v_11) / vec3<f32>(n_7.w_ang_0) - cross(n_7.position_0.xyz, lin_1);
+    var _S71 : vec3<f32> = va_0(i_1, v_11) / vec3<f32>(n_7.w_ang_0) - cross(n_7.position_0.xyz, lin_1);
     var kk_2 : u32 = u32(0);
     loop
     {
@@ -1044,7 +1050,7 @@ fn frame_terms_0( k_11 : u32,  rotations_1 : u32,  i_1 : u32,  v_11 : u32,  s_9 
         {
             break;
         }
-        (*s_9)[kk_2] = (*s_9)[kk_2] + dot(frame_axis_0(k_11, rotations_1, kk_2), _S70);
+        (*s_9)[kk_2] = (*s_9)[kk_2] + dot(frame_axis_0(k_11, rotations_1, kk_2), _S71);
         kk_2 = kk_2 + u32(1);
     }
     var j_10 : u32 = u32(0);
@@ -1091,9 +1097,9 @@ fn frame_solve_0( k_12 : u32,  rotations_2 : u32,  sum_0 : array<f32, i32(6)>,  
         {
             break;
         }
-        var _S71 : f32 = sum_0[row_0] * frame_float_0(k_12, u32(8) + row_0);
+        var _S72 : f32 = sum_0[row_0] * frame_float_0(k_12, u32(8) + row_0);
         j_11 = u32(0);
-        var value_2 : f32 = _S71;
+        var value_2 : f32 = _S72;
         loop
         {
             if(j_11 < row_0)
@@ -1107,9 +1113,9 @@ fn frame_solve_0( k_12 : u32,  rotations_2 : u32,  sum_0 : array<f32, i32(6)>,  
             j_11 = j_11 + u32(1);
             value_2 = value_3;
         }
-        var _S72 : u32 = row_0 + u32(1);
-        c_3[row_0] = value_2 / frame_float_0(k_12, u32(14) + row_0 * _S72 / u32(2) + row_0);
-        row_0 = _S72;
+        var _S73 : u32 = row_0 + u32(1);
+        c_3[row_0] = value_2 / frame_float_0(k_12, u32(14) + row_0 * _S73 / u32(2) + row_0);
+        row_0 = _S73;
     }
     var row_1 : i32 = i32(d_0) - i32(1);
     loop
@@ -1122,8 +1128,8 @@ fn frame_solve_0( k_12 : u32,  rotations_2 : u32,  sum_0 : array<f32, i32(6)>,  
             break;
         }
         var r_4 : u32 = u32(row_1);
-        var _S73 : u32 = r_4 + u32(1);
-        j_11 = _S73;
+        var _S74 : u32 = r_4 + u32(1);
+        j_11 = _S74;
         loop
         {
             if(j_11 < d_0)
@@ -1133,11 +1139,11 @@ fn frame_solve_0( k_12 : u32,  rotations_2 : u32,  sum_0 : array<f32, i32(6)>,  
             {
                 break;
             }
-            var _S74 : u32 = j_11 + u32(1);
-            c_3[r_4] = c_3[r_4] - frame_float_0(k_12, u32(14) + j_11 * _S74 / u32(2) + r_4) * c_3[j_11];
-            j_11 = _S74;
+            var _S75 : u32 = j_11 + u32(1);
+            c_3[r_4] = c_3[r_4] - frame_float_0(k_12, u32(14) + j_11 * _S75 / u32(2) + r_4) * c_3[j_11];
+            j_11 = _S75;
         }
-        c_3[r_4] = c_3[r_4] / frame_float_0(k_12, u32(14) + r_4 * _S73 / u32(2) + r_4);
+        c_3[r_4] = c_3[r_4] / frame_float_0(k_12, u32(14) + r_4 * _S74 / u32(2) + r_4);
         row_1 = row_1 - i32(1);
     }
     z_1 = u32(0);
@@ -1202,8 +1208,8 @@ fn project_0( tid_2 : u32,  k_13 : u32,  rotations_3 : u32,  n0_2 : u32,  n1_2 :
         s_10[z_2] = 0.0f;
         z_2 = z_2 + u32(1);
     }
-    var _S75 : u32 = n0_2 + tid_2;
-    var p_1 : u32 = _S75;
+    var _S76 : u32 = n0_2 + tid_2;
+    var p_1 : u32 = _S76;
     loop
     {
         if(p_1 < n1_2)
@@ -1229,9 +1235,9 @@ fn project_0( tid_2 : u32,  k_13 : u32,  rotations_3 : u32,  n0_2 : u32,  n1_2 :
         g_t_0 = t_2;
     }
     workgroupBarrier();
-    var _S76 : vec3<f32> = g_omega_0;
-    var _S77 : vec3<f32> = g_t_0;
-    p_1 = _S75;
+    var _S77 : vec3<f32> = g_omega_0;
+    var _S78 : vec3<f32> = g_t_0;
+    p_1 = _S76;
     loop
     {
         if(p_1 < n1_2)
@@ -1241,7 +1247,7 @@ fn project_0( tid_2 : u32,  k_13 : u32,  rotations_3 : u32,  n0_2 : u32,  n1_2 :
         {
             break;
         }
-        frame_apply_0(lists_0[p_1], v_13, _S76, _S77);
+        frame_apply_0(lists_0[p_1], v_13, _S77, _S78);
         p_1 = p_1 + u32(1024);
     }
     device_group_barrier_0();
@@ -1262,23 +1268,23 @@ fn bond_pass_0( tid_3 : u32,  b0_0 : u32,  b1_0 : u32,  v_14 : u32) -> f32
             break;
         }
         var j_12 : u32 = lists_0[q_1];
-        var _S78 : BlastBond_std430_0 = bonds_0[j_12];
-        var _S79 : vec3<f32> = vec3<f32>(0.0f);
-        var ta_3 : vec3<f32> = _S79;
-        var tl_3 : vec3<f32> = _S79;
-        if((_S78.health_0) > 0.0f)
+        var _S79 : BlastBond_std430_0 = bonds_0[j_12];
+        var _S80 : vec3<f32> = vec3<f32>(0.0f);
+        var ta_3 : vec3<f32> = _S80;
+        var tl_3 : vec3<f32> = _S80;
+        if((_S79.health_0) > 0.0f)
         {
-            bond_term_0(&(_S78), j_12, v_14, &(ta_3), &(tl_3));
+            bond_term_0(&(_S79), j_12, v_14, &(ta_3), &(tl_3));
         }
         var z_4 : f32 = z_3 + norm2_0(ta_3, tl_3);
-        var _S80 : u32 = bs_0(j_12);
-        scratch_0[_S80] = vec4<f32>(ta_3, 0.0f);
-        scratch_0[_S80 + u32(1)] = vec4<f32>(tl_3, 0.0f);
+        var _S81 : u32 = bs_0(j_12);
+        scratch_0[_S81] = vec4<f32>(ta_3, 0.0f);
+        scratch_0[_S81 + u32(1)] = vec4<f32>(tl_3, 0.0f);
         q_1 = q_1 + u32(1024);
         z_3 = z_4;
     }
-    var _S81 : vec2<f32> = blast_group_sum_0(tid_3, vec2<f32>(z_3, 0.0f));
-    return _S81.x;
+    var _S82 : vec2<f32> = blast_group_sum_0(tid_3, vec2<f32>(z_3, 0.0f));
+    return _S82.x;
 }
 
 fn residual_norm_0( tid_4 : u32,  n0_3 : u32,  n1_3 : u32) -> f32
@@ -1299,8 +1305,8 @@ fn residual_norm_0( tid_4 : u32,  n0_3 : u32,  n1_3 : u32) -> f32
         p_2 = p_2 + u32(1024);
         s_11 = s_12;
     }
-    var _S82 : vec2<f32> = blast_group_sum_0(tid_4, vec2<f32>(s_11, 0.0f));
-    return _S82.x;
+    var _S83 : vec2<f32> = blast_group_sum_0(tid_4, vec2<f32>(s_11, 0.0f));
+    return _S83.x;
 }
 
 fn full_apply_0( n_9 : u32,  at_1 : u32,  a_4 : vec3<f32>,  l_3 : vec3<f32>,  oa_0 : ptr<function, vec3<f32>>,  ol_0 : ptr<function, vec3<f32>>)
@@ -1316,14 +1322,14 @@ fn full_apply_0( n_9 : u32,  at_1 : u32,  a_4 : vec3<f32>,  l_3 : vec3<f32>,  oa
         {
             break;
         }
-        var _S83 : u32 = u32(4) * q_2;
-        m_2[_S83] = scratch_0[ns_0(n_9, at_1 + q_2)].x;
-        m_2[_S83 + u32(1)] = scratch_0[ns_0(n_9, at_1 + q_2)].y;
-        m_2[_S83 + u32(2)] = scratch_0[ns_0(n_9, at_1 + q_2)].z;
-        m_2[_S83 + u32(3)] = scratch_0[ns_0(n_9, at_1 + q_2)].w;
+        var _S84 : u32 = u32(4) * q_2;
+        m_2[_S84] = scratch_0[ns_0(n_9, at_1 + q_2)].x;
+        m_2[_S84 + u32(1)] = scratch_0[ns_0(n_9, at_1 + q_2)].y;
+        m_2[_S84 + u32(2)] = scratch_0[ns_0(n_9, at_1 + q_2)].z;
+        m_2[_S84 + u32(3)] = scratch_0[ns_0(n_9, at_1 + q_2)].w;
         q_2 = q_2 + u32(1);
     }
-    var _S84 : array<f32, i32(6)> = array<f32, i32(6)>( a_4.x, a_4.y, a_4.z, l_3.x, l_3.y, l_3.z );
+    var _S85 : array<f32, i32(6)> = array<f32, i32(6)>( a_4.x, a_4.y, a_4.z, l_3.x, l_3.y, l_3.z );
     var o_3 : array<f32, i32(6)>;
     var r_5 : u32 = u32(0);
     loop
@@ -1354,7 +1360,7 @@ fn full_apply_0( n_9 : u32,  at_1 : u32,  a_4 : vec3<f32>,  l_3 : vec3<f32>,  oa
             {
                 q_2 = c_5 * (c_5 + u32(1)) / u32(2) + r_5;
             }
-            var s_14 : f32 = s_13 + m_2[q_2] * _S84[c_5];
+            var s_14 : f32 = s_13 + m_2[q_2] * _S85[c_5];
             c_5 = c_5 + u32(1);
             s_13 = s_14;
         }
@@ -1368,13 +1374,13 @@ fn full_apply_0( n_9 : u32,  at_1 : u32,  a_4 : vec3<f32>,  l_3 : vec3<f32>,  oa
 
 fn sym_mul_0( s0_0 : vec4<f32>,  s1_0 : vec4<f32>,  v_15 : vec3<f32>) -> vec3<f32>
 {
-    var _S85 : f32 = v_15.x;
-    var _S86 : f32 = s0_0.w;
-    var _S87 : f32 = v_15.y;
-    var _S88 : f32 = s1_0.x;
-    var _S89 : f32 = v_15.z;
-    var _S90 : f32 = s1_0.y;
-    return vec3<f32>(s0_0.x * _S85 + _S86 * _S87 + _S88 * _S89, _S86 * _S85 + s0_0.y * _S87 + _S90 * _S89, _S88 * _S85 + _S90 * _S87 + s0_0.z * _S89);
+    var _S86 : f32 = v_15.x;
+    var _S87 : f32 = s0_0.w;
+    var _S88 : f32 = v_15.y;
+    var _S89 : f32 = s1_0.x;
+    var _S90 : f32 = v_15.z;
+    var _S91 : f32 = s1_0.y;
+    return vec3<f32>(s0_0.x * _S86 + _S87 * _S88 + _S89 * _S90, _S87 * _S86 + s0_0.y * _S88 + _S91 * _S90, _S89 * _S86 + _S91 * _S88 + s0_0.z * _S90);
 }
 
 fn inverse_apply_0( n_10 : u32,  a_5 : vec3<f32>,  l_4 : vec3<f32>,  oa_1 : ptr<function, vec3<f32>>,  ol_1 : ptr<function, vec3<f32>>)
@@ -1384,12 +1390,12 @@ fn inverse_apply_0( n_10 : u32,  a_5 : vec3<f32>,  l_4 : vec3<f32>,  oa_1 : ptr<
         full_apply_0(n_10, u32(24), a_5, l_4, &((*oa_1)), &((*ol_1)));
         return;
     }
-    var _S91 : u32 = ns_0(n_10, u32(21));
-    var s1_1 : vec4<f32> = scratch_0[_S91 + u32(1)];
-    var kc_0 : vec3<f32> = scratch_0[_S91 + u32(2)].xyz;
-    var _S92 : vec3<f32> = sym_mul_0(scratch_0[_S91], scratch_0[_S91 + u32(1)], a_5 + cross(kc_0, l_4));
-    (*oa_1) = _S92;
-    (*ol_1) = l_4 * vec3<f32>(s1_1.z) - cross(kc_0, _S92);
+    var _S92 : u32 = ns_0(n_10, u32(21));
+    var s1_1 : vec4<f32> = scratch_0[_S92 + u32(1)];
+    var kc_0 : vec3<f32> = scratch_0[_S92 + u32(2)].xyz;
+    var _S93 : vec3<f32> = sym_mul_0(scratch_0[_S92], scratch_0[_S92 + u32(1)], a_5 + cross(kc_0, l_4));
+    (*oa_1) = _S93;
+    (*ol_1) = l_4 * vec3<f32>(s1_1.z) - cross(kc_0, _S93);
     return;
 }
 
@@ -1425,10 +1431,10 @@ fn block_apply_0( n_11 : u32,  a_7 : vec3<f32>,  l_6 : vec3<f32>,  oa_2 : ptr<fu
         full_apply_0(n_11, u32(18), a_7, l_6, &((*oa_2)), &((*ol_2)));
         return;
     }
-    var _S93 : u32 = ns_0(n_11, u32(18));
-    var b1_1 : vec4<f32> = scratch_0[_S93 + u32(1)];
-    var k_14 : vec3<f32> = scratch_0[_S93 + u32(2)].xyz;
-    (*oa_2) = sym_mul_0(scratch_0[_S93], scratch_0[_S93 + u32(1)], a_7) - cross(k_14, l_6);
+    var _S94 : u32 = ns_0(n_11, u32(18));
+    var b1_1 : vec4<f32> = scratch_0[_S94 + u32(1)];
+    var k_14 : vec3<f32> = scratch_0[_S94 + u32(2)].xyz;
+    (*oa_2) = sym_mul_0(scratch_0[_S94], scratch_0[_S94 + u32(1)], a_7) - cross(k_14, l_6);
     (*ol_2) = cross(k_14, a_7) + vec3<f32>(b1_1.z) * l_6;
     return;
 }
@@ -1462,9 +1468,9 @@ fn group_max_0( tid_6 : u32,  v_16 : f32) -> f32
     {
         g_max_out_0 = g_max_0[i32(0)];
     }
-    var _S94 : f32 = (workgroupUniformLoad(&((g_max_out_0))));
+    var _S95 : f32 = (workgroupUniformLoad(&((g_max_out_0))));
     workgroupBarrier();
-    return _S94;
+    return _S95;
 }
 
 @compute
@@ -1485,10 +1491,10 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
     var n0_5 : u32 = islands_0[k_16].x;
     var n1_5 : u32 = islands_0[k_16].y;
     var b0_1 : u32 = islands_0[k_16].z;
-    var _S95 : u32 = islands_0[k_16].w;
-    var _S96 : u32 = n1_5 - n0_5;
+    var _S96 : u32 = islands_0[k_16].w;
+    var _S97 : u32 = n1_5 - n0_5;
     var p_4 : u32;
-    if(_S96 > (params_0.wide_min_0))
+    if(_S97 > (params_0.wide_min_0))
     {
         p_4 = u32(1);
     }
@@ -1496,8 +1502,8 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
     {
         p_4 = u32(0);
     }
-    var _S97 : u32 = group_uniform_0(p_4, tid_7);
-    if(_S97 != u32(0))
+    var _S98 : u32 = group_uniform_0(p_4, tid_7);
+    if(_S98 != u32(0))
     {
         return;
     }
@@ -1516,9 +1522,9 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
     var singular_0 : f32;
     if(carried_0)
     {
-        var _S98 : u32 = n0_5 + tid_7;
+        var _S99 : u32 = n0_5 + tid_7;
         singular_0 = 0.0f;
-        p_4 = _S98;
+        p_4 = _S99;
         loop
         {
             if(p_4 < n1_5)
@@ -1529,15 +1535,15 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
                 break;
             }
             var i_5 : u32 = lists_0[p_4];
-            var _S99 : u32 = i_5 * u32(2);
-            var _S100 : u32 = ns_0(i_5, u32(16));
-            if((any((accel_0[_S99] != scratch_0[_S100]))))
+            var _S100 : u32 = i_5 * u32(2);
+            var _S101 : u32 = ns_0(i_5, u32(16));
+            if((any((accel_0[_S100] != scratch_0[_S101]))))
             {
                 carried_0 = true;
             }
             else
             {
-                carried_0 = (any((accel_0[_S99 + u32(1)] != scratch_0[_S100 + u32(1)])));
+                carried_0 = (any((accel_0[_S100 + u32(1)] != scratch_0[_S101 + u32(1)])));
             }
             if(carried_0)
             {
@@ -1545,8 +1551,8 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
             }
             p_4 = p_4 + u32(1024);
         }
-        var _S101 : vec2<f32> = blast_group_sum_0(tid_7, vec2<f32>(singular_0, 0.0f));
-        if((_S101.x) == 0.0f)
+        var _S102 : vec2<f32> = blast_group_sum_0(tid_7, vec2<f32>(singular_0, 0.0f));
+        if((_S102.x) == 0.0f)
         {
             if(tid_7 == u32(0))
             {
@@ -1555,12 +1561,12 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
             return;
         }
     }
-    var carry_1 : vec4<u32> = group_uniform4_0(vec4<u32>(carry_of_0(k_16), _S96), tid_7);
+    var carry_1 : vec4<u32> = group_uniform4_0(vec4<u32>(carry_of_0(k_16), _S97), tid_7);
     var kept_0 : vec3<u32> = carry_1.xyz;
     var carried_1 : bool = carry_kept_0(kept_0, carry_1.w);
     device_group_barrier_0();
-    var _S102 : bool = tid_7 == u32(0);
-    if(_S102)
+    var _S103 : bool = tid_7 == u32(0);
+    if(_S103)
     {
         carried_0 = (params_0.carry_0) != u32(0);
     }
@@ -1572,9 +1578,9 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
     {
         set_carry_0(k_16, u32(0), u32(0), 0.0f);
     }
-    var _S103 : u32 = n0_5 + tid_7;
+    var _S104 : u32 = n0_5 + tid_7;
     singular_0 = 0.0f;
-    p_4 = _S103;
+    p_4 = _S104;
     var target_0 : f32 = 0.0f;
     var change_0 : f32 = 0.0f;
     loop
@@ -1588,10 +1594,10 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         }
         var i_6 : u32 = lists_0[p_4];
         var n_12 : BlastNode_std430_0 = nodes_0[i_6];
-        var _S104 : u32 = i_6 * u32(2);
-        var a_ang_0 : vec4<f32> = accel_0[_S104];
-        var a_lin_0 : vec4<f32> = accel_0[_S104 + u32(1)];
-        var _S105 : vec3<f32> = (vec3<f32>(0) - a_ang_0.xyz);
+        var _S105 : u32 = i_6 * u32(2);
+        var a_ang_0 : vec4<f32> = accel_0[_S105];
+        var a_lin_0 : vec4<f32> = accel_0[_S105 + u32(1)];
+        var _S106 : vec3<f32> = (vec3<f32>(0) - a_ang_0.xyz);
         if((n_12.w_ang_0) > 0.0f)
         {
             force_start_0 = 1.0f / n_12.w_ang_0;
@@ -1600,8 +1606,8 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         {
             force_start_0 = 1.0f;
         }
-        var ba_0 : vec3<f32> = _S105 * vec3<f32>(force_start_0);
-        var _S106 : vec3<f32> = (vec3<f32>(0) - a_lin_0.xyz);
+        var ba_0 : vec3<f32> = _S106 * vec3<f32>(force_start_0);
+        var _S107 : vec3<f32> = (vec3<f32>(0) - a_lin_0.xyz);
         if((n_12.w_lin_0) > 0.0f)
         {
             best_0 = params_0.recip_length_0 / n_12.w_lin_0;
@@ -1610,7 +1616,7 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         {
             best_0 = params_0.recip_length_0;
         }
-        var bl_0 : vec3<f32> = _S106 * vec3<f32>(best_0);
+        var bl_0 : vec3<f32> = _S107 * vec3<f32>(best_0);
         var target_1 : f32 = target_0 + norm2_0(ba_0, bl_0);
         if(carried_1)
         {
@@ -1618,17 +1624,17 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         }
         set_v_0(i_6, u32(14), ba_0, bl_0);
         set_v_0(i_6, u32(0), ba_0, bl_0);
-        var _S107 : u32 = ns_0(i_6, u32(16));
-        scratch_0[_S107] = a_ang_0;
-        scratch_0[_S107 + u32(1)] = a_lin_0;
-        var _S108 : vec3<f32> = vec3<f32>(0.0f);
-        set_v_0(i_6, u32(6), _S108, _S108);
+        var _S108 : u32 = ns_0(i_6, u32(16));
+        scratch_0[_S108] = a_ang_0;
+        scratch_0[_S108 + u32(1)] = a_lin_0;
+        var _S109 : vec3<f32> = vec3<f32>(0.0f);
+        set_v_0(i_6, u32(6), _S109, _S109);
         if((params_0.carry_0) == u32(0))
         {
-            set_v_0(i_6, u32(2), _S108, _S108);
+            set_v_0(i_6, u32(2), _S109, _S109);
         }
-        var _S109 : bool = build_block_0(i_6);
-        if(!_S109)
+        var _S110 : bool = build_block_0(i_6);
+        if(!_S110)
         {
             singular_0 = 1.0f;
         }
@@ -1641,35 +1647,35 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         q_4 = b0_1 + tid_7;
         loop
         {
-            if(q_4 < _S95)
+            if(q_4 < _S96)
             {
             }
             else
             {
                 break;
             }
-            var _S110 : u32 = lists_0[q_4] * u32(2);
-            var _S111 : vec4<f32> = vec4<f32>(0.0f);
-            x_0[_S110] = _S111;
-            x_0[_S110 + u32(1)] = _S111;
+            var _S111 : u32 = lists_0[q_4] * u32(2);
+            var _S112 : vec4<f32> = vec4<f32>(0.0f);
+            x_0[_S111] = _S112;
+            x_0[_S111 + u32(1)] = _S112;
             q_4 = q_4 + u32(1024);
         }
     }
     var tsum_0 : vec2<f32> = blast_group_sum_0(tid_7, vec2<f32>(target_0, singular_0));
-    var _S112 : f32 = tsum_0.x;
-    var delta2_0 : f32 = _S112 * params_0.tolerance_0 * params_0.tolerance_0;
-    var _S113 : vec2<f32> = blast_group_sum_0(tid_7, vec2<f32>(change_0, 0.0f));
-    var moved_0 : f32 = _S113.x;
+    var _S113 : f32 = tsum_0.x;
+    var delta2_0 : f32 = _S113 * params_0.tolerance_0 * params_0.tolerance_0;
+    var _S114 : vec2<f32> = blast_group_sum_0(tid_7, vec2<f32>(change_0, 0.0f));
+    var moved_0 : f32 = _S114.x;
     if(carried_1)
     {
-        carried_0 = moved_0 <= (params_0.tolerance_0 * params_0.tolerance_0 * _S112);
+        carried_0 = moved_0 <= (params_0.tolerance_0 * params_0.tolerance_0 * _S113);
     }
     else
     {
         carried_0 = false;
     }
-    var _S114 : vec4<u32> = group_uniform4_0(vec4<u32>(frame_word_0(k_16, u32(0)), frame_word_0(k_16, u32(1)), frame_word_0(k_16, u32(2)), u32(0)), tid_7);
-    var frame_0 : vec3<u32> = _S114.xyz;
+    var _S115 : vec4<u32> = group_uniform4_0(vec4<u32>(frame_word_0(k_16, u32(0)), frame_word_0(k_16, u32(1)), frame_word_0(k_16, u32(2)), u32(0)), tid_7);
+    var frame_0 : vec3<u32> = _S115.xyz;
     var converged_0 : bool;
     if((tsum_0.y) > 0.0f)
     {
@@ -1679,28 +1685,28 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
     {
         converged_0 = (frame_0.z) != u32(0);
     }
-    var _S115 : bool = (frame_0.x) == u32(0);
-    var _S116 : u32 = frame_0.y;
+    var _S116 : bool = (frame_0.x) == u32(0);
+    var _S117 : u32 = frame_0.y;
     device_group_barrier_0();
     if(!(delta2_0 > 0.0f))
     {
         q_4 = b0_1 + tid_7;
         loop
         {
-            if(q_4 < _S95)
+            if(q_4 < _S96)
             {
             }
             else
             {
                 break;
             }
-            var _S117 : u32 = lists_0[q_4] * u32(2);
-            var _S118 : vec4<f32> = vec4<f32>(0.0f);
-            x_0[_S117] = _S118;
-            x_0[_S117 + u32(1)] = _S118;
+            var _S118 : u32 = lists_0[q_4] * u32(2);
+            var _S119 : vec4<f32> = vec4<f32>(0.0f);
+            x_0[_S118] = _S119;
+            x_0[_S118 + u32(1)] = _S119;
             q_4 = q_4 + u32(1024);
         }
-        if(_S102)
+        if(_S103)
         {
             if(warm_1)
             {
@@ -1716,7 +1722,7 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
     }
     if(warm_1)
     {
-        var _S119 : f32 = rebuild_0(tid_7, n0_5, n1_5, false);
+        var _S120 : f32 = rebuild_0(tid_7, n0_5, n1_5, false);
     }
     if(carried_0)
     {
@@ -1726,35 +1732,35 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
     {
         singular_0 = 0.0f;
     }
-    var _S120 : f32 = float_bits_0(u32(2139095040));
+    var _S121 : f32 = float_bits_0(u32(2139095040));
     if((params_0.force_tolerance_0) > 0.0f)
     {
         q_4 = b0_1 + tid_7;
         force_start_0 = 0.0f;
         loop
         {
-            if(q_4 < _S95)
+            if(q_4 < _S96)
             {
             }
             else
             {
                 break;
             }
-            var _S121 : u32 = lists_0[q_4] * u32(2);
-            var f_0 : f32 = force_start_0 + norm2_0(x_0[_S121].xyz, x_0[_S121 + u32(1)].xyz);
+            var _S122 : u32 = lists_0[q_4] * u32(2);
+            var f_0 : f32 = force_start_0 + norm2_0(x_0[_S122].xyz, x_0[_S122 + u32(1)].xyz);
             q_4 = q_4 + u32(1024);
             force_start_0 = f_0;
         }
-        var _S122 : vec2<f32> = blast_group_sum_0(tid_7, vec2<f32>(force_start_0, 0.0f));
-        force_start_0 = sqrt(_S122.x);
+        var _S123 : vec2<f32> = blast_group_sum_0(tid_7, vec2<f32>(force_start_0, 0.0f));
+        force_start_0 = sqrt(_S123.x);
     }
     else
     {
         force_start_0 = 0.0f;
     }
-    best_0 = _S120;
+    best_0 = _S121;
     q_4 = u32(0);
-    var step_0 : f32 = _S120;
+    var step_0 : f32 = _S121;
     var previous_0 : f32 = singular_0;
     var num_0 : f32 = 0.0f;
     var iteration_0 : u32 = u32(0);
@@ -1774,63 +1780,63 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         }
         else
         {
-            var _S123 : bool = converged_0;
+            var _S124 : bool = converged_0;
             converged_0 = false;
-            failed_0 = _S123;
+            failed_0 = _S124;
             break;
         }
-        project_0(tid_7, k_16, _S116, n0_5, n1_5, u32(0), _S115);
-        var num_1 : f32 = bond_pass_0(tid_7, b0_1, _S95, u32(0));
-        var _S124 : bool = num_1 <= delta2_0;
-        if(_S124)
+        project_0(tid_7, k_16, _S117, n0_5, n1_5, u32(0), _S116);
+        var num_1 : f32 = bond_pass_0(tid_7, b0_1, _S96, u32(0));
+        var _S125 : bool = num_1 <= delta2_0;
+        if(_S125)
         {
-            var _S125 : f32 = residual_norm_0(tid_7, n0_5, n1_5);
-            ok_0 = !(_S125 <= delta2_0);
+            var _S126 : f32 = residual_norm_0(tid_7, n0_5, n1_5);
+            ok_0 = !(_S126 <= delta2_0);
         }
         else
         {
             ok_0 = false;
         }
-        var _S126 : bool = iteration_0 > u32(0);
-        var _S127 : bool;
-        if(_S126)
-        {
-            _S127 = true;
-        }
-        else
-        {
-            _S127 = warm_1;
-        }
+        var _S127 : bool = iteration_0 > u32(0);
         var _S128 : bool;
         if(_S127)
         {
-            _S128 = _S124;
+            _S128 = true;
         }
         else
         {
-            _S128 = false;
+            _S128 = warm_1;
         }
         var _S129 : bool;
         if(_S128)
         {
-            _S129 = !ok_0;
+            _S129 = _S125;
         }
         else
         {
             _S129 = false;
         }
+        var _S130 : bool;
+        if(_S129)
+        {
+            _S130 = !ok_0;
+        }
+        else
+        {
+            _S130 = false;
+        }
         var hold_0 : bool;
         var num_2 : f32;
         var previous_1 : f32;
-        if(_S129)
+        if(_S130)
         {
-            var _S130 : f32 = rebuild_0(tid_7, n0_5, n1_5, true);
-            project_0(tid_7, k_16, _S116, n0_5, n1_5, u32(0), _S115);
-            var num_3 : f32 = bond_pass_0(tid_7, b0_1, _S95, u32(0));
+            var _S131 : f32 = rebuild_0(tid_7, n0_5, n1_5, true);
+            project_0(tid_7, k_16, _S117, n0_5, n1_5, u32(0), _S116);
+            var num_3 : f32 = bond_pass_0(tid_7, b0_1, _S96, u32(0));
             if(num_3 <= delta2_0)
             {
-                var _S131 : f32 = residual_norm_0(tid_7, n0_5, n1_5);
-                hold_0 = !(_S131 <= delta2_0);
+                var _S132 : f32 = residual_norm_0(tid_7, n0_5, n1_5);
+                hold_0 = !(_S132 <= delta2_0);
             }
             else
             {
@@ -1854,58 +1860,58 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         {
             if((iteration_0 - q_4) >= u32(512))
             {
-                var _S132 : bool = converged_0;
+                var _S133 : bool = converged_0;
                 converged_0 = false;
-                failed_0 = _S132;
+                failed_0 = _S133;
                 num_0 = num_2;
                 previous_0 = previous_1;
                 break;
             }
         }
-        var _S133 : bool;
+        var _S134 : bool;
         if(num_2 <= delta2_0)
         {
-            _S133 = !hold_0;
+            _S134 = !hold_0;
         }
         else
         {
-            _S133 = false;
+            _S134 = false;
         }
-        if(_S133)
+        if(_S134)
         {
-            var _S134 : bool = converged_0;
+            var _S135 : bool = converged_0;
             converged_0 = true;
-            failed_0 = _S134;
+            failed_0 = _S135;
             num_0 = num_2;
             previous_0 = previous_1;
             break;
         }
-        var _S135 : bool;
+        var _S136 : bool;
         if((params_0.force_tolerance_0) > 0.0f)
         {
-            _S135 = _S126;
-        }
-        else
-        {
-            _S135 = false;
-        }
-        var _S136 : bool;
-        if(_S135)
-        {
-            _S136 = step_0 <= (params_0.force_tolerance_0 * (force_start_0 + travel_0));
+            _S136 = _S127;
         }
         else
         {
             _S136 = false;
         }
-        var mloc_0 : f32;
+        var _S137 : bool;
         if(_S136)
+        {
+            _S137 = step_0 <= (params_0.force_tolerance_0 * (force_start_0 + travel_0));
+        }
+        else
+        {
+            _S137 = false;
+        }
+        var mloc_0 : f32;
+        if(_S137)
         {
             q_3 = b0_1 + tid_7;
             mloc_0 = 0.0f;
             loop
             {
-                if(q_3 < _S95)
+                if(q_3 < _S96)
                 {
                 }
                 else
@@ -1913,50 +1919,50 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
                     break;
                 }
                 var j_13 : u32 = lists_0[q_3];
-                var _S137 : BlastBond_std430_0 = bonds_0[j_13];
+                var _S138 : BlastBond_std430_0 = bonds_0[j_13];
                 var ta_4 : vec3<f32>;
                 var tl_4 : vec3<f32>;
-                bond_term_1(&(_S137), j_13, u32(6), &(ta_4), &(tl_4));
-                var _S138 : u32 = j_13 * u32(2);
-                var f_1 : f32 = mloc_0 + norm2_0(x_0[_S138].xyz + ta_4, x_0[_S138 + u32(1)].xyz + tl_4);
+                bond_term_1(&(_S138), j_13, u32(6), &(ta_4), &(tl_4));
+                var _S139 : u32 = j_13 * u32(2);
+                var f_1 : f32 = mloc_0 + norm2_0(x_0[_S139].xyz + ta_4, x_0[_S139 + u32(1)].xyz + tl_4);
                 q_3 = q_3 + u32(1024);
                 mloc_0 = f_1;
             }
-            var _S139 : f32 = params_0.force_tolerance_0;
-            var _S140 : vec2<f32> = blast_group_sum_0(tid_7, vec2<f32>(mloc_0, 0.0f));
-            if(step_0 <= (_S139 * sqrt(_S140.x)))
+            var _S140 : f32 = params_0.force_tolerance_0;
+            var _S141 : vec2<f32> = blast_group_sum_0(tid_7, vec2<f32>(mloc_0, 0.0f));
+            if(step_0 <= (_S140 * sqrt(_S141.x)))
             {
-                var _S141 : bool = converged_0;
+                var _S142 : bool = converged_0;
                 converged_0 = true;
-                failed_0 = _S141;
+                failed_0 = _S142;
                 num_0 = num_2;
                 previous_0 = previous_1;
                 break;
             }
         }
         device_group_barrier_0();
-        var _S142 : bool = iteration_0 == u32(0);
-        var _S143 : bool;
-        if(_S142)
-        {
-            _S143 = (params_0.first_polynomial_0) == u32(0);
-        }
-        else
-        {
-            _S143 = false;
-        }
+        var _S143 : bool = iteration_0 == u32(0);
         var _S144 : bool;
         if(_S143)
         {
-            _S144 = !carried_0;
+            _S144 = (params_0.first_polynomial_0) == u32(0);
         }
         else
         {
             _S144 = false;
         }
+        var _S145 : bool;
         if(_S144)
         {
-            p_4 = _S103;
+            _S145 = !carried_0;
+        }
+        else
+        {
+            _S145 = false;
+        }
+        if(_S145)
+        {
+            p_4 = _S104;
             loop
             {
                 if(p_4 < n1_5)
@@ -1973,7 +1979,7 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         }
         else
         {
-            p_4 = _S103;
+            p_4 = _S104;
             loop
             {
                 if(p_4 < n1_5)
@@ -1991,10 +1997,10 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
                 p_4 = p_4 + u32(1024);
             }
             device_group_barrier_0();
-            var _S145 : f32 = bond_pass_0(tid_7, b0_1, _S95, u32(10));
+            var _S146 : f32 = bond_pass_0(tid_7, b0_1, _S96, u32(10));
             device_group_barrier_0();
-            var _S146 : f32 = node_pass_0(tid_7, n0_5, n1_5, u32(12));
-            q_3 = _S103;
+            var _S147 : f32 = node_pass_0(tid_7, n0_5, n1_5, u32(12));
+            q_3 = _S104;
             loop
             {
                 if(q_3 < n1_5)
@@ -2011,16 +2017,16 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
                 var ma_0 : vec3<f32>;
                 var ml_0 : vec3<f32>;
                 inverse_apply_0(i_9, va_0(i_9, u32(12)) - sa_0, vl_0(i_9, u32(12)) - sl_0, &(ma_0), &(ml_0));
-                var _S147 : vec3<f32> = vec3<f32>(1.68946564197540283f);
-                var _S148 : vec3<f32> = vec3<f32>(1.5220409631729126f);
-                set_v_0(i_9, u32(8), _S147 * va_0(i_9, u32(10)) - _S148 * ma_0, _S147 * vl_0(i_9, u32(10)) - _S148 * ml_0);
+                var _S148 : vec3<f32> = vec3<f32>(1.68946564197540283f);
+                var _S149 : vec3<f32> = vec3<f32>(1.5220409631729126f);
+                set_v_0(i_9, u32(8), _S148 * va_0(i_9, u32(10)) - _S149 * ma_0, _S148 * vl_0(i_9, u32(10)) - _S149 * ml_0);
                 q_3 = q_3 + u32(1024);
             }
         }
         device_group_barrier_0();
-        project_0(tid_7, k_16, _S116, n0_5, n1_5, u32(8), _S115);
+        project_0(tid_7, k_16, _S117, n0_5, n1_5, u32(8), _S116);
         mloc_0 = 0.0f;
-        p_4 = _S103;
+        p_4 = _S104;
         loop
         {
             if(p_4 < n1_5)
@@ -2033,22 +2039,22 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
             var i_10 : u32 = lists_0[p_4];
             var a_9 : vec3<f32> = abs(va_0(i_10, u32(8)));
             var l_8 : vec3<f32> = abs(vl_0(i_10, u32(8)));
-            var _S149 : f32 = max(mloc_0, max(max(max(a_9.x, a_9.y), max(a_9.z, l_8.x)), max(l_8.y, l_8.z)));
+            var _S150 : f32 = max(mloc_0, max(max(max(a_9.x, a_9.y), max(a_9.z, l_8.x)), max(l_8.y, l_8.z)));
             var p_5 : u32 = p_4 + u32(1024);
-            mloc_0 = _S149;
+            mloc_0 = _S150;
             p_4 = p_5;
         }
         var mag_0 : f32 = group_max_0(tid_7, mloc_0);
-        var _S150 : bool;
+        var _S151 : bool;
         if(!(mag_0 > 0.0f))
         {
-            _S150 = true;
+            _S151 = true;
         }
         else
         {
-            _S150 = !isfinite_0(mag_0);
+            _S151 = !isfinite_0(mag_0);
         }
-        if(_S150)
+        if(_S151)
         {
             converged_0 = false;
             failed_0 = true;
@@ -2056,8 +2062,8 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
             previous_0 = previous_1;
             break;
         }
-        var _S151 : f32 = 1.0f / mag_0;
-        q_3 = _S103;
+        var _S152 : f32 = 1.0f / mag_0;
+        q_3 = _S104;
         var gl_0 : f32 = 0.0f;
         loop
         {
@@ -2069,27 +2075,27 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
                 break;
             }
             var i_11 : u32 = lists_0[q_3];
-            var _S152 : vec3<f32> = vec3<f32>(_S151);
-            var ga_0 : vec3<f32> = va_0(i_11, u32(8)) * _S152;
-            var gn_0 : vec3<f32> = vl_0(i_11, u32(8)) * _S152;
+            var _S153 : vec3<f32> = vec3<f32>(_S152);
+            var ga_0 : vec3<f32> = va_0(i_11, u32(8)) * _S153;
+            var gn_0 : vec3<f32> = vl_0(i_11, u32(8)) * _S153;
             set_v_0(i_11, u32(8), ga_0, gn_0);
             var gl_1 : f32 = gl_0 + (dot(va_0(i_11, u32(0)), ga_0) + dot(vl_0(i_11, u32(0)), gn_0));
             q_3 = q_3 + u32(1024);
             gl_0 = gl_1;
         }
-        var _S153 : vec2<f32> = blast_group_sum_0(tid_7, vec2<f32>(gl_0, 0.0f));
-        var gamma_2 : f32 = _S153.x;
-        var _S154 : bool = gamma_2 > 0.0f;
-        var _S155 : bool;
-        if(!_S154)
+        var _S154 : vec2<f32> = blast_group_sum_0(tid_7, vec2<f32>(gl_0, 0.0f));
+        var gamma_2 : f32 = _S154.x;
+        var _S155 : bool = gamma_2 > 0.0f;
+        var _S156 : bool;
+        if(!_S155)
         {
-            _S155 = true;
+            _S156 = true;
         }
         else
         {
-            _S155 = !isfinite_0(gamma_2);
+            _S156 = !isfinite_0(gamma_2);
         }
-        if(_S155)
+        if(_S156)
         {
             converged_0 = false;
             failed_0 = true;
@@ -2097,42 +2103,42 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
             previous_0 = previous_1;
             break;
         }
-        var _S156 : bool;
-        if(iteration_0 > u32(1))
-        {
-            _S156 = true;
-        }
-        else
-        {
-            if((params_0.first_polynomial_0) != u32(0))
-            {
-                _S156 = _S126;
-            }
-            else
-            {
-                _S156 = false;
-            }
-        }
         var _S157 : bool;
-        if(_S156)
+        if(iteration_0 > u32(1))
         {
             _S157 = true;
         }
         else
         {
-            _S157 = carried_0;
+            if((params_0.first_polynomial_0) != u32(0))
+            {
+                _S157 = _S127;
+            }
+            else
+            {
+                _S157 = false;
+            }
         }
         var _S158 : bool;
         if(_S157)
         {
-            _S158 = previous_1 > 0.0f;
+            _S158 = true;
         }
         else
         {
-            _S158 = false;
+            _S158 = carried_0;
+        }
+        var _S159 : bool;
+        if(_S158)
+        {
+            _S159 = previous_1 > 0.0f;
+        }
+        else
+        {
+            _S159 = false;
         }
         var beta_0 : f32;
-        if(_S158)
+        if(_S159)
         {
             beta_0 = gamma_2 / previous_1;
         }
@@ -2140,26 +2146,26 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         {
             beta_0 = 0.0f;
         }
-        var _S159 : bool;
+        var _S160 : bool;
         if(carried_0)
         {
-            _S159 = _S142;
-        }
-        else
-        {
-            _S159 = false;
-        }
-        var _S160 : bool;
-        if(_S159)
-        {
-            _S160 = !(beta_0 <= 16.0f);
+            _S160 = _S143;
         }
         else
         {
             _S160 = false;
         }
-        var beta_1 : f32;
+        var _S161 : bool;
         if(_S160)
+        {
+            _S161 = !(beta_0 <= 16.0f);
+        }
+        else
+        {
+            _S161 = false;
+        }
+        var beta_1 : f32;
+        if(_S161)
         {
             beta_1 = 0.0f;
         }
@@ -2167,7 +2173,7 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         {
             beta_1 = beta_0;
         }
-        var p_6 : u32 = _S103;
+        var p_6 : u32 = _S104;
         loop
         {
             if(p_6 < n1_5)
@@ -2189,28 +2195,28 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
             p_6 = p_6 + u32(1024);
         }
         device_group_barrier_0();
-        var den_0 : f32 = bond_pass_0(tid_7, b0_1, _S95, u32(2));
+        var den_0 : f32 = bond_pass_0(tid_7, b0_1, _S96, u32(2));
         device_group_barrier_0();
-        var _S161 : f32 = node_pass_0(tid_7, n0_5, n1_5, u32(4));
-        var _S162 : bool;
+        var _S162 : f32 = node_pass_0(tid_7, n0_5, n1_5, u32(4));
+        var _S163 : bool;
         if((params_0.force_tolerance_0) > 0.0f)
         {
             if(den_0 > 0.0f)
             {
-                _S162 = _S154;
+                _S163 = _S155;
             }
             else
             {
-                _S162 = false;
+                _S163 = false;
             }
             var step_1 : f32;
-            if(_S162)
+            if(_S163)
             {
                 step_1 = gamma_2 / sqrt(den_0);
             }
             else
             {
-                step_1 = _S120;
+                step_1 = _S121;
             }
             var travel_1 : f32;
             if(isfinite_0(step_1))
@@ -2221,19 +2227,19 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
             {
                 travel_1 = travel_0;
             }
-            var _S163 : bool;
-            if(_S126)
+            var _S164 : bool;
+            if(_S127)
             {
-                _S163 = true;
+                _S164 = true;
             }
             else
             {
-                _S163 = (params_0.first_polynomial_0) != u32(0);
+                _S164 = (params_0.first_polynomial_0) != u32(0);
             }
             var step_2 : f32;
-            if(!_S163)
+            if(!_S164)
             {
-                step_2 = _S120;
+                step_2 = _S121;
             }
             else
             {
@@ -2242,27 +2248,27 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
             step_0 = step_2;
             travel_0 = travel_1;
         }
-        var _S164 : u32 = iteration_0 + u32(1);
+        var _S165 : u32 = iteration_0 + u32(1);
         if(!(den_0 > 0.0f))
         {
-            _S162 = true;
+            _S163 = true;
         }
         else
         {
-            _S162 = !isfinite_0(den_0);
+            _S163 = !isfinite_0(den_0);
         }
-        if(_S162)
+        if(_S163)
         {
-            var _S165 : bool = converged_0;
+            var _S166 : bool = converged_0;
             converged_0 = false;
-            failed_0 = _S165;
+            failed_0 = _S166;
             num_0 = num_2;
             previous_0 = gamma_2;
-            iteration_0 = _S164;
+            iteration_0 = _S165;
             break;
         }
-        var _S166 : f32 = gamma_2 / den_0;
-        var p_7 : u32 = _S103;
+        var _S167 : f32 = gamma_2 / den_0;
+        var p_7 : u32 = _S104;
         loop
         {
             if(p_7 < n1_5)
@@ -2273,21 +2279,21 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
                 break;
             }
             var i_13 : u32 = lists_0[p_7];
-            var _S167 : vec3<f32> = vec3<f32>(_S166);
-            set_v_0(i_13, u32(6), va_0(i_13, u32(6)) + va_0(i_13, u32(2)) * _S167, vl_0(i_13, u32(6)) + vl_0(i_13, u32(2)) * _S167);
-            set_v_0(i_13, u32(0), va_0(i_13, u32(0)) - va_0(i_13, u32(4)) * _S167, vl_0(i_13, u32(0)) - vl_0(i_13, u32(4)) * _S167);
+            var _S168 : vec3<f32> = vec3<f32>(_S167);
+            set_v_0(i_13, u32(6), va_0(i_13, u32(6)) + va_0(i_13, u32(2)) * _S168, vl_0(i_13, u32(6)) + vl_0(i_13, u32(2)) * _S168);
+            set_v_0(i_13, u32(0), va_0(i_13, u32(0)) - va_0(i_13, u32(4)) * _S168, vl_0(i_13, u32(0)) - vl_0(i_13, u32(4)) * _S168);
             p_7 = p_7 + u32(1024);
         }
         device_group_barrier_0();
         previous_0 = gamma_2;
         num_0 = num_2;
-        iteration_0 = _S164;
+        iteration_0 = _S165;
     }
     device_group_barrier_0();
     q_3 = b0_1 + tid_7;
     loop
     {
-        if(q_3 < _S95)
+        if(q_3 < _S96)
         {
         }
         else
@@ -2295,23 +2301,23 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
             break;
         }
         var j_14 : u32 = lists_0[q_3];
-        var _S168 : BlastBond_std430_0 = bonds_0[j_14];
-        if(!((_S168.health_0) > 0.0f))
+        var _S169 : BlastBond_std430_0 = bonds_0[j_14];
+        if(!((_S169.health_0) > 0.0f))
         {
-            var _S169 : u32 = j_14 * u32(2);
-            var _S170 : vec4<f32> = vec4<f32>(0.0f);
-            x_0[_S169] = _S170;
-            x_0[_S169 + u32(1)] = _S170;
+            var _S170 : u32 = j_14 * u32(2);
+            var _S171 : vec4<f32> = vec4<f32>(0.0f);
+            x_0[_S170] = _S171;
+            x_0[_S170 + u32(1)] = _S171;
             q_3 = q_3 + u32(1024);
             continue;
         }
         var ta_5 : vec3<f32>;
         var tl_5 : vec3<f32>;
-        bond_term_1(&(_S168), j_14, u32(6), &(ta_5), &(tl_5));
-        var _S171 : u32 = j_14 * u32(2);
-        x_0[_S171] = vec4<f32>(x_0[_S171].xyz + ta_5, 0.0f);
-        var _S172 : u32 = _S171 + u32(1);
-        x_0[_S172] = vec4<f32>(x_0[_S172].xyz + tl_5, 0.0f);
+        bond_term_1(&(_S169), j_14, u32(6), &(ta_5), &(tl_5));
+        var _S172 : u32 = j_14 * u32(2);
+        x_0[_S172] = vec4<f32>(x_0[_S172].xyz + ta_5, 0.0f);
+        var _S173 : u32 = _S172 + u32(1);
+        x_0[_S173] = vec4<f32>(x_0[_S173].xyz + tl_5, 0.0f);
         q_3 = q_3 + u32(1024);
     }
     if(converged_0)
@@ -2355,7 +2361,7 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
         q_4 = u32(0);
     }
     var flags_0 : u32 = (p_4 | (q_4));
-    if(_S102)
+    if(_S103)
     {
         report_0[k_16] = vec4<u32>(iteration_0, flags_0, (bitcast<u32>((num_0))), (bitcast<u32>((delta2_0))));
         if((params_0.carry_0) != u32(0))
@@ -2384,7 +2390,7 @@ fn blast_native(@builtin(workgroup_id) group_0 : vec3<u32>, @builtin(local_invoc
             {
                 p_4 = u32(0);
             }
-            set_carry_0(k_16, _S96, p_4 + iteration_0, previous_0);
+            set_carry_0(k_16, _S97, p_4 + iteration_0, previous_0);
         }
     }
     return;
