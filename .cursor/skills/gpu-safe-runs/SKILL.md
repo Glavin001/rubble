@@ -17,7 +17,8 @@ On macOS, Metal cannot abort a kernel that is already running. A runaway loop ke
 
 ## Which kernel hangs
 `RUBBLE_GPU_TRACE=1` (World's step on every platform, `engine-gpu/src/trace.rs`) runs every kernel alone
-and prints its name before it starts: the last line names the one that never ends.
+and prints its name before it starts: the last line names the one that never ends. The program
+stops there by itself after 20 s (a virtual Mac locks up soon after, and its log is lost with it).
 `RUBBLE_GPU_TRACE=n` starts at the nth launch, so that a long run is quick up to there. Find it
 where a hang costs nothing (CUDA on Modal, GitHub's Macs), never first on someone's own Mac.
 

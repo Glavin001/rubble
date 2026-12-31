@@ -125,7 +125,7 @@ pub fn gate(
         );
     }
     let n = 120;
-    let t = std::time::Instant::now();
+    let t = web_time::Instant::now();
     for _ in 0..n {
         host.submit().expect("submit");
     }

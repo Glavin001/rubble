@@ -576,14 +576,6 @@ fn shot_reach(asset: &DestructibleAssetDesc, lab: &engine_fracture::Scene) -> (u
     (frame, scene.bodies.iter().map(|b| b.bonds.len()).sum())
 }
 
-/// The first frame that broke bonds, and how many it broke.
-fn first_break(timeline: &[u32]) -> Option<(usize, u32)> {
-    timeline
-        .iter()
-        .position(|&b| b > 0)
-        .map(|f| (f, timeline[f]))
-}
-
 fn arch() -> (DestructibleAssetDesc, engine_fracture::Scene) {
     let glb = include_bytes!("../../engine-webgpu/fracture/assets/masonry-arch.glb");
     let asset = DestructibleAssetDesc::from_glb(glb, 1).unwrap();
@@ -598,6 +590,22 @@ fn house() -> (DestructibleAssetDesc, engine_fracture::Scene) {
 
 fn house_with(o: &engine_fracture::cuboid::CuboidOptions) -> (DestructibleAssetDesc, engine_fracture::Scene) {
     (DestructibleAssetDesc::cuboid_house(o).unwrap(), engine_fracture::samples::cuboid_stress_scene_with(None, o).unwrap().0)
+}
+
+/// Holds two runs' (or hosts') strikes to the same first break, by the rule in [`check`]: from
+/// the first frame the shot can touch a chunk, the structure standing until then in both. The
+/// bonds each broke before it.
+fn same_strike(name: &str, (asset, lab): (&DestructibleAssetDesc, &engine_fracture::Scene), a: (&str, &[u32]), b: (&str, &[u32])) -> [u32; 2] {
+    let (reach, bonds) = shot_reach(asset, lab);
+    let strike = |t: &[u32]| {
+        let settled = if reach == 0 { 0 } else { t[reach - 1] };
+        (settled, (reach..t.len()).find(|&f| t[f] > settled).map(|f| (f, t[f] - settled)))
+    };
+    let ((settled_a, strike_a), (settled_b, strike_b)) = (strike(a.1), strike(b.1));
+    eprintln!("{name}: the shot can reach it in frame {reach}; settling broke {settled_a} bonds in {}, {settled_b} in {}", a.0, b.0);
+    assert!(settled_a.max(settled_b) as usize * 100 <= bonds, "{name}: the structure stands before the shot");
+    assert_eq!(strike_a, strike_b, "{name}: the strike's first break");
+    [settled_a, settled_b]
 }
 
 /// The lab agreement below; the bonds each host broke before the shot could arrive.
@@ -619,15 +627,7 @@ fn check(name: &str, (asset, lab): (DestructibleAssetDesc, engine_fracture::Scen
     // the shot can touch a chunk. After the first split the cascade follows which body
     // slots the pieces take (the lab parks its 16 shots between the clusters and the spare
     // slots), so totals are compared loosely.
-    let (reach, bonds) = shot_reach(&asset, &lab);
-    let strike = |t: &[u32]| {
-        let settled = if reach == 0 { 0 } else { t[reach - 1] };
-        (settled, (reach..t.len()).find(|&f| t[f] > settled).map(|f| (f, t[f] - settled)))
-    };
-    let ((world_settled, world_strike), (lab_settled, lab_strike)) = (strike(&world.timeline), strike(&lab_timeline));
-    eprintln!("{name}: the shot can reach it in frame {reach}; settling broke {world_settled} bonds in the world, {lab_settled} in the lab");
-    assert!(world_settled.max(lab_settled) as usize * 100 <= bonds, "{name}: the structure stands before the shot");
-    assert_eq!(world_strike, lab_strike, "{name}: the strike's first break");
+    let [world_settled, lab_settled] = same_strike(name, (&asset, &lab), ("the world", &world.timeline), ("the lab", &lab_timeline));
     let ratio = world.bodies as f64 / lab_bodies as f64;
     assert!((0.75..=1.33).contains(&ratio), "{name}: {} bodies against the lab's {lab_bodies}", world.bodies);
     [world_settled, lab_settled]
@@ -646,7 +646,7 @@ fn a_piece_pool_serves_every_destructible() {
         "alone {} bonds into {} bodies; pooled {} into {}",
         alone.broken, alone.bodies, pooled.broken, pooled.bodies
     );
-    assert_eq!(first_break(&pooled.timeline), first_break(&alone.timeline), "the first break");
+    same_strike("pooled", (&asset, &lab), ("the pool", &pooled.timeline), ("the house alone", &alone.timeline));
     let ratio = pooled.bodies as f64 / alone.bodies as f64;
     assert!((0.75..=1.33).contains(&ratio), "{} bodies against {} alone", pooled.bodies, alone.bodies);
     let e = run_world_among(&asset, &lab, frames, true, Some(4))
@@ -667,7 +667,7 @@ fn a_house_among_neighbours_breaks_as_alone() {
         "alone {} bonds into {} bodies; among neighbours {} into {}",
         alone.broken, alone.bodies, among.broken, among.bodies
     );
-    assert_eq!(first_break(&among.timeline), first_break(&alone.timeline), "the first break");
+    same_strike("among neighbours", (&asset, &lab), ("the row", &among.timeline), ("the house alone", &alone.timeline));
     let ratio = among.bodies as f64 / alone.bodies as f64;
     assert!((0.75..=1.33).contains(&ratio), "{} bodies against {} alone", among.bodies, alone.bodies);
 }

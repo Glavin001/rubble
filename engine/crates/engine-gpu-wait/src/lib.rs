@@ -37,6 +37,19 @@ pub fn until(mut done: impl FnMut() -> bool) {
     let _ = &mut done;
 }
 
+/// Lets the browser run what waits for this code to return (its frames, map callbacks), for a
+/// loop that polls without waiting: a page's own loop returns to it between frames. Natively
+/// the thread's turn passes.
+pub fn pause() {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let mut paused = false;
+        until(|| std::mem::replace(&mut paused, true));
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    std::thread::yield_now();
+}
+
 /// The value a map callback sends on `rx`.
 pub fn recv<T>(rx: &std::sync::mpsc::Receiver<T>) -> T {
     #[cfg(target_arch = "wasm32")]

@@ -340,6 +340,7 @@ fn the_frame_by_frame_preload_settles_as_the_blocking_one() {
                 .is_none()
             {
                 calls += 1;
+                engine_gpu_wait::pause();
             }
             assert!(calls > 0, "the job returns before its frames arrive");
         }

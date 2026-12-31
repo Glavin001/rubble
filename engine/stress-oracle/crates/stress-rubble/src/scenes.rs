@@ -89,9 +89,21 @@ pub fn later(mut s: Scene, frames: usize) -> Scene {
     s
 }
 
+/// A pack's JSON, in a page whose server has the file too.
+fn pack_json(path: &Path) -> serde_json::Value {
+    let bytes = engine_gpu_wait::read_file(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    serde_json::from_slice(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
 /// The house-1story pack.
 pub fn house() -> Scene {
-    stress_ref::scene_pack::import(&packs_dir().join("house-1story.json"), "house-1story", "structure").expect("house-1story pack")
+    let json = pack_json(&packs_dir().join("house-1story.json"));
+    let options = stress_ref::scene_pack::ImportOptions::default();
+    let (mut scene, notes) = stress_ref::scene_pack::import_value_with(&json, "house-1story", "structure", "house-1story.json", options).expect("house-1story pack");
+    for note in notes {
+        scene.description = format!("{} ({note})", scene.description);
+    }
+    scene
 }
 
 /// A Wrecking Yard structure (`stress_ref::wrecking`) as the lab's stress modes load it
@@ -643,7 +655,7 @@ pub fn shot_grid(nx: usize, ny: usize, speed: f64, seconds: f64) -> Scene {
 /// 35 m/s into the wall's middle) as its impactor (stress-rubble tests/threshold_crush.rs).
 pub fn crush_wall(profile: stress_ref::capability::Profile) -> Scene {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../crates/engine-webgpu/fracture/packs/crush-wall.json");
-    let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("crush-wall pack")).expect("crush-wall json");
+    let json = pack_json(&path);
     let (scene, _) = stress_ref::scene_pack::import_value_with(&json, "crush-wall", "structure", "crush-wall", profile.import_options()).expect("crush-wall import");
     scene.validate().expect("crush-wall scene");
     let mut scene = scene.with_derived();

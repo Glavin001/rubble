@@ -24,7 +24,15 @@ extern "C" fn timed() {
     let ms = |t: Instant| t.elapsed().as_secs_f64() * 1e3;
     let mut wd = def.world_def().unwrap();
     wd.gpu_timing = GpuTiming::Step;
-    let mut world = World::new(GpuContext::Default, &wd).unwrap();
+    let mut world = World::new(GpuContext::Default, &wd).or_else(|e| {
+        // GitHub's virtual Macs: the load and the wall clock are still worth having.
+        if !e.to_string().contains("timestamp queries") {
+            return Err(e);
+        }
+        println!("GPU: not timed: {e}");
+        wd.gpu_timing = GpuTiming::Off;
+        World::new(GpuContext::Default, &wd)
+    }).unwrap();
     let placed = def.place(&mut world).unwrap();
     let mut play = Playground::of_placed(def, world, placed).unwrap();
     // The first step waits for every kernel it runs.
@@ -44,7 +52,7 @@ extern "C" fn timed() {
     assert_eq!(play.stats().overflow, 0, "a buffer overflowed");
     for (what, times) in [("GPU", &mut gpu), ("wall clock, waiting for each step", &mut wall)] {
         if times.is_empty() {
-            println!("{what}: not timed (no timestamp queries)");
+            println!("{what}: not timed");
             continue;
         }
         times.sort_by(f64::total_cmp);
