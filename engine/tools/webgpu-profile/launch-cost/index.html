@@ -1,0 +1,72 @@
+<!doctype html><title>launch cost</title><script type=module>
+const out={};
+try{
+const a=await navigator.gpu.requestAdapter({powerPreference:"high-performance"});
+out.adapter={vendor:a.info.vendor,arch:a.info.architecture,desc:a.info.description,fallback:a.info.isFallbackAdapter};
+out.limits={inv:a.limits.maxComputeInvocationsPerWorkgroup,wg:a.limits.maxComputeWorkgroupStorageSize,sb:a.limits.maxStorageBuffersPerShaderStage};
+const ts=a.features.has("timestamp-query");
+const d=await a.requestDevice({requiredFeatures:ts?["timestamp-query"]:[]});
+d.onuncapturederror=e=>{out.error=e.error.message};
+const N=2064;
+const m=d.createShaderModule({code:`
+@group(0) @binding(0) var<storage,read_write> x: array<vec4f>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3u){ if (g.x < 64u) { x[g.x] = x[g.x] * 1.0001 + 0.5; } }
+@compute @workgroup_size(64) fn other(@builtin(global_invocation_id) g: vec3u){ if (g.x < 64u) { x[g.x] = x[g.x] * 0.9999 - 0.5; } }
+var<workgroup> w: array<vec4f,64>;
+@compute @workgroup_size(64) fn loops(@builtin(local_invocation_index) l: u32){
+  var s = x[l]; w[l] = s; workgroupBarrier();
+  for (var i = 0u; i < ${N}u; i++) { s = w[(l + 1u) % 64u] * 1.0001 + 0.5; workgroupBarrier(); w[l] = s; workgroupBarrier(); }
+  x[l] = s;
+}`});
+const m2=d.createShaderModule({code:`
+@group(0) @binding(0) var<storage,read_write> x: array<vec4f>;
+var<workgroup> w: array<vec4f,256>;
+fn body(s0: vec4f) -> vec4f { var s = s0; for (var k = 0u; k < 200u; k++) { s = s.wxyz * 0.99991 + s; s = s * 0.5; } return s; }
+@compute @workgroup_size(256) fn steps(@builtin(local_invocation_index) l: u32, @builtin(workgroup_id) g: vec3u){
+  let b = 256u * g.x;
+  var s = x[b + l]; w[l] = s; workgroupBarrier();
+  for (var i = 0u; i < 1032u; i++) { s = body(w[(l + 1u) % 256u]); workgroupBarrier(); w[l] = s; workgroupBarrier(); }
+  x[b + l] = s;
+}
+@compute @workgroup_size(64) fn one(@builtin(global_invocation_id) g: vec3u){ x[g.x] = body(x[(g.x + 1u) % 65536u]); }`});
+const p={};for(const e of["steps","one"])p[e]=await d.createComputePipelineAsync({layout:"auto",compute:{module:m2,entryPoint:e}});
+for(const e of["main","other","loops"])p[e]=await d.createComputePipelineAsync({layout:"auto",compute:{module:m,entryPoint:e}});
+const x=d.createBuffer({size:65536*16,usage:GPUBufferUsage.STORAGE});
+const ind=d.createBuffer({size:64,usage:GPUBufferUsage.INDIRECT|GPUBufferUsage.COPY_DST});
+const g={};for(const e in p)g[e]=d.createBindGroup({layout:p[e].getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:x}}]});
+const q=ts?d.createQuerySet({type:"timestamp",count:2}):null;
+const qb=d.createBuffer({size:256,usage:GPUBufferUsage.QUERY_RESOLVE|GPUBufferUsage.COPY_SRC});
+async function run(name,groups,body){
+  d.queue.writeBuffer(ind,0,new Uint32Array([groups,1,1,0]));
+  const enc=[],sub=[],done=[],gpu=[];
+  for(let r=0;r<12;r++){
+    const t0=performance.now();
+    const c=d.createCommandEncoder();
+    const s=c.beginComputePass(q?{timestampWrites:{querySet:q,beginningOfPassWriteIndex:0,endOfPassWriteIndex:1}}:{});
+    body(s);s.end();
+    let rb;if(q){c.resolveQuerySet(q,0,2,qb,0);rb=d.createBuffer({size:16,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});c.copyBufferToBuffer(qb,0,rb,0,16);}
+    const cb=c.finish();const t1=performance.now();
+    d.queue.submit([cb]);await d.queue.onSubmittedWorkDone();const t2=performance.now();
+    if(rb){await rb.mapAsync(1);const v=new BigUint64Array(rb.getMappedRange());gpu.push(Number(v[1]-v[0])/1e6);rb.destroy();}
+    enc.push(t1-t0);done.push(t2-t0);
+  }
+  const med=v=>{v=[...v].sort((a,b)=>a-b);return v.length?+v[v.length>>1].toFixed(3):null};
+  out[name]={encode_ms:med(enc.slice(2)),total_ms:med(done.slice(2)),gpu_ms:med(gpu.slice(2))};
+}
+const two=(s,i,f)=>{const e=i&1?"other":"main";s.setPipeline(p[e]);s.setBindGroup(0,g[e]);f(s)};
+await run("nothing",0,s=>{});
+await run("indirect_empty_x2064",0,s=>{for(let i=0;i<N;i++)two(s,i,s=>s.dispatchWorkgroupsIndirect(ind,0))});
+await run("indirect_1group_x2064",1,s=>{for(let i=0;i<N;i++)two(s,i,s=>s.dispatchWorkgroupsIndirect(ind,0))});
+await run("direct_1group_x2064",1,s=>{for(let i=0;i<N;i++)two(s,i,s=>s.dispatchWorkgroups(1))});
+await run("direct_40groups_x2064",1,s=>{for(let i=0;i<N;i++)two(s,i,s=>s.dispatchWorkgroups(40))});
+await run("direct_1group_x129",1,s=>{for(let i=0;i<129;i++)two(s,i,s=>s.dispatchWorkgroups(1))});
+const N1=1032;const same=(s,e,n,f)=>{s.setPipeline(p[e]);s.setBindGroup(0,g[e]);for(let i=0;i<n;i++)f(s)};
+await run("body_4groups_x1032",1,s=>same(s,"one",N1,s=>s.dispatchWorkgroups(4)));
+await run("body_64groups_x1032",1,s=>same(s,"one",N1,s=>s.dispatchWorkgroups(64)));
+await run("body_1group_of_256_1032_loops",1,s=>same(s,"steps",1,s=>s.dispatchWorkgroups(1)));
+await run("body_8groups_of_256_1032_loops",1,s=>same(s,"steps",1,s=>s.dispatchWorkgroups(8)));
+await run("one_group_2064_loops",1,s=>{s.setPipeline(p.loops);s.setBindGroup(0,g.loops);s.dispatchWorkgroups(1)});
+await run("40_groups_2064_loops",1,s=>{s.setPipeline(p.loops);s.setBindGroup(0,g.loops);s.dispatchWorkgroups(40)});
+}catch(e){out.exception=String(e)}
+document.body.textContent=JSON.stringify(out);await fetch("/done",{method:"POST",body:JSON.stringify(out)});
+</script><body></body>
