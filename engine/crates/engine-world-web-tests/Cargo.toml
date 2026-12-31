@@ -12,8 +12,10 @@ doctest = false
 
 # The name the test files ask for (engine-world's own feature, which is on by default).
 [features]
-default = ["stress"]
+default = ["stress", "gpu"]
 stress = []
+# (stress-rubble's, which its programs ask for.)
+gpu = []
 
 [package.metadata.wasm-pack.profile.release]
 wasm-opt = false

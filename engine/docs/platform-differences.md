@@ -50,13 +50,19 @@ when a row is no longer true. `all`: the file or directory is a platform's own.
 
 Everything that is to hold on one platform runs with one command, `tools/platform-tests/everything.sh
 PLATFORM`: the shared tests, the scorecard and held-out hits against the T4's kept results, the
-destruction matrix, and with `BASE=REF` the rigid scenes against a commit.
+destruction matrix, a film's loads, forces and the inside of its hit, and with `BASE=REF` the
+rigid scenes against a commit. GitHub's Macs run it in parts: the tests on a pull request
+labelled `platforms` (`.github/workflows/platforms.yml`), the rest when one is given the label
+`platform-scorecard` (`platform-scorecard.yml`).
 
 What a browser cannot do as a native program does (block on a result, read a file) is
 `cfg(target_arch = "wasm32")` in the host code, behind `engine-gpu-wait`; it is no
 difference between GPUs. The shared tests run in Chrome as they are, too
 (`tools/platform-tests/run.sh chrome`: `crates/engine-world-web-tests` gives `#[test]` and
-`println!` their meaning in a page).
+`println!` their meaning in a page). So do the tools: the scorecard's program, the
+destruction matrix and the film's simulation are compiled into the same page from the files
+the native programs are built from, and `tools/platform-tests/chrome.py BUILD TOOL ARGS...`
+runs one with its arguments, its lines and the files it writes.
 
 ## Faster paths
 

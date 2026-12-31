@@ -82,7 +82,7 @@ pub fn load(p: &Pack) -> anyhow::Result<Loaded> {
             profile.apply_scene(&mut scene);
             return Ok(Loaded { desc: DestructibleAssetDesc::from_stress_scene(&scene)?, scene });
         }
-        Pack::File(name) => serde_json::from_slice(&std::fs::read(stress_rubble::scenes::packs_dir().join(format!("{name}.json")))?)?,
+        Pack::File(name) => serde_json::from_slice(&engine_gpu_wait::read_file(stress_rubble::scenes::packs_dir().join(format!("{name}.json")))?)?,
         Pack::Built(key) => stress_ref::wrecking::pack(key).ok_or_else(|| anyhow::anyhow!("no structure {key}"))?,
         Pack::Car => vehicle(stress_ref::vehicles::car("car"), "car"),
         Pack::Bus => vehicle(stress_ref::vehicles::bus("bus"), "bus"),

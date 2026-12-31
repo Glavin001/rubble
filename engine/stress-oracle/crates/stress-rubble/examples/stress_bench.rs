@@ -56,7 +56,7 @@
 //!       world's host events (`stress_rubble::host_events::SceneEvents`; a scene with neither
 //!       runs exactly as before) and records when it stands a box impactor in as a sphere
 
-use std::time::Instant;
+use web_time::Instant;
 
 use stress_ref::scene::{Scene, SolveMode};
 
@@ -954,7 +954,7 @@ fn run_rubble_gpu(gpu: &stress_gpu::gpu::Gpu, scene: &Scene, two_devices: bool, 
     Run { frames, waits, ram, shot_v, shot_p, fragments: o.values["fragments"], broken: o.values["broken_bonds"], redone: w.redone_frames(), unverified: w.unverified_fractures, profile, metrics, digest, damage, lost: None }
 }
 
-fn main() {
+pub fn main() {
     let mut solver = "rubble-gpu".to_string();
     let mut only: Option<String> = None;
     let mut seconds = 0.25;
@@ -968,7 +968,7 @@ fn main() {
     let mut methods: Vec<(String, bool)> = Vec::new();
     #[cfg(feature = "gpu")]
     let mut section_bending: Option<bool> = None;
-    let mut args = std::env::args().skip(1);
+    let mut args = engine_gpu_wait::args().into_iter();
     while let Some(a) = args.next() {
         match a.as_str() {
             "--solver" => solver = args.next().expect("--solver NAME"),

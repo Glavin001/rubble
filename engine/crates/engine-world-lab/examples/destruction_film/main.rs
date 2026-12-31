@@ -90,7 +90,7 @@ fn run(name: &str, out: &str, options: &[String]) -> anyhow::Result<()> {
     let mut shots: Vec<Option<BodyId>> = vec![None; take.shots.len()];
     let mut record = Recorded::new(name, stress_gpu::gpu::describe(&w.device().adapter_info()), parts.iter().map(|p| p.desc.chunks.len() as u32).collect(), take.shots.len() as u32);
     let mut broken = 0;
-    let started = std::time::Instant::now();
+    let started = web_time::Instant::now();
     for k in 0..steps {
         for (slot, s) in shots.iter_mut().zip(&take.shots).filter(|(_, s)| s.step == k) {
             let [x, y, z, r] = s.turn.map(|v| v as f32);
@@ -124,7 +124,7 @@ fn run(name: &str, out: &str, options: &[String]) -> anyhow::Result<()> {
             // Each joint on both its pieces, and as many contacts and pairs again.
             w.film_stress_window(every, pieces as u32, (6 * joints) as u32)?;
         }
-        let t = std::time::Instant::now();
+        let t = web_time::Instant::now();
         let frame = w.step_sync()?;
         if inside == Some(k) {
             let hit = hit::record(&mut w, k, &placed, &record.chunks, &shots)?;
@@ -208,8 +208,8 @@ fn step_part(step: &Step, r: &Recorded) -> usize {
         .expect("a part")
 }
 
-fn main() -> anyhow::Result<()> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+pub fn main() -> anyhow::Result<()> {
+    let args = engine_gpu_wait::args();
     let arg = |i: usize| args.get(i).map(String::as_str);
     match (arg(0), arg(1), arg(2)) {
         (Some("run"), Some(name), Some(out)) => run(name, out, &args[3..]),

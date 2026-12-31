@@ -71,12 +71,12 @@ const ROWS: &[Row] = &[
 ];
 
 fn arg(name: &str) -> Option<String> {
-    let a: Vec<String> = std::env::args().collect();
+    let a = engine_gpu_wait::args();
     a.iter().position(|x| x == name).and_then(|i| a.get(i + 1).cloned())
 }
 
 fn flag(name: &str) -> bool {
-    std::env::args().any(|a| a == name)
+    engine_gpu_wait::args().iter().any(|a| a == name)
 }
 
 fn env_or<T: std::str::FromStr>(k: &str, d: T) -> T {
@@ -154,7 +154,7 @@ fn run(gpu: &stress_gpu::gpu::Gpu, row: &Row, frames: u32) -> Result<Run, String
         if let Some(ev) = events.as_mut() {
             ev.before_frame(gpu, &mut w, k as usize)?;
         }
-        let t = std::time::Instant::now();
+        let t = web_time::Instant::now();
         w.step_frame(gpu).map_err(|e| format!("frame {k}: {e}"))?;
         let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
         wall.push(t.elapsed().as_secs_f64() * 1e3);
@@ -199,9 +199,9 @@ fn digest(r: &Run) -> u64 {
     r.frames.iter().flat_map(|f| f.state).fold(FNV_START, |h, s| fnv1a(h, &[s as u32, (s >> 32) as u32]))
 }
 
-fn main() {
+pub fn main() {
     let named: Vec<String> = {
-        let mut args = std::env::args().skip(1);
+        let mut args = engine_gpu_wait::args().into_iter();
         let mut out = Vec::new();
         while let Some(a) = args.next() {
             match a.as_str() {
@@ -224,7 +224,9 @@ fn main() {
         return;
     }
     let ok = if flag("--two-builds") || flag("--noise") { two_builds(&rows) } else { table(&rows) };
-    std::process::exit(!ok as i32);
+    if !ok {
+        std::process::exit(1);
+    }
 }
 
 fn frames_of(r: &Row) -> u32 {
@@ -284,8 +286,7 @@ fn table(rows: &[Row]) -> bool {
             print!("{text}");
         }
         if let Some(dir) = &out {
-            std::fs::create_dir_all(dir).expect("--out's folder");
-            std::fs::write(format!("{dir}/{}.txt", row.name), text).expect("--out's file");
+            engine_gpu_wait::write_file(format!("{dir}/{}.txt", row.name), text).expect("--out's file");
         }
         if parted.is_some() {
             failed.push(row.name);

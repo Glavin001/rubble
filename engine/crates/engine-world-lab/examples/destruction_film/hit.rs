@@ -5,8 +5,8 @@ use glam::{DQuat, DVec3};
 use stress_ref::math::{Mat3, Vec3};
 use stress_rubble::render::{FfmpegSink, Overlay, SHOT};
 
-use crate::draw::{heat, mat3, Set, SIZE};
-use crate::take::Recorded;
+use super::draw::{heat, mat3, Set, SIZE};
+use super::take::Recorded;
 
 /// The window at one time: x, y, z, turn (x, y, z, w) of each struck piece's displacement since
 /// the step began, about its centre of mass; the joints; the shots.
@@ -56,7 +56,7 @@ impl Hit {
                 put(&mut out, &[*v]);
             }
         }
-        Ok(std::fs::write(path, out)?)
+        Ok(engine_gpu_wait::write_file(path, out)?)
     }
 
     pub fn load(path: &str) -> anyhow::Result<Hit> {
@@ -97,7 +97,7 @@ pub fn draw(from: &str, hit: &str, to: &str, options: &[String]) -> anyhow::Resu
     let set = Set::new(&rec)?;
     let start = set.place(&rec.steps[hit.step - 1], false);
     let pieces: usize = rec.chunks.iter().sum::<u32>() as usize;
-    let time0 = hit.step as f64 * crate::DT;
+    let time0 = hit.step as f64 * super::DT;
     let camera = (set.take.inside)(time0);
     // The scale of the forces: a hundredth of the joints carry more, at the busiest moment.
     let mut most = 0.0f64;
@@ -173,10 +173,10 @@ pub fn draw(from: &str, hit: &str, to: &str, options: &[String]) -> anyhow::Resu
             }
         }
         caption(&mut o, m, &lines, &hit, slower, most);
-        crate::draw::platform(&mut o, &rec.device);
+        super::draw::platform(&mut o, &rec.device);
         match &mut film {
             Some(f) => (0..if k + 1 == count { 60 } else { each }).try_for_each(|_| f.write(&image))?,
-            None => crate::draw::save_png(to, &image)?,
+            None => super::draw::save_png(to, &image)?,
         }
     }
     if let Some(f) = film {

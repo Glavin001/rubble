@@ -7,6 +7,7 @@
 <script type="module">
 const asked = new URLSearchParams(location.search);
 for (const [key, value] of asked) if (key.startsWith('RUBBLE_')) globalThis[key] = value;
+globalThis.rubbleArgs = JSON.parse(asked.get('args') ?? '[]');
 const lines = [];
 globalThis.rubbleLine = (text) => { lines.push(text); };
 // (The engine says its device, and wgpu its errors, on the console.)
@@ -24,6 +25,13 @@ globalThis.rubbleFile = (path) => {
   const text = r.responseText, bytes = new Uint8Array(text.length);
   for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
   return bytes;
+};
+// A file a tool leaves, by its path, before the tool goes on.
+globalThis.rubbleWrite = (path, bytes) => {
+  const r = new XMLHttpRequest();
+  r.open('POST', '/write' + location.search + '&path=' + encodeURIComponent(path), false);
+  r.send(bytes.slice());
+  if (r.status !== 204) throw new Error(`HTTP ${r.status}`);
 };
 const report = (path, body) => fetch(path + location.search, { method: 'POST', body });
 

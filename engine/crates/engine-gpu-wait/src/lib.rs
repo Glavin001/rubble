@@ -88,18 +88,20 @@ pub fn block_on<F: std::future::Future>(future: F) -> F::Output {
     out.expect("the future is done")
 }
 
-/// How a page reads a file ([`set_files`]): its path to its bytes.
+/// How a page reads a file and writes one ([`set_files`]): its path to its bytes.
 #[cfg(target_arch = "wasm32")]
 pub type ReadFile = fn(&str) -> Result<Vec<u8>, String>;
+#[cfg(target_arch = "wasm32")]
+pub type WriteFile = fn(&str, &[u8]) -> Result<(), String>;
 
 #[cfg(target_arch = "wasm32")]
-static FILES: std::sync::OnceLock<ReadFile> = std::sync::OnceLock::new();
+static FILES: std::sync::OnceLock<(ReadFile, WriteFile)> = std::sync::OnceLock::new();
 
-/// Installs the page's reader (once): a browser has no files, so a page that needs the
-/// repository's (its tests) serves them.
+/// Installs the page's reader and writer (once): a browser has no files, so a page that needs
+/// the repository's (its tests) or leaves a result (its tools) has a server for them.
 #[cfg(target_arch = "wasm32")]
-pub fn set_files(read: ReadFile) {
-    let _ = FILES.set(read);
+pub fn set_files(read: ReadFile, write: WriteFile) {
+    let _ = FILES.set((read, write));
 }
 
 /// `std::fs::read`, also in a page whose server has the file.
@@ -109,7 +111,42 @@ pub fn read_file(path: impl AsRef<std::path::Path>) -> std::io::Result<Vec<u8>> 
     #[cfg(target_arch = "wasm32")]
     {
         let path = path.as_ref().to_string_lossy().into_owned();
-        let read = FILES.get().ok_or_else(|| std::io::Error::other(format!("{path}: this page serves no files (engine_gpu_wait::set_files)")))?;
+        let (read, _) = FILES.get().ok_or_else(|| std::io::Error::other(format!("{path}: this page serves no files (engine_gpu_wait::set_files)")))?;
         read(&path).map_err(|e| std::io::Error::other(format!("{path}: {e}")))
     }
+}
+
+/// `std::fs::write`, its folder made when missing, also in a page whose server takes files.
+pub fn write_file(path: impl AsRef<std::path::Path>, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
+    let path = path.as_ref();
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        std::fs::write(path, bytes)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let path = path.to_string_lossy();
+        let (_, write) = FILES.get().ok_or_else(|| std::io::Error::other(format!("{path}: this page takes no files (engine_gpu_wait::set_files)")))?;
+        write(&path, bytes.as_ref()).map_err(|e| std::io::Error::other(format!("{path}: {e}")))
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+static ARGS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+/// Gives a page's command-line tool its arguments (once), without the program's name.
+#[cfg(target_arch = "wasm32")]
+pub fn set_args(args: Vec<String>) {
+    let _ = ARGS.set(args);
+}
+
+/// `std::env::args()` without the program's name, also in a page ([`set_args`]).
+pub fn args() -> Vec<String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return std::env::args().skip(1).collect();
+    #[cfg(target_arch = "wasm32")]
+    ARGS.get().cloned().unwrap_or_default()
 }

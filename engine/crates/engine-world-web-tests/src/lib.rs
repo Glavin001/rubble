@@ -2,7 +2,7 @@
 //! (`engine-gpu/tests/device.rs`), the two programs every platform runs, as they are, with
 //! `#[test]`, `println!` and `eprintln!` meaning what a page can do. Every export is called
 //! through `WebAssembly.promising` (`tools/platform-tests/chrome.html`), so a test waits for
-//! the GPU as it does natively (engine-gpu-wait).
+//! the GPU as it does natively (engine-gpu-wait). `tools` has Rubble's command-line tools.
 #![cfg(target_arch = "wasm32")]
 
 #[macro_use]
@@ -13,11 +13,16 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen(inline_js = "
 export function line(text) { globalThis.rubbleLine(text); }
 export function file(path) { return globalThis.rubbleFile(path); }
+export function write(path, bytes) { globalThis.rubbleWrite(path, bytes); }
+export function args() { return globalThis.rubbleArgs; }
 ")]
 extern "C" {
     fn line(text: &str);
     #[wasm_bindgen(catch)]
     fn file(path: &str) -> Result<js_sys::Uint8Array, JsValue>;
+    #[wasm_bindgen(catch)]
+    fn write(path: &str, bytes: &[u8]) -> Result<(), JsValue>;
+    fn args() -> js_sys::Array;
 }
 
 /// A line of the test's output.
@@ -30,6 +35,9 @@ macro_rules! println {
     ($($t:tt)*) => { $crate::say(format_args!($($t)*)) };
 }
 macro_rules! eprintln {
+    ($($t:tt)*) => { println!($($t)*) };
+}
+macro_rules! print {
     ($($t:tt)*) => { println!($($t)*) };
 }
 
@@ -58,7 +66,8 @@ fn read(path: &str) -> Result<Vec<u8>, String> {
 
 #[wasm_bindgen(start)]
 pub fn start() {
-    engine_gpu_wait::set_files(read);
+    engine_gpu_wait::set_files(read, |path, bytes| write(path, bytes).map_err(|e| format!("{e:?}")));
+    engine_gpu_wait::set_args(args().iter().filter_map(|a| a.as_string()).collect());
     std::panic::set_hook(Box::new(|info| println!("{info}")));
 }
 
@@ -72,6 +81,8 @@ extern "C" fn device() {
 }
 
 mod timed;
+
+mod tools;
 
 #[path = "../../engine-gpu/tests/device.rs"]
 mod device;

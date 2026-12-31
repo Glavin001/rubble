@@ -4,8 +4,8 @@ use glam::{DQuat, DVec3};
 use stress_ref::math::{Mat3, Vec3};
 use stress_rubble::render::{material_color, material_surface, FfmpegSink, Overlay, Renderer, SHOT};
 
-use crate::take::{Recorded, Step};
-use crate::{takes, DT};
+use super::take::{Recorded, Step};
+use super::{takes, DT};
 
 pub const SIZE: (u32, u32) = (1280, 720);
 
@@ -26,7 +26,7 @@ pub fn heat(load: f32) -> [f32; 3] {
 /// A body's transform in the stress frame (Z up).
 pub fn pose(p: &[f32; 8]) -> (DVec3, DQuat) {
     let q = DQuat::from_xyzw(p[3] as f64, -p[5] as f64, p[4] as f64, p[6] as f64).normalize();
-    (DVec3::from(crate::from_world([p[0], p[1], p[2]])), q)
+    (DVec3::from(super::from_world([p[0], p[1], p[2]])), q)
 }
 
 /// A take ready to draw: its pieces' meshes, and where each stands in its part.
@@ -74,7 +74,7 @@ impl Set {
             }
             anyhow::ensure!(k == l.desc.chunks.len(), "{:?}: {k} pieces drawn, {} in the World", p.pack, l.desc.chunks.len());
             // The asset's own frame against the scene's (a pack is placed on its middle).
-            let off: Vec<DVec3> = of.iter().zip(&l.desc.chunks).map(|(s, c)| DVec3::from(crate::from_world(c.pose.position)) - s.0).collect();
+            let off: Vec<DVec3> = of.iter().zip(&l.desc.chunks).map(|(s, c)| DVec3::from(super::from_world(c.pose.position)) - s.0).collect();
             let mean = off.iter().copied().sum::<DVec3>() / k as f64;
             let spread = off.iter().map(|o| (*o - mean).length()).fold(0.0, f64::max);
             anyhow::ensure!(spread < 1e-3, "{:?}: its pieces are {spread} m from where the World has them", p.pack);
@@ -134,7 +134,7 @@ pub fn draw(from: &str, to: &str, options: &[String]) -> anyhow::Result<()> {
     let place = |s: &Step| set.place(s, load_view);
     let (first, last) = range.unwrap_or((0, rec.steps.len()));
     let last = last.min(rec.steps.len());
-    let forces = force_view.then(|| crate::forces::Forces::new(&rec, set.joints.clone(), since, first..last)).transpose()?;
+    let forces = force_view.then(|| super::forces::Forces::new(&rec, set.joints.clone(), since, first..last)).transpose()?;
     let mut film = still.is_none().then(|| FfmpegSink::new(std::path::Path::new(to), SIZE.0, SIZE.1, 60)).transpose()?;
     let mut before = place(&rec.steps[first]);
     for k in first..last {

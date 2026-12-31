@@ -2,22 +2,24 @@
 # Everything that is to hold on one platform, in one go, on this machine:
 #
 #   tools/platform-tests/everything.sh metal        (from engine/; also cuda, vulkan, gpu, software)
+#   tools/platform-tests/everything.sh chrome       (WebGPU, on this machine's GPU)
 #
-# 1. World's shared tests; on metal in Chrome too, with two scenes timed;
+# 1. World's shared tests; in Chrome also two scenes timed;
 # 2. the destruction scorecard and the held-out hits, and whether they agree with the T4's
 #    (docs/measurements/destruction-scorecard/platforms, stress-oracle/scripts/platform_agreement.py);
 # 3. the destruction matrix, every row twice, with its GPU time;
-# 4. with BASE=REF: the rigid scenes' step time and hashes against that commit, builds alternating.
+# 4. a film's simulation, its loads, its forces and the inside of its hit (film.sh);
+# 5. with BASE=REF, outside Chrome: the rigid scenes' step time and hashes against that commit, builds alternating.
 #
 # A part that fails does not stop the others. Results: out/platforms/PLATFORM (OUT=DIR), the
-# summary last and in summary.txt. ONLY="tests scorecard matrix rigid" picks parts. SMOKE=1: one
+# summary last and in summary.txt. ONLY="tests scorecard matrix film rigid" picks parts. SMOKE=1: one
 # test, scene and row of each, to see that every part runs.
 # (bash 3.2, macOS's.)
 set -uo pipefail
 cd "$(dirname "$0")/../.."
-platform=${1:?a platform: metal, cuda, vulkan, gpu or software}
+platform=${1:?a platform: metal, cuda, vulkan, gpu, software or chrome}
 out=${OUT:-$PWD/out/platforms/$platform}
-only=${ONLY:-tests scorecard matrix rigid}
+only=${ONLY:-tests scorecard matrix film rigid}
 mkdir -p "$out"
 : > "$out/summary.txt"
 features=gpu
@@ -52,51 +54,43 @@ wants() { [[ " $only " = *" $1 "* ]]; }
 
 say "$(git rev-parse --short HEAD) on $platform, $(date -u +%Y-%m-%dT%H:%MZ), $(uname -sm)"
 if wants tests; then
-    part world-tests 40 tools/platform-tests/run.sh "$platform" --timeout 1800 --out "$out" ${tests[@]+"${tests[@]}"}
-    [[ $platform = metal ]] && part chrome-tests 40 tools/platform-tests/run.sh chrome --timeout 1800 --out "$out" --timed pyramid,wall ${tests[@]+"${tests[@]}"}
+    timed=()
+    [[ $platform = chrome ]] && timed=(--timed "pyramid,wall")
+    part world-tests 40 tools/platform-tests/run.sh "$platform" --timeout 1800 --out "$out" ${timed[@]+"${timed[@]}"} ${tests[@]+"${tests[@]}"}
 fi
-bench() { (cd stress-oracle && cargo build --locked --release -p stress-rubble --features "$features" --example stress_bench); }
-if wants scorecard && part build-bench 3 bench; then
-    part scorecard 12 python3 stress-oracle/scripts/platform_scorecard.py --platform "$platform" --out "$out/scorecard" ${scenes[@]+"${scenes[@]}"} stress-oracle/target/release/examples/stress_bench
+bench=stress-oracle/target/release/examples/stress_bench
+build_bench() { (cd stress-oracle && cargo build --locked --release -p stress-rubble --features "$features" --example stress_bench); }
+matrix() { tools/destruction-matrix/run.sh --on "$platform" --out "$out/matrix" "$@"; }
+if [[ $platform = chrome ]]; then # (the same programs, in the page)
+    bench=${RUBBLE_WEB_TESTS:-$PWD/out/web-tests}
+    build_bench() { [[ -n ${RUBBLE_WEB_TESTS:-} ]] || tools/platform-tests/run.sh chrome --build-only; }
+    matrix() { python3 tools/platform-tests/chrome.py --files "$out" --timeout 7200 "$bench" destruction_matrix --out matrix "$@"; }
+fi
+if wants scorecard || wants matrix || { wants film && [[ $platform = chrome ]]; }; then part build-tools 3 build_bench; fi
+if wants scorecard; then
+    part scorecard 12 python3 stress-oracle/scripts/platform_scorecard.py --platform "$platform" --out "$out/scorecard" ${scenes[@]+"${scenes[@]}"} "$bench"
     t4=docs/measurements/destruction-scorecard/platforms/t4-cuda
     part agrees-with-the-t4 45 python3 stress-oracle/scripts/platform_agreement.py --base $t4.jsonl --other "$out/scorecard/$platform.jsonl" --md "$out/agreement.md" ${same[@]+"${same[@]}"}
     [[ -z $held ]] || part agrees-with-the-t4-held-out 20 python3 stress-oracle/scripts/platform_agreement.py --base $t4-holdouts.jsonl --other "$out/scorecard/$platform-holdouts.jsonl" --md "$out/agreement-holdouts.md"
 fi
-wants matrix && part destruction-matrix 25 tools/destruction-matrix/run.sh --on "$platform" --out "$out/matrix" ${rows[@]+"${rows[@]}"}
-if wants rigid && [[ -n ${BASE:-} ]]; then
+wants matrix && part destruction-matrix 25 matrix ${rows[@]+"${rows[@]}"}
+if wants film; then
+    film() {
+        local on=$platform web=
+        [[ $platform = chrome ]] && on=gpu web=$bench
+        cargo build --locked --release -p engine-world-lab $([[ $platform = cuda ]] && echo --features cuda) --example destruction_film || return 1
+        RUBBLE_GPU=$on tools/platform-tests/film.sh target/release/examples/destruction_film "$out/film" "$web"
+    }
+    part film 12 film
+fi
+if wants rigid && [[ -n ${BASE:-} && $platform != chrome ]]; then
     rigid() {
-        local base="$out/base" k b
+        local base="$out/base"
         [[ -d $base ]] || GIT_LFS_SKIP_SMUDGE=1 git worktree add --detach "$base" "$BASE" || return 1
         cargo build --locked --release -p engine-world-lab --example rigid_gate || return 1
         (cd "$base/engine" && cargo build --locked --release -p engine-world-lab --example rigid_gate --target-dir "$out/base-target") || return 1
-        for b in base head; do
-            local bin=target/release/examples/rigid_gate
-            [[ $b = base ]] && bin="$out/base-target/release/examples/rigid_gate"
-            GATE_MODE=hash GATE_SLEEP=off "$bin" | grep ^hash > "$out/hash-$b.txt"
-        done
-        for k in 1 2 3; do
-            "$out/base-target/release/examples/rigid_gate" | grep ^time > "$out/time-base-$k.txt"
-            target/release/examples/rigid_gate | grep ^time > "$out/time-head-$k.txt"
-        done
-        python3 - "$out" <<'PY'
-import re, statistics as st, sys
-out = sys.argv[1]
-def hashes(b):
-    return {l.split("\t")[1]: l.rstrip("\n").split("\t")[6:] for l in open(f"{out}/hash-{b}.txt")}
-def times(b):
-    d = {}
-    for k in (1, 2, 3):
-        for l in open(f"{out}/time-{b}-{k}.txt"):
-            d.setdefault(l.split("\t")[1], []).append(float(re.search(r"median_ms=([\d.]+)", l)[1]))
-    return d
-h, t = (hashes("base"), hashes("head")), (times("base"), times("head"))
-for s in h[0]:
-    apart = next((a.split(":")[0] for a, b in zip(h[0][s], h[1].get(s, [])) if a != b), None)
-    a, b = st.median(t[0][s]), st.median(t[1][s])
-    print(f"{s:20} {'same bits' if apart is None and s in h[1] else f'apart from step {apart}':22} {a:8.3f} -> {b:8.3f} ms a step ({100 * (b / a - 1):+.1f} %)")
-PY
+        tools/platform-tests/rigid.sh "$out/base-target/release/examples/rigid_gate" target/release/examples/rigid_gate "$out/rigid"
     }
-    export GATE_MODE=time GATE_SLEEP=off
     part rigid-against-base 15 rigid
 fi
 echo

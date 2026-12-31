@@ -4,7 +4,17 @@ their results, so no browser driver is needed.
 
 A test program here is the folder wasm-pack wrote for engine-world-web-tests (run.sh). The
 pages of one job share a profile, and so Chrome's cache of compiled kernels.
+
+By itself it runs one of Rubble's command-line tools in a page (the crate's tools.rs), as the
+native program would:
+
+    chrome.py [--gpu gpu|nvidia|software] [--files DIR] [--profile DIR] [--timeout SECS] BUILD TOOL [ARGS...]
+
+BUILD: that folder. TOOL: stress_bench, destruction_matrix, destruction_film. Its lines go to
+stdout; the files it writes go under --files (by default the current folder), nowhere else.
 """
+import argparse
+import atexit
 import http.server
 import json
 import os
@@ -13,6 +23,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -73,8 +84,8 @@ def flags(gpu):
 
 
 class Chrome:
-    def __init__(self, build, gpu):
-        self.build, self.gpu = os.path.abspath(build), gpu
+    def __init__(self, build, gpu, files=None):
+        self.build, self.gpu, self.files = os.path.abspath(build), gpu, files and os.path.realpath(files)
         self.chrome = os.environ.get("CHROME") or next((p for p in map(shutil.which, BY_NAME) if p), None)
         if not self.chrome:
             raise SystemExit("no Chrome found: set CHROME to its executable")
@@ -101,8 +112,14 @@ class Chrome:
 
             def do_POST(self):
                 url = urllib.parse.urlparse(self.path)
-                body = self.rfile.read(int(self.headers["content-length"])).decode()
-                host.said(urllib.parse.parse_qs(url.query)["id"][0], url.path, body)
+                query = urllib.parse.parse_qs(url.query)
+                body = self.rfile.read(int(self.headers["content-length"]))
+                if url.path == "/write":
+                    if not host.write(query["path"][0], body):
+                        self.send_error(403)
+                        return
+                else:
+                    host.said(query["id"][0], url.path, body.decode())
                 self.send_response(204)
                 self.end_headers()
 
@@ -122,6 +139,18 @@ class Chrome:
                     return None
                 return os.path.join(root, rest)
         return None
+
+    def write(self, path, body):
+        """A tool's file, inside the folder it was given."""
+        if not self.files:
+            return False
+        to = os.path.realpath(os.path.join(self.files, path))
+        if os.path.commonpath([to, self.files]) != self.files:
+            return False
+        os.makedirs(os.path.dirname(to), exist_ok=True)
+        with open(to, "wb") as f:
+            f.write(body)
+        return True
 
     def complete(self):
         """Stops for a build that is not all of the shared tests: one left out by a feature or
@@ -233,3 +262,29 @@ class Chrome:
             if not os.path.exists(self.profiles):
                 break
             time.sleep(0.2)
+
+
+def tool():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--gpu", choices=["gpu", "nvidia", "software"], default="gpu")
+    ap.add_argument("--files", default=".")
+    ap.add_argument("--profile", help="a Chrome profile to keep (its compiled kernels)")
+    ap.add_argument("--timeout", type=float, default=1200)
+    ap.add_argument("build")
+    ap.add_argument("tool")
+    ap.add_argument("args", nargs=argparse.REMAINDER)
+    a = ap.parse_args()
+    host = Chrome(a.build, a.gpu, a.files)
+    atexit.register(host.close)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    if f"tool:{a.tool}" not in host.names:
+        sys.exit(f"{a.build} has no tool {a.tool}; it has {', '.join(n[5:] for n in host.names if n.startswith('tool:'))}")
+    log = os.path.join(host.profiles, "log")
+    code, _ = host.page(f"tool:{a.tool}", log, a.timeout, {"args": json.dumps(a.args)}, a.profile and os.path.abspath(a.profile))
+    sys.stdout.write(open(log).read())
+    if code:
+        sys.exit(f"{a.tool} in Chrome: failed [{code}]")
+
+
+if __name__ == "__main__":
+    tool()

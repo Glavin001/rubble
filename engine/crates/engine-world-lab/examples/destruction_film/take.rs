@@ -48,7 +48,7 @@ impl Recorded {
                 out.extend_from_slice(bytemuck::cast_slice(&s.balance));
             }
         }
-        Ok(std::fs::write(path, out)?)
+        Ok(engine_gpu_wait::write_file(path, out)?)
     }
 
     pub fn load(path: &str) -> anyhow::Result<Recorded> {

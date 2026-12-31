@@ -6,8 +6,8 @@ use glam::DVec3;
 use stress_rubble::render::{CameraPose, Overlay};
 use stress_ref::math::Vec3;
 
-use crate::draw::{Placed, SIZE};
-use crate::take::Recorded;
+use super::draw::{Placed, SIZE};
+use super::take::Recorded;
 
 const INK: [u8; 3] = [240, 240, 235];
 
