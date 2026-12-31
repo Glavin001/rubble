@@ -907,7 +907,6 @@ void fr_sw_pack(uint3 id: SV_DispatchThreadID)
     m.t = t0;
     m.far = 0.0;
     sw_store(at + 6, m);
-    sw_store(at + 10, m);
     sw_give_first(j, m);
     sw[at + 14] = float4(m.u, 0.0); // its place when places are taken; its slack
     sw[at + 15] = quat_vec(m.q);

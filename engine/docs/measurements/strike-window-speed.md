@@ -74,11 +74,20 @@ That got a substep on the T4 to 25,200 (`house_ball_ram`), 25,300 (`wall_row2_ba
   fixed places: twelve atomic adds a joint cost 2,000 cycles a substep.
 - **Threads of a warp go together** (`threads_together`): after a loop of different lengths CUDA
   runs what follows once for each party.
+- **Tiles of 12 pieces at least, not 24**, where the device has room for as many groups: a hit's
+  few hot pieces get more threads.
+- **What a joint does to a piece is added in one order, whatever the tiles.** A tile with more
+  joints than its group has memory for keeps the rest in the buffer, as the same numbers. In the
+  first of these kernels (836ddccdb) it added those as whole numbers instead, so what a hit came to
+  depended, by 1e-7 m, on how many groups the device ran side by side. `the_tiles_change_nothing`
+  holds one group against forty now, bit for bit. (That kernel's film also stopped after its first
+  moment: it took a piece's new words for a second motion. `strike_through`'s film test found it.)
 
 | T4, cycles a substep (the window's longest launch) | `house_ball_ram` | `wall_row2_ball` | `tall_wall_ball` | `wall_ball_ram` |
 |---|---|---|---|---|
 | before | 25,200 | 25,300 | 23,100 | 14,700 |
-| now | 22,200 | 20,800 | 22,000 | 13,100 |
+| the look every eighth substep, tiles of 24 | 22,200 | 20,800 | 22,000 | 13,100 |
+| tiles of 12, a shorter sum | 17,200 | 18,700 | 22,100 | 11,600 |
 
 What did not help, and is not there: several threads for every near pair (the threads take the
 warps of the joints), points dealt one by one in a shared loop (threads that take turns gain
@@ -101,14 +110,15 @@ The destruction matrix on one T4 (2026-12-31): the worst step, the GPU's own tim
 median of its rounds. A GPU that has rested runs at a third of its clock at first, so each row
 works for a second before its frames count.
 
-| Row | worst step | before | with nvcc's division |
-|---|---|---|---|
-| `wall_row2_ball.window` | 17.6 to 17.8 ms | 23.6 ms | 27.3 ms |
-| `wall_ball_ram.window` | 12.1 ms | 13.5 ms | 16.2 ms |
-| `house_ball_ram.window` | 16.9 to 17.0 ms | 21.3 ms | 23.6 ms |
-| `tall_wall_ball.window` | 20.0 to 20.2 ms | 22.3 ms | 25.4 ms |
+| Row | worst step | tiles of 24 | before | with nvcc's division |
+|---|---|---|---|---|
+| `wall_row2_ball.window` | 17.0 to 17.2 ms | 17.8 ms | 23.6 ms | 27.3 ms |
+| `wall_ball_ram.window` | 11.3 ms | 12.2 ms | 13.5 ms | 16.2 ms |
+| `house_ball_ram.window` | 14.9 ms | 16.8 ms | 21.3 ms | 23.6 ms |
+| `tall_wall_ball.window` | 20.2 ms | 20.2 ms | 22.3 ms | 25.4 ms |
 
-The same on an NVIDIA L4 (2023), 40 groups: 13.8, 8.7, 12.9 and 14.9 ms. By its rated
+The first two columns ran in turn on one GPU. On an NVIDIA L4 (2023), 40 groups, the second was
+13.8, 8.7, 12.9 and 14.9 ms; the first has not run there. By its rated
 clock that is about as many cycles a substep as the T4's: what counts is how fast one group is, not how many there are.
 
 By the wall clock, before the T4's clock was allowed for, the same steps were 62 to 64, 39 to 95,
@@ -124,13 +134,18 @@ what a scene's own last bit does:
 
 - The CPU's window agrees within the same bounds (`the_window_matches_its_twin`).
 - The scorecard on the T4 is what it was: standing 99 (10 of 10 outcomes), impacts 97 (16 of 16),
-  lost supports 90 (8 of 8). By `platform_agreement.py`'s rule, five runs against five of the
-  older kernel's, 33 of 34 scenes agree and 13 of the 14 held-out hits.
-- The two that do not are scenes that go either way on their own. In 24 runs each,
-  `ho_glance30_v45`'s ball ends 0.05 m short of through and 0.01 m past it, give or take 0.19 and
-  0.20 m, and is through in 12 runs with the older kernel and 15 with this one; the held-out score
-  is 92 or 96 by which way the most of five fall. `b5_ball_v15` breaks 404 to 770 bonds and 404 to
-  936, no more than 430 of them in 14 runs and in 13.
+  lost supports 93 (8 of 8), the held-out hits 96 (14 of 14). By `platform_agreement.py`'s rule, five
+  runs against five of the older kernel's, all 34 scenes agree and 13 of the 14 held-out hits.
+- The one that does not, `ho_glance60_v80`, breaks some 670 bonds or some 780 as a hair's breadth
+  has it, which five runs do not show. In 200 runs each, no two alike, the two kernels part by
+  chance: of the last 136, which were run to settle it, 39 with this kernel break more than 750 and
+  34 with the older one (p = 0.58), their medians 682 and 684.5. The 200 with 40 groups and the first
+  64 with 10 are the same bit for bit, which is the tiles' test on the T4.
+- Two more go either way on their own, and a run may fall on the other side of them. In 24 runs
+  each, `ho_glance30_v45`'s ball ends 0.05 m short of through and 0.01 m past it, give or take 0.19
+  and 0.20 m, and is through in 12 runs with the older kernel and 15 with the first of these; the
+  held-out score is 92 or 96 by which way the most of five fall. `b5_ball_v15` breaks 404 to 770
+  bonds and 404 to 936, no more than 430 of them in 14 runs and in 13.
 
 **The target is 8 ms and no hit step meets it yet**, on the T4 or the L4. 8 ms are 12,000 cycles a
-substep on a T4 for everything, the wait included; the tiles take 13,000 to 22,000.
+substep on a T4 for everything, the wait included; the tiles take 12,000 to 22,000.

@@ -169,7 +169,7 @@ impl WindowTables {
 
     /// float4s of its buffer (`sw`).
     pub fn words(&self) -> u64 {
-        SW_HEAD as u64 + SW_PIECE as u64 * self.pieces as u64 + (SW_SIDE + 2 + 4) as u64 * self.sides as u64 + 4 * SW_SHAPES as u64 * self.tiles() as u64
+        SW_HEAD as u64 + SW_PIECE as u64 * self.pieces as u64 + (SW_SIDE + 2 + 4 + 2) as u64 * self.sides as u64 + 4 * SW_SHAPES as u64 * self.tiles() as u64
     }
 }
 

@@ -94,6 +94,12 @@ impl WindowFilm {
 }
 
 impl GpuFracture {
+    /// Shares the strike windows' pieces out to `groups` groups side by side, not as many as this
+    /// device was found to run. What a hit does is the same bit for bit; only its time is not.
+    pub fn window_groups(&mut self, groups: u32) {
+        self.params.sw_groups = groups.clamp(1, stress_layout::fracture::SW_TILES);
+    }
+
     /// Films the next step's strike window: a copy every `every` substeps, with room for
     /// `pieces` struck pieces and `sides` of their joints and contacts (0: off).
     pub fn film_window(&mut self, gpu: &Gpu, every: u32, pieces: u32, sides: u32) -> Result<(), String> {
@@ -133,11 +139,7 @@ impl GpuFracture {
                 return Ok(Vec::new());
             }
             let v3 = |r: [f32; 4]| [r[0], r[1], r[2]];
-            // The later of the two states kept at `at`.
-            let motion = |at: usize| {
-                let at = if w[at + 4][3] > w[at][3] { at + 4 } else { at };
-                FilmMotion { moved: v3(w[at]), time: w[at][3], turned: w[at + 1], velocity: v3(w[at + 2]) }
-            };
+            let motion = |at: usize| FilmMotion { moved: v3(w[at]), time: w[at][3], turned: w[at + 1], velocity: v3(w[at + 2]) };
             let piece = |j: usize| (SW_HEAD + SW_PIECE * j as u32) as usize;
             let side = |e: u32| (SW_HEAD + SW_PIECE * film.pieces + SW_SIDE * e) as usize;
             let mut frame = FilmFrame::default();
@@ -165,9 +167,10 @@ impl GpuFracture {
                 let (h, f) = (w[o + 9], w[o + 11]);
                 frame.joints.push(FilmJoint { bond: w[o + 3][3].to_bits(), a, b, force: [sign * f[0], sign * f[1], sign * f[2]], load: h[2].max(h[3]), crushed: h[1], broken: h[0] >= 1.0 });
             }
+            // (A striker's motion is kept as the window began, and where it is since.)
             for m in 0..movers {
                 let at = (SW_MOVERS_AT + 14 * m as u32) as usize;
-                frame.strikers.push(FilmStriker { body: w[at + 1][3].to_bits(), centre: v3(w[at]), inv_mass: w[at][3], motion: motion(at + 4) });
+                frame.strikers.push(FilmStriker { body: w[at + 1][3].to_bits(), centre: v3(w[at]), inv_mass: w[at][3], motion: motion(if w[at + 8][3] > w[at + 4][3] { at + 8 } else { at + 4 }) });
             }
             frames.push(frame);
         }

@@ -15,7 +15,7 @@
 use stress_gpu::gpu::{with_wgsl_edit, Gpu};
 use stress_ref::capability::{ImpactResponse, Profile, PulseModel};
 use stress_ref::math::{Quat, Vec3};
-use stress_ref::scene::{ImpactorShape, Methods, Scene, Support};
+use stress_ref::scene::{ImpactorDesc, ImpactorShape, Methods, Scene, Support};
 use stress_ref::strike_window::{Motion, Near, Piece, Striker, Tear, Tie, Touch, Window, F, V};
 use stress_ref::structure::Structure;
 use stress_rubble::threshold::{FractureOptions, ThresholdWorld};
@@ -69,16 +69,22 @@ fn up(a: [f32; 4]) -> V {
     [a[0], -a[2], a[1]]
 }
 
-/// The `hit`-th step (from 1) with a strike in it, the twin run once more with each of `nudges`
-/// (of the striker's speed) added to the striker's velocity.
-fn compare(gpu: &Gpu, name: &str, scene: Scene, hit: usize, nudges: &[V]) -> Row {
+/// The scene with its standing loads, its world, and the ball that comes.
+fn world(gpu: &Gpu, scene: Scene) -> (Scene, ThresholdWorld, ImpactorDesc) {
     let mut scene = scene.with_derived();
     scene.sim.methods = Methods::established();
     Profile::LoadPath.apply_scene(&mut scene);
     let shot = scene.impactors[0].clone();
     let ImpactorShape::Sphere { radius } = shot.shape else { panic!("a sphere striker") };
     let options = FractureOptions { contact: None, toi_ccd: None, crush: false, strike_prediction: None, strike: None, impact_response: Some(ImpactResponse { pulse: PulseModel::Window, scale_pct: 100 }) };
-    let mut w = ThresholdWorld::with_options(gpu, &scene, radius, shot.mass, Profile::LoadPath, options).expect("fracture world");
+    let w = ThresholdWorld::with_options(gpu, &scene, radius, shot.mass, Profile::LoadPath, options).expect("fracture world");
+    (scene, w, shot)
+}
+
+/// The `hit`-th step (from 1) with a strike in it, the twin run once more with each of `nudges`
+/// (of the striker's speed) added to the striker's velocity.
+fn compare(gpu: &Gpu, name: &str, scene: Scene, hit: usize, nudges: &[V]) -> Row {
+    let (scene, mut w, shot) = world(gpu, scene);
     assert!(w.launch(gpu, &shot));
     let mut standing = Vec::new();
     let mut before: Vec<[[f32; 4]; 7]> = Vec::new();
@@ -435,6 +441,40 @@ fn the_window_matches_its_twin() {
         assert!(kept <= STEP_KEEPS * r.came, "{name}: the hit left the striker {:?}, the step {:?}: {kept:.3} m/s that nothing gave it", r.left, r.after);
         assert!(r.after.dot(r.left) > 0.0, "{name}: turned back by the step");
     }
+}
+
+/// How the window's pieces are shared out changes nothing, bit for bit: the kernels settle it by how
+/// many groups the device happens to run side by side. One group's tiles have more joints than
+/// its memory has places for, forty groups' have not.
+#[test]
+fn the_tiles_change_nothing() {
+    let gpu = Gpu::new().expect("GPU");
+    let shader = include_str!("../../stress-gpu/shaders/strike_tiles.slangh");
+    let room: usize = shader.split("SW_PULLS = ").nth(1).and_then(|s| s.split(';').next()).unwrap().parse().unwrap();
+    let (name, scene) = stress_rubble::scenes::holdouts(0.1).into_iter().find(|(n, _)| *n == "ho_brick_ball_v20").unwrap();
+    let after = |groups: u32| {
+        let (_, mut w, shot) = world(&gpu, scene.clone());
+        assert!(w.launch(&gpu, &shot));
+        w.fracture.window_groups(groups);
+        let hit = (0..60).any(|_| {
+            w.step_frame(&gpu).expect("frame");
+            w.fracture.counters(&gpu).contact_strikes > 0
+        });
+        assert!(hit, "{name}: a strike");
+        let room = w.tables.window.expect("the window's set-up").pieces as usize;
+        let sw: Vec<[f32; 4]> = gpu.read(&w.fracture.window);
+        let (pieces, sides, tiles) = (sw[1][0].to_bits() as usize, sw[1][2].to_bits() as usize, sw[1][3].to_bits() as usize);
+        let joints = (0..sides).filter(|e| sw[PIECE + PIECE_WORDS * room + SIDE_WORDS * e][3].to_bits() & TOUCH == 0).count();
+        let motions: Vec<_> = (0..pieces).map(|j| [6, 7, 8, 9].map(|r| sw[PIECE + PIECE_WORDS * j + r].map(f32::to_bits))).collect();
+        println!("{name}, {groups} group(s): {tiles} tiles, {pieces} pieces, {joints} joints' ends");
+        (tiles, joints, motions, w.fracture.bonds_intact(&gpu))
+    };
+    let (few, many) = (after(1), after(40));
+    assert!(few.1 > few.0 * room, "{} tiles have room for {} joints' ends", few.0, few.1);
+    assert!(many.0 > 2 * few.0, "{} tiles and {}", few.0, many.0);
+    let moved = few.2.iter().zip(&many.2).filter(|(a, b)| a != b).count();
+    assert!(moved == 0 && few.2.len() == many.2.len(), "{moved} of {} pieces moved otherwise in {} tiles than in {}", few.2.len(), few.0, many.0);
+    assert!(few.3 == many.3, "the same joints let go");
 }
 
 /// The window reads the engine's list of swept pairs out of its scratch words: at the places the
