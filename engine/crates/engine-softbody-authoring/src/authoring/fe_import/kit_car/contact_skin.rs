@@ -12,6 +12,7 @@ use std::collections::HashMap;
 
 pub(crate) mod fit;
 pub(super) mod returns;
+pub(super) mod solid;
 type Face = [Vec3; 3];
 
 /// The upper grille follows the plastic cover to the two points just
@@ -57,13 +58,16 @@ pub(super) fn grille(c: &mut CoarseCar) -> Result<(), String> {
 }
 
 pub(crate) fn clears(a: Face, b: Face) -> bool {
+    apart(a, b, SKIN_CLEARANCE)
+}
+
+/// Whether two faces stand at least `r` (m) apart.
+fn apart(a: Face, b: Face, r: f32) -> bool {
     use engine_softbody::explicit_contact::closest_segments;
     for (s, t) in [(a, b), (b, a)] {
         for i in 0..3 {
             let (p, q) = (s[i], s[(i + 1) % 3]);
-            if seg_through(p, q, t[0], t[1], t[2])
-                || tri_dist_pub(p, t[0], t[1], t[2]) < SKIN_CLEARANCE
-            {
+            if seg_through(p, q, t[0], t[1], t[2]) || tri_dist_pub(p, t[0], t[1], t[2]) < r {
                 return false;
             }
         }
@@ -71,7 +75,7 @@ pub(crate) fn clears(a: Face, b: Face) -> bool {
     (0..3).all(|i| {
         (0..3).all(|j| {
             let (p, q) = closest_segments(a[i], a[(i + 1) % 3], b[j], b[(j + 1) % 3]);
-            p.distance(q) >= SKIN_CLEARANCE
+            p.distance(q) >= r
         })
     })
 }
@@ -82,7 +86,10 @@ pub(super) fn reaches(t: Face, p: Vec3, r: f32) -> bool {
 }
 
 // Eight corners in mass::lump_frame order. An axis moment node on the face
-// splits it into four triangles, so the contact also loads that node.
+// splits it into four triangles, so the contact also loads that node. Every
+// position is on the 0.1 mm grid (`draft::round`): a face's middle can be half
+// a step off it on each axis.
+const ON_GRID: f64 = 1e-4;
 fn panels(pos: &[DVec3]) -> Result<Vec<Vec<[usize; 3]>>, String> {
     if pos.len() < 8 {
         return Err("incomplete mass frame".into());
@@ -101,7 +108,7 @@ fn panels(pos: &[DVec3]) -> Result<Vec<Vec<[usize; 3]>>, String> {
         if (pos[b] + pos[d] - 2. * mid).length() > 1e-5 {
             return Err("expected rectangular mass panels".into());
         }
-        let panel = if let Some(k) = (8..pos.len()).find(|&k| pos[k].distance(mid) < 1e-5) {
+        let panel = if let Some(k) = (8..pos.len()).find(|&k| pos[k].distance(mid) < ON_GRID) {
             vec![[a, b, k], [b, c, k], [c, d, k], [d, a, k]]
         } else {
             vec![[a, b, c], [c, d, a]]

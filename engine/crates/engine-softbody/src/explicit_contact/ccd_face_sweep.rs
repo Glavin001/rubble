@@ -395,3 +395,67 @@ fn mirrored_edges_do_not_meet_when_they_align() {
         assert!((0.45..=0.5001).contains(&t), "met at {t}");
     }
 }
+
+/// A press's plate and the corner of a bumper cover, as they stood in the step that let it through:
+/// 0.05 mm apart, closing at 0.2 m/s, ending 0.05 mm past. Closer than the gap contact keeps, the
+/// advance sees them neither apart nor closing by more than rounding. Velocity contact must still
+/// see the side change.
+#[test]
+fn a_node_lying_on_a_large_plate_does_not_slip_through() {
+    use super::{resolve, CcdPair, CcdStats};
+    use crate::explicit_contact::ccd_vel::Warm;
+    let plate = [
+        Vec3::new(0.2838216, -6.0017138, -7.9809995),
+        Vec3::new(0.2836547, -6.0017138, 8.0374),
+        Vec3::new(0.28381422, 7.6339865, 8.0374),
+    ];
+    let node = Vec3::new(0.28374115, 0.24387206, 1.5324045);
+    let h = 0.0005;
+    let x0 = [vec![node], plate.to_vec()];
+    let vel = [
+        vec![Vec3::new(-1.79, -5.68, -4.15)],
+        vec![Vec3::new(-2., 0., 0.); 3],
+    ];
+    let end: Vec<Vec<Vec3>> = (0..2)
+        .map(|b| (0..x0[b].len()).map(|i| x0[b][i] + vel[b][i] * h).collect())
+        .collect();
+    let k = [(1, 0), (1, 1), (1, 2), (0, 0)];
+    let at = |x: &[Vec<Vec3>]| k.map(|(b, i): (usize, u32)| x[b][i as usize]);
+    assert!(
+        crossing(at(&x0), at(&end)).is_some(),
+        "the free motion crosses"
+    );
+    let (mut end, mut v, mut st) = (end, vel.clone(), CcdStats::default());
+    let mut warm = Warm {
+        vf: vel.to_vec(),
+        ..Default::default()
+    };
+    let m = [vec![0.1], vec![1e5; 3]];
+    let inverse = m.each_ref().map(|m| m.iter().map(|m| 1. / m).collect());
+    let pairs = [CcdPair {
+        covered: 0,
+        k,
+        nn: 3,
+        xi: 0.0005,
+    }];
+    resolve(
+        &pairs,
+        &x0,
+        &mut end,
+        &mut v,
+        &m,
+        &inverse,
+        h,
+        8,
+        0,
+        Some(16),
+        &mut st,
+        &vel,
+        0.,
+        Some(&mut warm),
+        None,
+        None,
+        None,
+    );
+    assert_eq!((crossing(at(&x0), at(&end)), st.unresolved), (None, 0));
+}

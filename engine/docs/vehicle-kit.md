@@ -287,12 +287,14 @@ roof down and the car under it. That there is energy enough to take a roof off d
 
 In eleven other crashes (walls at 56 to 190 km/h, half wall, pole, car against car) no colliding node enters an obstacle and at
 most 0.03 % of the energy is gained. Crush moves by 0.1 m or less, except where two rally cars meet at 100 km/h each: 0.76 to
-0.61 m on one of them. At 190 km/h points of the rally car that do not collide now reach 66 mm into the wall (50 before, 50 allowed).
+0.61 m on one of them. At 190 km/h points of the rally car that do
+not collide reached 66 mm into the wall (50 allowed). Since its engine is closed on every side (rule C11) none does.
 
 Strict contact may not fall back on moving a pinched patch rigidly, so it stops where it cannot settle a step. Over five crashes
-(walls at 100, 112 and 190 km/h, half wall at 56, pole at 84), two cars and eight starts it stops in 13 of 80, with the cars as they
-were in 15. `kit_breakaway` has one start of each and now meets it: the sedan at 112 km/h, the rally car on the pole. From 111.5 km/h
-the sedan passes the whole test. Neither more iterations nor the direct solve cures it. Ordinary contact finishes them all.
+(walls at 100, 112 and 190 km/h, half wall at 56, pole at 84), two cars and eight starts it stops in 14 of 80, 9 with the sedan and 5
+with the rally car. `kit_breakaway` has one start of each and passes them. It fails on the rally car's pole at 84 km/h: the closed engine
+now takes the pole 25 cm beside the middle, and the front wheel keeps its joints. With the pole at 60 or 70 cm the wheel still tears off.
+Neither more iterations nor the direct solve cures it. Ordinary contact finishes them all.
 
 `whole_car_mirror_scrape` fails since the sedan's body can be crushed. It drives the car's side past a post at 50 km/h and wants a
 mirror torn off. Mirror and mounts are the same as before. The post used to sink 6 to 12 cm into the body and drag the mirror with

@@ -63,6 +63,15 @@ fn hints_for(s: &Summary, stock: bool) -> Hints {
         reach_surface: true,
         ..Hints::default()
     };
+    if s.model.name == "kit_midsize" {
+        // Its engine, battery, tank and rack stand 0.02 to 0.1 m into the body's panels at rest.
+        h.waive.push(super::rule_gate::Waiver {
+            rule: "C11".into(),
+            quantity: "solids".into(),
+            at: Vec::new(),
+            reason: "the benchmark car as approved: fitting its blocks changes every crash recorded on it, and its wrecks part by themselves".into(),
+        });
+    }
     // Other kit layouts can opt in once their mounting and skin checks pass.
     let enabled = |key| std::env::var(key).map_or(stock, |v| v == "1");
     let fenders = enabled("KIT_FENDERS");
@@ -351,7 +360,7 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
     } else {
         None
     };
-    let o = reduce::Options {
+    let mut o = reduce::Options {
         hood_corner,
         name: Some(name.to_string()),
         hints: hints_for(&s, stock),
@@ -363,7 +372,7 @@ pub fn build_with_report(name: &str, params: &str, work: &Path) -> Result<(KitCa
     if std::env::var("FE_FITTED_COVER").as_deref() == Ok("1") && o.hints.front_panels.is_empty() {
         return Err("FE_FITTED_COVER requires independently mounted fenders (KIT_FENDERS=1)".into());
     }
-    let mut r = reduce::reduce(&s, &o)?;
+    let mut r = contact_skin::solid::reduced(&s, &mut o, name, stock)?;
     if std::env::var("FE_RAIL_FOOTPRINT").as_deref() == Ok("1")
         && super::super::gen2::fe_summary::stock_midsize(name, params)
     {

@@ -2234,12 +2234,38 @@ counted the node as 4 mm clear. Strict mode already refused a row whose pair cro
 Every mode does now (`sweep_passes`, test `a_row_turned_round_by_a_crossing_does_not_pass_it`).
 Eight starts each at 100 and 56 km/h: 0 crossings during the crash and 0 after 1 s in reverse.
 
-**The wrecks still hook together (open, and so without the rule).** After 1 s in full reverse the
-cars had parted by over 1 m in 2 of 8 starts at 100 km/h and 6 of 8 at 56 km/h. Without the rule it
-was 3 and 7 of 8. The others moved 3 to 8 cm. It is contact that holds them: with vehicle contact
-off for the reverse (`crossing_cause --reverse 1 --free`), four of the hooked 100 km/h wrecks part
-by 1.7 to 2.4 m. No edge lies through a live triangle, so they hold by bent metal or by strips
-through holes. Which of the two is not measured.
+**The wrecks hooked together (fixed 2026-12-31).** After 1 s in full reverse the cars had parted by
+over 1 m in 2 of 8 starts at 100 km/h and 6 of 8 at 56 km/h. `examples/hooked.rs` lists the contacts
+that hold a pair. The other car's frame sat inside the engine, behind its front faces. The engine's
+hull lay within 2 mm of other parts at rest, and the generator then left those faces out without a
+word. So a solid block was an open box. Rule C11 now checks that every solid is closed, and
+`contact_skin/solid.rs` makes the hull smaller, about the same mass, centre and inertia, until it
+fits. Bent metal may still hold two cars together; an open engine may not.
+
+| parted by 1 m or more after 1 s in reverse | before | after |
+|---|---|---|
+| 56 km/h each | 6 of 8 | 8 of 8 |
+| 90 km/h each | 4 of 8 | 7 of 8 |
+| 100 km/h each | 2 of 8 | 8 of 8 |
+| 110 km/h each | 3 of 8 | 6 of 8 |
+
+The three that still hook hold by a tyre's strip faces or a bumper cover. All 32 runs have 0 crossings.
+
+**Two crossings this found in velocity contact.** Both were there before; the closed engine met them.
+
+- *Two edges along each other.* Rounds that do not settle a pair move it as one rigid body
+  (Bridson's impact zone). Two bonnet edges half a millimetre apart, 1° from parallel, are nearly a
+  line, and what is left of their speeds spins them about it at over a radian a step. Such a zone was
+  not moved and not counted, so the edges passed. It now moves as the free rigid body it is, with
+  momentum, spin and energy those of the projection (`turning_zone`). One that cannot be moved is
+  counted as unresolved.
+- *A node on a large flat plate.* Nearer than the gap contact keeps, a step from 0.05 mm on one
+  side to 0.05 mm on the other was not seen as a hit, since only strict contact tested for the
+  change of side. Velocity contact now does too.
+  In the slow press a cover node had gone 113 mm past the plate.
+
+Both have a test that fails without its fix. Strict contact, the default position response and the
+GPU are unchanged.
 
 **Open.** A strip can pass through a hole. A broken side has no lip of its own beyond its two
 nodes. The GPU has only the position response, so the crossing fix is for the CPU's velocity

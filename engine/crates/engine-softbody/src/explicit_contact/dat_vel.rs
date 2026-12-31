@@ -48,6 +48,12 @@ impl Dat {
         self.warm.zone_trace.as_deref().unwrap_or_default()
     }
 
+    /// Each pair's nodes and normal impulse (N s) at the end of the last step's velocity solve: what
+    /// carried load. What the rigid zones moved after it is in [`Self::rigid_zone_trace`].
+    pub fn loads(&self) -> impl Iterator<Item = (&[(usize, u32); 4], f32)> {
+        self.warm.next.iter().map(|(k, &l)| (k, l)).filter(|x| x.1 > 0.0)
+    }
+
     /// Experimental extra velocity rows for inter-body contacts on
     /// rotating offset skins. Also recognize two identical shared-edge
     /// loads in the normal fallback. Endpoint tests do not certify a full sweep.

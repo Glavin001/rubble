@@ -43,7 +43,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 /// How far (m) a hull's corner may stand from the drawing's.
 const MOVE_MOST: f64 = 0.20;
 /// The contact range (m): what starts nearer than this never collides.
-const APART: f32 = 0.021;
+pub(super) const APART: f32 = 0.021;
 const ONE_MOUNT: f64 = 0.12;
 /// How far (m) a fastening's links reach into the carrier.
 const REACH: f64 = 0.65;
@@ -374,12 +374,16 @@ fn let_go(car: &mut CoarseCar, travel: f64) -> usize {
     n
 }
 
+/// Whether a node is one of `reduce`'s rigidifiers by its name (`rg`, a number).
+pub(super) fn is_depth(n: &str) -> bool {
+    n.split_once("rg").is_some_and(|(_, k)| k.starts_with(|c: char| c.is_ascii_digit()))
+}
+
 /// The points that give a door, a bonnet or a boot lid its depth (`reduce`'s `rg`) have no face, and met nothing: at
 /// 200 km/h the bonnet's were 0.41 m in the wall. They meet walls and other cars now, and still not their own.
 fn depth_points_meet_walls(car: &mut CoarseCar) -> usize {
-    let depth = |n: &str| n.split_once("rg").is_some_and(|(_, k)| k.starts_with(|c: char| c.is_ascii_digit()));
     let mut k = 0;
-    for n in car.nodes.iter_mut().filter(|n| !n.contact && depth(&n.name)) {
+    for n in car.nodes.iter_mut().filter(|n| !n.contact && is_depth(&n.name)) {
         n.contact = true;
         k += 1;
     }
@@ -647,6 +651,7 @@ pub(super) fn of_design(name: &str, car: &mut CoarseCar, s: &Summary, glb: &Glb,
     rep.rules.extend(clip_rule(car, true));
     rep.rules.push(gives::rule(car, true));
     rep.rules.push(gives::strongest(car, true));
+    rep.rules.push(super::contact_skin::solid::rule(car, b.solids));
     Ok(out)
 }
 

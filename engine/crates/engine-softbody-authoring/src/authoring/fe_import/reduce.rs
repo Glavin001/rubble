@@ -107,7 +107,8 @@ pub const RIGID_LEAN: f64 = 0.58;
 
 /// Each closure's and bumper's rigidifiers (rulebook B15): 0.22-0.40 m behind its skin, toward
 /// the car, at the centroids of its nodes' two halves (front and rear for a door, left and
-/// right for the rest); a mirrored door's are its twin's mirrored.
+/// right for the rest); a mirrored door's are its twin's mirrored. Where the car leaves one no room
+/// there, the hints' `depth_shift` moves it along the panel.
 fn rigidifiers(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<(), String> {
     let web = switch("FE_BUMPER_WEB", false);
     if switch("FE_STEEL_FACE", false) { super::bumper::steel::fit(s, cls, d, web)?; }
@@ -158,7 +159,8 @@ fn rigidifiers(s: &Summary, cls: &Classification, d: &mut Draft) -> Result<(), S
             let hc0 = h.iter().copied().sum::<DVec3>() / h.len() as f64;
             let r_max = h.iter().map(|p| { let v = *p - hc0; (v - inward * v.dot(inward)).length() }).fold(0.0, f64::max);
             let depth = (RIGID_LEAN * r_max).clamp(RIGID_DEPTH[0], RIGID_DEPTH[1]);
-            let hc = hc0 + depth * inward;
+            let shift = cls.depth_shift.get(&gr.name).map_or(DVec3::ZERO, |s| DVec3::from_array(*s));
+            let hc = hc0 + depth * inward + shift;
             k += 1;
             if gr.kind == Kind::Bumper {
                 // a bumper beam is one long horizontal box: its nodes and rigidifiers at its own
