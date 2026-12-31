@@ -94,15 +94,14 @@ pub mod arg {
     pub const CRUSH_BONDS: u64 = 32;
     pub const CRUSH_MARK: u64 = 33;
     /// The strike window's (`fr_cs_gate`, `fr_sw_gate`): its fixed words, its strikers' lists,
-    /// a substep's pieces and strikers, its pieces, the step's contact rows.
+    /// its pieces, the step's contact rows.
     pub const SW_FIXED: u64 = 34;
     pub const SW_LIST: u64 = 35;
-    pub const SW_STEP: u64 = 36;
     pub const SW_PIECES: u64 = 37;
     pub const SW_ROWS: u64 = 38;
     /// The pairs of the engine's sweep list (`fr_sw_strikers`).
     pub const SW_PAIRS: u64 = 39;
-    /// A substep's joints, contacts and near pairs, on each of their pieces.
+    /// Its joints, contacts and near pairs, on each of their pieces.
     pub const SW_SIDES: u64 = 40;
     /// Bytes of the triples.
     pub const BYTES: u64 = 12 * COUNT;
@@ -174,8 +173,7 @@ pub enum Cmd {
     DispatchRows { module: Module, entry: &'static str, groups: u32, row: u32 },
     /// `entry` over the workgroups of triple `arg` of [`Buf::Args`]. `scan`: the free-slot
     /// scan's bind group of that index in place of the entry's own (the scan kernels run
-    /// over the chunks and again over the body slots); from [`WINDOW_SCAN`], the strike
-    /// window's substep of that number.
+    /// over the chunks and again over the body slots).
     Indirect { module: Module, entry: &'static str, arg: u64, scan: Option<u8> },
     /// `entry` over the workgroups at byte `offset` of `args`.
     IndirectAt { module: Module, entry: &'static str, args: Buf, offset: u64 },
@@ -586,15 +584,17 @@ pub struct ContactOpts {
     pub response: bool,
     /// The striker leaves with its plug (`gi_mode` 7, pulse_plug: fracture.slang `fr_gp_*`).
     pub plug: bool,
-    /// The strike window decides, in this many substeps (0: off; fracture.slang `fr_sw_*`).
+    /// The strike window decides, in this many groups side by side (0: off; fracture.slang `fr_sw_*`).
     pub window: u32,
     /// Its stages timed (`STRESS_CS_TIMING=1`).
     pub timed: bool,
     pub split: bool,
 }
 
-/// `Cmd::Indirect::scan` of the strike window's first substep of a round.
-pub const WINDOW_SCAN: u8 = 3;
+/// Launches of the strike window's groups side by side, before the one that ends it alone
+/// (strike_tiles.slangh): one does the window where they do run side by side, the others are for
+/// a device that has yet to show how many do (`fr_sw_beside`).
+pub const WINDOW_LAUNCHES: u32 = 4;
 
 const CONTACT: &str = "contact fracture";
 
@@ -710,11 +710,13 @@ fn window(out: &mut Vec<Cmd>, o: &ContactOpts, stage: impl Fn(&mut Vec<Cmd>, u32
     direct(out, "fr_sw_gate", 1);
     copy_args(out);
     labelled(out, "strike window");
+    direct(out, "fr_sw_tiles", 1);
     indirect(out, "fr_sw_twin", arg::SW_SIDES);
-    for s in 0..o.window {
-        indirect(out, "fr_sw_pull", arg::SW_SIDES);
-        out.push(Cmd::Indirect { module: F, entry: "fr_sw_step", arg: arg::SW_STEP, scan: Some(WINDOW_SCAN + (s % crate::fracture::WINDOW_ROUND) as u8) });
+    for _ in 0..WINDOW_LAUNCHES {
+        direct(out, "fr_sw_run", (o.window * crate::fracture::SW_LANES) as u64);
+        direct(out, "fr_sw_beside", 1);
     }
+    direct(out, "fr_sw_run", 1);
     indirect(out, "fr_sw_breaks", arg::SW_PIECES);
     direct(out, "fr_cs_gate2", 1);
     copy_args(out);
@@ -1321,12 +1323,13 @@ mod tests {
         // Four copies of the sizes and the rows' count.
         assert_eq!(copies(&contact_fracture(&o)), 5);
         // The strike window: every pass of it but its gates is sized on the GPU (nothing runs on
-        // a step nothing is struck in), and a substep is two dispatches.
+        // a step nothing is struck in), and its substeps are a few launches of the same groups.
         let list = |window| contact_fracture(&ContactOpts { load_path: true, window, ..o });
-        assert_eq!(dispatches(&list(312)) - dispatches(&list(6)), 2 * 306);
+        let runs = |c: &[Cmd]| c.iter().filter_map(|c| if let Cmd::Dispatch { entry: "fr_sw_run", items, .. } = c { Some(*items) } else { None }).collect::<Vec<_>>();
+        assert_eq!(runs(&list(40)), [40 * 256, 40 * 256, 40 * 256, 40 * 256, 1]);
         for c in list(6) {
             if let Cmd::Dispatch { entry, .. } | Cmd::DispatchRows { entry, .. } = c {
-                assert!(matches!(entry, "fr_events_reset" | "fr_cs_begin" | "fr_cs_gate" | "fr_cs_gate2" | "fr_sw_gate" | "fr_gate" | "fr_cs_rows") || !entry.starts_with("fr_sw"), "{entry} runs whether or not anything is struck");
+                assert!(matches!(entry, "fr_events_reset" | "fr_cs_begin" | "fr_cs_gate" | "fr_cs_gate2" | "fr_sw_gate" | "fr_sw_tiles" | "fr_sw_run" | "fr_sw_beside" | "fr_gate" | "fr_cs_rows") || !entry.starts_with("fr_sw"), "{entry} runs whether or not anything is struck");
             }
         }
     }

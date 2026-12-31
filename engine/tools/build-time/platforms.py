@@ -27,7 +27,7 @@ def tracked(engine):
     out = subprocess.run(["git", "ls-files", "crates", "slang", "stress-oracle/crates"], cwd=engine, check=True, capture_output=True, text=True).stdout
     for f in out.splitlines():
         parts = f.split("/")
-        if f.endswith((".rs", ".slang")) and not {"tests", "examples", "generated", "benches"} & set(parts[:-1]) and os.path.exists(os.path.join(engine, f)):
+        if f.endswith((".rs", ".slang", ".slangh")) and not {"tests", "examples", "generated", "benches"} & set(parts[:-1]) and os.path.exists(os.path.join(engine, f)):
             yield f
 
 

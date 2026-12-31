@@ -2,8 +2,8 @@
 //!
 //! [`GpuFracture::film_window`] keeps a copy of the window (strike_window.slangh `sw`) every so
 //! many substeps of the next step's hit; [`GpuFracture::window_film`] reads them back. The
-//! copies go between the substeps' dispatches: the kernels, their order and what they compute
-//! are the same with them.
+//! copies go between launches of the window's last group (`fr_sw_run`), each of which ends at
+//! the next copy's substep: what it computes is the same with them.
 
 use stress_layout::fracture::{SW_HEAD, SW_MOVERS_AT, SW_PIECE, SW_SHAPES, SW_SIDE};
 
@@ -67,8 +67,7 @@ pub(crate) struct WindowFilm {
     pieces: u32,
     sides: u32,
     buffer: wgpu::Buffer,
-    /// Substeps encoded since the step's window began, and copies made.
-    substep: u32,
+    /// Copies made.
     taken: u32,
 }
 
@@ -79,10 +78,9 @@ impl WindowFilm {
         RECORD * (SW_HEAD + SW_PIECE * self.pieces + SW_SIDE * self.sides) as u64
     }
 
-    /// A substep was encoded: whether its end is to be copied.
-    pub(crate) fn due(&mut self) -> bool {
-        self.substep += 1;
-        self.substep % self.every == 0 && self.taken < self.copies
+    /// Whether there are copies to make.
+    pub(crate) fn filming(&self) -> bool {
+        self.taken < self.copies
     }
 
     /// Copies the window as it is now. `room`: the pieces the window has room for.
@@ -101,11 +99,12 @@ impl GpuFracture {
     pub fn film_window(&mut self, gpu: &Gpu, every: u32, pieces: u32, sides: u32) -> Result<(), String> {
         if every == 0 {
             self.film = None;
+            self.params.sw_film = 0;
             return Ok(());
         }
         let copies = self.params.sw_steps / every;
         let (pieces, sides) = (pieces.min(self.params.sw_pieces), sides.min(self.params.sw_sides));
-        let mut film = WindowFilm { every, copies, pieces, sides, buffer: gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some("window film"), size: 16, usage: wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false }), substep: 0, taken: 0 };
+        let mut film = WindowFilm { every, copies, pieces, sides, buffer: gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some("window film"), size: 16, usage: wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false }), taken: 0 };
         let size = film.stride() * copies as u64;
         let most = gpu.device.limits().max_buffer_size;
         if copies == 0 || size > most {
@@ -113,6 +112,7 @@ impl GpuFracture {
         }
         film.buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some("window film"), size, usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         self.film = Some(film);
+        self.params.sw_film = every;
         Ok(())
     }
 
@@ -120,6 +120,7 @@ impl GpuFracture {
     /// struck. An error when the hit had more pieces or joints than the film's room.
     pub fn window_film(&mut self, gpu: &Gpu) -> Result<Vec<FilmFrame>, String> {
         let Some(film) = self.film.take() else { return Ok(Vec::new()) };
+        self.params.sw_film = 0;
         let stride = (film.stride() / RECORD) as usize;
         let mut frames: Vec<FilmFrame> = Vec::new();
         for k in 0..film.taken as usize {
@@ -144,7 +145,8 @@ impl GpuFracture {
                 let at = piece(j);
                 frame.pieces.push(FilmPiece { chunk: w[at + 5][3].to_bits(), centre: v3(w[at]), motion: motion(at + 6) });
             }
-            frame.time = frame.pieces[0].motion.time;
+            // (A held piece's motion stays as the window began.)
+            frame.time = frame.pieces.iter().fold(0.0, |t: f32, p| t.max(p.motion.time));
             // The substeps past the window's end change nothing.
             if frames.last().is_some_and(|f| f.time >= frame.time) {
                 break;
@@ -154,7 +156,7 @@ impl GpuFracture {
                 let tag = w[o][3].to_bits();
                 // Contacts are no joints; a joint is kept on both pieces and worked out on one:
                 // `a`, or `b` where `a` is held (`fr_sw_twin`).
-                let (own, other, on_a) = (w[o + 11][3].to_bits(), tag & 0x1fff_ffff, tag & 0x8000_0000 != 0);
+                let (own, other, on_a) = (w[o + 11][3].to_bits(), tag & 0x0fff_ffff, tag & 0x8000_0000 != 0);
                 let (a, b) = if on_a { (own, other) } else { (other, own) };
                 if tag & 0x2000_0000 != 0 || own as usize >= pieces || on_a == (w[piece(a as usize)][3] <= 0.0) {
                     continue;

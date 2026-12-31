@@ -252,7 +252,7 @@ pub const MODEL_ENTRIES: [&str; 55] = [
 ];
 
 /// The entry points only the strike window runs (`FractureTables::window`): built only with it.
-pub const WINDOW_ENTRIES: [&str; 27] = [
+pub const WINDOW_ENTRIES: [&str; 28] = [
     "fr_sw_clear",
     "fr_sw_find",
     "fr_sw_strikers",
@@ -269,9 +269,10 @@ pub const WINDOW_ENTRIES: [&str; 27] = [
     "fr_sw_meets",
     "fr_sw_sort",
     "fr_sw_gate",
+    "fr_sw_tiles",
+    "fr_sw_beside",
     "fr_sw_twin",
-    "fr_sw_pull",
-    "fr_sw_step",
+    "fr_sw_run",
     "fr_sw_breaks",
     "fr_sw_rows_a",
     "fr_sw_rep",
@@ -282,6 +283,16 @@ pub const WINDOW_ENTRIES: [&str; 27] = [
     "fr_sw_clean",
 ];
 
+/// What a group of the strike window's keeps in its own memory (strike_tiles.slangh `g_sw_*`).
+const WINDOW_GROUP_BYTES: u32 = 32 << 10;
+
+/// The groups of a launch the window's pieces are shared out to at first; where a device does not
+/// run as many side by side, the kernels go on with fewer (strike_tiles.slangh `fr_sw_beside`).
+/// `STRESS_WINDOW_GROUPS` asks for another number (tests).
+fn window_groups() -> u32 {
+    std::env::var("STRESS_WINDOW_GROUPS").ok().and_then(|v| v.parse().ok()).unwrap_or(40).clamp(1, stress_layout::fracture::SW_TILES)
+}
+
 /// Every fracture entry point (`fracture.slang`), crush ones included.
 /// `fr_il_run`'s groups per row (`fracture.slang` `IL_RUN_ROW`).
 #[allow(dead_code)]
@@ -291,7 +302,7 @@ pub fn entries() -> &'static [&'static str] {
     &ENTRIES
 }
 
-const ENTRIES: [&str; 139] = [
+const ENTRIES: [&str; 140] = [
     "fr_loads",
     "fr_breaks",
     "fr_gate",
@@ -421,9 +432,10 @@ const ENTRIES: [&str; 139] = [
     "fr_sw_meets",
     "fr_sw_sort",
     "fr_sw_gate",
+    "fr_sw_tiles",
+    "fr_sw_beside",
     "fr_sw_twin",
-    "fr_sw_pull",
-    "fr_sw_step",
+    "fr_sw_run",
     "fr_sw_breaks",
     "fr_sw_rows_a",
     "fr_sw_rep",
@@ -565,7 +577,6 @@ pub struct GpuFracture {
     pub crush_rw: wgpu::Buffer,
     /// The strike window's records (a placeholder without it), and its substeps' numbers.
     pub window: wgpu::Buffer,
-    window_steps: [wgpu::Buffer; WINDOW_ROUND as usize],
     crush_buf: wgpu::Buffer,
     crush: CrushParams,
     /// Bind groups per kernel (the scans: the new-piece scan's, then the free slots').
@@ -655,7 +666,7 @@ impl GpuFracture {
         ingest: &EngineIngest,
     ) -> Result<GpuFracture, String> {
         let s = setup::setup(t, room)?;
-        let (layout, params, crush) = (s.layout, s.params, s.crush);
+        let (layout, mut params, crush) = (s.layout, s.params, s.crush);
         let crush_on = s.crush_on;
         if crush_on {
             // The crush kernels bind more storage buffers than the core ones: on a device
@@ -684,6 +695,16 @@ impl GpuFracture {
         }
         let (host_on, window_on) = (s.host_on, s.window_on);
         if window_on {
+            let limits = gpu.device.limits();
+            if limits.max_compute_workgroup_storage_size < WINDOW_GROUP_BYTES || limits.max_compute_invocations_per_workgroup < stress_layout::fracture::SW_LANES {
+                return Err(format!(
+                    "fracture: the strike window's groups hold {} threads and {WINDOW_GROUP_BYTES} bytes and this device allows {} and {}: request a device with maxComputeInvocationsPerWorkgroup and maxComputeWorkgroupStorageSize of at least those, or use another impact response",
+                    stress_layout::fracture::SW_LANES,
+                    limits.max_compute_invocations_per_workgroup,
+                    limits.max_compute_workgroup_storage_size
+                ));
+            }
+            params.sw_groups = window_groups();
             let most = WINDOW_ENTRIES.iter().filter_map(|e| crate::reflection::entry_storage(shaders::FRACTURE.name, e)).max().unwrap_or(0);
             if most > gpu.storage_limit {
                 return Err(format!(
@@ -727,7 +748,6 @@ impl GpuFracture {
             crush_tab: take(Buffer::CrushTab),
             crush_rw: take(Buffer::CrushRw),
             window: take(Buffer::Window),
-            window_steps: Buffer::WINDOW_STEPS.map(&mut take),
             crush_buf: take(Buffer::CrushParams),
             crush,
             ext: take(Buffer::Ext),
@@ -773,11 +793,7 @@ impl GpuFracture {
             gpu.bind(&k.group, &buffers)
         };
         let binds = self.kernels.iter().map(|k| k.as_ref().map(|k| group(&self.scan_new, k))).collect();
-        let mut scan_binds: Vec<wgpu::BindGroup> = [10, 11, 12].iter().map(|&i| group(&self.scan_free, self.kernels[i].as_ref().expect("scan kernel"))).collect();
-        // The strike window's substeps (`plan::WINDOW_SCAN` on).
-        if let Some(k) = ENTRIES.iter().position(|e| *e == "fr_sw_step").and_then(|i| self.kernels[i].as_ref()) {
-            scan_binds.extend(self.window_steps.iter().map(|s| group(s, k)));
-        }
+        let scan_binds: Vec<wgpu::BindGroup> = [10, 11, 12].iter().map(|&i| group(&self.scan_free, self.kernels[i].as_ref().expect("scan kernel"))).collect();
         self.binds = binds;
         self.scan_binds = scan_binds;
         if let Some(v) = self.view.as_mut() {
@@ -899,12 +915,6 @@ impl GpuFracture {
             Buffer::ScanNew => &self.scan_new,
             Buffer::ScanFree => &self.scan_free,
             Buffer::Window => &self.window,
-            Buffer::WindowStep0 => &self.window_steps[0],
-            Buffer::WindowStep1 => &self.window_steps[1],
-            Buffer::WindowStep2 => &self.window_steps[2],
-            Buffer::WindowStep3 => &self.window_steps[3],
-            Buffer::WindowStep4 => &self.window_steps[4],
-            Buffer::WindowStep5 => &self.window_steps[5],
             Buffer::Info => &self.info,
             Buffer::ViewParamsPlaceholder => &self.placeholder_uniform,
             Buffer::ViewChunksPlaceholder => &self.placeholder[0],
@@ -1148,16 +1158,19 @@ impl GpuFracture {
                             _ => None,
                         });
                         match cmd {
-                            Cmd::Dispatch { module: plan::Module::Fracture, entry, items } => self.direct(&mut pass, entry, items as usize),
-                            Cmd::DispatchRows { module: plan::Module::Fracture, entry, groups, row } => self.direct_rows(&mut pass, entry, groups as usize, row),
-                            Cmd::Indirect { module: plan::Module::Fracture, entry, arg, scan } => {
-                                self.indirect(&mut pass, entry, arg, scan.map(usize::from));
-                                if entry == "fr_sw_step" && self.film.as_mut().is_some_and(|f| f.due()) {
-                                    // A copy goes between passes: the next goes on from here.
+                            Cmd::Dispatch { module: plan::Module::Fracture, entry, items } => {
+                                self.direct(&mut pass, entry, items as usize);
+                                // A filmed window: the launch ends at each copy, the next goes on.
+                                while entry == "fr_sw_run" && items == 1 && self.film.as_ref().is_some_and(|f| f.filming()) {
                                     drop(pass);
                                     self.film.as_mut().expect("filming").copy(encoder, &self.window, self.params.sw_pieces);
                                     pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label, timestamp_writes: None });
+                                    self.direct(&mut pass, entry, items as usize);
                                 }
+                            }
+                            Cmd::DispatchRows { module: plan::Module::Fracture, entry, groups, row } => self.direct_rows(&mut pass, entry, groups as usize, row),
+                            Cmd::Indirect { module: plan::Module::Fracture, entry, arg, scan } => {
+                                self.indirect(&mut pass, entry, arg, scan.map(usize::from));
                             }
                             Cmd::Indirect { module: plan::Module::FractureLog, entry, arg, .. } => self.log.indirect(&mut pass, entry, &self.args, 12 * arg),
                             Cmd::Dispatch { .. } | Cmd::DispatchRows { .. } => unreachable!("the fracture log's entries are indirect"),

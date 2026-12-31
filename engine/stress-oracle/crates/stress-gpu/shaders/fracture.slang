@@ -108,6 +108,10 @@ struct FractureParams
     float sw_span;       // its length from the first touch, at least (s)
     float sw_loose;      // the contacts' dashpot over critical
     float sw_h;          // a substep (s)
+    uint sw_groups;      // groups of a launch that run side by side on this device (strike_tiles.slangh)
+    uint sw_wait;        // how often one of them looks for what another leaves it before it gives up
+    uint sw_film;        // substeps from one copy of its film to the next (0: none)
+    uint sw_pad;
 };
 
 struct ScanParams
@@ -283,7 +287,6 @@ static const uint ARG_CRUSH_MARK = 33;
 // The strike window's (`fr_cs_gate`, `fr_sw_gate`).
 static const uint ARG_SW_FIXED = 34;
 static const uint ARG_SW_LIST = 35;
-static const uint ARG_SW_STEP = 36;
 static const uint ARG_SW_PIECES = 37;
 static const uint ARG_SW_ROWS = 38;
 static const uint ARG_SW_PAIRS = 39;

@@ -483,7 +483,7 @@ fn a_hits_film_shows_each_joint_once_and_changes_nothing() {
     for (k, (a, b)) in plain.iter().zip(&watched).enumerate() {
         assert_eq!((a.ball, &a.broken, a.in_step), (b.ball, &b.broken, b.in_step), "step {k}, not filmed and filmed");
     }
-    let (mut before, mut held) = (0, 0);
+    let (mut before, mut held, mut pulling) = (0, 0, 0);
     let mut gone = std::collections::HashSet::new();
     for (k, (frames, step)) in film.iter().zip(&watched).enumerate() {
         let new = std::mem::replace(&mut before, step.in_step);
@@ -504,10 +504,12 @@ fn a_hits_film_shows_each_joint_once_and_changes_nothing() {
         assert_eq!(seen.len() as u32, step.in_step - new, "step {k}: the joints seen to let go are the ones it broke");
         assert!(seen.iter().all(|b| step.let_go.contains(b)), "step {k}: and the world says so");
         let still = |p: u32| last.pieces[p as usize].motion.moved == [0.0; 3];
+        pulling += last.joints.iter().filter(|j| !j.broken && j.load > 0.0 && j.force != [0.0; 3]).count();
         held += last.joints.iter().filter(|j| (still(j.a) || still(j.b)) && j.load > 0.0).count();
     }
     assert!(film.iter().any(|f| !f.is_empty()), "the hit was filmed");
     assert!(held > 0, "joints to the held pieces, with what they carried");
+    assert!(pulling > 100, "the force each joint carries: {pulling} have one");
 }
 
 #[test]

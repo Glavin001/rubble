@@ -106,7 +106,7 @@ pub struct WindowTables {
 /// The pieces struck structures may have in one step, and their joints' sides, at most.
 pub const WINDOW_PIECES: u32 = 1 << 15;
 pub const WINDOW_SIDES: u32 = 1 << 18;
-/// The substeps after which the window's copies come round (`fr_sw_step`).
+/// A window's length is whole rounds of this many substeps (`fr_sw_strikers`).
 pub const WINDOW_ROUND: u32 = 6;
 /// `Counters::error` bit: more struck, or more strikers, than the window's room.
 pub const ERROR_WINDOW: u32 = 512;
@@ -125,8 +125,16 @@ pub const SW_SHAPES: u32 = 128;
 /// Struck structures and pieces of them in one window, at most.
 pub const SW_BODIES: u32 = 4096;
 /// Its fixed `atom` words, and a piece's (`SW_FIXED`, `SW_SUM`).
-pub const SW_FIXED: u32 = 16 + 4 * (SW_BODIES + 1) + 3 * SW_SHAPES + 3 * 6 * SW_SHAPES + SW_BODIES;
+pub const SW_FIXED: u32 = 16 + 4 * (SW_BODIES + 1) + 3 * SW_SHAPES + 6 * SW_SHAPES + SW_BODIES;
 pub const SW_SUM: u32 = 36;
+/// The groups a window's pieces are shared out to: threads each, pieces each at most, and how
+/// many there is always room for (strike_tiles.slangh `SW_LANES`, `SW_TILE`, `SW_TILES`).
+pub const SW_LANES: u32 = 256;
+pub const SW_TILE: u32 = 96;
+pub const SW_TILES: u32 = 64;
+/// How often a group looks for a word of another's before it ends its launch
+/// (`FractureParams::sw_wait`): far longer than a substep takes.
+pub const SW_WAIT: u32 = 2_000;
 
 impl WindowTables {
     /// One window for two sets of structures: the smaller substep, as many as the longer needs,
@@ -148,12 +156,18 @@ impl WindowTables {
     /// Words of `atom` it takes, with `bodies` body slots of the fracture's and the engine's
     /// `max_bodies`.
     pub fn atom_words(&self, bodies: u32, max_bodies: u32) -> u32 {
-        SW_FIXED + self.colliders + max_bodies + 2 * bodies + SW_SUM * self.pieces + self.sides + self.sides / 32 + 1
+        let tile = 8 + (self.pieces / 32 + 1) + 2 * 8 * SW_SHAPES;
+        SW_FIXED + self.colliders + max_bodies + 2 * bodies + (SW_SUM + 2 * 16) * self.pieces + 2 * self.sides + self.sides / 32 + 1 + tile * self.tiles()
+    }
+
+    /// The groups of pieces there is room for (strike_tiles.slangh `sw_tile_room`).
+    fn tiles(&self) -> u32 {
+        self.pieces.div_ceil(SW_TILE).max(SW_TILES)
     }
 
     /// float4s of its buffer (`sw`).
     pub fn words(&self) -> u64 {
-        SW_HEAD as u64 + SW_PIECE as u64 * self.pieces as u64 + SW_SIDE as u64 * self.sides as u64
+        SW_HEAD as u64 + SW_PIECE as u64 * self.pieces as u64 + (SW_SIDE + 2 + 4) as u64 * self.sides as u64 + 4 * SW_SHAPES as u64 * self.tiles() as u64
     }
 }
 
@@ -477,6 +491,10 @@ pub struct FractureParams {
     pub sw_span: f32,
     pub sw_loose: f32,
     pub sw_h: f32,
+    pub sw_groups: u32,
+    pub sw_wait: u32,
+    pub sw_film: u32,
+    pub sw_pad: u32,
 }
 
 /// The load path's displacement in chunk record `c` (`fracture.slang` `lp_swings`): on a free

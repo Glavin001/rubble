@@ -47,22 +47,12 @@ pub enum Buffer {
     CrushTab,
     CrushRw,
     CrushParams,
-    /// The strike window's records (`fr_sw_*`), and its substeps' numbers modulo
-    /// `WINDOW_ROUND`, in the scan's slot.
+    /// The strike window's records (`fr_sw_*`).
     Window,
-    WindowStep0,
-    WindowStep1,
-    WindowStep2,
-    WindowStep3,
-    WindowStep4,
-    WindowStep5,
 }
 
 impl Buffer {
-    /// The window's substep numbers, in order.
-    pub const WINDOW_STEPS: [Buffer; fr::WINDOW_ROUND as usize] = [Buffer::WindowStep0, Buffer::WindowStep1, Buffer::WindowStep2, Buffer::WindowStep3, Buffer::WindowStep4, Buffer::WindowStep5];
-
-    pub const ALL: [Buffer; 32] = [
+    pub const ALL: [Buffer; 26] = [
         Buffer::Params,
         Buffer::Chunks,
         Buffer::Bonds,
@@ -89,12 +79,6 @@ impl Buffer {
         Buffer::CrushRw,
         Buffer::CrushParams,
         Buffer::Window,
-        Buffer::WindowStep0,
-        Buffer::WindowStep1,
-        Buffer::WindowStep2,
-        Buffer::WindowStep3,
-        Buffer::WindowStep4,
-        Buffer::WindowStep5,
     ];
 
     /// The plan's buffers the fracture owns (`plan::Buf`).
@@ -493,6 +477,8 @@ fn params(t: &FractureTables, room: Capacity, layout: &Layout, needs_ext: bool) 
         sw_colliders: t.window.map_or(0, |w| w.colliders),
         sw_span: t.window.map_or(0.0, |w| w.span),
         sw_h: t.window.map_or(0.0, |w| w.substep),
+        sw_groups: t.window.map_or(0, |_| 1),
+        sw_wait: fr::SW_WAIT,
         sw_loose: t.window.map_or(0.0, |w| w.loose),
         ..Default::default()
     };
@@ -574,9 +560,6 @@ fn buffers(t: &FractureTables, room: Capacity, layout: &Layout, params: &Fractur
         out.push(storage_sized(buf, label, 16, Vec::new()));
     }
     out.push(storage_sized(Buffer::Window, "fracture strike window", 16 * t.window.map_or(1, |w| w.words()), Vec::new()));
-    for (i, buf) in Buffer::WINDOW_STEPS.into_iter().enumerate() {
-        out.push(uniform(buf, "fracture strike window step", bytemuck::bytes_of(&ScanParams { n: i as u32, ..Default::default() })));
-    }
     out.push(uniform(Buffer::ViewParamsPlaceholder, "fracture view placeholder", &[0u8; VIEW_PARAMS_BYTES as usize]));
     out
 }

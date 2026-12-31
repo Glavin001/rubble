@@ -35,16 +35,19 @@
 //                   `ExtTables::near`), and another's on the strikers' way (a piece shot out of
 //                   one wall into the next);
 //   fr_sw_gate      one thread: the sizes of what follows;
+//   fr_sw_tiles     one group: the tiles the pieces are shared out to (strike_tiles.slangh);
 //   fr_sw_twin      one thread per joint, contact and near pair of a piece: which of its two
-//                   pieces' copies is worked out (`a`'s; `b`'s where `a` is held), where the
-//                   other is, and the lists of those that are;
-//   fr_sw_pull      one thread per joint, contact and near pair worked out, once a substep: what
-//                   it does to its two pieces, from the state at the substep's start. A thread
-//                   each, not a piece's thread for all of its own: a substep takes as long as
-//                   its longest thread;
-//   fr_sw_step      one thread per piece and striker, once a substep: the sum of those in their
-//                   order, the strikers on the piece, then its motion. The strikers' reactions
-//                   are fixed-point sums, taken up by the next substep;
+//                   pieces' copies is worked out (`a`'s; `b`'s where `a` is held; both, where
+//                   they are in two tiles), where the other is, and the tiles' lists of those
+//                   that are;
+//   fr_sw_beside    one thread, after each launch of the next: how many of its groups run side by
+//                   side on this device;
+//   fr_sw_run       one group per tile, all of the window's substeps. In one: what each joint,
+//                   contact and near pair does to its two pieces, from the state at the
+//                   substep's start (a thread each, not a piece's thread for all of its own: a
+//                   substep takes as long as its longest thread); then per piece the sum of
+//                   those in their order, the strikers on it, and its motion. The strikers'
+//                   reactions are fixed-point sums, taken up by the next substep;
 //   fr_sw_breaks    one thread per piece: the joints that let go;
 //   (the split, and the contact rows re-anchored to the pieces: fracture.slang)
 //   fr_sw_rows_a    one thread per contact row: its gap before the window's motion;
@@ -70,7 +73,7 @@ static const uint SW_BODIES = 4096; // struck structures in one window, at most
 static const uint SW_HEAD = 16;
 static const uint SW_ACC = 6;       // a striker's change of velocity and spin
 static const uint SW_SUM = 36;      // a body's sums; a piece's contacts, their place; the near and way lists
-static const uint SW_FIXED = SW_HEAD + SW_MASK * (SW_BODIES + 1) + 3 * SW_SHAPES + 3 * SW_ACC * SW_SHAPES + SW_BODIES;
+static const uint SW_FIXED = SW_HEAD + SW_MASK * (SW_BODIES + 1) + 3 * SW_SHAPES + SW_ACC * SW_SHAPES + SW_BODIES;
 static const uint ERROR_SHAPE = 1024; // a striker's collider that is no sphere or box (C_ERROR)
 static const uint ERROR_WINDOW = 512; // more struck, or more strikers, than the window's room (C_ERROR)
 
@@ -86,27 +89,28 @@ static const uint SW_H_STILL = 5;
 static const uint SW_H_NEAR = 6;    // the pieces on the strikers' ways (`fr_sw_near`)
 static const uint SW_H_WAYS = 7;    // the struck pieces that strike themselves (`fr_sw_touches`)
 static const uint SW_H_FIRST = 4;   // the first touch (the complement of its bits)
-static const uint SW_H_JOINTS = 8;  // the joints worked out, and the contacts and near pairs
-static const uint SW_H_PAIRS = 9;   // (`fr_sw_twin`)
+static const uint SW_H_LAUNCH = 13; // launches of its groups so far (`fr_sw_run`)
+static const uint SW_H_LEAST = 14;  // the substeps every tile had done after the launch before (`fr_sw_beside`)
+static const uint SW_H_BESIDE = 15; // stays from window to window: groups that run side by side here (0: not asked yet)
 // (`SW_BODIES`: every striker's, for the structures reached through a struck one.)
 uint a_sw_mask(uint i) { return a_sw(SW_HEAD + SW_MASK * i); }
 uint a_sw_cols() { return a_sw(SW_HEAD + SW_MASK * (SW_BODIES + 1)); }
 uint a_sw_obs() { return a_sw_cols() + SW_SHAPES; }
 uint a_sw_mu() { return a_sw_obs() + SW_SHAPES; }
-uint a_sw_acc(uint set, uint m) { return a_sw_mu() + SW_SHAPES + SW_ACC * (SW_SHAPES * set + m); }
+uint a_sw_acc(uint m) { return a_sw_mu() + SW_SHAPES + SW_ACC * m; }
 uint a_sw_still(uint i) { return a_sw(SW_FIXED) - SW_BODIES + i; } // standing bodies it marked
 uint a_sw_col(uint c) { return a_sw(SW_FIXED) + c; }
 uint a_sw_mover(uint b) { return a_sw_col(params.sw_colliders) + b; }
 uint a_sw_slot(uint s) { return a_sw_mover(params.max_bodies) + s; }
 uint a_sw_rep(uint s) { return a_sw_slot(params.body_count) + s; }
 uint a_sw_sum(uint j) { return a_sw_rep(params.body_count) + SW_SUM * j; }
-// The sides that are worked out, for both of their pieces: joints from the front, contacts and
-// near pairs from the back. Then a bit a side: it pulls in this substep.
+// The sides that are worked out, a stretch a tile (strike_tiles.slangh): joints from its front,
+// contacts and near pairs from its back. Then a bit a side: it pulls in this substep.
 uint a_sw_list(uint n) { return a_sw_sum(params.sw_pieces) + n; }
 uint a_sw_pulls(uint e) { return a_sw_list(params.sw_sides) + (e >> 5); }
 
 // `sw`: a head (the substep, the first touch, the window's end, when a body's place is taken;
-// the pieces, the strikers; two of nothing), the strikers' colliders, the strikers, the pieces, their joints.
+// the pieces, the strikers, their sides, a tile's pieces; two of nothing), the strikers' colliders, the strikers, the pieces, their joints.
 static const uint SW_SHAPE = 4;
 static const uint SW_MOVER = 14;
 static const uint SW_PIECE = 16;
@@ -123,7 +127,8 @@ static const uint SW_IS_A = 0x80000000u;
 static const uint SW_DUCTILE = 0x40000000u;
 static const uint SW_TOUCH = 0x20000000u;   // a contact, not a joint
 static const uint SW_NEAR = SW_TOUCH | SW_DUCTILE; // one by the pieces' corners (`sw_bump`)
-static const uint SW_PLACE = 0x1fffffffu;
+static const uint SW_HELD = 0x10000000u;    // the other piece stands still
+static const uint SW_PLACE = 0x0fffffffu;
 static const uint SW_REACHED = 0x40000000u; // `a_sw_slot`: struck through another
 static const float SW_ACC_V = 4194304.0;  // 2^22: up to 512 m/s a substep
 static const float SW_ACC_W = 1048576.0;  // 2^20: up to 2048 rad/s a substep
@@ -175,7 +180,7 @@ struct SwMotion
     float3 v;
     float3 w;
     float t;  // when, in the step
-    float far; // a piece's: no point of it has gone further since the window began (`sw_apart`)
+    float far; // a piece's: it has turned no further since the window began (`SwPair`)
 };
 
 SwMotion sw_motion(uint at)
@@ -199,25 +204,22 @@ void sw_store(uint at, SwMotion m)
 }
 
 // `m`, a substep on from `before`: its place kept at `at` when it passes the time a body's
-// place is taken.
-void sw_pass(uint at, SwMotion m, float before)
+// place is taken (`when`).
+void sw_pass(uint at, SwMotion m, float before, float when)
 {
-    if (before >= sw[0].w || m.t < sw[0].w)
+    if (before >= when || m.t < when)
         return;
     sw[at] = float4(m.u, sw[at].w);
     sw[at + 1] = quat_vec(m.q);
 }
 
-// Whether the window is over for the substep that ends at `t` and writes a state of time `at` to
-// the copy at `to`. Substeps go on past the window's end (their count is the longest window's):
-// there one of the two copies holds a state as late as the one it would write, and keeps it.
-bool sw_over(uint to, float at, float t) { return t > sw[0].z + 0.5 * sw[0].x || sw[to].w >= at - 0.5 * sw[0].x; }
-
 uint sw_pieces() { return asuint(sw[1].x); }
 uint sw_movers() { return asuint(sw[1].y); }
 // Piece `at`'s joints and contacts, and the engine's contacts among them.
 uint sw_sides(uint at) { return asuint(sw[at + 4].w) & 0xffffu; }
-uint sw_touch_count(uint at) { return asuint(sw[at + 4].w) >> 16; }
+
+// Whether piece `j` stands still, as `SW_HELD` in the words of what it meets.
+uint sw_held(uint j) { return sw[sw_piece(j)].w == 0.0 ? SW_HELD : 0u; }
 
 // ---- The window's set-up ----
 
@@ -246,7 +248,7 @@ void fr_sw_clear(uint3 id: SV_DispatchThreadID)
     }
     // Every other fixed word.
     uint lists = SW_HEAD + SW_MASK * (SW_BODIES + 1);
-    if (i < lists || (i >= lists + 2 * SW_SHAPES && i < SW_FIXED - SW_BODIES))
+    if ((i < lists && i != SW_H_BESIDE) || (i >= lists + 2 * SW_SHAPES && i < SW_FIXED - SW_BODIES))
         atom[a_sw(i)].store(0u);
     if (i < 4)
         sw[i] = float4(0.0);
@@ -334,7 +336,7 @@ void fr_sw_strikers(uint3 id: SV_DispatchThreadID)
         return;
     float t0 = asfloat(~atom[a_sw(SW_H_FIRST)].load());
     float h = params.sw_h;
-    // Whole rounds, so that the last substep writes the first copy.
+    // Whole rounds of six.
     float rounds = min(ceil(max(params.sw_span, params.dt - t0) / (6.0 * h)), float(params.sw_steps / 6));
     float end = t0 + 6.0 * h * rounds;
     if (i == 0)
@@ -780,6 +782,7 @@ void fr_sw_pack(uint3 id: SV_DispatchThreadID)
     m.far = 0.0;
     sw_store(at + 6, m);
     sw_store(at + 10, m);
+    sw_give_first(j, m);
     sw[at + 14] = float4(m.u, 0.0); // its place when places are taken; its slack
     sw[at + 15] = quat_vec(m.q);
 }
@@ -817,7 +820,7 @@ void fr_sw_tie(uint3 id: SV_DispatchThreadID)
         // Its own strength and buckling load (threshold.rs `set_window`).
         float weibull = ext[10 * i + 1].w;
         float buckling = ext[10 * i + 2].w;
-        sw[o] = float4(rotate(q, bond.centroid - chunks[4 * ends.x].xyz), asfloat(other | (is_a ? SW_IS_A : 0u) | (mat.kind_flags.x == KIND_DUCTILE ? SW_DUCTILE : 0u)));
+        sw[o] = float4(rotate(q, bond.centroid - chunks[4 * ends.x].xyz), asfloat(other | sw_held(other) | (is_a ? SW_IS_A : 0u) | (mat.kind_flags.x == KIND_DUCTILE ? SW_DUCTILE : 0u)));
         sw[o + 1] = float4(rotate(q, bond.centroid - chunks[4 * ends.y].xyz), ext[10 * i].w);
         sw[o + 2] = float4(rotate(q, bond.t1), ma * mb / (ma + mb));
         sw[o + 3] = float4(rotate(q, bond.n), asfloat(i));
@@ -892,7 +895,7 @@ void fr_sw_touch(uint3 id: SV_DispatchThreadID)
         if (e >= params.sw_sides)
             continue;
         uint o = sw_side(e);
-        sw[o] = float4(pa - sw[at.x].xyz, asfloat((j[1 - side] - 1) | SW_TOUCH | (side == 0 ? SW_IS_A : 0u)));
+        sw[o] = float4(pa - sw[at.x].xyz, asfloat((j[1 - side] - 1) | sw_held(j[1 - side] - 1) | SW_TOUCH | (side == 0 ? SW_IS_A : 0u)));
         sw[o + 1] = float4(pb - sw[at.y].xyz, stiff);
         sw[o + 2] = float4(pb - pa, max(engine_contacts[row + 3].w, 0.0));
         sw[o + 3] = float4(n, asfloat(k[1 - side]));
@@ -910,7 +913,7 @@ void sw_write_near(uint o, uint k, uint l, uint other, bool off)
 {
     // As the reference's pairs of chunks (stress-ref world.rs `pair_friction`).
     float mu = min(ext[params.ext_chunks + 4 * k].w, ext[params.ext_chunks + 4 * l].w);
-    sw[o] = float4(mu, off ? 1.0 : 0.0, 0.0, asfloat(other | SW_NEAR | (k < l ? SW_IS_A : 0u)));
+    sw[o] = float4(mu, off ? 1.0 : 0.0, 0.0, asfloat(other | sw_held(other) | SW_NEAR | (k < l ? SW_IS_A : 0u)));
     sw[o + 3] = float4(0.0, 0.0, 0.0, asfloat(l));
     sw[o + SW_POINTS] = float4(-1.0); // no contact's feature (`sw_before`)
 }
@@ -1034,13 +1037,14 @@ void fr_sw_gate(uint3 id: SV_DispatchThreadID)
     bool run = fits && n > 0;
     sw[1].x = asfloat(run ? n : 0u);
     sw[1].z = asfloat(run ? atom[a_sw(SW_H_SIDES)].load() : 0u);
+    sw[1].w = asfloat(run ? sw_tile_of(n) : 0u);
     set_args(ARG_SW_SIDES, run ? groups_of(atom[a_sw(SW_H_SIDES)].load(), 64) : 0);
-    set_args(ARG_SW_STEP, run ? groups_of(n + sw_movers(), 64) : 0);
     set_args(ARG_SW_PIECES, run ? groups_of(n, 64) : 0);
     set_args(ARG_SW_ROWS, run ? groups_of(cs_rows(), 64) : 0);
 }
 
-// Where a side keeps its other copy's place (plus one; 0: that piece is held).
+// Where a side keeps its other copy's place (plus one; 0: that piece stands still, or is another
+// tile's).
 uint sw_twin(uint o, uint tag)
 {
     return asuint((tag & SW_TOUCH) == 0 ? sw[o + SW_PULL + 1].w : (tag & SW_NEAR) == SW_NEAR ? sw[o + 3].x : sw[o + 5].x);
@@ -1055,15 +1059,30 @@ void fr_sw_twin(uint3 id: SV_DispatchThreadID)
         return;
     uint o = sw_side(e);
     uint tag = asuint(sw[o].w);
-    uint at = sw_piece(asuint(sw[o + SW_PULL].w));
-    uint pb = sw_piece(tag & SW_PLACE);
+    uint i = asuint(sw[o + SW_PULL].w);
+    uint j = tag & SW_PLACE;
+    uint at = sw_piece(i);
+    uint pb = sw_piece(j);
     bool joint = (tag & SW_TOUCH) == 0;
     bool near = (tag & SW_NEAR) == SW_NEAR;
-    bool held = sw[pb].w == 0.0;
-    if (sw[at].w == 0.0 || ((tag & SW_IS_A) == 0 && !held) || (near && sw[o].y != 0.0))
+    bool held = (tag & SW_HELD) != 0;
+    uint tile = i / sw_tile_pieces();
+    uint its = j / sw_tile_pieces();
+    if (sw[at].w == 0.0 || (near && sw[o].y != 0.0))
         return;
+    // Within a tile one of the two copies is worked out, for both pieces; between two each
+    // works out its own.
+    bool both = !held && its == tile;
+    if (both && (tag & SW_IS_A) == 0)
+        return;
+    if (its != tile)
+    {
+        sw_look(tile, j);
+        if (!held)
+            sw_look(its, i);
+    }
     uint twin = 0;
-    if (!held)
+    if (both)
     {
         // The other's record of the same joint, or of this piece; of a contact, the same one of
         // the pair's, which both pieces have in one order (`fr_sw_sort`).
@@ -1105,30 +1124,22 @@ void fr_sw_twin(uint3 id: SV_DispatchThreadID)
         sw[o + 3].x = asfloat(twin);
     else
         sw[o + 5].x = asfloat(twin);
-    uint n = atom[a_sw(joint ? SW_H_JOINTS : SW_H_PAIRS)].add(1u);
-    atom[a_sw_list(joint ? n : params.sw_sides - 1 - n)].store(e);
+    sw_enlist(tile, e, joint);
 }
 
 // ---- A substep ----
 
-// The striker's motion a substep on: its state `m` with the last substep's reactions.
-SwMotion sw_carry(uint mover, uint from, uint acc, float h)
+// Striker `mover` as the window ends: its state at the last substep's start, with what that
+// substep did to it.
+SwMotion sw_carry(uint mover, float h)
 {
-    SwMotion m = sw_motion(sw_mover(mover) + 4 + 4 * from);
-    float3 dv;
-    float3 dw;
-    sw_reacted(mover, acc, dv, dw);
-    return sw_carried(m, dv, dw, h);
+    uint a = a_sw_acc(mover);
+    float3 dv = float3(float(asint(atom[a].load())), float(asint(atom[a + 1].load())), float(asint(atom[a + 2].load()))) / SW_ACC_V;
+    float3 dw = float3(float(asint(atom[a + 3].load())), float(asint(atom[a + 4].load())), float(asint(atom[a + 5].load()))) / SW_ACC_W;
+    return sw_carried(sw_motion(sw_mover(mover) + 8), dv, dw, h);
 }
 
-// What the pieces did to striker `mover` in a substep: its change of velocity and spin.
-void sw_reacted(uint mover, uint acc, out float3 dv, out float3 dw)
-{
-    uint a = a_sw_acc(acc, mover);
-    dv = float3(float(asint(atom[a].load())), float(asint(atom[a + 1].load())), float(asint(atom[a + 2].load()))) / SW_ACC_V;
-    dw = float3(float(asint(atom[a + 3].load())), float(asint(atom[a + 4].load())), float(asint(atom[a + 5].load()))) / SW_ACC_W;
-}
-
+// A striker's motion a substep on: its state `m`, with a change of velocity and spin.
 SwMotion sw_carried(SwMotion m, float3 dv, float3 dw, float h)
 {
     m.v += dv;
@@ -1173,20 +1184,58 @@ float3 sw_patch(float k, float g1, float g2, float open, float2 a)
     return p;
 }
 
-// Joint record `o` over a substep (strike_window.rs `pull`): the force and couple on its
-// piece `a` (the opposite on `b`), acting `from_a` (`from_b`) of its centre. Its history
-// (`sw[o + 9]`: damage, crush, their indices; `sw[o + 10]`: slip, twist, offset) moves on.
-void sw_pull(uint o, SwMotion ma, SwMotion mb, float h, out float3 force, out float3 couple, out float3 from_a, out float3 from_b)
+// A joint as a thread holds it from substep to substep: its record, of which its history moves.
+struct SwJoint
 {
-    float4 r0 = sw[o];
-    float4 r1 = sw[o + 1];
-    float4 r2 = sw[o + 2];
-    float4 r3 = sw[o + 3];
-    float4 k0 = sw[o + 4];
-    float4 k1 = sw[o + 5];
-    float4 k2 = sw[o + 6];
-    float4 hist = sw[o + 9];
-    float4 slip = sw[o + 10];
+    float4 r0;
+    float4 r1;
+    float4 r2;
+    float4 r3;
+    float4 k0;
+    float4 k1;
+    float4 k2;
+    float4 strength; // tensile, compressive, cohesion, shear cap
+    float4 energy;   // tension, shear, compression; buckling load
+    float4 hist;     // damage, crush, their indices
+    float4 slip;     // slip, twist, offset
+};
+
+SwJoint sw_joint_of(uint o)
+{
+    SwJoint j;
+    j.r0 = load_fixed(sw, o);
+    j.r1 = load_fixed(sw, o + 1);
+    j.r2 = load_fixed(sw, o + 2);
+    j.r3 = load_fixed(sw, o + 3);
+    j.k0 = load_fixed(sw, o + 4);
+    j.k1 = load_fixed(sw, o + 5);
+    j.k2 = load_fixed(sw, o + 6);
+    j.strength = load_fixed(sw, o + 7);
+    j.energy = load_fixed(sw, o + 8);
+    j.hist = sw[o + 9];
+    j.slip = sw[o + 10];
+    return j;
+}
+
+void sw_joint_keep(uint o, SwJoint j)
+{
+    sw[o + 9] = j.hist;
+    sw[o + 10] = j.slip;
+}
+
+// Joint `j` over a substep (strike_window.rs `pull`): the force and couple on its piece `a` (the
+// opposite on `b`), acting `from_a` (`from_b`) of its centre. Its history moves on.
+void sw_pull(inout SwJoint j, SwMotion ma, SwMotion mb, float h, out float3 force, out float3 couple, out float3 from_a, out float3 from_b)
+{
+    float4 r0 = j.r0;
+    float4 r1 = j.r1;
+    float4 r2 = j.r2;
+    float4 r3 = j.r3;
+    float4 k0 = j.k0;
+    float4 k1 = j.k1;
+    float4 k2 = j.k2;
+    float4 hist = j.hist;
+    float4 slip = j.slip;
     bool ductile = (asuint(r0.w) & SW_DUCTILE) != 0;
     float ks = k0.x, kn = k0.y, kt = k1.x, area = k1.y, torsion = k1.z, friction = k1.w;
     float2 kb = k0.zw;
@@ -1221,8 +1270,8 @@ void sw_pull(uint o, SwMotion ma, SwMotion mb, float h, out float3 force, out fl
         slip.w = min(slip.w, max(abs(a.x) * g2 + abs(a.y) * g1 - d.z, 0.0));
     if (intact)
     {
-        float4 strength = sw[o + 7]; // tensile, compressive, cohesion, shear cap
-        float4 energy = sw[o + 8];   // tension, shear, compression; buckling load
+        float4 strength = j.strength;
+        float4 energy = j.energy;
         float n = kn * d.z;
         float2 m = kb * a.xy;
         float axial = n / area;
@@ -1334,8 +1383,8 @@ void sw_pull(uint o, SwMotion ma, SwMotion mb, float h, out float3 force, out fl
         f.z += g * p.x;
         c.xy += g * p.yz;
     }
-    sw[o + 9] = hist;
-    sw[o + 10] = slip;
+    j.hist = hist;
+    j.slip = slip;
     force = e0 * f.x + e1 * f.y + e2 * f.z;
     couple = e0 * c.x + e1 * c.y + e2 * c.z;
 }
@@ -1348,22 +1397,51 @@ float sw_light(Quat box, float inv_mass, float3 inv_inertia, float3 arm, float3 
     return inv_mass + dot(c * inv_inertia, c);
 }
 
-// How far from piece `at`'s centre its own points are, at most.
-float sw_radius(uint at) { return length(sw[at + 1].xyz) + length(sw[at + 4].xyz); }
+// What a piece is, all of it read at once: a wait for memory each, not one a line.
+struct SwPiece
+{
+    float3 rest;
+    float inv_mass;
+    float3 half;
+    float modulus;
+    float3 inv_inertia;
+    uint first; // its sides' place
+    Quat box;
+    float3 centre; // of its box, from its own
+    uint sides;    // how many, and the engine's contacts among them (from bit 16 on)
+};
+
+SwPiece sw_piece_of(uint at)
+{
+    float4 p0 = load_fixed(sw, at), p1 = load_fixed(sw, at + 1), p2 = load_fixed(sw, at + 2), p3 = load_fixed(sw, at + 3), p4 = load_fixed(sw, at + 4);
+    SwPiece p;
+    p.rest = p0.xyz;
+    p.inv_mass = p0.w;
+    p.half = p1.xyz;
+    p.modulus = p1.w;
+    p.inv_inertia = p2.xyz;
+    p.first = asuint(p2.w);
+    p.box = quat_of(p3);
+    p.centre = p4.xyz;
+    p.sides = asuint(p4.w);
+    return p;
+}
+
+// How far from a piece's centre its own points are, at most.
+float sw_radius(SwPiece p) { return length(p.half) + length(p.centre); }
 
 // What two pieces that stand clear have to come nearer by before they push, less what rounding
 // could hide (a tenth of a millimetre).
 static const float SW_CLEAR = 1e-4;
 
 // Contact record `o` over a substep: a spring and dashpot along the normal (`sw_spring`), from
-// its slack on, and Coulomb drag.
-void sw_meet(uint o, uint pa, uint pb, SwMotion ma, SwMotion mb, float h, out float3 force, out float3 from_a, out float3 from_b, out float until)
+// its slack on, and Coulomb drag. `room`, `reach`: `SwPair`'s.
+void sw_meet(uint o, SwPiece pa, SwPiece pb, SwMotion ma, SwMotion mb, float h, out float3 force, out float3 from_a, out float3 from_b, out float room, out float reach)
 {
-    until = 0.0;
-    float4 r0 = sw[o];
-    float4 r1 = sw[o + 1];
-    float4 r2 = sw[o + 2];
-    float3 n = sw[o + 3].xyz;
+    float4 r0 = load_fixed(sw, o);
+    float4 r1 = load_fixed(sw, o + 1);
+    float4 r2 = load_fixed(sw, o + 2);
+    float3 n = load_fixed(sw, o + 3).xyz;
     float3 la = sw_turn_less(ma.q, r0.xyz);
     float3 lb = sw_turn_less(mb.q, r1.xyz);
     float3 moved = (mb.u + lb) - (ma.u + la);
@@ -1374,31 +1452,26 @@ void sw_meet(uint o, uint pa, uint pb, SwMotion ma, SwMotion mb, float h, out fl
     float depth = max(-dot(gap, n), 0.0);
     float slack = min(sw[o + 9].x, depth);
     sw[o + 9].x = slack;
-    float width = sw[o + 4].x;
+    float width = load_fixed(sw, o + 4).x;
     float share = max(1.0 - length(gap - n * dot(gap, n)) / width, 0.0);
     // Apart, and no slack left: nothing until the two points have moved that far.
-    if (dot(gap, n) > SW_CLEAR && length(r0.xyz) <= sw_radius(pa) && length(r1.xyz) <= sw_radius(pb))
-        until = ma.far + mb.far + (dot(gap, n) - SW_CLEAR);
+    room = dot(gap, n) - SW_CLEAR;
+    reach = max(length(r0.xyz), length(r1.xyz));
     if (depth <= slack || share <= 0.0)
         return;
     float3 rate = (mb.v + cross(mb.w, from_b)) - (ma.v + cross(ma.w, from_a));
-    float vn = dot(rate, n);
-    float light_a = sw_light(quat_mul(ma.q, quat_of(sw[pa + 3])), sw[pa].w, sw[pa + 2].xyz, from_a, n);
-    float light_b = sw_light(quat_mul(mb.q, quat_of(sw[pb + 3])), sw[pb].w, sw[pb + 2].xyz, from_b, n);
+    float light_a = sw_light(quat_mul(ma.q, pa.box), pa.inv_mass, pa.inv_inertia, from_a, n);
+    float light_b = sw_light(quat_mul(mb.q, pb.box), pb.inv_mass, pb.inv_inertia, from_b, n);
     float light = light_a + light_b;
     if (light <= 0.0)
         return;
     // Every contact of a piece acts on it at once, each knowing nothing of the others: each
     // takes its share of the piece's mass, so together they never turn it back faster than it
     // came (a block wedged at 18 points went off at 40 m/s with a fixed share of 4).
-    float split = light_a * float(max(sw_touch_count(pa), 4u)) + light_b * float(max(sw_touch_count(pb), 4u));
+    float split = light_a * float(max(pa.sides >> 16, 4u)) + light_b * float(max(pb.sides >> 16, 4u));
     float k = r1.w * share;
     float m_red = 1.0 / light;
-    float push = sw_spring(k, 2.0 * params.sw_loose * sqrt(k * m_red), depth - slack, -vn, split, h);
-    float3 slide = rate - n * vn;
-    float speed = length(slide);
-    float hold = min(r2.w * push, min(0.4 / (h * split), r2.w * push / SW_SLIDE) * speed);
-    force = -n * push + (speed > 0.0 ? slide * (hold / speed) : float3(0.0));
+    force = -sw_shove(k, 2.0 * params.sw_loose * sqrt(k * m_red), depth - slack, rate, n, split, 0.4 / (h * split), r2.w, h);
 }
 
 // Sample point `i` of a box, in its axes: its corners (a little within, as the reference has
@@ -1453,47 +1526,43 @@ float sw_apart(Quat r, float3 other, Quat q, float3 half, float3 d, uint first, 
 // were found with on, a spring and dashpot at the substep's end and Coulomb drag.
 struct SwBump
 {
-    uint pa;
-    uint pb;
+    SwPiece a;
+    SwPiece b;
     SwMotion ma;
     SwMotion mb;
-    Quat qa; // the boxes' turns, half sizes and centres
+    Quat qa; // the boxes' turns and centres
     Quat qb;
-    float3 ha;
-    float3 hb;
     float3 ca;
     float3 cb;
     float3 ga; // the pieces' centres
     float3 gb;
 };
 
-SwBump sw_bump_of(uint pa, uint pb, SwMotion ma, SwMotion mb)
+SwBump sw_bump_of(SwPiece a, SwPiece b, SwMotion ma, SwMotion mb)
 {
-    SwBump b;
-    b.pa = pa;
-    b.pb = pb;
-    b.ma = ma;
-    b.mb = mb;
-    b.ha = sw[pa + 1].xyz;
-    b.hb = sw[pb + 1].xyz;
-    b.ga = sw[pa].xyz + ma.u;
-    b.gb = sw[pb].xyz + mb.u;
-    b.ca = b.ga + rotate(ma.q, sw[pa + 4].xyz);
-    b.cb = b.gb + rotate(mb.q, sw[pb + 4].xyz);
-    b.qa = quat_mul(ma.q, quat_of(sw[pa + 3]));
-    b.qb = quat_mul(mb.q, quat_of(sw[pb + 3]));
-    return b;
+    SwBump x;
+    x.a = a;
+    x.b = b;
+    x.ma = ma;
+    x.mb = mb;
+    x.ga = a.rest + ma.u;
+    x.gb = b.rest + mb.u;
+    x.ca = x.ga + rotate(ma.q, a.centre);
+    x.cb = x.gb + rotate(mb.q, b.centre);
+    x.qa = quat_mul(ma.q, a.box);
+    x.qb = quat_mul(mb.q, b.box);
+    return x;
 }
 
-// The points of a pair that may be inside (a bit each), and how far its pieces have to move
-// before any could be (`SwMotion::far`): most pairs, for the whole window.
-uint sw_bump_near(SwBump b, out float until)
+// The points of a pair that may be inside (a bit each); `room`, `reach`: `SwPair`'s.
+uint sw_bump_near(SwBump b, out float room, out float reach)
 {
     float3 d = b.cb - b.ca;
     uint near = 0;
-    float apart = min(sw_apart(b.qb, b.hb, b.qa, b.ha, -d, 0, near), sw_apart(b.qa, b.ha, b.qb, b.hb, d, 14, near));
-    apart = max(apart, length(d) - length(b.ha) - length(b.hb));
-    until = apart > SW_CLEAR ? b.ma.far + b.mb.far + (apart - SW_CLEAR) : 0.0;
+    float apart = min(sw_apart(b.qb, b.b.half, b.qa, b.a.half, -d, 0, near), sw_apart(b.qa, b.a.half, b.qb, b.b.half, d, 14, near));
+    room = max(apart, length(d) - length(b.a.half) - length(b.b.half)) - SW_CLEAR;
+    // (A box turned about its piece's centre passes the other's points at up to their distance.)
+    reach = length(b.gb - b.ga) + max(sw_radius(b.a), sw_radius(b.b));
     return near;
 }
 
@@ -1512,12 +1581,12 @@ SwPoint sw_bump_point(SwBump b, uint i)
     p.out_n = float3(0.0);
     p.rate = float3(0.0);
     bool of_a = i < 14;
-    p.at = of_a ? b.ca + rotate(b.qa, sw_sample(b.ha, i)) : b.cb + rotate(b.qb, sw_sample(b.hb, i - 14));
+    p.at = of_a ? b.ca + rotate(b.qa, sw_sample(b.a.half, i)) : b.cb + rotate(b.qb, sw_sample(b.b.half, i - 14));
     Quat box = b.qa;
     if (of_a)
         box = b.qb;
     float3 l = rotate(conj(box), p.at - (of_a ? b.cb : b.ca));
-    float3 room = (of_a ? b.hb : b.ha) - abs(l);
+    float3 room = (of_a ? b.b.half : b.a.half) - abs(l);
     p.depth = min(room.x, min(room.y, room.z));
     if (p.depth <= 0.0)
         return p;
@@ -1540,30 +1609,19 @@ float sw_bump_found(SwPoint p, float h, bool held, float kept)
 // What point `p`, one of `engaged` that push, does to `a` (its opposite to `b`).
 float3 sw_bump_push(SwBump b, SwPoint p, float found, uint engaged, float mu, float h)
 {
-    float4 a0 = sw[b.pa];
-    float4 a1 = sw[b.pa + 1];
-    float4 a2 = sw[b.pa + 2];
-    float4 b0 = sw[b.pb];
-    float4 b1 = sw[b.pb + 1];
-    float4 b2 = sw[b.pb + 2];
-    float light = sw_light(b.qa, a0.w, a2.xyz, p.at - b.ga, p.out_n) + sw_light(b.qb, b0.w, b2.xyz, p.at - b.gb, p.out_n);
+    float light = sw_light(b.qa, b.a.inv_mass, b.a.inv_inertia, p.at - b.ga, p.out_n) + sw_light(b.qb, b.b.inv_mass, b.b.inv_inertia, p.at - b.gb, p.out_n);
     if (light <= 0.0)
         return float3(0.0);
     float3 d = b.cb - b.ca;
     float3 line = d / max(length(d), 1e-9);
-    float2 fa = sw_face(b.qa, b.ha, line);
-    float2 fb = sw_face(b.qb, b.hb, line);
-    float pair = min(fa.y, fb.y) / (fa.x / a1.w + fb.x / b1.w);
+    float2 fa = sw_face(b.qa, b.a.half, line);
+    float2 fb = sw_face(b.qb, b.b.half, line);
+    float pair = min(fa.y, fb.y) / (fa.x / b.a.modulus + fb.x / b.b.modulus);
     float many = float(max(engaged, 10u));
     float k = pair / many;
     // The points that push move the pair together.
     float split = many * light;
-    float vn = dot(p.rate, p.out_n);
-    float push = sw_spring(k, 2.0 * params.sw_loose * sqrt(k / light), p.depth - found, -vn, split, h);
-    float3 slide = p.rate - p.out_n * vn;
-    float speed = length(slide);
-    float hold = min(mu * push, min(0.4 / (h * split), mu * push / SW_SLIDE) * speed);
-    return p.out_n * push - (speed > 0.0 ? slide * (hold / speed) : float3(0.0));
+    return sw_shove(k, 2.0 * params.sw_loose * sqrt(k / light), p.depth - found, p.rate, p.out_n, split, 0.4 / (h * split), mu, h);
 }
 
 // A spring `k` and dashpot `c` pressed `x` deep and going deeper at `v`, over a substep `h`
@@ -1581,33 +1639,22 @@ float sw_spring(float k, float c, float x, float v, float light, float h)
     return max((pull / h * x + (1.0 - e * e) * v) / (light * h), 0.0);
 }
 
-// What a strike reads of a piece and of its striker, all at once: a wait for memory each, not
-// one a line.
-struct SwPiece
+// What a contact pushes with, `n` the way out for what moves at `rate`: the spring `k` and dashpot
+// `c` from `deep` on (`split`: `sw_spring`'s `light`), and Coulomb drag `mu`, at most `most` a
+// speed. (One copy for all that call it, where the platform keeps functions: a kernel's code has
+// to fit a GPU's instruction cache.)
+[noinline]
+float3 sw_shove(float k, float c, float deep, float3 rate, float3 n, float split, float most, float mu, float h)
 {
-    float3 rest;
-    float inv_mass;
-    float3 half;
-    float modulus;
-    float3 inv_inertia;
-    Quat box;
-    float3 centre; // of its box, from its own
-};
-
-SwPiece sw_piece_of(uint at)
-{
-    float4 p0 = sw[at], p1 = sw[at + 1], p2 = sw[at + 2], p3 = sw[at + 3], p4 = sw[at + 4];
-    SwPiece p;
-    p.rest = p0.xyz;
-    p.inv_mass = p0.w;
-    p.half = p1.xyz;
-    p.modulus = p1.w;
-    p.inv_inertia = p2.xyz;
-    p.box = quat_of(p3);
-    p.centre = p4.xyz;
-    return p;
+    float vn = dot(rate, n);
+    float push = sw_spring(k, c, deep, -vn, split, h);
+    float3 slide = rate - n * vn;
+    float speed = length(slide);
+    float hold = min(mu * push, min(most, mu * push / SW_SLIDE) * speed);
+    return n * push - (speed > 0.0 ? slide * (hold / speed) : float3(0.0));
 }
 
+// What a strike reads of its striker.
 struct SwStriker
 {
     float3 rest;
@@ -1619,12 +1666,41 @@ struct SwStriker
 SwStriker sw_striker_of(uint mover)
 {
     uint at = sw_mover(mover);
-    float4 m0 = sw[at], m1 = sw[at + 1], m2 = sw[at + 2];
+    float4 m0 = load_fixed(sw, at), m1 = load_fixed(sw, at + 1), m2 = load_fixed(sw, at + 2);
     SwStriker s;
     s.rest = m0.xyz;
     s.inv_mass = m0.w;
     s.inv_inertia = m1.xyz;
     s.own = quat_of(m2);
+    return s;
+}
+
+// A striker's collider, with its striker (a thread keeps the one it met last).
+struct SwShape
+{
+    uint shape;
+    uint mover;
+    float mu;
+    float4 s0;
+    float4 s1;
+    float4 s2;
+    float modulus;
+    SwStriker striker;
+};
+
+SwShape sw_shape_of(uint shape)
+{
+    uint at = sw_shape(shape);
+    float4 s3 = load_fixed(sw, at + 3);
+    SwShape s;
+    s.shape = shape;
+    s.mover = asuint(s3.x);
+    s.mu = asfloat(atom[a_sw_mu() + shape].load());
+    s.s0 = load_fixed(sw, at);
+    s.s1 = load_fixed(sw, at + 1);
+    s.s2 = load_fixed(sw, at + 2);
+    s.modulus = s3.y;
+    s.striker = sw_striker_of(s.mover);
     return s;
 }
 
@@ -1681,12 +1757,7 @@ bool sw_press_box(SwPiece piece, SwMotion m, SwStriker striker, SwMotion s, Quat
         // The points that push move the pair together.
         float split = float(engaged) * light;
         float3 rate = (m.v + cross(m.w, at_p)) - (s.v + cross(s.w, at_m));
-        float vn = dot(rate, normal);
-        float push = sw_spring(k, 2.0 * params.sw_loose * sqrt(k / light), deep - slack, -vn, split, h);
-        float3 slide = rate - normal * vn;
-        float speed = length(slide);
-        float hold = min(mu * push, min(0.4 / (h * split), mu * push / SW_SLIDE) * speed);
-        float3 f = normal * push - (speed > 0.0 ? slide * (hold / speed) : float3(0.0));
+        float3 f = sw_shove(k, 2.0 * params.sw_loose * sqrt(k / light), deep - slack, rate, normal, split, 0.4 / (h * split), mu, h);
         force += f;
         couple_p += cross(at_p, f);
         couple_m += cross(at_m, f);
@@ -1694,22 +1765,17 @@ bool sw_press_box(SwPiece piece, SwMotion m, SwStriker striker, SwMotion s, Quat
     return inside != 0;
 }
 
-// Striker collider `shape` against piece `at`'s box (strike_window.rs `press`): the force on
+// Striker collider `x` (its motion `s`) against a piece's box (strike_window.rs `press`): the force on
 // the piece, and its couples about the piece's centre and the striker's, from `slack` deep on.
-bool sw_press(SwPiece piece, SwMotion m, uint shape, uint from, uint acc, float h, float slack, out float3 force, out float3 couple_p, out float3 couple_m, out uint mover, out SwStriker striker, out SwMotion s, out float depth)
+bool sw_press(SwPiece piece, SwMotion m, SwShape x, SwMotion s, float h, float slack, out float3 force, out float3 couple_p, out float3 couple_m, out float depth)
 {
     depth = 0.0;
     force = float3(0.0);
     couple_p = float3(0.0);
     couple_m = float3(0.0);
-    float4 s0 = sw[sw_shape(shape)], s1 = sw[sw_shape(shape) + 1], s2 = sw[sw_shape(shape) + 2], s3 = sw[sw_shape(shape) + 3];
-    float mu = asfloat(atom[a_sw_mu() + shape].load());
-    mover = asuint(s3.x);
-    s = sw_motion(sw_mover(mover) + 4 + 4 * from);
-    striker = sw_striker_of(mover);
-    float3 dv;
-    float3 dw;
-    sw_reacted(mover, acc, dv, dw);
+    SwStriker striker = x.striker;
+    float4 s0 = x.s0, s2 = x.s2;
+    float mu = x.mu;
     uint kind = asuint(s2.w);
     if (kind != SW_SPHERE && kind != SW_BOX)
         return false;
@@ -1721,7 +1787,6 @@ bool sw_press(SwPiece piece, SwMotion m, uint shape, uint from, uint acc, float 
     float3 r = apart + (s.u - m.u);
     if (length(r) > reach + 2.0 * h * (length(s.v) + length(m.v)) + 1e-3)
         return false;
-    s = sw_carried(s, dv, dw, h);
     // The sphere's centre from its body's, the box's from its piece's.
     float3 arm0 = sw_turn(s.q, rotate(striker.own, s0.xyz));
     float3 off = sw_turn(m.q, piece.centre);
@@ -1729,8 +1794,8 @@ bool sw_press(SwPiece piece, SwMotion m, uint shape, uint from, uint acc, float 
     Quat box = quat_mul(m.q, piece.box);
     if (kind == SW_BOX)
     {
-        Quat own = quat_mul(s.q, quat_mul(striker.own, quat_of(s1)));
-        return sw_press_box(piece, m, striker, s, box, own, s2.xyz, s3.y, r, off, arm0, mu, h, slack, force, couple_p, couple_m, depth);
+        Quat own = quat_mul(s.q, quat_mul(striker.own, quat_of(x.s1)));
+        return sw_press_box(piece, m, striker, s, box, own, s2.xyz, x.modulus, r, off, arm0, mu, h, slack, force, couple_p, couple_m, depth);
     }
     float3 l = rotate(conj(box), r);
     float3 c = clamp(l, -half, half);
@@ -1762,7 +1827,7 @@ bool sw_press(SwPiece piece, SwMotion m, uint shape, uint from, uint acc, float 
     float3 ds = abs(r) / max(length(r), 1e-9);
     float sum = ds.x + ds.y + ds.z;
     area = min(area, 4.0 * radius * radius * sum);
-    float kc = area / (thick / piece.modulus + sum * radius / s3.y);
+    float kc = area / (thick / piece.modulus + sum * radius / x.modulus);
     float3 normal = -rotate(box, dir);
     float3 point = rotate(box, c);
     float3 arm = point - r;
@@ -1774,282 +1839,22 @@ bool sw_press(SwPiece piece, SwMotion m, uint shape, uint from, uint acc, float 
     float3 c2 = cross(at_m, normal);
     float light = light0 + dot(c1 * piece.inv_inertia, c1) + dot(c2, sw_spin(striker.own, striker.inv_inertia, s.q, c2));
     float3 rate = (m.v + cross(m.w, at_p)) - (s.v + cross(s.w, at_m));
-    float vn = dot(rate, normal);
     float damp = 2.0 * params.sw_loose * sqrt(kc * m_red);
     if (depth <= slack)
         return false;
-    float push = sw_spring(kc, damp, depth - slack, -vn, light, h);
-    float3 slide = rate - normal * vn;
-    float speed = length(slide);
-    float hold = min(mu * push, min(0.25 * m_red / h, mu * push / SW_SLIDE) * speed);
-    force = normal * push - (speed > 0.0 ? slide * (hold / speed) : float3(0.0));
+    force = sw_shove(kc, damp, depth - slack, rate, normal, light, 0.25 * m_red / h, mu, h);
     couple_p = cross(at_p, force);
     couple_m = cross(at_m, force);
-    return push > 0.0;
+    return true;
 }
 
-void sw_react(uint a, float3 x, float scale)
-{
-    for (uint i = 0; i < 3; i++)
-        atom[a + i].add(asuint(int(round(clamp(x[i] * scale, -2.0e9, 2.0e9)))));
-}
-
-// What side `e` does to its piece in this substep.
+// What side `e`, a contact or a near pair, does to its piece in this substep.
 void sw_pulls(uint e, float3 force, float3 couple)
 {
-    if (!any(force != 0.0) && !any(couple != 0.0))
-        return;
     uint o = sw_side(e) + SW_PULL;
     sw[o].xyz = force;
     sw[o + 1].xyz = couple;
     atom[a_sw_pulls(e)].or(1u << (e & 31u));
-}
-
-// Whether contact or near pair `e` is still clear: nothing of either piece has moved as far as
-// they stood apart when last looked at (`SwMotion::far`). `from`: the copy of the pieces'
-// states that is the substep's start's.
-bool sw_clear_of(uint e, uint from)
-{
-    uint o = sw_side(e);
-    uint a = sw_piece(asuint(sw[o + SW_PULL].w)) + 8 + 4 * from;
-    uint b = sw_piece(asuint(sw[o].w) & SW_PLACE) + 8 + 4 * from;
-    return sw[a].w + sw[b].w < sw[o + SW_PULL + 1].w;
-}
-
-// The pieces of side `e` at the substep's start; false past the window's end.
-bool sw_ends(uint e, uint from, out uint pa, out uint pb, out SwMotion ma, out SwMotion mb)
-{
-    uint o = sw_side(e);
-    uint tag = asuint(sw[o].w);
-    uint own = sw_piece(asuint(sw[o + SW_PULL].w));
-    uint other = sw_piece(tag & SW_PLACE);
-    bool is_a = (tag & SW_IS_A) != 0;
-    pa = is_a ? own : other;
-    pb = is_a ? other : own;
-    ma = sw_motion(pa + 6 + 4 * from);
-    mb = sw_motion(pb + 6 + 4 * from);
-    float h = sw[0].x;
-    return (is_a ? ma.t : mb.t) + h <= sw[0].z + 0.5 * h;
-}
-
-// The force on `a` of side `e`, and the couples `f` at each piece's arm is, to its two pieces.
-void sw_side_pulls(uint e, float3 f, float3 couple_a, float3 couple_b)
-{
-    uint o = sw_side(e);
-    uint tag = asuint(sw[o].w);
-    bool is_a = (tag & SW_IS_A) != 0;
-    sw_pulls(e, is_a ? f : -f, is_a ? couple_a : -couple_b);
-    uint twin = sw_twin(o, tag);
-    if (twin != 0)
-        sw_pulls(twin - 1, is_a ? -f : f, is_a ? -couple_b : couple_a);
-}
-
-uint sw_joints() { return atom[a_sw(SW_H_JOINTS)].load(); }
-uint sw_pairs() { return atom[a_sw(SW_H_PAIRS)].load(); }
-
-// The points a group's near pairs may touch at, for all of its threads: a pair pushes at up to
-// 28, most push nowhere, and a substep takes as long as its longest thread.
-static const uint SW_KNOCKS = 256;
-groupshared Atomic<uint> sw_knocks;
-groupshared uint sw_knock[SW_KNOCKS];        // the thread whose pair it is, 32 times, and the point
-groupshared float4 sw_knock_at[SW_KNOCKS];   // where; the overlap it was found with (-1: outside)
-groupshared float4 sw_knock_push[SW_KNOCKS]; // the push; whether it pushes
-groupshared uint sw_mate[64];                // a thread's near pair (plus one)
-groupshared uint sw_mate_held[64];           // its points whose overlaps are kept
-groupshared Atomic<uint> sw_mate_pushing[64]; // how many of them push
-
-[shader("compute")]
-[numthreads(64, 1, 1)]
-void fr_sw_pull(uint3 id: SV_DispatchThreadID, uint lane: SV_GroupIndex)
-{
-    // The pieces keep their last two states: the later is the substep's start's.
-    uint from = sw[sw_piece(0) + 10].w > sw[sw_piece(0) + 6].w ? 1 : 0;
-    uint joints = sw_joints();
-    float h = sw[0].x;
-    if (lane == 0)
-        sw_knocks.store(0u);
-    sw_mate[lane] = 0;
-    sw_mate_pushing[lane].store(0u);
-    GroupMemoryBarrierWithGroupSync();
-
-    // The joints and the contacts; of a near pair, the points that may touch.
-    uint first = 0;
-    uint count = 0;
-    uint near = 0;
-    uint e = 0;
-    bool there = false;
-    if (id.x < joints)
-    {
-        e = atom[a_sw_list(id.x)].load();
-        there = true;
-    }
-    else if (id.x < joints + sw_pairs())
-    {
-        e = atom[a_sw_list(params.sw_sides - 1 - (id.x - joints))].load();
-        there = !sw_clear_of(e, from);
-    }
-    if (there)
-    {
-        uint o = sw_side(e);
-        uint tag = asuint(sw[o].w);
-        uint pa;
-        uint pb;
-        SwMotion ma;
-        SwMotion mb;
-        if (sw_ends(e, from, pa, pb, ma, mb))
-        {
-            if ((tag & SW_NEAR) == SW_NEAR)
-            {
-                float until;
-                near = sw_bump_near(sw_bump_of(pa, pb, ma, mb), until);
-                sw[o + SW_PULL + 1].w = until;
-                uint held = asuint(sw[o].z) & near;
-                sw_mate_held[lane] = held;
-                sw_mate[lane] = e + 1;
-                if (near == 0)
-                    sw[o].z = 0.0;
-                count = countbits(near);
-                if (count != 0)
-                    first = sw_knocks.add(count);
-                if (first + count <= SW_KNOCKS)
-                {
-                    uint left = near;
-                    for (uint n = first; n < first + count; n++)
-                    {
-                        sw_knock[n] = 32 * lane + firstbitlow(left);
-                        left &= left - 1;
-                    }
-                }
-                else
-                {
-                    // No room (never seen): what there is of it is passed over, the pair's own
-                    // thread works it out below.
-                    for (uint n = first; n < SW_KNOCKS; n++)
-                        sw_knock[n] = 0xffffffffu;
-                }
-            }
-            else
-            {
-                float3 f;
-                float3 c = float3(0.0);
-                float3 from_a;
-                float3 from_b;
-                if ((tag & SW_TOUCH) != 0)
-                {
-                    float until;
-                    sw_meet(o, pa, pb, ma, mb, h, f, from_a, from_b, until);
-                    sw[o + SW_PULL + 1].w = until;
-                }
-                else
-                    sw_pull(o, ma, mb, h, f, c, from_a, from_b);
-                sw_side_pulls(e, f, c + cross(from_a, f), c + cross(from_b, f));
-            }
-        }
-    }
-    GroupMemoryBarrierWithGroupSync();
-
-    // Which points are inside, and push; then what each does: twice round, a barrier between.
-    uint knocks = min(sw_knocks.load(), SW_KNOCKS);
-    for (uint round = 0; round < 2; round++)
-    {
-        for (uint n = lane; n < knocks; n += 64)
-        {
-            uint what = sw_knock[n];
-            if (what == 0xffffffffu)
-                continue;
-            uint k = sw_mate[what / 32] - 1;
-            uint o = sw_side(k);
-            uint i = what % 32;
-            uint pa;
-            uint pb;
-            SwMotion ma;
-            SwMotion mb;
-            sw_ends(k, from, pa, pb, ma, mb);
-            SwBump b = sw_bump_of(pa, pb, ma, mb);
-            SwPoint p = sw_bump_point(b, i);
-            if (round == 0)
-            {
-                float found = p.depth <= 0.0 ? -1.0 : sw_bump_found(p, h, (sw_mate_held[what / 32] >> i & 1u) != 0, sw[o + SW_POINTS + i / 4][i % 4]);
-                sw_knock_at[n] = float4(p.at, found);
-                if (p.depth > 0.0 && p.depth > found)
-                    sw_mate_pushing[what / 32].add(1u);
-            }
-            else
-            {
-                float found = sw_knock_at[n].w;
-                bool pushes = p.depth > 0.0 && p.depth > found;
-                sw_knock_push[n] = float4(pushes ? sw_bump_push(b, p, found, sw_mate_pushing[what / 32].load(), sw[o].x, h) : float3(0.0), pushes ? 1.0 : 0.0);
-            }
-        }
-        GroupMemoryBarrierWithGroupSync();
-    }
-
-    // The pair's own thread adds them up, in the points' order.
-    if (count == 0)
-        return;
-    uint pa;
-    uint pb;
-    SwMotion ma;
-    SwMotion mb;
-    sw_ends(e, from, pa, pb, ma, mb);
-    SwBump b = sw_bump_of(pa, pb, ma, mb);
-    uint o = sw_side(e);
-    uint held = sw_mate_held[lane];
-    float3 force = float3(0.0);
-    float3 couple_a = float3(0.0);
-    float3 couple_b = float3(0.0);
-    bool alone = first + count > SW_KNOCKS;
-    uint pushing = 0;
-    uint n = first;
-    for (uint pass = alone ? 0 : 1; pass < 2; pass++)
-    {
-        for (uint left = near; left != 0; left &= left - 1)
-        {
-            uint i = firstbitlow(left);
-            uint kept = o + SW_POINTS + i / 4;
-            float3 at;
-            float3 f;
-            if (alone)
-            {
-                SwPoint p = sw_bump_point(b, i);
-                if (pass == 0)
-                {
-                    held &= p.depth > 0.0 ? ~0u : ~(1u << i);
-                    if (p.depth <= 0.0)
-                        continue;
-                    float found = sw_bump_found(p, h, (held >> i & 1u) != 0, sw[kept][i % 4]);
-                    sw[kept][i % 4] = found;
-                    held |= 1u << i;
-                    pushing += p.depth > found ? 1 : 0;
-                    continue;
-                }
-                if ((held >> i & 1u) == 0 || p.depth <= sw[kept][i % 4])
-                    continue;
-                at = p.at;
-                f = sw_bump_push(b, p, sw[kept][i % 4], pushing, sw[o].x, h);
-            }
-            else
-            {
-                float4 where = sw_knock_at[n];
-                float4 push = sw_knock_push[n];
-                n++;
-                held &= ~(1u << i);
-                if (where.w < 0.0)
-                    continue;
-                sw[kept][i % 4] = where.w;
-                held |= 1u << i;
-                if (push.w == 0.0)
-                    continue;
-                at = where.xyz;
-                f = push.xyz;
-            }
-            force += f;
-            couple_a += cross(at - b.ga, f);
-            couple_b += cross(at - b.gb, f);
-        }
-    }
-    sw[o].z = asfloat(held);
-    sw_side_pulls(e, force, couple_a, couple_b);
 }
 
 // The place of the next side of a piece's that pulls, or of nothing.
@@ -2060,126 +1865,41 @@ uint sw_next_pull(uint word, inout uint pulls)
     return o;
 }
 
-// Piece `i` (from the pieces' count on: a striker) a substep on. `step`: the substep's number
-// modulo 6 (its state's copy, its reactions' set).
-void sw_advance(uint i, uint step)
+// What a piece's sides `first` to `end` that pull do to it, in their order; their marks are
+// taken away.
+void sw_pulled(uint first, uint end, inout float3 force, inout float3 couple)
 {
-    uint n = sw_pieces();
-    float h = sw[0].x;
-    uint from = step % 2;         // the pieces' state it reads; it writes the other
-    uint acc = step % 3;          // the reactions it adds to
-    uint last = (acc + 2) % 3;    // the ones it takes up
-    uint next = (acc + 1) % 3;    // the ones it clears
-    if (i >= n)
+    for (uint word = first >> 5; 32 * word < end; word++)
     {
-        uint mover = i - n;
-        if (mover >= sw_movers())
-            return;
-        SwMotion c = sw_carry(mover, 1 - from, last, h);
-        // A striker's state is the substep's start's, a piece's its end's.
-        if (sw_over(sw_mover(mover) + 4 + 4 * from, c.t, c.t + h))
-            return;
-        sw_store(sw_mover(mover) + 4 + 4 * from, c);
-        sw_pass(sw_mover(mover) + 12, c, c.t - h);
-        for (uint w = 0; w < SW_ACC; w++)
-            atom[a_sw_acc(next, mover) + w].store(0u);
-        return;
-    }
-    uint at = sw_piece(i);
-    SwPiece piece = sw_piece_of(at);
-    float inv_mass = piece.inv_mass;
-    float4 p5 = sw[at + 5];
-    SwMotion m = sw_motion(at + 6 + 4 * from);
-    uint mask = a_sw_mask(asuint(p5.y));
-    uint4 shapes = uint4(atom[mask].load(), atom[mask + 1].load(), atom[mask + 2].load(), atom[mask + 3].load());
-    if (sw_over(at + 6 + 4 * (1 - from), m.t + h, m.t + h))
-        return;
-    float3 force = float3(0.0);
-    float3 couple = float3(0.0);
-    if (inv_mass > 0.0)
-    {
-        // Those of its sides that pull, in their order.
-        uint first = asuint(sw[at + 2].w);
-        uint end = first + sw_sides(at);
-        for (uint word = first >> 5; 32 * word < end; word++)
+        uint own = 0xffffffffu;
+        if (32 * word < first)
+            own = own << (first & 31u);
+        if (32 * word + 32 > end)
+            own &= ~(0xffffffffu << (end & 31u));
+        // Eight at a time: a wait for memory for all of them, not one each. (Past the last
+        // it reads `SW_NOTHING`.)
+        uint pulls = atom[a_sw_pulls(32 * word)].and(~own) & own;
+        while (pulls != 0)
         {
-            uint own = 0xffffffffu;
-            if (32 * word < first)
-                own = own << (first & 31u);
-            if (32 * word + 32 > end)
-                own &= ~(0xffffffffu << (end & 31u));
-            // Eight at a time: a wait for memory for all of them, not one each. (Past the last
-            // it reads `SW_NOTHING`.)
-            uint pulls = atom[a_sw_pulls(32 * word)].and(~own) & own;
-            while (pulls != 0)
-            {
-                uint o0 = sw_next_pull(word, pulls);
-                uint o1 = sw_next_pull(word, pulls);
-                uint o2 = sw_next_pull(word, pulls);
-                uint o3 = sw_next_pull(word, pulls);
-                uint o4 = sw_next_pull(word, pulls);
-                uint o5 = sw_next_pull(word, pulls);
-                uint o6 = sw_next_pull(word, pulls);
-                uint o7 = sw_next_pull(word, pulls);
-                float3 f0 = sw[o0].xyz, c0 = sw[o0 + 1].xyz, f1 = sw[o1].xyz, c1 = sw[o1 + 1].xyz;
-                float3 f2 = sw[o2].xyz, c2 = sw[o2 + 1].xyz, f3 = sw[o3].xyz, c3 = sw[o3 + 1].xyz;
-                float3 f4 = sw[o4].xyz, c4 = sw[o4 + 1].xyz, f5 = sw[o5].xyz, c5 = sw[o5 + 1].xyz;
-                float3 f6 = sw[o6].xyz, c6 = sw[o6 + 1].xyz, f7 = sw[o7].xyz, c7 = sw[o7 + 1].xyz;
-                force = force + f0 + f1 + f2 + f3 + f4 + f5 + f6 + f7;
-                couple = couple + c0 + c1 + c2 + c3 + c4 + c5 + c6 + c7;
-            }
+            uint o0 = sw_next_pull(word, pulls);
+            uint o1 = sw_next_pull(word, pulls);
+            uint o2 = sw_next_pull(word, pulls);
+            uint o3 = sw_next_pull(word, pulls);
+            uint o4 = sw_next_pull(word, pulls);
+            uint o5 = sw_next_pull(word, pulls);
+            uint o6 = sw_next_pull(word, pulls);
+            uint o7 = sw_next_pull(word, pulls);
+            float3 f0 = sw[o0].xyz, c0 = sw[o0 + 1].xyz, f1 = sw[o1].xyz, c1 = sw[o1 + 1].xyz;
+            float3 f2 = sw[o2].xyz, c2 = sw[o2 + 1].xyz, f3 = sw[o3].xyz, c3 = sw[o3 + 1].xyz;
+            float3 f4 = sw[o4].xyz, c4 = sw[o4 + 1].xyz, f5 = sw[o5].xyz, c5 = sw[o5 + 1].xyz;
+            float3 f6 = sw[o6].xyz, c6 = sw[o6 + 1].xyz, f7 = sw[o7].xyz, c7 = sw[o7 + 1].xyz;
+            force = force + f0 + f1 + f2 + f3 + f4 + f5 + f6 + f7;
+            couple = couple + c0 + c1 + c2 + c3 + c4 + c5 + c6 + c7;
         }
     }
-    float slack = m.t > sw[0].y ? sw[at + 14].w : 1e30;
-    float deepest = 0.0;
-    for (uint w = 0; w < SW_MASK; w++)
-    {
-        uint bits = shapes[w];
-        while (bits != 0)
-        {
-            uint shape = 32 * w + firstbitlow(bits);
-            bits &= bits - 1;
-            float3 f, on_p, on_m;
-            uint mover;
-            SwStriker striker;
-            SwMotion s;
-            float depth;
-            bool pushes = sw_press(piece, m, shape, 1 - from, last, h, slack, f, on_p, on_m, mover, striker, s, depth);
-            deepest = max(deepest, depth);
-            if (!pushes)
-                continue;
-            force += f;
-            couple += on_p;
-            uint a = a_sw_acc(acc, mover);
-            sw_react(a, -f * (h * striker.inv_mass), SW_ACC_V);
-            sw_react(a + 3, -sw_spin(striker.own, striker.inv_inertia, s.q, on_m) * h, SW_ACC_W);
-        }
-    }
-    if (slack > 0.0)
-        sw[at + 14].w = min(slack, deepest);
-    if (inv_mass == 0.0)
-    {
-        m.t += h;
-        sw_store(at + 6 + 4 * (1 - from), m);
-        return;
-    }
-    m.v += (force * inv_mass + p5.x * float3(params.gx, params.gy, params.gz)) * h;
-    Quat box = quat_mul(m.q, piece.box);
-    m.w += rotate(box, piece.inv_inertia * rotate(conj(box), couple)) * h;
-    m.u += m.v * h;
-    m.q = normalized(quat_mul(sw_small_turn(m.w * h), m.q));
-    m.far += (length(m.v) + length(m.w) * (length(piece.half) + length(piece.centre))) * h * 1.0001 + 1e-7;
-    m.t += h;
-    sw_store(at + 6 + 4 * (1 - from), m);
-    sw_pass(at + 14, m, m.t - h);
 }
 
-[shader("compute")]
-[numthreads(64, 1, 1)]
-void fr_sw_step(uint3 id: SV_DispatchThreadID)
-{
-    sw_advance(id.x, scan.n);
-}
+#include "strike_tiles.slangh"
 
 // ---- What the window leaves ----
 
@@ -2195,6 +1915,9 @@ void fr_sw_breaks(uint3 id: SV_DispatchThreadID)
     uint at = sw_piece(j);
     if (sw[at].w == 0.0)
         return;
+    // Its tile got to the end (never seen otherwise: `fr_sw_run`).
+    if (sw[at + 6].w + sw[0].x <= sw[0].z + 0.5 * sw[0].x)
+        atom[a_counters() + C_ERROR].or(ERROR_WINDOW);
     uint s = asuint(sw[at + 5].z);
     uint first = asuint(sw[at + 2].w);
     uint count = sw_sides(at);
@@ -2318,7 +2041,6 @@ void fr_sw_sum(uint3 id: SV_DispatchThreadID)
     uint b = BODY_WORDS * slot;
     if (bodies[b].w == 0.0 || sw[at].w == 0.0)
         return;
-    // Six substeps to a round: the last wrote the first copy.
     SwMotion m = sw_motion(at + 6);
     float mass = 1.0 / sw[at].w;
     float3 d = sw[at].xyz - from_rubble(bodies[b].xyz);
@@ -2427,10 +2149,9 @@ void fr_sw_leave(uint3 id: SV_DispatchThreadID)
     uint mover = id.x;
     if (mover >= sw_movers() || sw_pieces() == 0)
         return;
-    // Its state at the last substep's start, with that substep's reactions.
-    SwMotion m = sw_carry(mover, 1, 2, sw[0].x);
+    SwMotion m = sw_carry(mover, sw[0].x);
     uint at = sw_mover(mover);
-    sw_pass(at + 12, m, m.t - sw[0].x);
+    sw_pass(at + 12, m, m.t - sw[0].x, sw[0].w);
     sw_store(at + 4, m); // what the hit gave it (a reader's: `GpuFracture::strike_window`)
     sw_leave(asuint(sw[at + 1].w), sw[at + 12].xyz, sw_angle(quat_of(sw[at + 13])), m.v, m.w, m.v);
 }

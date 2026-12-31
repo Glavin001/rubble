@@ -773,7 +773,7 @@ pub mod cuda_layout {
         ptx_arch: &str,
         sass: &[&str],
     ) -> Result<()> {
-        fatbin_threads(nvcc, cu, dest, ptx_arch, sass, 0)
+        fatbin_threads(nvcc, cu, dest, ptx_arch, sass, 0, false)
     }
 
     /// [`fatbin`] for a kernel launched with `threads` threads a block: registers per
@@ -781,6 +781,11 @@ pub mod cuda_layout {
     /// CUDA has no `__launch_bounds__`, so ptxas may otherwise use more and the launch
     /// fails with CUDA_ERROR_LAUNCH_OUT_OF_RESOURCES). The same code: spills, not
     /// different arithmetic. `threads` 0: no cap.
+    ///
+    /// `gpu_division`: divide and take square roots as WebGPU and Metal do, within a last bit
+    /// or two and with the smallest numbers as 0. nvcc's own round as a CPU does, a call into
+    /// a routine of some 30 instructions each where the hardware's answer needs correcting.
+    /// `ENGINE_CUDA_DIVISION=exact`, or strict floats (`ENGINE_CUDA_FMAD=0`), keeps nvcc's.
     pub fn fatbin_threads(
         nvcc: &Path,
         cu: &Path,
@@ -788,6 +793,7 @@ pub mod cuda_layout {
         ptx_arch: &str,
         sass: &[&str],
         threads: u32,
+        gpu_division: bool,
     ) -> Result<()> {
         let mut cmd = std::process::Command::new(nvcc);
         cmd.args(["-fatbin", "-std=c++17", "-lineinfo"]);
@@ -809,8 +815,12 @@ pub mod cuda_layout {
         // Test setting (strict floats): ENGINE_CUDA_FMAD=0 keeps every a * b + c a
         // multiply and an add (-fmad=false), so two modules that do the same arithmetic
         // round alike whatever each one's code around it. Off by default (nvcc fuses).
-        if std::env::var("ENGINE_CUDA_FMAD").as_deref() == Ok("0") {
+        let strict = std::env::var("ENGINE_CUDA_FMAD").as_deref() == Ok("0");
+        if strict {
             cmd.arg("-fmad=false");
+        }
+        if gpu_division && !strict && std::env::var("ENGINE_CUDA_DIVISION").as_deref() != Ok("exact") {
+            cmd.args(["-prec-div=false", "-prec-sqrt=false", "-ftz=true"]);
         }
         for sm in sass {
             cmd.arg(format!("-gencode=arch=compute_{sm},code=sm_{sm}"));

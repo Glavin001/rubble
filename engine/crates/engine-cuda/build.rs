@@ -235,7 +235,7 @@ fn coupling_kernels(
         std::fs::write(&cu, engine_slang_build::cuda_layout::grid_stride_entry(&text, entry)?)?;
         if let Some(nvcc) = nvcc {
             let threads = kernel.threads.iter().product();
-            engine_slang_build::cuda_layout::fatbin_threads(nvcc, &cu, &cu.with_extension("fatbin"), arch, sass, threads)?;
+            engine_slang_build::cuda_layout::fatbin_threads(nvcc, &cu, &cu.with_extension("fatbin"), arch, sass, threads, false)?;
         }
         Ok((kernel, text.len() as u64, nvcc.is_some(), false))
     });
@@ -362,7 +362,7 @@ fn explicit_kernels(
         let nvcc = nvcc.filter(|_| wanted(name));
         if let Some(nvcc) = nvcc {
             let threads = kernel.threads.iter().product();
-            engine_slang_build::cuda_layout::fatbin_threads(nvcc, &cu, &cu.with_extension("fatbin"), arch, sass, threads)?;
+            engine_slang_build::cuda_layout::fatbin_threads(nvcc, &cu, &cu.with_extension("fatbin"), arch, sass, threads, false)?;
         }
         Ok((kernel, text.len() as u64, nvcc.is_some(), false))
     });

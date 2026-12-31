@@ -18,6 +18,10 @@ use std::path::{Path, PathBuf};
 /// WebGPU's `maxComputeWorkgroupsPerDimension` (`lib.rs` gives the device the same).
 const MAX_GROUPS: u32 = 65535;
 
+/// The kernels that divide as WebGPU does (`fatbin_threads`): a listed difference with its
+/// measured gain (docs/platform-differences.md, "Faster paths").
+const GPU_DIVISION: [&str; 1] = ["fracture.fr_sw_run"];
+
 struct Job {
     module: String,
     entry: String,
@@ -98,7 +102,7 @@ fn counted_loops(text: &str) -> String {
 
 fn main() -> Result<()> {
     engine_slang_build::report_slangc_for_cargo();
-    for v in ["NVCC", "ENGINE_CUDA_ARCH", "ENGINE_CUDA_SASS", "ENGINE_CUDA_LOAD_CACHE", "ENGINE_CUDA_FMAD", "ENGINE_CUDA_REQUIRE_PTX", "ENGINE_CUDA_CHECKED"] {
+    for v in ["NVCC", "ENGINE_CUDA_ARCH", "ENGINE_CUDA_SASS", "ENGINE_CUDA_LOAD_CACHE", "ENGINE_CUDA_FMAD", "ENGINE_CUDA_DIVISION", "ENGINE_CUDA_REQUIRE_PTX", "ENGINE_CUDA_CHECKED"] {
         println!("cargo:rerun-if-env-changed={v}");
     }
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
@@ -123,6 +127,8 @@ fn main() -> Result<()> {
     let dir = out.join("cuda");
     std::fs::create_dir_all(&dir)?;
     let jobs = jobs(&slang, &stress)?;
+    let known = |k: &&str| jobs.iter().any(|j| format!("{}.{}", j.module, j.entry) == **k);
+    anyhow::ensure!(GPU_DIVISION.iter().all(|k| known(&k)), "GPU_DIVISION names a kernel there is not: {GPU_DIVISION:?}");
     let built = engine_slang_build::par_map(&jobs, |j: &Job| -> Result<(CudaKernel, Vec<u8>)> {
         let name = format!("{}.{}", j.module, j.entry);
         let cu = dir.join(format!("{name}.cu"));
@@ -154,7 +160,7 @@ fn main() -> Result<()> {
         std::fs::write(&cu, text)?;
         let Some(nvcc) = &nvcc else { return Ok((kernel, Vec::new())) };
         let fat = cu.with_extension("fatbin");
-        fatbin_threads(nvcc, &cu, &fat, &arch, &sass, kernel.threads.iter().product())?;
+        fatbin_threads(nvcc, &cu, &fat, &arch, &sass, kernel.threads.iter().product(), GPU_DIVISION.contains(&name.as_str()))?;
         Ok((kernel, std::fs::read(&fat)?))
     });
 

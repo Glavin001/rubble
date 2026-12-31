@@ -30,6 +30,8 @@ const SIDE_WORDS: usize = fr::SW_SIDE as usize;
 const IS_A: u32 = 0x8000_0000;
 const DUCTILE: u32 = 0x4000_0000;
 const TOUCH: u32 = 0x2000_0000;
+/// The other piece's place in the word that has those bits (`SW_PLACE`).
+const PLACE: u32 = 0x0fff_ffff;
 const NEVER: F = 1e30;
 
 fn v3(a: [f32; 4]) -> V {
@@ -157,12 +159,12 @@ fn compare(gpu: &Gpu, name: &str, scene: Scene, hit: usize, nudges: &[V]) -> Row
             }
             if tag & TOUCH != 0 && tag & DUCTILE != 0 {
                 if o[0][1] == 0.0 {
-                    near_by.push(Near { a: j as u32, b: tag & 0x1fff_ffff, friction: o[0][0], damping: tables.loose, offset: [-1.0; 28] });
+                    near_by.push(Near { a: j as u32, b: tag & PLACE, friction: o[0][0], damping: tables.loose, offset: [-1.0; 28] });
                 }
                 continue;
             }
             if tag & TOUCH != 0 {
-                touches.push(Touch { a: j as u32, b: tag & 0x1fff_ffff, ra: v3(o[0]), rb: v3(o[1]), gap: v3(o[2]), normal: v3(o[3]), stiffness: o[1][3], friction: o[2][3], width: o[4][0], damping: tables.loose, slack: F::INFINITY });
+                touches.push(Touch { a: j as u32, b: tag & PLACE, ra: v3(o[0]), rb: v3(o[1]), gap: v3(o[2]), normal: v3(o[3]), stiffness: o[1][3], friction: o[2][3], width: o[4][0], damping: tables.loose, slack: F::INFINITY });
                 continue;
             }
             let i = o[3][3].to_bits() as usize;
@@ -170,7 +172,7 @@ fn compare(gpu: &Gpu, name: &str, scene: Scene, hit: usize, nudges: &[V]) -> Row
             let t2 = [n[1] * t1[2] - n[2] * t1[1], n[2] * t1[0] - n[0] * t1[2], n[0] * t1[1] - n[1] * t1[0]];
             let t = Tie {
                 a: j as u32,
-                b: tag & 0x1fff_ffff,
+                b: tag & PLACE,
                 ra: v3(o[0]),
                 rb: v3(o[1]),
                 axes: [t1, t2, n],
@@ -375,19 +377,19 @@ fn short(wgsl: &str, rounds: u32) -> String {
     wgsl.replace(whole, &format!("{rounds}.0f"))
 }
 
-/// The bug it caught, put back: substeps past the window's end wrote an older state over the
-/// striker's last and cleared its last reactions, so that it kept the momentum of the last two
-/// substeps' pushes while the pieces got it too.
+/// The bug it caught, put back: the strikers' reactions in the window's last substep were lost, so
+/// that a striker kept the momentum of its last push while the pieces got it too.
 #[test]
 fn caught_lost_last_pushes() {
     let scene = stress_rubble::scenes::shots(0.1).into_iter().find(|(n, _)| *n == "wall_shot_spall").unwrap().1;
     let r = with_wgsl_edit(|set, wgsl| {
         if set != "fracture" { return wgsl.to_string(); }
-        // The striker's call: the time of the state it writes given as the substep's end.
-        let calls: Vec<(usize, usize)> = wgsl.match_indices("if(sw_over_0(").map(|(i, _)| (i, i + wgsl[i..].find("))").unwrap())).collect();
-        let (from, to) = *calls.iter().find(|(i, j)| { let a: Vec<&str> = wgsl[*i..*j].split(", ").collect(); a[1] != a[2] }).expect("the striker's call");
-        let args: Vec<&str> = wgsl[from..to].split(", ").collect();
-        short(&format!("{}{}, {}, {}{}", &wgsl[..from], args[0], args[2], args[2], &wgsl[to..]), SHORT_ROUNDS[0])
+        // What a tile leaves `fr_sw_leave` once it is done (strike_tiles.slangh `sw_tile_go`).
+        let adds: Vec<usize> = wgsl.match_indices("atomicAdd(&(atom_0[a_sw_acc_0(").map(|(i, _)| i).collect();
+        assert_eq!(adds.len(), 1, "where the last reactions are kept");
+        let value = adds[0] + wgsl[adds[0]..].find("]), ").expect("what is added") + 4;
+        let end = value + wgsl[value..].find(");").expect("its end");
+        short(&format!("{}u32(0){}", &wgsl[..value], &wgsl[end..]), SHORT_ROUNDS[0])
     }, || compare(&Gpu::new().expect("GPU"), "wall_shot_spall", scene, 1, &[]));
     let off = (r.left - r.twins[0].2).norm();
     println!("with the bug back: left at {:.2} m/s, the twin {:.2}", r.left.norm(), r.twins[0].2.norm());
@@ -445,10 +447,19 @@ fn the_engine_s_swept_pairs_are_where_the_window_reads_them() {
     }
 }
 
+/// The shader's sizes are the host's.
+#[test]
+fn the_shader_and_the_host_agree_on_the_tiles() {
+    let shader = include_str!("../../stress-gpu/shaders/strike_tiles.slangh");
+    for (name, value) in [("SW_LANES", fr::SW_LANES), ("SW_TILE", fr::SW_TILE), ("SW_TILES", fr::SW_TILES), ("SW_TILES_MOST", fr::WINDOW_PIECES.div_ceil(fr::SW_TILE).next_multiple_of(32)), ("SW_LAUNCHES", stress_layout::plan::WINDOW_LAUNCHES)] {
+        assert!(shader.contains(&format!("static const uint {name} = {value};")), "{name} is {value} in stress-layout");
+    }
+}
+
 /// WebGPU allows a kernel 10 storage buffers; Chrome refuses one with more.
 #[test]
 fn every_window_kernel_fits_webgpu() {
-    let shader = include_str!("../../stress-gpu/shaders/strike_window.slangh");
+    let shader = [include_str!("../../stress-gpu/shaders/strike_window.slangh"), include_str!("../../stress-gpu/shaders/strike_tiles.slangh")].concat();
     let entries: Vec<&str> = shader.lines().filter_map(|l| l.strip_prefix("void fr_sw_")).map(|l| l.split('(').next().unwrap()).collect();
     assert!(entries.len() > 15, "the window's kernels: {entries:?}");
     for entry in entries {

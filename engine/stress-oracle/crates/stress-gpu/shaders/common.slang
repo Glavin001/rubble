@@ -397,6 +397,50 @@ public void comp_add1(inout float sum, inout float err, float x)
     sum = t;
 }
 
+// A word that another group of the same launch writes, as it is now. An atomic's load may be
+// answered from the thread's own cache with what the word was, for as long as the launch lasts:
+// on Apple's GPUs it is, and on CUDA, where Slang writes an ordinary load, which the compiler may
+// also take out of a loop that waits for the word. A read-modify-write may not
+// (tools/webgpu-profile/launch-cost); on CUDA a volatile load is as good and cheaper.
+[ForceInline]
+public uint load_shared(__ref Atomic<uint> word)
+{
+    __target_switch
+    {
+    case cuda:
+        __intrinsic_asm "(*(volatile uint*)($0))";
+    default:
+        return word.or(0u);
+    }
+}
+
+// Leaves `x` in a word that another group of the same launch waits for (`load_shared`).
+[ForceInline]
+public void store_shared(__ref Atomic<uint> word, uint x)
+{
+    __target_switch
+    {
+    case cuda:
+        word.store(x);
+    default:
+        word.exchange(x);
+    }
+}
+
+// Record `i` of `from`, which nothing writes while the kernel runs (others of the same buffer may
+// change): NVIDIA's data cache may then keep it, where a plain load of a writable buffer waits
+// for the shared one (engine-slang-build `-dlcm=cg`).
+public float4 load_fixed(RWStructuredBuffer<float4> from, uint i)
+{
+    __target_switch
+    {
+    case cuda:
+        __intrinsic_asm "__ldg(&($0)[$1])";
+    default:
+        return from[i];
+    }
+}
+
 // A group barrier over device and threadgroup memory (`AllMemoryBarrierWithGroupSync`
 // without its texture and imageblock fences, which Metal otherwise adds and these kernels
 // never need: the same ordering of every buffer they use, at about half the cost of the

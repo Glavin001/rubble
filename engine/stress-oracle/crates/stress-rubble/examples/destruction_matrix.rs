@@ -1,4 +1,4 @@
-//! The destruction matrix: a dozen and a half fracture worlds built and stepped live on
+//! The destruction matrix: twenty fracture worlds built and stepped live on
 //! whichever platform `RUBBLE_GPU` names, one line a row (engine/tools/destruction-matrix).
 //!
 //! A row is stress_bench's `--solver fracture-gpu` world of a scene ([`ROWS`]): its impactors
@@ -6,7 +6,8 @@
 //! line: the first frame with a break and its bonds; the totals after the last frame (bonds
 //! broken, pieces, chunks crushed, frames the quiet gate skipped); whether two runs are bit for
 //! bit (every bond, body and crush event after every frame); the GPU time of a frame (the median
-//! of the last 32, `gpu_frame_ms`).
+//! of the last 32, `gpu_frame_ms`); the slowest frame, by the wall clock until the GPU has
+//! finished it, and which it was.
 //!
 //!   cargo run --release -p stress-rubble --features gpu --example destruction_matrix -- [ROW ...]
 //!     --list             the rows and what they are
@@ -68,6 +69,9 @@ const ROWS: &[Row] = &[
     Row { frames: 250, ..row("b8_sudden.load_path", "b8_frame_sudden", Profile::LoadPath) },
     row("house_settlement.threshold", "s_house_settlement", Profile::Threshold),
     Row { window: true, ..row("wall_row2_ball.window", "wall_row2_ball", Profile::LoadPath) },
+    Row { window: true, frames: 12, ..row("wall_ball_ram.window", "wall_ball_ram", Profile::LoadPath) },
+    Row { window: true, frames: 20, ..row("house_ball_ram.window", "house_ball_ram", Profile::LoadPath) },
+    Row { window: true, frames: 12, ..row("tall_wall_ball.window", "tall_wall_ball_v75", Profile::LoadPath) },
 ];
 
 fn arg(name: &str) -> Option<String> {
@@ -126,6 +130,8 @@ struct Run {
     frames: Vec<Frame>,
     /// GPU ms a frame, where the device has timestamps; else the wall clock's.
     ms: f64,
+    /// The slowest frame, by the wall clock until the GPU has finished it, and which it was.
+    worst: (f64, usize),
 }
 
 fn run(gpu: &stress_gpu::gpu::Gpu, row: &Row, frames: u32) -> Result<Run, String> {
@@ -185,8 +191,9 @@ fn run(gpu: &stress_gpu::gpu::Gpu, row: &Row, frames: u32) -> Result<Run, String
         }
         out.push(Frame { broken: c.broken, pieces: c.pieces, crushed: c.crushed, quiet, state: [alive, bodies, events], text });
     }
+    let worst = wall.iter().copied().enumerate().fold((0.0, 0), |a, (k, ms)| if ms > a.0 { (ms, k) } else { a });
     let ms = w.gpu_frame_ms().unwrap_or_else(|| median(&mut wall[frames.saturating_sub(32) as usize..]));
-    Ok(Run { frames: out, ms })
+    Ok(Run { frames: out, ms, worst })
 }
 
 fn median(v: &mut [f64]) -> f64 {
@@ -238,7 +245,7 @@ fn table(rows: &[Row]) -> bool {
     let (machine, lines, out, against) = (flag("--machine"), flag("--lines"), arg("--out"), arg("--against"));
     if !machine {
         println!("destruction matrix: {}", gpu.device_line());
-        println!("{:<30} {:>6} {:>7} {:>5} {:>6} {:>6} {:>7} {:>5} {:>6} {:>8} {:>9}", "row", "frames", "1st brk", "bonds", "broken", "pieces", "crushed", "quiet", "repeat", "GPU ms", "vs");
+        println!("{:<30} {:>6} {:>7} {:>5} {:>6} {:>6} {:>7} {:>5} {:>6} {:>8} {:>12} {:>9}", "row", "frames", "1st brk", "bonds", "broken", "pieces", "crushed", "quiet", "repeat", "GPU ms", "worst ms", "vs");
     }
     let mut failed = Vec::new();
     for row in rows {
@@ -253,7 +260,7 @@ fn table(rows: &[Row]) -> bool {
         };
         let parted = a.frames.iter().zip(&b.frames).position(|(x, y)| x.state != y.state);
         if machine {
-            println!("result repeat={} state={:016x} ms={:.4}", parted.is_none() as u32, digest(&b), b.ms);
+            println!("result repeat={} state={:016x} ms={:.4} worst={:.4}", parted.is_none() as u32, digest(&b), b.ms, b.worst.0);
             continue;
         }
         let text = b.frames.iter().map(|f| f.text.as_str()).collect::<Vec<_>>().join("\n") + "\n";
@@ -269,7 +276,7 @@ fn table(rows: &[Row]) -> bool {
         let first = b.frames.iter().position(|f| f.broken > 0);
         let last = b.frames.last().expect("frames");
         println!(
-            "{:<30} {:>6} {:>7} {:>5} {:>6} {:>6} {:>7} {:>5} {:>6} {:>8.3} {:>9}",
+            "{:<30} {:>6} {:>7} {:>5} {:>6} {:>6} {:>7} {:>5} {:>6} {:>8.3} {:>12} {:>9}",
             row.name,
             frames,
             first.map_or("none".into(), |f| f.to_string()),
@@ -280,6 +287,7 @@ fn table(rows: &[Row]) -> bool {
             b.frames.iter().filter(|f| f.quiet).count(),
             parted.map_or("yes".into(), |k| format!("NO@{k}")),
             b.ms,
+            format!("{:.2}@{}", b.worst.0, b.worst.1),
             vs.unwrap_or("-".into()),
         );
         if lines {
@@ -298,13 +306,13 @@ fn table(rows: &[Row]) -> bool {
     failed.is_empty()
 }
 
-/// One build's `--machine` run of a row: (repeats, its state's hash, ms).
-fn machine(bin: &str, row: &Row) -> (bool, String, f64) {
+/// One build's `--machine` run of a row: (repeats, its state's hash, ms, the slowest frame's).
+fn machine(bin: &str, row: &Row) -> (bool, String, [f64; 2]) {
     let o = std::process::Command::new(bin).args([row.name, "--machine", "--frames", &frames_of(row).to_string()]).output().unwrap_or_else(|e| panic!("{bin}: {e}"));
     let text = String::from_utf8_lossy(&o.stdout);
     let line = text.lines().find(|l| l.starts_with("result ")).unwrap_or_else(|| panic!("{bin} {}: no result ({}): {text}{}", row.name, o.status, String::from_utf8_lossy(&o.stderr)));
     let get = |k: &str| line.split(' ').find_map(|w| w.strip_prefix(k)).unwrap_or_default().to_string();
-    (get("repeat=") == "1", get("state="), get("ms=").parse().unwrap_or(f64::NAN))
+    (get("repeat=") == "1", get("state="), ["ms=", "worst="].map(|k| get(k).parse().unwrap_or(f64::NAN)))
 }
 
 fn two_builds(rows: &[Row]) -> bool {
@@ -314,17 +322,19 @@ fn two_builds(rows: &[Row]) -> bool {
     let head = if noise { me } else { std::env::var("HEAD_BIN").unwrap_or(me) };
     let (pct, noise_ms, procs): (f64, f64, usize) = (env_or("THRESHOLD", 5.0), env_or("NOISE_MS", 0.05), env_or("PROCS", 3).max(1));
     println!("destruction matrix, two builds: base {base}, head {head}; {procs} processes of each a row, alternating; slower: past {pct} %, {noise_ms} ms and either build's spread");
-    println!("{:<30} {:>5} {:>8} {:>9} {:>9} {:>9} {:>8} {:>15} {:>7}", "row", "same", "repeat", "base ms", "head ms", "diff ms", "diff %", "spread b/h ms", "verdict");
+    println!("{:<30} {:>5} {:>8} {:>9} {:>9} {:>9} {:>8} {:>15} {:>17} {:>7}", "row", "same", "repeat", "base ms", "head ms", "diff ms", "diff %", "spread b/h ms", "worst b/h ms", "verdict");
     let mut pass = true;
     for row in rows {
         // (Base's and head's: repeats, states, times.)
         let mut of = [(true, Vec::new(), Vec::new()), (true, Vec::new(), Vec::new())];
+        let mut worst = [Vec::new(), Vec::new()];
         for k in 0..procs {
             for side in if k % 2 == 0 { [0, 1] } else { [1, 0] } {
-                let (repeats, state, ms) = machine([&base, &head][side], row);
+                let (repeats, state, [ms, peak]) = machine([&base, &head][side], row);
                 of[side].0 &= repeats;
                 of[side].1.push(state);
                 of[side].2.push(ms);
+                worst[side].push(peak);
             }
         }
         let same = of[0].1[0] == of[1].1[0];
@@ -338,7 +348,7 @@ fn two_builds(rows: &[Row]) -> bool {
         pass &= ok;
         let yes = |x: bool| if x { "yes" } else { "NO" };
         println!(
-            "{:<30} {:>5} {:>8} {:>9.4} {:>9.4} {:>+9.4} {:>+7.1}% {:>15} {:>7}",
+            "{:<30} {:>5} {:>8} {:>9.4} {:>9.4} {:>+9.4} {:>+7.1}% {:>15} {:>17} {:>7}",
             row.name,
             yes(same),
             format!("{}/{}", yes(b.0), yes(h.0)),
@@ -347,6 +357,7 @@ fn two_builds(rows: &[Row]) -> bool {
             more,
             100.0 * more / b.1,
             format!("{:.4}/{:.4}", b.2, h.2),
+            format!("{:.2}/{:.2}", median(&mut worst[0]), median(&mut worst[1])),
             if ok { "ok" } else if slower { "SLOWER" } else { "FAIL" },
         );
     }
