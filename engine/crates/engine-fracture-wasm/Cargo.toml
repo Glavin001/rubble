@@ -19,3 +19,12 @@ serde.workspace = true
 serde_json.workspace = true
 serde-wasm-bindgen = "0.6"
 wasm-bindgen = "=0.2.129"
+
+# The features engine-world-wasm's crates turn on in these four. Asking for the same here lets
+# one web build compile the crates above them once, not once for each module
+# (docs/measurements/build-time.md, "One set of features for the site's wasm modules").
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+bytemuck = { workspace = true, features = ["extern_crate_alloc", "min_const_generics"] }
+memchr = "2"
+once_cell = { version = "1", default-features = false, features = ["alloc", "race"] }
+serde_json = { workspace = true, features = ["float_roundtrip"] }

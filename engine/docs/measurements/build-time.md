@@ -202,6 +202,25 @@ The website's builds had begun to run into Vercel's 45 minutes, on every branch.
 The first Vercel build with both took about 36 minutes; the seven before it, on three
 branches, had all failed at about 45.
 
+## 2026-12-31: one set of features for the site's wasm modules
+
+Builds were back between 41 and 45 minutes and one in two failed. The site's five wasm
+modules are five `wasm-pack` runs, and cargo picks a crate's features from the run's own
+dependencies: `serde_json`, `bytemuck`, `once_cell` and `memchr` came out differently in the
+small modules and in the world's, so every crate above them was compiled again for each
+(engine-softbody four times, engine-softbody-authoring, over two minutes, twice).
+
+The four small modules now ask for the world module's features (the `cfg(target_arch =
+"wasm32")` dependencies in their `Cargo.toml`), and each of those crates compiles once.
+World module: the same bytes built alone or after the others, and against the one before the
+change the same 15,475 functions at the same sizes, in another order (its fracture crate's new
+dependencies change the symbol names the linker sorts by). Rigger: the 449 files of its eight
+designs are the same bytes, although it now parses numbers with `float_roundtrip`. To check after a dependency changes: build the modules one
+after another into one target directory; no engine crate should say `Compiling` twice.
+
+Giving `wasm-pack` all the packages at once (`-- -p A -p B`) does not work: it packs the
+first module it finds under every name.
+
 ## Where the time still goes
 
 - An explicit kernel edit is slangc: 143 modules of distinct defines in the fast loop,

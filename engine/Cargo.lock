@@ -696,9 +696,12 @@ dependencies = [
 name = "engine-fracture-wasm"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "engine-fracture",
  "engine-schema",
  "glam",
+ "memchr",
+ "once_cell",
  "serde",
  "serde-wasm-bindgen",
  "serde_json",
@@ -868,6 +871,8 @@ dependencies = [
  "engine-vehicle",
  "glam",
  "js-sys",
+ "memchr",
+ "once_cell",
  "serde",
  "serde_json",
  "wasm-bindgen",
@@ -886,8 +891,11 @@ dependencies = [
 name = "engine-vehiclegen-wasm"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "engine-vehiclegen",
  "js-sys",
+ "memchr",
+ "once_cell",
  "serde_json",
  "wasm-bindgen",
 ]
@@ -896,9 +904,12 @@ dependencies = [
 name = "engine-vehiclerig-wasm"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "engine-softbody-authoring",
  "engine-vehiclegen",
  "js-sys",
+ "memchr",
+ "once_cell",
  "serde_json",
  "wasm-bindgen",
 ]
