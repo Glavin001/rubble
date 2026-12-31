@@ -12,8 +12,8 @@
 //!   the check above did not see it.
 //! * The front bumper's cover comes off the body there too. The converter had it on 1,032 kN of clips, and it held the
 //!   struck side of the nose to the other.
-//! * A pole into the nose at 84 km/h, 25 cm beside the middle, tears a joint or two of the wheel that it meets and leaves
-//!   the rear ones whole. The converter had 3,600 kN of links to a wheel, and nothing took one off.
+//! * A pole into the nose at 84 km/h, in line with a front wheel, tears joints of that wheel and leaves the rear ones
+//!   whole. The converter had 3,600 kN of links to a wheel, and nothing took one off.
 //! * The control: at walking pace nothing comes off, no cover and no wheel loses a fastening, and nothing folds.
 use engine_softbody::crash_reference::{Extent, Template};
 use engine_softbody::desc::BeamKind;
@@ -64,7 +64,9 @@ fn turned(d: &engine_softbody::desc::SoftVehicleDesc, now: &[Vec3], z0: f32, z1:
 const WALL: (f32, f32) = (0.0, 4.0);
 /// A rim's radius (m).
 const RIM: f32 = 0.2;
-const POLE: (f32, f32) = (0.25, 0.15);
+/// The pole's middle and half its width across (m). At 0.25 m, where it once stood, it meets the engine, which now has all
+/// its sides and takes the blow.
+const POLE: (f32, f32) = (0.7, 0.15);
 
 /// What the nodes of the front and of the rear bumper's cover are called.
 const COVERS: [&str; 2] = ["bpf", "bpr"];

@@ -82,22 +82,25 @@ impl Press {
         dat.solve_stalled_exactly(true);
         world.continuous = Some(dat);
         let mut press = Self { world, way, size, face, speed, force: 0.0, work: 0.0 };
+        for n in &mut press.world.vehicles[1].nodes {
+            n.vel[k] = -speed;
+        }
         press.steady();
         (press.force, press.work) = (0.0, 0.0);
         Ok(press)
     }
 
-    /// Set the plate's speed again; what it had lost is what the car pushed it with.
+    /// Give the plate the force that brings it back to its speed in the coming step; what it had lost is what the
+    /// car pushed it with. A force, as a ram has: contact lets a pair go back to the gap its speeds say it held a step
+    /// ago, so a speed set by hand here let the sheet under the plate lose ½gh² of its gap every step, down to none.
     fn steady(&mut self) -> f64 {
         let k = self.way.axis();
         let mut set = Vec3::ZERO;
         set[k] = -self.speed;
         let mut push = 0.0;
         for n in &mut self.world.vehicles[1].nodes {
-            // (its own weight is not the car's push)
-            let weight = if self.way == Way::Top { GRAVITY * STEP } else { 0.0 };
-            push += f64::from(n.vel[k] - set[k] - weight) * f64::from(n.mass);
-            n.vel = set;
+            push += f64::from(n.vel[k] - set[k]) * f64::from(n.mass);
+            n.force += (set - n.vel) * (n.mass / STEP) - Vec3::Y * (GRAVITY * n.mass);
         }
         push
     }

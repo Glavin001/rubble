@@ -10,6 +10,9 @@
 //! receive the same 269200 N/m as a link carrying 197 N. That is an effective
 //! proof extension of 13 microns, before the viscous contribution.
 //!
+//! The boot lid's depth rigidifiers have the same fault (58 N of capacity on
+//! 476700 N/m), so the comparison covers its sheet too.
+//!
 //! The equal-strain comparison below changes only a private test copy. It
 //! can substantially soften sections, so proving the absence of idle damage
 //! cannot justify adoption without checking loaded stiffness and crash work.
@@ -38,7 +41,7 @@ fn partition(desc: &mut SoftVehicleDesc) -> usize {
             || desc.nodes[z].self_group != group
             || !matches!(
                 desc.node_groups[group as usize - 1].as_str(),
-                "kit_midsize_body" | "kit_midsize_hood"
+                "kit_midsize_body" | "kit_midsize_hood" | "kit_midsize_trunk"
             )
             || b.kind != BeamKind::Normal
             || !b.deform.is_finite()

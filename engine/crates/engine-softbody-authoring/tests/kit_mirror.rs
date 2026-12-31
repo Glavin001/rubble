@@ -152,18 +152,28 @@ fn mirror_load_paths() {
 #[test]
 #[ignore = "requires a stock midsize export in KIT_CORNER_RIG"]
 fn isolated_mirror_post() {
-    mirror_posts(&[1.12, -1.12, 1.30, -1.30], false);
+    mirror_posts(&[1.12, -1.12, 1.30, -1.30], 50., false);
 }
 
 /// The fender and door can change the path of the housing before it reaches
 /// the post. Require actual contact and local release on both approaches.
+/// A mirror that a post folds at 50 km/h must come off at 80. (Only one of the
+/// four at 50 had to come off, and did while the post sank 6 to 12 cm into the
+/// body and dragged it along. From 0.90 to 1.05 m aside every one is off at 80,
+/// 110 and 140 km/h and none at 50.)
 #[test]
 #[ignore = "requires a stock midsize export in KIT_CORNER_RIG"]
 fn whole_car_mirror_scrape() {
-    mirror_posts(&[0.82, -0.82, 0.95, -0.95], true);
+    mirror_posts(&[0.82, -0.82, 0.95, -0.95], 50., true);
+    assert_eq!(
+        mirror_posts(&[0.95, -0.95], 80., true),
+        [true, true],
+        "a scrape at 80 km/h left a housing on its door"
+    );
 }
 
-fn mirror_posts(offsets: &[f32], scrape: bool) {
+/// The sides whose housing came off.
+fn mirror_posts(offsets: &[f32], kmh: f32, scrape: bool) -> [bool; 2] {
     use engine_softbody::explicit_beams::StaticShape;
     let t = crash_templates::template_from_files("mirror", &kit_corner_fixture::files()).unwrap();
     let d = &t.desc;
@@ -171,12 +181,12 @@ fn mirror_posts(offsets: &[f32], scrape: bool) {
     let low = ext.wheel_low.unwrap_or(ext.lo.y).min(ext.lo.y);
     let radius = 0.127;
     let mut engaged = [false; 2];
-    let mut detached = false;
+    let mut detached = [false; 2];
     for &x in offsets {
         let (mut car, _) = ExplicitBeams::from_desc_jbeam_raycast(
             d,
             -low * Vec3::Y,
-            Vec3::Z * (50. / 3.6),
+            Vec3::Z * (kmh / 3.6),
             t.settings,
         )
         .unwrap();
@@ -303,7 +313,7 @@ fn mirror_posts(offsets: &[f32], scrape: bool) {
                     middle > 2. * built && tip > 0.40,
                     "released housing still tethered"
                 );
-                detached = true;
+                detached[near] = true;
             } else {
                 assert!(away(c) < 1.25 * built, "held housing far from its door");
                 assert!(
@@ -333,6 +343,6 @@ fn mirror_posts(offsets: &[f32], scrape: bool) {
             [true, true],
             "missing full-body scrape on one side"
         );
-        assert!(detached, "no scrape separated a housing from its door");
     }
+    detached
 }

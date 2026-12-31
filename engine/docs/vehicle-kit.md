@@ -292,13 +292,13 @@ not collide reached 66 mm into the wall (50 allowed). Since its engine is closed
 
 Strict contact may not fall back on moving a pinched patch rigidly, so it stops where it cannot settle a step. Over five crashes
 (walls at 100, 112 and 190 km/h, half wall at 56, pole at 84), two cars and eight starts it stops in 14 of 80, 9 with the sedan and 5
-with the rally car. `kit_breakaway` has one start of each and passes them. It fails on the rally car's pole at 84 km/h: the closed engine
-now takes the pole 25 cm beside the middle, and the front wheel keeps its joints. With the pole at 60 or 70 cm the wheel still tears off.
+with the rally car. `kit_breakaway` has one start of each and passes them. Its pole at 84 km/h stands 70 cm beside the middle, in line with the front
+wheel. At 25 cm, where it stood before, the closed engine now takes the pole and the wheel keeps its joints.
 Neither more iterations nor the direct solve cures it. Ordinary contact finishes them all.
 
-`whole_car_mirror_scrape` fails since the sedan's body can be crushed. It drives the car's side past a post at 50 km/h and wants a
-mirror torn off. Mirror and mounts are the same as before. The post used to sink 6 to 12 cm into the body and drag the mirror with
-it; now it stays within 1 cm of the surface, and the mirror folds back 66 degrees with only its detent released.
+`whole_car_mirror_scrape` drives the car's side past a post. At 50 km/h a mirror used to tear off, and since the sedan's body can
+be crushed none does; at 80 km/h both do. Mirror and mounts are the same as before. The post used to sink 6 to 12 cm into the body and drag the mirror with
+it; now it stays within 1 cm of the surface, and at 50 km/h the mirror folds back 66 degrees with only its detent released.
 
 A tear also exposed a gap in strict contact between two cars. A link between two skin points is not guarded, so another car's panel
 may already lie across it when the skin on one end tears away. It was then guarded while crossed, which nothing can prevent. Now it
@@ -308,7 +308,8 @@ The slow press closes on both cars as before. Its most force from above, the sid
 (1.8, 1.7 and 0.3 without tears) and 1.3, 0.5 and 0.4 MN on the rally car (1.3, 0.7 and 0.3).
 
 The Vehicle Lab page draws a tear only with `sheetFracture=1`, and only in the sedan's hood and front cover. Elsewhere it still
-stretches the paint across the gap, which is what `kit_bumper` measures before any cut: 3.3x on the hood, 1.6x allowed.
+stretches the paint across the gap, up to 3.3x on the hood before any cut. `kit_bumper` holds the paint on metal that is whole to 1.6x
+(1.35x is the most, on the cover) and lets 6 % of a sheet lie stretched over a tear (5.3 % of the cover, 0.1 % of the hood).
 The replays of `tools/crash-replay` cut every tear.
 
 ### Kit cars on the website

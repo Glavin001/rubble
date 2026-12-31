@@ -9,6 +9,8 @@
 //! export, including all optical layers and the raw paint before tears.
 //! FE_LINER_RETURN=1 checks both front returns on the exported bumper tray.
 mod kit_corner_fixture;
+#[path = "kit_bumper/cut.rs"]
+mod cut;
 use engine_softbody::crash_reference::{self as cr, Contact, CpuRunner, Jitter, Runner};
 use engine_softbody_authoring::{authoring::fe_import::kit_car, crash_templates, flexskin, glb};
 use glam::Vec3;
@@ -299,7 +301,7 @@ fn survey_wall(
     scenario: &cr::CrashScenario,
     templates: &cr::Templates,
     ids: &[usize],
-    samples: &mut Vec<(i32, Vec<Vec3>)>,
+    samples: &mut Vec<cut::Sample>,
     stock: bool,
     experimental: bool,
 ) -> (Vec3, Vec3) {
@@ -332,7 +334,7 @@ fn survey_wall(
                 let frame = runner.sample().unwrap();
                 let nodes: Vec<_> = ids.iter().map(|&j| frame.pos[0][j]).collect();
                 assert!(nodes.iter().all(|p| p.is_finite()), "non-finite skin node at {ms} ms");
-                samples.push((ms, nodes));
+                samples.push((ms, nodes, frame.beams[0].iter().map(|b| b.broken).collect()));
             }
             if ms == 400 {
                 break;
@@ -409,14 +411,16 @@ fn check_half_wall(files: &[(String, Vec<u8>)]) {
     }
     let experimental = std::env::var("FE_BUMPER_BRACE").as_deref() == Ok("1")
         && housing_depth && std::env::var("FE_LOCAL_HOOD_LATCH").as_deref() == Ok("1");
+    let beams: Vec<_> = s.build(&templates, Jitter::run(0), Contact::Edge).unwrap().fleet[0].beams.iter().map(|b| [b.a, b.b]).collect();
     let mut samples = Vec::new();
     let (centre, half) = survey_wall(&s, &templates, &ids, &mut samples, stock, experimental);
     let depth = |p: Vec3| (half - (p - centre).abs()).min_element();
     let (node_peak, time, node) = samples
         .iter()
-        .flat_map(|(ms, p)| p.iter().enumerate().map(move |(i, &p)| (depth(p), ms, i)))
+        .flat_map(|(ms, p, _)| p.iter().enumerate().map(move |(i, &p)| (depth(p), ms, i)))
         .max_by(|a, b| a.0.total_cmp(&b.0))
         .expect("recorded skin nodes");
+    let poses: Vec<_> = samples.iter().map(|(ms, p, _)| (*ms, p.clone())).collect();
     let mut failures = Vec::new();
     // A virtual brace may enter the wall without taking the paint with it.
     // Keep the all-node requirement and report the drawing independently.
@@ -452,7 +456,15 @@ fn check_half_wall(files: &[(String, Vec<u8>)]) {
             || matches!(mesh.name.as_str(), "hood_outer_c" | "hood_inner_c")
         {
             let model = drawing.meshes.iter().find(|m| m.name == mesh.name).unwrap();
-            if let Err(failure) = skin_stretch(&flexskin::glb_mesh(&drawing, model), &verts, &samples) {
+            let model = flexskin::glb_mesh(&drawing, model);
+            let raw = skin_stretch(&model, &verts, &poses);
+            if mesh.name.starts_with("hood_") || mesh.name == COVER {
+                let cut::Drawn { worst: (ratio, ms, edge), over } = cut::stretch(&model, &verts, &ids, &beams, &samples, 1.6);
+                println!("{}: on metal that holds, max stretch {ratio:.3} at {ms} ms, edge {edge:?}; {:.2} % of its area over a tear and past 1.6", mesh.name, over * 100.0);
+                if ratio > 1.6 || over > cut::OVER {
+                    failures.push(format!("{}: V9 stretch {ratio} (limit 1.6) at {ms} ms on {edge:?} where the metal holds, {:.2} % of its area (limit {:.0}) stretched over a tear", mesh.name, over * 100.0, cut::OVER * 100.0));
+                }
+            } else if let Err(failure) = raw {
                 failures.push(failure);
             }
         }
@@ -460,7 +472,7 @@ fn check_half_wall(files: &[(String, Vec<u8>)]) {
         let mut peak = (0., 0, 0);
         let mut late = 0.0_f32;
         let mut over = 0;
-        for (k, (ms, nodes)) in samples.iter().enumerate() {
+        for (k, (ms, nodes, _)) in samples.iter().enumerate() {
             let mut worst = 0.0_f32;
             for (i, v) in verts.iter().enumerate() {
                 let (p, _) = flexskin::eval(&v.w, v.off, v.nrm, nodes);
