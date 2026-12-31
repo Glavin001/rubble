@@ -41,6 +41,33 @@ platforms' runs to tolerances set before either ran.
 CUDA only computes. A film is simulated on CUDA and drawn on whatever the machine can draw with,
 and says both.
 
+## Measured (Tesla T4, 2026-12-30)
+
+**Against the CUDA host of the fracture it replaced** (deleted since), 17 rows of the destruction
+matrix, 60 to 250 frames each: broken joints, bodies and events bit for bit equal on every frame.
+Wall-clock median, ms a frame, World's device / the old host:
+
+| Row | ms | Row | ms |
+|---|---|---|---|
+| wall_shot_spall.threshold | 4.08 / 2.22 | house_breaks.threshold | 2.99 / 1.67 |
+| wall_shot_spall.load_path | 3.52 / 3.29 | house_idle.threshold | 1.86 / 1.18 |
+| wall_shot_spall.impact_local | 1.72 / 1.51 | crush_wall.threshold | 3.01 / 2.25 |
+| wall_shot_spall.blast_gpu | 3.01 / 2.78 | plate_weight.load_path | 1.68 / 1.43 |
+| wall_shot_spall.blast_wide | 5.56 / 5.14 | wall_row_shot.threshold | 2.92 / 2.70 |
+| wall_shot_gated.threshold | 2.54 / 3.01 | shot_grid.threshold | 3.73 / 3.49 |
+| wall_shot_gated.load_path | 4.19 / 3.04 | b8_sudden.load_path | 1.93 / 1.67 |
+| wall_shot_late.load_path | 3.26 / 3.01 | house_settlement.threshold | 1.85 / 1.53 |
+| wall_row2_ball.window | 9.92 / 7.57 | | |
+
+World's device is slower in 16 of 17, by 0.2 to 2.4 ms. The time is the host's: the GPU's own time
+is about the old host's whole frame, and a small scene is some 240 launches a frame at 5 µs or more
+each. Fewer launches is speed work, for every platform, and comes after this.
+
+**Scale** (`live_scale`): 11,004 to 11,379 awake bodies with destruction, built in code and
+stepped live: 10.4 ms a step at the median, 42.1 at the 99th percentile, 46.5 at worst.
+
+**The same answers as other platforms:** `measurements/platform-agreement.md`.
+
 ## What a CUDA build must hold to
 
 - **Indirect dispatch.** CUDA has no indirect launch. Each indirectly dispatched kernel gets a
@@ -53,6 +80,9 @@ and says both.
 - **Deferred loads.** Slang's CUDA output can load an element after a store to it. The build
   fails on one (`deferred_load_hazards`); the fix is in the shared source: use the value before
   the store.
+- **`workgroupUniformLoad` is a barrier only in WGSL.** Slang makes it a plain read elsewhere, so
+  a thread can read before thread 0 has written; the threads then disagree on a loop's end and the
+  kernel never returns. Shared code gives the other targets the barrier (`blast_sum_read`).
 - **Bounds.** WebGPU clamps an index out of range; CUDA does not, and the kernel faults. A debug
   build of the same source says which buffer and index instead (`ENGINE_CUDA_CHECKED=1` at build
   time). Bugs WebGPU had hidden were found this way and fixed in the shared code.

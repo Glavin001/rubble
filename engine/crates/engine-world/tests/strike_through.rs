@@ -19,6 +19,7 @@
 #![cfg(feature = "stress")]
 
 use rubble::*;
+use stress_gpu::window_film::FilmFrame;
 use stress_ref::scene::{ImpactorDesc, ImpactorShape, Scene};
 
 type V3 = [f64; 3];
@@ -128,6 +129,8 @@ struct Step {
     at: V3,
     /// Joints broken so far, wall by wall.
     broken: Vec<usize>,
+    /// The joints that broke in this step.
+    let_go: Vec<u32>,
     /// Contacts taken as strikes and joints broken inside a step, so far.
     strikes: u32,
     in_step: u32,
@@ -153,6 +156,11 @@ fn between(a: [f32; 4], b: [f32; 4]) -> f64 {
 /// `turn` about the vertical (as a city places its buildings). `parts`: a box striker as so many
 /// boxes on one body, side by side.
 fn run(scene: &Scene, turn: f64, parts: usize, steps: usize) -> Vec<Step> {
+    run_filmed(scene, turn, parts, steps, None)
+}
+
+/// [`run`], with the inside of each step filmed into `film` where asked.
+fn run_filmed(scene: &Scene, turn: f64, parts: usize, steps: usize, mut film: Option<&mut Vec<Vec<FilmFrame>>>) -> Vec<Step> {
     let mut scene = scene.clone().with_derived();
     scene.sim.methods = stress_ref::scene::Methods::established();
     stress_ref::capability::Profile::LoadPath.apply_scene(&mut scene);
@@ -242,10 +250,18 @@ fn run(scene: &Scene, turn: f64, parts: usize, steps: usize) -> Vec<Step> {
     let mut strikes = 0;
     (0..steps)
         .map(|_| {
+            if film.is_some() {
+                w.film_stress_window(64, chunks as u32, 32 * chunks as u32).unwrap();
+            }
+            let mut let_go = Vec::new();
             let frame = w.step_sync().unwrap();
+            if let Some(film) = &mut film {
+                film.push(w.stress_window_film().unwrap());
+            }
             for e in &frame.destruction_events {
                 if let DestructionEvent::BondsBroken { destructible, bonds, .. } = e {
                     broken[placed.iter().position(|d| d == destructible).unwrap()] += bonds.len();
+                    let_go.extend(bonds.iter().map(|&b| b as u32));
                 }
             }
             let runs = w.stress_runs();
@@ -292,7 +308,7 @@ fn run(scene: &Scene, turn: f64, parts: usize, steps: usize) -> Vec<Step> {
                 .map(|i| between(before(i).0, now[i].0) - DT * before(i).1.max(now[i].1))
                 .fold(0.0, f64::max);
             turns = now;
-            Step { ball: went.map(|p| p / weight), at: at.map(|p| p / weight), broken: broken.clone(), strikes: r.strikes, in_step: r.in_step_breaks, hit, momentum, angular, kinetic, fell, turned, error: r.error }
+            Step { ball: went.map(|p| p / weight), at: at.map(|p| p / weight), broken: broken.clone(), let_go, strikes: r.strikes, in_step: r.in_step_breaks, hit, momentum, angular, kinetic, fell, turned, error: r.error }
         })
         .collect()
 }
@@ -455,6 +471,43 @@ fn a_ball_goes_through_a_wall_placed_at_an_angle() {
 #[test]
 fn a_ball_goes_through_a_standing_wall() {
     hold("through_standing", 0.0, Ends::Through);
+}
+
+/// The view of a hit's inside (`World::film_stress_window`): the solver's own state, each joint
+/// once with the force it carries, and the step no different for being watched.
+#[test]
+fn a_hits_film_shows_each_joint_once_and_changes_nothing() {
+    let (name, mut film) = ("through_standing", Vec::new());
+    let s = scene(name);
+    let (plain, watched) = (run(&s, 0.0, 1, steps_of(name)), run_filmed(&s, 0.0, 1, steps_of(name), Some(&mut film)));
+    for (k, (a, b)) in plain.iter().zip(&watched).enumerate() {
+        assert_eq!((a.ball, &a.broken, a.in_step), (b.ball, &b.broken, b.in_step), "step {k}, not filmed and filmed");
+    }
+    let (mut before, mut held) = (0, 0);
+    let mut gone = std::collections::HashSet::new();
+    for (k, (frames, step)) in film.iter().zip(&watched).enumerate() {
+        let new = std::mem::replace(&mut before, step.in_step);
+        let already = gone.clone();
+        gone.extend(step.let_go.iter().copied());
+        let Some(last) = frames.last() else {
+            assert_eq!(step.in_step, new, "step {k} broke joints inside it and has no film");
+            continue;
+        };
+        println!("step {k}: {} moments, {} pieces, {} joints, {} let go, {} strikers", frames.len(), last.pieces.len(), last.joints.len(), last.joints.iter().filter(|j| j.broken).count(), last.strikers.len());
+        for f in frames {
+            let bonds: std::collections::HashSet<u32> = f.joints.iter().map(|j| j.bond).collect();
+            assert_eq!(bonds.len(), f.joints.len(), "step {k}, {} s: each joint once", f.time);
+            assert!(f.joints.iter().all(|j| j.a != j.b && j.force.iter().all(|x| x.is_finite())));
+        }
+        // (The faces of a joint broken in an earlier step still meet, and are shown as broken.)
+        let seen: Vec<u32> = last.joints.iter().filter(|j| j.broken && !already.contains(&j.bond)).map(|j| j.bond).collect();
+        assert_eq!(seen.len() as u32, step.in_step - new, "step {k}: the joints seen to let go are the ones it broke");
+        assert!(seen.iter().all(|b| step.let_go.contains(b)), "step {k}: and the world says so");
+        let still = |p: u32| last.pieces[p as usize].motion.moved == [0.0; 3];
+        held += last.joints.iter().filter(|j| (still(j.a) || still(j.b)) && j.load > 0.0).count();
+    }
+    assert!(film.iter().any(|f| !f.is_empty()), "the hit was filmed");
+    assert!(held > 0, "joints to the held pieces, with what they carried");
 }
 
 #[test]

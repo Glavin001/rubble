@@ -36,8 +36,8 @@ when a row is no longer true. `all`: the file or directory is a platform's own.
 | `stress-oracle/crates/stress-gpu/shaders/coupling.slang` | 4 | The same proof |
 | `stress-oracle/crates/stress-gpu/shaders/blast_native.slang` | 2 | The same proof |
 | `stress-oracle/crates/stress-gpu/shaders/blast_native_wide.slang` | 2 | The same proof |
-| `stress-oracle/crates/stress-gpu/shaders/blast_common.slang` | 3 | A sum over a group: SIMD-group sums on Metal and CUDA, a fixed tree elsewhere |
-| `stress-oracle/crates/stress-gpu/shaders/world.slang` | 21 | The same sum in the stress lab's solver, and its atomic OR |
+| `stress-oracle/crates/stress-gpu/shaders/blast_common.slang` | 4 | A sum over a group: SIMD-group sums on Metal, a fixed tree elsewhere; WGSL's read of it is a barrier, elsewhere the barrier is written out |
+| `stress-oracle/crates/stress-gpu/shaders/world.slang` | 17 | The same sum in the stress lab's solver, a pair's contact points shared out over a SIMD group on Metal, and an atomic OR where the target has one on a plain field |
 | `stress-oracle/crates/stress-gpu/shaders/joint.slang` | 9 | Metal's fast divide, square root and power in the joint law (a few ulp) |
 | `stress-oracle/crates/stress-gpu/src/bin/stress_gpu_latency.rs` | 5 | A latency measurement in WGSL |
 | `stress-oracle/crates/stress-rubble/src/render.rs` | 7 | Drawing (films): vertex and fragment shaders. CUDA does not draw |
@@ -64,5 +64,8 @@ measured. One without a measured gain goes.
 |---|---|---|---|
 | Metal: no forced loop bound | `RUBBLE_RIGID_SHADER_CHECKS_OFF=0` | bit for bit, 11 scenes | 1.7 to 3.3 % of a rigid step (M4 Max) |
 | Metal: Slang's own Metal library for the stress kernels | `STRESS_GPU_SHADERS=wgsl` | the parity suites' tolerances | measured on a Mac (stress-gpu's PLAN.md) |
-| CUDA: indirect launches without a host wait | `RUBBLE_CUDA_INDIRECT=host` | to be measured | to be measured |
-| CUDA and Metal: SIMD-group sums in the stress solver | to be added | to be measured | to be measured |
+| CUDA: indirect launches without a host wait | `RUBBLE_CUDA_INDIRECT=host` | bit for bit, 16 of 17 rows of the destruction matrix (T4, 60 to 250 frames); `wall_row2_ball` breaks 693 joints against 694, and with strict floats that too is bit for bit | the host's way takes 1.5 times the GPU time at the median (1.3 to 2.3), 0.5 to 9.3 ms more a frame |
+
+CUDA had SIMD-group sums of its own in the stress solver too. Measured on the T4 (2026-12-30):
+the same results bit for bit and no gain (2.70 ms a frame against 2.60 with the shared sum,
+5.06 against 5.06), so they went.

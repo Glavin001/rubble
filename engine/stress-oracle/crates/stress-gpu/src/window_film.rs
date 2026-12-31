@@ -152,13 +152,14 @@ impl GpuFracture {
             for e in 0..sides {
                 let o = side(e);
                 let tag = w[o][3].to_bits();
-                // Contacts are no joints; a joint is kept on both pieces and worked out on one.
-                let (own, other) = (w[o + 11][3].to_bits(), tag & 0x1fff_ffff);
-                if tag & 0x2000_0000 != 0 || own as usize >= pieces || (tag & 0x8000_0000 == 0 && w[piece(other as usize)][3] > 0.0) {
+                // Contacts are no joints; a joint is kept on both pieces and worked out on one:
+                // `a`, or `b` where `a` is held (`fr_sw_twin`).
+                let (own, other, on_a) = (w[o + 11][3].to_bits(), tag & 0x1fff_ffff, tag & 0x8000_0000 != 0);
+                let (a, b) = if on_a { (own, other) } else { (other, own) };
+                if tag & 0x2000_0000 != 0 || own as usize >= pieces || on_a == (w[piece(a as usize)][3] <= 0.0) {
                     continue;
                 }
-                let sign = if tag & 0x8000_0000 != 0 { 1.0 } else { -1.0 };
-                let (a, b) = if sign > 0.0 { (own, other) } else { (other, own) };
+                let sign = if on_a { 1.0 } else { -1.0 };
                 let (h, f) = (w[o + 9], w[o + 11]);
                 frame.joints.push(FilmJoint { bond: w[o + 3][3].to_bits(), a, b, force: [sign * f[0], sign * f[1], sign * f[2]], load: h[2].max(h[3]), crushed: h[1], broken: h[0] >= 1.0 });
             }

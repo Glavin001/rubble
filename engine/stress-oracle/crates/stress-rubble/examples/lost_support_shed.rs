@@ -13,12 +13,26 @@
 //!   cargo run --release -p stress-rubble --example lost_support_shed -- \
 //!     --scene b8_frame_sudden [--profile load_path] [--frame-dt 0.0166667] [--frames N] [--every K]
 //!
+//! `--trace FILE` also writes every frame's largest failure index of each chunk's joints, a
+//! joint about to break included, and which joints are intact (`scripts/shed_compare.py` puts
+//! two of them side by side: two platforms, or one with `--gravity F`, gravity times F).
+//! `--shift K`: the structure stands K times (1.3, 0.7) mm to the side. Nothing physical
+//! changes, but pieces that only share an edge (a contact at an overlap of exactly 0) round to
+//! the other side: how far a scene goes on that alone.
+//! `--inside FRAME` (with `--trace` and `--window`) also writes what the solver does within that
+//! step, every 8 of its substeps, in FILE.inside: per moment the time, each piece's motion and
+//! velocity, and each joint's load over its strength (2 and more: it let go); and in
+//! FILE.contacts the engine's contact rows of the step (colliders, feature, normal, penetration
+//! and the point from A's body, sorted).
+//! `--window`: hits by the strike window, as the scorecard runs.
+//!
 //! Prints one line per `--every` frames (default 1) and a JSON summary last: the event's
 //! frame, the steady index before it, the first break's frame, the window's largest index
 //! and the frames from the event to 50 %, 90 % and 98 % of it.
 
 use stress_rubble::host_events::SceneEvents;
-use stress_rubble::threshold::ThresholdWorld;
+use stress_ref::capability::{ImpactResponse, PulseModel};
+use stress_rubble::threshold::{FractureOptions, ThresholdWorld};
 
 fn arg(name: &str) -> Option<String> {
     let a: Vec<String> = std::env::args().collect();
@@ -35,11 +49,29 @@ fn main() {
     if let Some(dt) = arg("--frame-dt").and_then(|v| v.parse::<f64>().ok()) {
         scene.sim.frame_dt = dt;
     }
+    if let Some(f) = arg("--gravity").and_then(|v| v.parse::<f64>().ok()) {
+        scene.gravity = scene.gravity.map(|x| x * f);
+    }
+    if let Some(k) = arg("--shift").and_then(|v| v.parse::<f64>().ok()) {
+        assert!(scene.impactors.is_empty(), "--shift moves the structures only");
+        for b in &mut scene.bodies {
+            b.position[0] += 0.0013 * k;
+            b.position[1] += 0.0007 * k;
+        }
+    }
     let frames: usize = arg("--frames").and_then(|v| v.parse().ok()).unwrap_or((scene.sim.duration / scene.sim.frame_dt).round() as usize);
+    let mut options = FractureOptions::default();
+    if std::env::args().any(|a| a == "--window") {
+        options.impact_response = Some(ImpactResponse { pulse: PulseModel::Window, scale_pct: 100 });
+    }
     let gpu = stress_gpu::gpu::Gpu::new().expect("GPU");
-    let mut w = ThresholdWorld::with_impactors_host(&gpu, &scene, profile, Default::default(), false, Some(Default::default())).unwrap_or_else(|e| panic!("fracture world: {e}"));
+    let mut w = ThresholdWorld::with_impactors_host(&gpu, &scene, profile, options, false, Some(Default::default())).unwrap_or_else(|e| panic!("fracture world: {e}"));
     let mut events = SceneEvents::new(&w).unwrap_or_else(|e| panic!("scene events: {e}"));
     events.start(&gpu, &mut w).unwrap_or_else(|e| panic!("scene loads: {e}"));
+    let mut trace = arg("--trace").map(|p| std::io::BufWriter::new(std::fs::File::create(&p).unwrap_or_else(|e| panic!("--trace {p}: {e}"))));
+    w.fracture.stress_view = trace.is_some();
+    println!("{}", gpu.device_line());
+    let inside: Option<usize> = arg("--inside").map(|v| v.parse().expect("--inside FRAME"));
     let peak_at = 4 * (w.fracture.layout.a_counters() as u64 + 15);
     let event = stress_rubble::lost_supports::first_event(&scene);
     let dt = scene.sim.frame_dt;
@@ -56,16 +88,47 @@ fn main() {
             event_frame = Some(f);
         }
         gpu.write_buffer(&w.fracture.atom, peak_at, &0u32.to_le_bytes());
+        if inside == Some(f) {
+            w.fracture.film_window(&gpu, 8, 2048, 24_576).unwrap_or_else(|e| panic!("--inside: {e}"));
+        }
         w.step_frame(&gpu).unwrap_or_else(|e| panic!("frame {f}: {e}"));
         let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        if inside == Some(f) {
+            use std::io::Write;
+            let film = w.fracture.window_film(&gpu).unwrap_or_else(|e| panic!("--inside: {e}"));
+            let to = format!("{}.inside", arg("--trace").expect("--inside goes with --trace"));
+            let mut out = std::io::BufWriter::new(std::fs::File::create(&to).unwrap_or_else(|e| panic!("{to}: {e}")));
+            for m in &film {
+                write!(out, "{:.7e}", m.time).expect("the film");
+                for p in &m.pieces {
+                    write!(out, "\tp{}", p.chunk).expect("the film");
+                    p.motion.moved.iter().chain(&p.motion.velocity).for_each(|x| write!(out, " {x:.7e}").expect("the film"));
+                }
+                m.joints.iter().for_each(|j| write!(out, "\tj{} {:.7e}", j.bond, j.load + if j.broken { 2.0 } else { 0.0 }).expect("the film"));
+                writeln!(out).expect("the film");
+            }
+            let mut rows: Vec<String> = w.engine.sim.last_contacts().expect("the contacts").iter().filter(|c| c.alive != 0).map(|c| format!("{:5} {:5} {:10} {:.5?} {:.7} {:.5?}", c.collider_a, c.collider_b, c.feature_id, c.normal, c.penetration, c.anchor_a)).collect();
+            rows.sort();
+            std::fs::write(to.replace(".inside", ".contacts"), rows.join("\n") + "\n").expect("the contacts");
+        }
         let c = w.fracture.counters(&gpu);
         let broken = c.broken as f64 - w.fracture.host_counts(&gpu).2 as f64;
         if broken > 0.0 && first_break.is_none() {
             first_break = Some(f);
         }
         series.push((f, c.peak_utilization, broken));
+        if let Some(t) = &mut trace {
+            use std::io::Write;
+            let n = w.fracture.layout.n as usize;
+            let worst: Vec<[f32; 4]> = gpu.read_range(&w.fracture.lp, w.fracture.layout.lp_view() as usize, n);
+            let intact = w.fracture.bonds_intact(&gpu);
+            let worst = worst.iter().map(|x| format!("{:.7e}", x.iter().fold(0.0f32, |a, b| a.max(*b)))).collect::<Vec<_>>().join(" ");
+            let gone = intact.iter().enumerate().filter(|(_, a)| !**a).map(|(i, _)| i.to_string()).collect::<Vec<_>>().join(" ");
+            writeln!(t, "{f}\t{worst}\t{gone}").expect("the trace");
+        }
         if f % every == 0 {
-            println!("{f} {:.4} {:.4} {broken}", (f + 1) as f64 * dt, c.peak_utilization);
+            let hit = w.fracture.strike_window(&gpu).filter(|_| trace.is_some()).map_or(String::new(), |h| format!(" strikes {} breaks {} {h}", c.contact_strikes, c.contact_breaks));
+            println!("{f} {:.4} {:.7} {broken}{hit}", (f + 1) as f64 * dt, c.peak_utilization);
         }
     }
     let e = event_frame.unwrap_or(0);
