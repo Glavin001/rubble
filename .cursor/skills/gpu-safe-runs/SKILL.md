@@ -15,6 +15,12 @@ On macOS, Metal cannot abort a kernel that is already running. A runaway loop ke
 - **Distrust indices read from GPU state** (headers, counts). Validate them in the kernel, and on the CPU before submit where it's cheap (NaN, capacities, header sanity).
 - **On native Metal the explicit vehicle kernels run without wgpu's index clamps and division guards** (3 to 9 % of every frame; the default since `vehicle-perf-first-principles.md` §8.48). An index out of range there reads or writes other memory instead of the last element. When a kernel edit gives garbage or a result that moves between runs, run it once with `RUBBLE_SHADER_CHECKS_OFF=0` (every check back): if the result changes, an index is out of range. The World's own kernels keep the index clamps (`RUBBLE_RIGID_SHADER_CHECKS_OFF=0` is their fully checked build). Chrome and the other backends always have the checks.
 
+## Which kernel hangs
+`RUBBLE_GPU_TRACE=1` (World's step on every platform, `engine-gpu/src/trace.rs`) runs every kernel alone
+and prints its name before it starts: the last line names the one that never ends.
+`RUBBLE_GPU_TRACE=n` starts at the nth launch, so that a long run is quick up to there. Find it
+where a hang costs nothing (CUDA on Modal, GitHub's Macs), never first on someone's own Mac.
+
 ## Where to run: CUDA on Modal
 Modal's target is CUDA (`engine-cuda`): nvcc compiles the kernels locally (free), Modal
 only runs the binary. No lock, no queue, any number of agents at once, and a runaway

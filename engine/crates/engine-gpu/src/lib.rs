@@ -21,6 +21,8 @@
 //! stderr, what it runs on; [`describe`] is the line a result records.
 
 /// Waits for a device (a page: under JSPI; its own code awaits).
+pub mod trace;
+
 pub use engine_gpu_wait::block_on;
 
 /// The CUDA kernels, for the checks that every platform has the same ones.

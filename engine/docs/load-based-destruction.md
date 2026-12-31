@@ -18,7 +18,7 @@ refuses a software one. What did run on a T4 since, through CUDA, is under "On a
 |---|---|
 | 0 Baseline | done |
 | 1 Impact maths on the CPU | passes the scores; the count of broken joints does not settle for large walls (below) |
-| 2 On the GPU, through `World` | works for balls, boxes, bodies of several, flying blocks. `World` itself has only run on a software device; the strike window has run on a T4 |
+| 2 On the GPU, through `World` | works for balls, boxes, bodies of several, flying blocks; `World` runs on a T4 through CUDA with the same code (`world-on-cuda.md`) and scores there as on the software device (`measurements/platform-agreement.md`) |
 | 3 Street, debug view, playable scenes, videos | started: films through `World` (`destruction_film`), with each joint's force and the inside of a hit. No street, no playable page yet |
 | 4 Speed | started: a step with a hit takes 36 to 87 ms at worst on a T4 for one structure; the target is 8 ms |
 | 5 Mini city | not started |
@@ -205,7 +205,9 @@ free wall and its ball balances to 3e-7.
 
 ## On a real GPU
 
-A Tesla T4 through CUDA, six saved hits replayed by the CUDA host of the time, each launch timed.
+Since 30 Dec 2026 `World`, the scorecard and the films run on a T4 through CUDA as they are:
+`world-on-cuda.md`, `measurements/platform-agreement.md`. What follows came before: six saved hits
+on a Tesla T4, replayed by the CUDA host of the time (deleted since), each launch timed.
 
 **Results hold.** Every hit repeats bit for bit. Joints and exit speeds are those of the software
 renderer to within the scene's own spread: moving the ball of `wall_row2_ball` by 1 to 5 micrometres
@@ -240,8 +242,14 @@ leaves the work to one of the GPU's 40 processors: 142 ms for the house against 
 **Not good enough yet.** With the window on, a step in which nothing is struck still costs 7.5 ms
 on the T4: its 2,064 empty launches. Nothing here has been timed in Chrome.
 
-Rigid scenes are unchanged: seven scenes hash bit for bit the same as before this work at eight
-checkpoints over 60 steps (on the software device).
+Rigid scenes against the base branch (30 Dec 2026, software Vulkan, `rigid_gate`, sleep off, eight
+checkpoints over 60 steps, a CCD ball fired in at step 20): six of seven scenes hash bit for bit the
+same. The seventh, `Wall Smash (2k)`, is the same to step 50 and other at 60, once the ball meets the
+wall, and one fix accounts for all of it: the sweep's nearest point on a triangle (`triangleClosest`,
+`ccd_step.slang`), which from corner weights stopped a cast 2 mm short on a floor 200 m across.
+With the old formula put back the scene hashes as the base does. Speed: no difference beyond the
+software renderer's noise (alternating runs; `Wall Smash`, the one in doubt: 14 pairs, the new build
+slower in 8, median ratio 1.02 where one build's own runs differ by up to 1.3 times).
 
 ## Films
 

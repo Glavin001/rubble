@@ -551,6 +551,8 @@ pub struct GpuFracture {
     /// Per engine contact row the in-step contact fracture's saved anchors (2 float4).
     /// `STRESS_CS_TIMING=1`: its stages' timestamps.
     cs_timing: Option<CsTiming>,
+    /// `RUBBLE_GPU_TRACE`: every kernel of the frame submitted alone, and named.
+    trace: Option<(wgpu::Device, wgpu::Queue)>,
     /// This step's event lists were opened by the in-step contact fracture (which records
     /// its breaks and splits into them before the frame's own): the frame keeps them.
     events_opened: bool,
@@ -731,6 +733,7 @@ impl GpuFracture {
             ext: take(Buffer::Ext),
             lp: take(Buffer::Lp),
             cs_timing: CsTiming::new(gpu),
+            trace: engine_gpu::trace::on().then(|| (gpu.device.clone(), gpu.queue.clone())),
             events_opened: false,
             state: FrameState::of_setup(&s),
             engine_counters: None,
@@ -1140,6 +1143,10 @@ impl GpuFracture {
                     });
                     let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label, timestamp_writes });
                     while let Some(&cmd) = cmds.get(i) {
+                        let traced = self.trace.clone().zip(match cmd {
+                            Cmd::Dispatch { entry, .. } | Cmd::DispatchRows { entry, .. } | Cmd::Indirect { entry, .. } => Some(entry),
+                            _ => None,
+                        });
                         match cmd {
                             Cmd::Dispatch { module: plan::Module::Fracture, entry, items } => self.direct(&mut pass, entry, items as usize),
                             Cmd::DispatchRows { module: plan::Module::Fracture, entry, groups, row } => self.direct_rows(&mut pass, entry, groups as usize, row),
@@ -1155,6 +1162,11 @@ impl GpuFracture {
                             Cmd::Indirect { module: plan::Module::FractureLog, entry, arg, .. } => self.log.indirect(&mut pass, entry, &self.args, 12 * arg),
                             Cmd::Dispatch { .. } | Cmd::DispatchRows { .. } => unreachable!("the fracture log's entries are indirect"),
                             _ => break,
+                        }
+                        if let Some(((device, queue), entry)) = traced {
+                            drop(pass);
+                            engine_gpu::trace::ran(&device, &queue, encoder, entry);
+                            pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label, timestamp_writes: None });
                         }
                         i += 1;
                     }

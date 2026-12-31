@@ -6,7 +6,8 @@
 use std::sync::Mutex;
 
 pub struct GpuMarks {
-    queries: wgpu::QuerySet,
+    /// (None in the submit-and-wait modes, which run on a GPU without timers too.)
+    queries: Option<wgpu::QuerySet>,
     /// A no-op kernel each mark's pass runs (a pass with no work writes no timestamp on
     /// some backends).
     noop: wgpu::ComputePipeline,
@@ -17,15 +18,27 @@ pub struct GpuMarks {
     /// (a submit and a wait per mark) but immune to the GPU overlapping a mark's empty pass
     /// with the work before it (Metal starts a pass with no dependencies early, so an empty
     /// pass's begin timestamp can precede the end of the passes encoded before it).
+    /// `RUBBLE_GPU_TRACE` does it too, printing each name (`engine_gpu::trace`).
     sync: Option<(wgpu::Device, wgpu::Queue, Mutex<Vec<std::time::Instant>>)>,
+}
+
+/// Whether the step has a mark after every dispatch (`RUBBLE_GPU_TIMING_DISPATCH=1`, or a trace).
+pub fn per_dispatch() -> bool {
+    engine_gpu::trace::on() || std::env::var("RUBBLE_GPU_TIMING_DISPATCH").is_ok_and(|v| v == "1")
+}
+
+/// Whether a mark submits what was encoded and waits for it, instead of writing a timestamp.
+fn submits() -> bool {
+    engine_gpu::trace::on() || std::env::var("RUBBLE_GPU_TIMING_SYNC").is_ok_and(|v| v == "1")
 }
 
 impl GpuMarks {
     /// Timing was asked for (`RUBBLE_GPU_TIMING=1`) and the device can write timestamps
-    /// (the env var also makes `WgpuSim` request the feature).
+    /// (the env var also makes `WgpuSim` request the feature) or needs none; or a trace was.
     pub fn enabled(device: &wgpu::Device) -> bool {
-        std::env::var("RUBBLE_GPU_TIMING").is_ok_and(|v| v == "1")
-            && device.features().contains(wgpu::Features::TIMESTAMP_QUERY)
+        engine_gpu::trace::on()
+            || std::env::var("RUBBLE_GPU_TIMING").is_ok_and(|v| v == "1")
+                && (device.features().contains(wgpu::Features::TIMESTAMP_QUERY) || submits())
     }
 
     /// Room for `cap` marks; more are ignored.
@@ -44,10 +57,12 @@ impl GpuMarks {
         });
         Self {
             noop,
-            queries: device.create_query_set(&wgpu::QuerySetDescriptor {
-                label: Some("gpu marks"),
-                ty: wgpu::QueryType::Timestamp,
-                count: cap,
+            queries: (!submits()).then(|| {
+                device.create_query_set(&wgpu::QuerySetDescriptor {
+                    label: Some("gpu marks"),
+                    ty: wgpu::QueryType::Timestamp,
+                    count: cap,
+                })
             }),
             names: Mutex::new(Vec::new()),
             cap,
@@ -58,7 +73,7 @@ impl GpuMarks {
     /// As [`Self::new`], in the submit-and-wait mode when `RUBBLE_GPU_TIMING_SYNC=1`.
     pub fn new_for(device: &wgpu::Device, queue: &wgpu::Queue, cap: u32) -> Self {
         let mut m = Self::new(device, cap);
-        if std::env::var("RUBBLE_GPU_TIMING_SYNC").is_ok_and(|v| v == "1") {
+        if submits() {
             m.sync = Some((device.clone(), queue.clone(), Mutex::new(Vec::new())));
         }
         m
@@ -73,6 +88,11 @@ impl GpuMarks {
         }
         names.push(name);
         if let Some((device, queue, times)) = &self.sync {
+            if engine_gpu::trace::on() {
+                engine_gpu::trace::ran(device, queue, enc, name);
+                times.lock().expect("marks").push(std::time::Instant::now());
+                return;
+            }
             let done = std::mem::replace(
                 enc,
                 device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -87,7 +107,7 @@ impl GpuMarks {
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some(name),
             timestamp_writes: Some(wgpu::ComputePassTimestampWrites {
-                query_set: &self.queries,
+                query_set: self.queries.as_ref().expect("timed by the GPU"),
                 beginning_of_pass_write_index: Some(index),
                 end_of_pass_write_index: None,
             }),
@@ -120,7 +140,7 @@ impl GpuMarks {
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        enc.resolve_query_set(&self.queries, 0..n as u32, &resolve, 0);
+        enc.resolve_query_set(self.queries.as_ref().expect("timed by the GPU"), 0..n as u32, &resolve, 0);
         enc.copy_buffer_to_buffer(&resolve, 0, &staging, 0, 8 * n);
         staging
     }

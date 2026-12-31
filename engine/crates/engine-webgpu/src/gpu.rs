@@ -3224,7 +3224,7 @@ impl WgpuSim {
     /// it timed (see [`WgpuSim::set_gpu_timing`]).
     fn encode_passes(&self, enc: &mut wgpu::CommandEncoder, cmds: &[rigid_plan::Cmd], mut hook: Option<(&str, &mut dyn FnMut(&mut wgpu::CommandEncoder))>) -> Vec<&'static str> {
         let split = std::env::var("RUBBLE_PASS_PER_PHASE").is_ok_and(|v| v == "1");
-        let per_dispatch = std::env::var("RUBBLE_GPU_TIMING_DISPATCH").is_ok_and(|v| v == "1");
+        let per_dispatch = crate::gpu_marks::per_dispatch();
         let queries = self
             .step_queries
             .as_ref()

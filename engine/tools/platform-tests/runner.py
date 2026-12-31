@@ -38,6 +38,12 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+# A process that outlives a kill waits in the GPU's driver: the GPU no longer answers. After
+# WEDGED of them in a row the rest is not run, and counts as failed.
+STUCK = "timeout, then stuck in the GPU's driver"
+WEDGED = 2
+
+
 def skips(platforms):
     out = []
     for n, line in enumerate(open(os.path.join(HERE, "skips.txt")), 1):
@@ -64,10 +70,24 @@ class Program:
 
     def run(self, test, log, timeout):
         with open(log, "w") as f:
+            p = subprocess.Popen([self.program, "--exact", test, "--nocapture"], stdout=f, stderr=subprocess.STDOUT, env=self.env)
             try:
-                return subprocess.run([self.program, "--exact", test, "--nocapture"], stdout=f, stderr=subprocess.STDOUT, env=self.env, timeout=timeout).returncode
+                return p.wait(timeout)
             except subprocess.TimeoutExpired:
+                pass
+            if sys.platform == "darwin":  # where every thread of it is
+                f.write("\nrunner: past its time; its threads:\n")
+                f.flush()
+                try:
+                    subprocess.run(["sample", str(p.pid), "2"], stdout=f, stderr=subprocess.STDOUT, timeout=60)
+                except (OSError, subprocess.TimeoutExpired) as e:
+                    f.write(f"runner: no sample: {e}\n")
+            p.kill()
+            try:
+                p.wait(30)
                 return "timeout"
+            except subprocess.TimeoutExpired:
+                return STUCK
 
 
 def timed(host, scenes, steps, out, timeout, say):
@@ -144,17 +164,26 @@ def main():
         summary.write(line + "\n")
         summary.flush()
 
+    stuck = 0
+
     def run(job):
+        nonlocal stuck
         program, test = job
         start = time.time()
+        if stuck >= WEDGED:
+            return test, "not run", 0.0, None, f"the GPU no longer answers ({stuck} tests stuck in a row)"
         log = os.path.join(out, test.replace("::", ".") + ".txt")
         code = program.run(test, log, a.timeout)
+        stuck = stuck + 1 if code == STUCK else 0
         text = open(log, errors="replace").read()
         device = re.search(r"^rubble: running on (.*)$", text, re.M)
         why = next((l for l in text.splitlines() if "panicked at" in l or l.startswith("wgpu error")), "") if code else ""
         if code and why:
             at = text.index(why) + len(why)
             why = why.split("panicked at ")[-1] + " " + text[at:].strip().split("\n")[0]
+        elif code:
+            before = [l for l in text.split("\nrunner: past its time")[0].splitlines() if l.strip()]
+            why = f"its last line: {before[-1]}" if before else "it printed nothing"
         outside = re.search(r"^rubble: out of range: .*$", text, re.M)
         if outside and not code:
             code, why = "index", outside.group(0)

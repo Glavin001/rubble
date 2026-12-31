@@ -106,9 +106,50 @@ jobs:
           path: ${{ runner.temp }}/programs
           retention-days: 3
 
+  # The tests that never ended on this GPU (30 Dec 2026), each kernel alone and named
+  # (RUBBLE_GPU_TRACE): the last name is the one that hangs. To go once they pass.
+  metal-stuck:
+    name: Stuck on Metal, ${{ matrix.test }} ${{ matrix.trace && 'traced' || '' }}
+    needs: metal-build
+    runs-on: macos-15
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { test: "play_presets::directors_act_and_script", trace: "1" }
+          - { test: "broadside_take::the_take", trace: "1" }
+          - { test: "timber_take::every_level_loads_and_steps", trace: "1" }
+          - { test: "broadside_take::the_take" }
+          - { test: "timber_take::the_raze" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lfs-pull
+      - uses: actions/download-artifact@v4
+        with:
+          name: metal-programs
+          path: ${{ runner.temp }}/programs
+      - name: Run it
+        working-directory: engine/crates/engine-world
+        env:
+          RUBBLE_GPU_TRACE: ${{ matrix.trace }}
+        run: |
+          chmod +x "$RUNNER_TEMP"/programs/*
+          python3 ../../tools/platform-tests/runner.py --platform metal --virtual --only '^${{ matrix.test }}$' \
+            --jobs 1 --timeout ${{ matrix.trace && 1500 || 600 }} --out "$RUNNER_TEMP/out" "$RUNNER_TEMP"/programs/*
+      - name: Where it stopped
+        if: always()
+        run: |
+          for f in "$RUNNER_TEMP"/out/metal/*.txt; do
+            echo "== $f"
+            grep -v 'hull rejected' "$f" | grep -n 'gpu trace' | tail -30 || true
+            grep -v 'hull rejected\|gpu trace' "$f" | head -250 | cut -c1-240
+          done
+
   metal:
     name: World tests on Metal, ${{ matrix.shard }}/4
-    needs: metal-build
+    needs: [metal-build, metal-stuck]
+    if: always() && needs.metal-build.result == 'success'
     runs-on: macos-15
     timeout-minutes: 120
     strategy:

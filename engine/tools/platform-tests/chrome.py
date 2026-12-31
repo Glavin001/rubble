@@ -211,7 +211,10 @@ class Chrome:
             os.killpg(chrome.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-        chrome.wait()
+        try:
+            chrome.wait(30)
+        except subprocess.TimeoutExpired:  # stuck in the GPU's driver: nothing ends it
+            print(f"runner: Chrome {chrome.pid} outlived a kill", flush=True)
         self.running.discard(chrome)
 
     def close(self):

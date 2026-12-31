@@ -2369,7 +2369,7 @@ impl World {
         // `RUBBLE_GPU_TIMING=1` (diagnostic): each phase's GPU time, printed per step.
         let marks = engine_webgpu::gpu_marks::GpuMarks::enabled(self.sim.device()).then(|| {
             // A mark per dispatch (`RUBBLE_GPU_TIMING_DISPATCH=1`) needs more room.
-            let cap = if std::env::var("RUBBLE_GPU_TIMING_DISPATCH").is_ok() {
+            let cap = if engine_webgpu::gpu_marks::per_dispatch() {
                 2048
             } else {
                 96
