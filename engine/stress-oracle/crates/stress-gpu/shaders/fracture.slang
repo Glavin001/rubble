@@ -287,6 +287,7 @@ static const uint ARG_CRUSH_MARK = 33;
 // The strike window's (`fr_cs_gate`, `fr_sw_gate`).
 static const uint ARG_SW_FIXED = 34;
 static const uint ARG_SW_LIST = 35;
+static const uint ARG_SW_EACH = 36;  // a group a piece (`fr_sw_index`)
 static const uint ARG_SW_PIECES = 37;
 static const uint ARG_SW_ROWS = 38;
 static const uint ARG_SW_PAIRS = 39;
@@ -3387,6 +3388,7 @@ void fr_cs_gate(uint3 id: SV_DispatchThreadID)
     {
         set_args(ARG_SW_FIXED, any ? groups_of(SW_FIXED, 64) : 0);
         set_args(ARG_SW_LIST, any ? groups_of(SW_SHAPES, 64) : 0);
+        set_args(ARG_SW_EACH, 0);
         set_args(ARG_SW_PAIRS, 0); // `fr_sw_strikers`, of a step with a strike
     }
 }

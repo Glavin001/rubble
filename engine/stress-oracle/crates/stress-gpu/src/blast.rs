@@ -211,9 +211,21 @@ struct Wide {
     reachable: bool,
 }
 
+static WIDE_MIN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+
+/// [`wide_min`] of the solvers made from now on, whatever the environment says (a browser has none
+/// to set); `None`: as it says.
+pub fn set_wide_min(nodes: Option<u32>) {
+    WIDE_MIN.store(nodes.unwrap_or(u32::MAX), std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Islands over this many nodes take the wide solve (`STRESS_BLAST_WIDE_MIN`; `0` sends every
 /// island there, a large number none).
 fn wide_min() -> u32 {
+    let set = WIDE_MIN.load(std::sync::atomic::Ordering::Relaxed);
+    if set != u32::MAX {
+        return set;
+    }
     std::env::var("STRESS_BLAST_WIDE_MIN").ok().and_then(|v| v.parse().ok()).unwrap_or(4096)
 }
 

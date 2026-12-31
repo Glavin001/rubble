@@ -252,13 +252,14 @@ pub const MODEL_ENTRIES: [&str; 55] = [
 ];
 
 /// The entry points only the strike window runs (`FractureTables::window`): built only with it.
-pub const WINDOW_ENTRIES: [&str; 28] = [
+pub const WINDOW_ENTRIES: [&str; 29] = [
     "fr_sw_clear",
     "fr_sw_find",
     "fr_sw_strikers",
     "fr_sw_mask",
     "fr_sw_path",
     "fr_sw_reach",
+    "fr_sw_key",
     "fr_sw_index",
     "fr_sw_touches",
     "fr_sw_near",
@@ -302,7 +303,7 @@ pub fn entries() -> &'static [&'static str] {
     &ENTRIES
 }
 
-const ENTRIES: [&str; 140] = [
+const ENTRIES: [&str; 141] = [
     "fr_loads",
     "fr_breaks",
     "fr_gate",
@@ -422,6 +423,7 @@ const ENTRIES: [&str; 140] = [
     "fr_sw_mask",
     "fr_sw_path",
     "fr_sw_reach",
+    "fr_sw_key",
     "fr_sw_index",
     "fr_sw_touches",
     "fr_sw_near",

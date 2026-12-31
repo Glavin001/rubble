@@ -6,8 +6,9 @@
 //! line: the first frame with a break and its bonds; the totals after the last frame (bonds
 //! broken, pieces, chunks crushed, frames the quiet gate skipped); whether two runs are bit for
 //! bit (every bond, body and crush event after every frame); the GPU time of a frame (the median
-//! of the last 32, `gpu_frame_ms`); the slowest frame, by the wall clock until the GPU has
-//! finished it, and which it was.
+//! of the last 32, `gpu_frame_ms`); the slowest frame's GPU time and which it was. For those two
+//! the row's frames run again, `ROUNDS` times (default 3) after one that wakes the GPU's clock,
+//! one after the other with nothing read back but the time: a frame's is its median over them.
 //!
 //!   cargo run --release -p stress-rubble --features gpu --example destruction_matrix -- [ROW ...]
 //!     --list             the rows and what they are
@@ -43,7 +44,7 @@ struct Row {
     delay: usize,
     /// Bonds the host breaks: before frame `.0`, `.2` of them from `.1`.
     host_breaks: &'static [(u32, u32, u32)],
-    /// `STRESS_BLAST_WIDE_MIN` for the row.
+    /// The row's `blast::set_wide_min`.
     wide_min: Option<u32>,
 }
 
@@ -130,40 +131,76 @@ struct Run {
     frames: Vec<Frame>,
     /// GPU ms a frame, where the device has timestamps; else the wall clock's.
     ms: f64,
-    /// The slowest frame, by the wall clock until the GPU has finished it, and which it was.
+    /// The slowest frame's, and which it was.
     worst: (f64, usize),
 }
 
-fn run(gpu: &stress_gpu::gpu::Gpu, row: &Row, frames: u32) -> Result<Run, String> {
-    match row.wide_min {
-        Some(v) => std::env::set_var("STRESS_BLAST_WIDE_MIN", v.to_string()),
-        None => std::env::remove_var("STRESS_BLAST_WIDE_MIN"),
-    }
+/// A row's world, before its first frame.
+fn world(gpu: &stress_gpu::gpu::Gpu, row: &Row) -> Result<(ThresholdWorld, Option<SceneEvents>), String> {
+    stress_gpu::blast::set_wide_min(row.wide_min);
     let scene = row.scene()?;
     let has_events = !(scene.loads.is_empty() && scene.events.is_empty());
     let options = FractureOptions { crush: row.crush, impact_response: row.window.then_some(ImpactResponse { pulse: PulseModel::Window, scale_pct: 100 }), ..Default::default() };
     let mut w = ThresholdWorld::with_impactors_host(gpu, &scene, row.profile, options, true, has_events.then(Default::default))?;
     w.gated = row.gated;
-    let mut events = if has_events { Some(SceneEvents::new(&w)?) } else { None };
-    if let Some(ev) = events.as_mut() {
+    let events = if has_events { Some(SceneEvents::new(&w)?) } else { None };
+    if let Some(ev) = events.as_ref() {
         let loads = ev.base_loads();
         w.settle_load_path(gpu, &loads)?;
     }
+    Ok((w, events))
+}
+
+/// What the host does before frame `k`, and the frame, until the GPU has finished it: the wall
+/// clock's ms.
+fn frame(gpu: &stress_gpu::gpu::Gpu, row: &Row, w: &mut ThresholdWorld, events: &mut Option<SceneEvents>, k: u32) -> Result<f64, String> {
+    let e = w.fracture.layout.e;
+    let breaks: Vec<u32> = row.host_breaks.iter().filter(|b| b.0 == k).flat_map(|b| b.1..(b.1 + b.2).min(e)).collect();
+    if !breaks.is_empty() {
+        w.fracture.break_bonds_sparse(&breaks);
+    }
+    if let Some(ev) = events.as_mut() {
+        ev.before_frame(gpu, w, k as usize)?;
+    }
+    let t = web_time::Instant::now();
+    w.step_frame(gpu).map_err(|e| format!("frame {k}: {e}"))?;
+    let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    Ok(t.elapsed().as_secs_f64() * 1e3)
+}
+
+/// How long a GPU works on a row before its frames count, s: one that has rested runs at a
+/// fraction of its clock at first (a T4 at 585 MHz of 1590).
+const WARM: f64 = 1.0;
+
+/// The time of each of a row's frames, ms: the GPU's own where the device has timestamps, else
+/// the wall clock's.
+fn times(gpu: &stress_gpu::gpu::Gpu, row: &Row, frames: u32) -> Result<Vec<f64>, String> {
+    let rounds: usize = env_or("ROUNDS", 3).max(1);
+    let mut worlds = (0..=rounds).map(|_| world(gpu, row)).collect::<Result<Vec<_>, _>>()?;
+    let mut of = vec![Vec::new(); frames as usize];
+    let begun = web_time::Instant::now();
+    for (round, (w, events)) in worlds.iter_mut().enumerate() {
+        for k in 0..if round > 0 { frames } else { frames.max(2000) } {
+            if k >= frames && begun.elapsed().as_secs_f64() > WARM {
+                break;
+            }
+            let wall = frame(gpu, row, w, events, k)?;
+            w.poll(gpu);
+            if round > 0 {
+                of[k as usize].push(w.gpu_last_ms().unwrap_or(wall));
+            }
+        }
+    }
+    Ok(of.iter_mut().map(|v| median(v)).collect())
+}
+
+fn run(gpu: &stress_gpu::gpu::Gpu, row: &Row, frames: u32) -> Result<Run, String> {
+    let (mut w, mut events) = world(gpu, row)?;
     let l = w.fracture.layout;
     let body_words = w.engine.sim.body_count() as usize * std::mem::size_of::<engine_schema::BodyState>() / 4;
-    let (mut out, mut wall, mut strikes) = (Vec::new(), Vec::new(), 0);
+    let (mut out, mut strikes) = (Vec::new(), 0);
     for k in 0..frames {
-        let breaks: Vec<u32> = row.host_breaks.iter().filter(|b| b.0 == k).flat_map(|b| b.1..(b.1 + b.2).min(l.e)).collect();
-        if !breaks.is_empty() {
-            w.fracture.break_bonds_sparse(&breaks);
-        }
-        if let Some(ev) = events.as_mut() {
-            ev.before_frame(gpu, &mut w, k as usize)?;
-        }
-        let t = web_time::Instant::now();
-        w.step_frame(gpu).map_err(|e| format!("frame {k}: {e}"))?;
-        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
-        wall.push(t.elapsed().as_secs_f64() * 1e3);
+        frame(gpu, row, &mut w, &mut events, k)?;
         w.poll(gpu);
         let c = w.fracture.counters(gpu);
         if c.error != 0 {
@@ -191,9 +228,7 @@ fn run(gpu: &stress_gpu::gpu::Gpu, row: &Row, frames: u32) -> Result<Run, String
         }
         out.push(Frame { broken: c.broken, pieces: c.pieces, crushed: c.crushed, quiet, state: [alive, bodies, events], text });
     }
-    let worst = wall.iter().copied().enumerate().fold((0.0, 0), |a, (k, ms)| if ms > a.0 { (ms, k) } else { a });
-    let ms = w.gpu_frame_ms().unwrap_or_else(|| median(&mut wall[frames.saturating_sub(32) as usize..]));
-    Ok(Run { frames: out, ms, worst })
+    Ok(Run { frames: out, ms: f64::NAN, worst: (f64::NAN, 0) })
 }
 
 fn median(v: &mut [f64]) -> f64 {
@@ -250,8 +285,16 @@ fn table(rows: &[Row]) -> bool {
     let mut failed = Vec::new();
     for row in rows {
         let frames = frames_of(row);
-        let (a, b) = match run(&gpu, row, frames).and_then(|a| Ok((a, run(&gpu, row, frames)?))) {
-            Ok(x) => x,
+        let runs = run(&gpu, row, frames).and_then(|a| Ok((a, run(&gpu, row, frames)?, times(&gpu, row, frames)?)));
+        let (a, b) = match runs {
+            Ok((a, mut b, mut ms)) => {
+                if lines {
+                    println!("{} GPU ms by frame:{}", row.name, ms.iter().fold(String::new(), |s, v| s + &format!(" {v:.2}")));
+                }
+                b.worst = ms.iter().copied().enumerate().fold((0.0, 0), |a, (k, ms)| if ms > a.0 { (ms, k) } else { a });
+                b.ms = median(&mut ms[frames.saturating_sub(32) as usize..]);
+                (a, b)
+            }
             Err(e) => {
                 println!("{:<30} FAILED: {e}", row.name);
                 failed.push(row.name);

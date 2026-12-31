@@ -156,8 +156,16 @@ struct KernelContext_0
     array<float, int(256)> threadgroup* g_gi_m_0;
     array<uint, int(1280)> threadgroup* g_gi_lo_0;
     array<uint, int(1280)> threadgroup* g_gi_hi_0;
+    atomic<uint> threadgroup* g_sw_met_0;
+    array<uint2, int(1024)> threadgroup* g_sw_key_0;
+    array<uint, int(1024)> threadgroup* g_sw_next_0;
+    array<uint, int(256)> threadgroup* g_sw_share_0;
+    array<uint, int(353)> threadgroup* g_sw_first_0;
     array<uint, int(352)> threadgroup* g_sw_sides_0;
-    array<float4, int(896)> threadgroup* g_sw_pool_0;
+    array<float4, int(368)> threadgroup* g_sw_place_0;
+    array<float4, int(224)> threadgroup* g_sw_turn_0;
+    array<float4, int(224)> threadgroup* g_sw_going_0;
+    array<float2, int(224)> threadgroup* g_sw_spin_0;
     array<atomic<uint>, int(96)> threadgroup* g_sw_pulled_0;
     array<atomic<uint>, int(768)> threadgroup* g_sw_acc_0;
     atomic<uint> threadgroup* g_sw_stuck_0;
@@ -165,6 +173,8 @@ struct KernelContext_0
     array<uint2, int(1152)> threadgroup* g_sw_pull_0;
     array<uint, int(384)> threadgroup* g_sw_work_0;
     array<uint4, int(128)> threadgroup* g_sw_open_0;
+    array<atomic<uint>, int(256)> threadgroup* g_sw_marks_0;
+    array<uint, int(96)> threadgroup* g_sw_from_0;
     uint threadgroup* g_sw_tied_0;
     atomic<uint> threadgroup* g_sw_placed_0;
 };
@@ -3191,10 +3201,26 @@ void il_begin_1(uint b_33, KernelContext_0 thread* kernelContext_85)
     (&kernelContext_86)->g_gi_lo_0 = &g_gi_lo_1;
     threadgroup array<uint, int(1280)> g_gi_hi_1;
     (&kernelContext_86)->g_gi_hi_0 = &g_gi_hi_1;
+    threadgroup atomic<uint> g_sw_met_1;
+    (&kernelContext_86)->g_sw_met_0 = &g_sw_met_1;
+    threadgroup array<uint2, int(1024)> g_sw_key_1;
+    (&kernelContext_86)->g_sw_key_0 = &g_sw_key_1;
+    threadgroup array<uint, int(1024)> g_sw_next_1;
+    (&kernelContext_86)->g_sw_next_0 = &g_sw_next_1;
+    threadgroup array<uint, int(256)> g_sw_share_1;
+    (&kernelContext_86)->g_sw_share_0 = &g_sw_share_1;
+    threadgroup array<uint, int(353)> g_sw_first_1;
+    (&kernelContext_86)->g_sw_first_0 = &g_sw_first_1;
     threadgroup array<uint, int(352)> g_sw_sides_1;
     (&kernelContext_86)->g_sw_sides_0 = &g_sw_sides_1;
-    threadgroup array<float4, int(896)> g_sw_pool_1;
-    (&kernelContext_86)->g_sw_pool_0 = &g_sw_pool_1;
+    threadgroup array<float4, int(368)> g_sw_place_1;
+    (&kernelContext_86)->g_sw_place_0 = &g_sw_place_1;
+    threadgroup array<float4, int(224)> g_sw_turn_1;
+    (&kernelContext_86)->g_sw_turn_0 = &g_sw_turn_1;
+    threadgroup array<float4, int(224)> g_sw_going_1;
+    (&kernelContext_86)->g_sw_going_0 = &g_sw_going_1;
+    threadgroup array<float2, int(224)> g_sw_spin_1;
+    (&kernelContext_86)->g_sw_spin_0 = &g_sw_spin_1;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_1;
     (&kernelContext_86)->g_sw_pulled_0 = &g_sw_pulled_1;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_1;
@@ -3209,6 +3235,10 @@ void il_begin_1(uint b_33, KernelContext_0 thread* kernelContext_85)
     (&kernelContext_86)->g_sw_work_0 = &g_sw_work_1;
     threadgroup array<uint4, int(128)> g_sw_open_1;
     (&kernelContext_86)->g_sw_open_0 = &g_sw_open_1;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_1;
+    (&kernelContext_86)->g_sw_marks_0 = &g_sw_marks_1;
+    threadgroup array<uint, int(96)> g_sw_from_1;
+    (&kernelContext_86)->g_sw_from_0 = &g_sw_from_1;
     threadgroup uint g_sw_tied_1;
     (&kernelContext_86)->g_sw_tied_0 = &g_sw_tied_1;
     threadgroup atomic<uint> g_sw_placed_1;
@@ -3370,10 +3400,26 @@ float hertz_duration_0(float m_0, float r_21, float e_2, float v_11)
     (&kernelContext_93)->g_gi_lo_0 = &g_gi_lo_2;
     threadgroup array<uint, int(1280)> g_gi_hi_2;
     (&kernelContext_93)->g_gi_hi_0 = &g_gi_hi_2;
+    threadgroup atomic<uint> g_sw_met_2;
+    (&kernelContext_93)->g_sw_met_0 = &g_sw_met_2;
+    threadgroup array<uint2, int(1024)> g_sw_key_2;
+    (&kernelContext_93)->g_sw_key_0 = &g_sw_key_2;
+    threadgroup array<uint, int(1024)> g_sw_next_2;
+    (&kernelContext_93)->g_sw_next_0 = &g_sw_next_2;
+    threadgroup array<uint, int(256)> g_sw_share_2;
+    (&kernelContext_93)->g_sw_share_0 = &g_sw_share_2;
+    threadgroup array<uint, int(353)> g_sw_first_2;
+    (&kernelContext_93)->g_sw_first_0 = &g_sw_first_2;
     threadgroup array<uint, int(352)> g_sw_sides_2;
     (&kernelContext_93)->g_sw_sides_0 = &g_sw_sides_2;
-    threadgroup array<float4, int(896)> g_sw_pool_2;
-    (&kernelContext_93)->g_sw_pool_0 = &g_sw_pool_2;
+    threadgroup array<float4, int(368)> g_sw_place_2;
+    (&kernelContext_93)->g_sw_place_0 = &g_sw_place_2;
+    threadgroup array<float4, int(224)> g_sw_turn_2;
+    (&kernelContext_93)->g_sw_turn_0 = &g_sw_turn_2;
+    threadgroup array<float4, int(224)> g_sw_going_2;
+    (&kernelContext_93)->g_sw_going_0 = &g_sw_going_2;
+    threadgroup array<float2, int(224)> g_sw_spin_2;
+    (&kernelContext_93)->g_sw_spin_0 = &g_sw_spin_2;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_2;
     (&kernelContext_93)->g_sw_pulled_0 = &g_sw_pulled_2;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_2;
@@ -3388,6 +3434,10 @@ float hertz_duration_0(float m_0, float r_21, float e_2, float v_11)
     (&kernelContext_93)->g_sw_work_0 = &g_sw_work_2;
     threadgroup array<uint4, int(128)> g_sw_open_2;
     (&kernelContext_93)->g_sw_open_0 = &g_sw_open_2;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_2;
+    (&kernelContext_93)->g_sw_marks_0 = &g_sw_marks_2;
+    threadgroup array<uint, int(96)> g_sw_from_2;
+    (&kernelContext_93)->g_sw_from_0 = &g_sw_from_2;
     threadgroup uint g_sw_tied_2;
     (&kernelContext_93)->g_sw_tied_0 = &g_sw_tied_2;
     threadgroup atomic<uint> g_sw_placed_2;
@@ -3828,10 +3878,26 @@ float hertz_duration_0(float m_0, float r_21, float e_2, float v_11)
     (&kernelContext_94)->g_gi_lo_0 = &g_gi_lo_3;
     threadgroup array<uint, int(1280)> g_gi_hi_3;
     (&kernelContext_94)->g_gi_hi_0 = &g_gi_hi_3;
+    threadgroup atomic<uint> g_sw_met_3;
+    (&kernelContext_94)->g_sw_met_0 = &g_sw_met_3;
+    threadgroup array<uint2, int(1024)> g_sw_key_3;
+    (&kernelContext_94)->g_sw_key_0 = &g_sw_key_3;
+    threadgroup array<uint, int(1024)> g_sw_next_3;
+    (&kernelContext_94)->g_sw_next_0 = &g_sw_next_3;
+    threadgroup array<uint, int(256)> g_sw_share_3;
+    (&kernelContext_94)->g_sw_share_0 = &g_sw_share_3;
+    threadgroup array<uint, int(353)> g_sw_first_3;
+    (&kernelContext_94)->g_sw_first_0 = &g_sw_first_3;
     threadgroup array<uint, int(352)> g_sw_sides_3;
     (&kernelContext_94)->g_sw_sides_0 = &g_sw_sides_3;
-    threadgroup array<float4, int(896)> g_sw_pool_3;
-    (&kernelContext_94)->g_sw_pool_0 = &g_sw_pool_3;
+    threadgroup array<float4, int(368)> g_sw_place_3;
+    (&kernelContext_94)->g_sw_place_0 = &g_sw_place_3;
+    threadgroup array<float4, int(224)> g_sw_turn_3;
+    (&kernelContext_94)->g_sw_turn_0 = &g_sw_turn_3;
+    threadgroup array<float4, int(224)> g_sw_going_3;
+    (&kernelContext_94)->g_sw_going_0 = &g_sw_going_3;
+    threadgroup array<float2, int(224)> g_sw_spin_3;
+    (&kernelContext_94)->g_sw_spin_0 = &g_sw_spin_3;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_3;
     (&kernelContext_94)->g_sw_pulled_0 = &g_sw_pulled_3;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_3;
@@ -3846,6 +3912,10 @@ float hertz_duration_0(float m_0, float r_21, float e_2, float v_11)
     (&kernelContext_94)->g_sw_work_0 = &g_sw_work_3;
     threadgroup array<uint4, int(128)> g_sw_open_3;
     (&kernelContext_94)->g_sw_open_0 = &g_sw_open_3;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_3;
+    (&kernelContext_94)->g_sw_marks_0 = &g_sw_marks_3;
+    threadgroup array<uint, int(96)> g_sw_from_3;
+    (&kernelContext_94)->g_sw_from_0 = &g_sw_from_3;
     threadgroup uint g_sw_tied_3;
     (&kernelContext_94)->g_sw_tied_0 = &g_sw_tied_3;
     threadgroup atomic<uint> g_sw_placed_3;
@@ -3940,10 +4010,26 @@ uint a_view_0(KernelContext_0 thread* kernelContext_96)
     (&kernelContext_97)->g_gi_lo_0 = &g_gi_lo_4;
     threadgroup array<uint, int(1280)> g_gi_hi_4;
     (&kernelContext_97)->g_gi_hi_0 = &g_gi_hi_4;
+    threadgroup atomic<uint> g_sw_met_4;
+    (&kernelContext_97)->g_sw_met_0 = &g_sw_met_4;
+    threadgroup array<uint2, int(1024)> g_sw_key_4;
+    (&kernelContext_97)->g_sw_key_0 = &g_sw_key_4;
+    threadgroup array<uint, int(1024)> g_sw_next_4;
+    (&kernelContext_97)->g_sw_next_0 = &g_sw_next_4;
+    threadgroup array<uint, int(256)> g_sw_share_4;
+    (&kernelContext_97)->g_sw_share_0 = &g_sw_share_4;
+    threadgroup array<uint, int(353)> g_sw_first_4;
+    (&kernelContext_97)->g_sw_first_0 = &g_sw_first_4;
     threadgroup array<uint, int(352)> g_sw_sides_4;
     (&kernelContext_97)->g_sw_sides_0 = &g_sw_sides_4;
-    threadgroup array<float4, int(896)> g_sw_pool_4;
-    (&kernelContext_97)->g_sw_pool_0 = &g_sw_pool_4;
+    threadgroup array<float4, int(368)> g_sw_place_4;
+    (&kernelContext_97)->g_sw_place_0 = &g_sw_place_4;
+    threadgroup array<float4, int(224)> g_sw_turn_4;
+    (&kernelContext_97)->g_sw_turn_0 = &g_sw_turn_4;
+    threadgroup array<float4, int(224)> g_sw_going_4;
+    (&kernelContext_97)->g_sw_going_0 = &g_sw_going_4;
+    threadgroup array<float2, int(224)> g_sw_spin_4;
+    (&kernelContext_97)->g_sw_spin_0 = &g_sw_spin_4;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_4;
     (&kernelContext_97)->g_sw_pulled_0 = &g_sw_pulled_4;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_4;
@@ -3958,6 +4044,10 @@ uint a_view_0(KernelContext_0 thread* kernelContext_96)
     (&kernelContext_97)->g_sw_work_0 = &g_sw_work_4;
     threadgroup array<uint4, int(128)> g_sw_open_4;
     (&kernelContext_97)->g_sw_open_0 = &g_sw_open_4;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_4;
+    (&kernelContext_97)->g_sw_marks_0 = &g_sw_marks_4;
+    threadgroup array<uint, int(96)> g_sw_from_4;
+    (&kernelContext_97)->g_sw_from_0 = &g_sw_from_4;
     threadgroup uint g_sw_tied_4;
     (&kernelContext_97)->g_sw_tied_0 = &g_sw_tied_4;
     threadgroup atomic<uint> g_sw_placed_4;
@@ -4017,10 +4107,26 @@ uint a_view_0(KernelContext_0 thread* kernelContext_96)
     (&kernelContext_98)->g_gi_lo_0 = &g_gi_lo_5;
     threadgroup array<uint, int(1280)> g_gi_hi_5;
     (&kernelContext_98)->g_gi_hi_0 = &g_gi_hi_5;
+    threadgroup atomic<uint> g_sw_met_5;
+    (&kernelContext_98)->g_sw_met_0 = &g_sw_met_5;
+    threadgroup array<uint2, int(1024)> g_sw_key_5;
+    (&kernelContext_98)->g_sw_key_0 = &g_sw_key_5;
+    threadgroup array<uint, int(1024)> g_sw_next_5;
+    (&kernelContext_98)->g_sw_next_0 = &g_sw_next_5;
+    threadgroup array<uint, int(256)> g_sw_share_5;
+    (&kernelContext_98)->g_sw_share_0 = &g_sw_share_5;
+    threadgroup array<uint, int(353)> g_sw_first_5;
+    (&kernelContext_98)->g_sw_first_0 = &g_sw_first_5;
     threadgroup array<uint, int(352)> g_sw_sides_5;
     (&kernelContext_98)->g_sw_sides_0 = &g_sw_sides_5;
-    threadgroup array<float4, int(896)> g_sw_pool_5;
-    (&kernelContext_98)->g_sw_pool_0 = &g_sw_pool_5;
+    threadgroup array<float4, int(368)> g_sw_place_5;
+    (&kernelContext_98)->g_sw_place_0 = &g_sw_place_5;
+    threadgroup array<float4, int(224)> g_sw_turn_5;
+    (&kernelContext_98)->g_sw_turn_0 = &g_sw_turn_5;
+    threadgroup array<float4, int(224)> g_sw_going_5;
+    (&kernelContext_98)->g_sw_going_0 = &g_sw_going_5;
+    threadgroup array<float2, int(224)> g_sw_spin_5;
+    (&kernelContext_98)->g_sw_spin_0 = &g_sw_spin_5;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_5;
     (&kernelContext_98)->g_sw_pulled_0 = &g_sw_pulled_5;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_5;
@@ -4035,6 +4141,10 @@ uint a_view_0(KernelContext_0 thread* kernelContext_96)
     (&kernelContext_98)->g_sw_work_0 = &g_sw_work_5;
     threadgroup array<uint4, int(128)> g_sw_open_5;
     (&kernelContext_98)->g_sw_open_0 = &g_sw_open_5;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_5;
+    (&kernelContext_98)->g_sw_marks_0 = &g_sw_marks_5;
+    threadgroup array<uint, int(96)> g_sw_from_5;
+    (&kernelContext_98)->g_sw_from_0 = &g_sw_from_5;
     threadgroup uint g_sw_tied_5;
     (&kernelContext_98)->g_sw_tied_0 = &g_sw_tied_5;
     threadgroup atomic<uint> g_sw_placed_5;
@@ -4115,10 +4225,26 @@ uint a_view_0(KernelContext_0 thread* kernelContext_96)
     (&kernelContext_99)->g_gi_lo_0 = &g_gi_lo_6;
     threadgroup array<uint, int(1280)> g_gi_hi_6;
     (&kernelContext_99)->g_gi_hi_0 = &g_gi_hi_6;
+    threadgroup atomic<uint> g_sw_met_6;
+    (&kernelContext_99)->g_sw_met_0 = &g_sw_met_6;
+    threadgroup array<uint2, int(1024)> g_sw_key_6;
+    (&kernelContext_99)->g_sw_key_0 = &g_sw_key_6;
+    threadgroup array<uint, int(1024)> g_sw_next_6;
+    (&kernelContext_99)->g_sw_next_0 = &g_sw_next_6;
+    threadgroup array<uint, int(256)> g_sw_share_6;
+    (&kernelContext_99)->g_sw_share_0 = &g_sw_share_6;
+    threadgroup array<uint, int(353)> g_sw_first_6;
+    (&kernelContext_99)->g_sw_first_0 = &g_sw_first_6;
     threadgroup array<uint, int(352)> g_sw_sides_6;
     (&kernelContext_99)->g_sw_sides_0 = &g_sw_sides_6;
-    threadgroup array<float4, int(896)> g_sw_pool_6;
-    (&kernelContext_99)->g_sw_pool_0 = &g_sw_pool_6;
+    threadgroup array<float4, int(368)> g_sw_place_6;
+    (&kernelContext_99)->g_sw_place_0 = &g_sw_place_6;
+    threadgroup array<float4, int(224)> g_sw_turn_6;
+    (&kernelContext_99)->g_sw_turn_0 = &g_sw_turn_6;
+    threadgroup array<float4, int(224)> g_sw_going_6;
+    (&kernelContext_99)->g_sw_going_0 = &g_sw_going_6;
+    threadgroup array<float2, int(224)> g_sw_spin_6;
+    (&kernelContext_99)->g_sw_spin_0 = &g_sw_spin_6;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_6;
     (&kernelContext_99)->g_sw_pulled_0 = &g_sw_pulled_6;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_6;
@@ -4133,6 +4259,10 @@ uint a_view_0(KernelContext_0 thread* kernelContext_96)
     (&kernelContext_99)->g_sw_work_0 = &g_sw_work_6;
     threadgroup array<uint4, int(128)> g_sw_open_6;
     (&kernelContext_99)->g_sw_open_0 = &g_sw_open_6;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_6;
+    (&kernelContext_99)->g_sw_marks_0 = &g_sw_marks_6;
+    threadgroup array<uint, int(96)> g_sw_from_6;
+    (&kernelContext_99)->g_sw_from_0 = &g_sw_from_6;
     threadgroup uint g_sw_tied_6;
     (&kernelContext_99)->g_sw_tied_0 = &g_sw_tied_6;
     threadgroup atomic<uint> g_sw_placed_6;
@@ -4217,10 +4347,26 @@ uint a_view_0(KernelContext_0 thread* kernelContext_96)
     (&kernelContext_100)->g_gi_lo_0 = &g_gi_lo_7;
     threadgroup array<uint, int(1280)> g_gi_hi_7;
     (&kernelContext_100)->g_gi_hi_0 = &g_gi_hi_7;
+    threadgroup atomic<uint> g_sw_met_7;
+    (&kernelContext_100)->g_sw_met_0 = &g_sw_met_7;
+    threadgroup array<uint2, int(1024)> g_sw_key_7;
+    (&kernelContext_100)->g_sw_key_0 = &g_sw_key_7;
+    threadgroup array<uint, int(1024)> g_sw_next_7;
+    (&kernelContext_100)->g_sw_next_0 = &g_sw_next_7;
+    threadgroup array<uint, int(256)> g_sw_share_7;
+    (&kernelContext_100)->g_sw_share_0 = &g_sw_share_7;
+    threadgroup array<uint, int(353)> g_sw_first_7;
+    (&kernelContext_100)->g_sw_first_0 = &g_sw_first_7;
     threadgroup array<uint, int(352)> g_sw_sides_7;
     (&kernelContext_100)->g_sw_sides_0 = &g_sw_sides_7;
-    threadgroup array<float4, int(896)> g_sw_pool_7;
-    (&kernelContext_100)->g_sw_pool_0 = &g_sw_pool_7;
+    threadgroup array<float4, int(368)> g_sw_place_7;
+    (&kernelContext_100)->g_sw_place_0 = &g_sw_place_7;
+    threadgroup array<float4, int(224)> g_sw_turn_7;
+    (&kernelContext_100)->g_sw_turn_0 = &g_sw_turn_7;
+    threadgroup array<float4, int(224)> g_sw_going_7;
+    (&kernelContext_100)->g_sw_going_0 = &g_sw_going_7;
+    threadgroup array<float2, int(224)> g_sw_spin_7;
+    (&kernelContext_100)->g_sw_spin_0 = &g_sw_spin_7;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_7;
     (&kernelContext_100)->g_sw_pulled_0 = &g_sw_pulled_7;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_7;
@@ -4235,6 +4381,10 @@ uint a_view_0(KernelContext_0 thread* kernelContext_96)
     (&kernelContext_100)->g_sw_work_0 = &g_sw_work_7;
     threadgroup array<uint4, int(128)> g_sw_open_7;
     (&kernelContext_100)->g_sw_open_0 = &g_sw_open_7;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_7;
+    (&kernelContext_100)->g_sw_marks_0 = &g_sw_marks_7;
+    threadgroup array<uint, int(96)> g_sw_from_7;
+    (&kernelContext_100)->g_sw_from_0 = &g_sw_from_7;
     threadgroup uint g_sw_tied_7;
     (&kernelContext_100)->g_sw_tied_0 = &g_sw_tied_7;
     threadgroup atomic<uint> g_sw_placed_7;
@@ -4309,10 +4459,26 @@ void set_args_0(uint at_8, uint x_3, KernelContext_0 thread* kernelContext_101)
     (&kernelContext_102)->g_gi_lo_0 = &g_gi_lo_8;
     threadgroup array<uint, int(1280)> g_gi_hi_8;
     (&kernelContext_102)->g_gi_hi_0 = &g_gi_hi_8;
+    threadgroup atomic<uint> g_sw_met_8;
+    (&kernelContext_102)->g_sw_met_0 = &g_sw_met_8;
+    threadgroup array<uint2, int(1024)> g_sw_key_8;
+    (&kernelContext_102)->g_sw_key_0 = &g_sw_key_8;
+    threadgroup array<uint, int(1024)> g_sw_next_8;
+    (&kernelContext_102)->g_sw_next_0 = &g_sw_next_8;
+    threadgroup array<uint, int(256)> g_sw_share_8;
+    (&kernelContext_102)->g_sw_share_0 = &g_sw_share_8;
+    threadgroup array<uint, int(353)> g_sw_first_8;
+    (&kernelContext_102)->g_sw_first_0 = &g_sw_first_8;
     threadgroup array<uint, int(352)> g_sw_sides_8;
     (&kernelContext_102)->g_sw_sides_0 = &g_sw_sides_8;
-    threadgroup array<float4, int(896)> g_sw_pool_8;
-    (&kernelContext_102)->g_sw_pool_0 = &g_sw_pool_8;
+    threadgroup array<float4, int(368)> g_sw_place_8;
+    (&kernelContext_102)->g_sw_place_0 = &g_sw_place_8;
+    threadgroup array<float4, int(224)> g_sw_turn_8;
+    (&kernelContext_102)->g_sw_turn_0 = &g_sw_turn_8;
+    threadgroup array<float4, int(224)> g_sw_going_8;
+    (&kernelContext_102)->g_sw_going_0 = &g_sw_going_8;
+    threadgroup array<float2, int(224)> g_sw_spin_8;
+    (&kernelContext_102)->g_sw_spin_0 = &g_sw_spin_8;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_8;
     (&kernelContext_102)->g_sw_pulled_0 = &g_sw_pulled_8;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_8;
@@ -4327,6 +4493,10 @@ void set_args_0(uint at_8, uint x_3, KernelContext_0 thread* kernelContext_101)
     (&kernelContext_102)->g_sw_work_0 = &g_sw_work_8;
     threadgroup array<uint4, int(128)> g_sw_open_8;
     (&kernelContext_102)->g_sw_open_0 = &g_sw_open_8;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_8;
+    (&kernelContext_102)->g_sw_marks_0 = &g_sw_marks_8;
+    threadgroup array<uint, int(96)> g_sw_from_8;
+    (&kernelContext_102)->g_sw_from_0 = &g_sw_from_8;
     threadgroup uint g_sw_tied_8;
     (&kernelContext_102)->g_sw_tied_0 = &g_sw_tied_8;
     threadgroup atomic<uint> g_sw_placed_8;
@@ -4399,10 +4569,26 @@ void set_args_0(uint at_8, uint x_3, KernelContext_0 thread* kernelContext_101)
     (&kernelContext_103)->g_gi_lo_0 = &g_gi_lo_9;
     threadgroup array<uint, int(1280)> g_gi_hi_9;
     (&kernelContext_103)->g_gi_hi_0 = &g_gi_hi_9;
+    threadgroup atomic<uint> g_sw_met_9;
+    (&kernelContext_103)->g_sw_met_0 = &g_sw_met_9;
+    threadgroup array<uint2, int(1024)> g_sw_key_9;
+    (&kernelContext_103)->g_sw_key_0 = &g_sw_key_9;
+    threadgroup array<uint, int(1024)> g_sw_next_9;
+    (&kernelContext_103)->g_sw_next_0 = &g_sw_next_9;
+    threadgroup array<uint, int(256)> g_sw_share_9;
+    (&kernelContext_103)->g_sw_share_0 = &g_sw_share_9;
+    threadgroup array<uint, int(353)> g_sw_first_9;
+    (&kernelContext_103)->g_sw_first_0 = &g_sw_first_9;
     threadgroup array<uint, int(352)> g_sw_sides_9;
     (&kernelContext_103)->g_sw_sides_0 = &g_sw_sides_9;
-    threadgroup array<float4, int(896)> g_sw_pool_9;
-    (&kernelContext_103)->g_sw_pool_0 = &g_sw_pool_9;
+    threadgroup array<float4, int(368)> g_sw_place_9;
+    (&kernelContext_103)->g_sw_place_0 = &g_sw_place_9;
+    threadgroup array<float4, int(224)> g_sw_turn_9;
+    (&kernelContext_103)->g_sw_turn_0 = &g_sw_turn_9;
+    threadgroup array<float4, int(224)> g_sw_going_9;
+    (&kernelContext_103)->g_sw_going_0 = &g_sw_going_9;
+    threadgroup array<float2, int(224)> g_sw_spin_9;
+    (&kernelContext_103)->g_sw_spin_0 = &g_sw_spin_9;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_9;
     (&kernelContext_103)->g_sw_pulled_0 = &g_sw_pulled_9;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_9;
@@ -4417,6 +4603,10 @@ void set_args_0(uint at_8, uint x_3, KernelContext_0 thread* kernelContext_101)
     (&kernelContext_103)->g_sw_work_0 = &g_sw_work_9;
     threadgroup array<uint4, int(128)> g_sw_open_9;
     (&kernelContext_103)->g_sw_open_0 = &g_sw_open_9;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_9;
+    (&kernelContext_103)->g_sw_marks_0 = &g_sw_marks_9;
+    threadgroup array<uint, int(96)> g_sw_from_9;
+    (&kernelContext_103)->g_sw_from_0 = &g_sw_from_9;
     threadgroup uint g_sw_tied_9;
     (&kernelContext_103)->g_sw_tied_0 = &g_sw_tied_9;
     threadgroup atomic<uint> g_sw_placed_9;
@@ -4557,10 +4747,26 @@ uint a_anchor_0(KernelContext_0 thread* kernelContext_105)
     (&kernelContext_106)->g_gi_lo_0 = &g_gi_lo_10;
     threadgroup array<uint, int(1280)> g_gi_hi_10;
     (&kernelContext_106)->g_gi_hi_0 = &g_gi_hi_10;
+    threadgroup atomic<uint> g_sw_met_10;
+    (&kernelContext_106)->g_sw_met_0 = &g_sw_met_10;
+    threadgroup array<uint2, int(1024)> g_sw_key_10;
+    (&kernelContext_106)->g_sw_key_0 = &g_sw_key_10;
+    threadgroup array<uint, int(1024)> g_sw_next_10;
+    (&kernelContext_106)->g_sw_next_0 = &g_sw_next_10;
+    threadgroup array<uint, int(256)> g_sw_share_10;
+    (&kernelContext_106)->g_sw_share_0 = &g_sw_share_10;
+    threadgroup array<uint, int(353)> g_sw_first_10;
+    (&kernelContext_106)->g_sw_first_0 = &g_sw_first_10;
     threadgroup array<uint, int(352)> g_sw_sides_10;
     (&kernelContext_106)->g_sw_sides_0 = &g_sw_sides_10;
-    threadgroup array<float4, int(896)> g_sw_pool_10;
-    (&kernelContext_106)->g_sw_pool_0 = &g_sw_pool_10;
+    threadgroup array<float4, int(368)> g_sw_place_10;
+    (&kernelContext_106)->g_sw_place_0 = &g_sw_place_10;
+    threadgroup array<float4, int(224)> g_sw_turn_10;
+    (&kernelContext_106)->g_sw_turn_0 = &g_sw_turn_10;
+    threadgroup array<float4, int(224)> g_sw_going_10;
+    (&kernelContext_106)->g_sw_going_0 = &g_sw_going_10;
+    threadgroup array<float2, int(224)> g_sw_spin_10;
+    (&kernelContext_106)->g_sw_spin_0 = &g_sw_spin_10;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_10;
     (&kernelContext_106)->g_sw_pulled_0 = &g_sw_pulled_10;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_10;
@@ -4575,6 +4781,10 @@ uint a_anchor_0(KernelContext_0 thread* kernelContext_105)
     (&kernelContext_106)->g_sw_work_0 = &g_sw_work_10;
     threadgroup array<uint4, int(128)> g_sw_open_10;
     (&kernelContext_106)->g_sw_open_0 = &g_sw_open_10;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_10;
+    (&kernelContext_106)->g_sw_marks_0 = &g_sw_marks_10;
+    threadgroup array<uint, int(96)> g_sw_from_10;
+    (&kernelContext_106)->g_sw_from_0 = &g_sw_from_10;
     threadgroup uint g_sw_tied_10;
     (&kernelContext_106)->g_sw_tied_0 = &g_sw_tied_10;
     threadgroup atomic<uint> g_sw_placed_10;
@@ -4664,10 +4874,26 @@ uint a_anchor_0(KernelContext_0 thread* kernelContext_105)
     (&kernelContext_107)->g_gi_lo_0 = &g_gi_lo_11;
     threadgroup array<uint, int(1280)> g_gi_hi_11;
     (&kernelContext_107)->g_gi_hi_0 = &g_gi_hi_11;
+    threadgroup atomic<uint> g_sw_met_11;
+    (&kernelContext_107)->g_sw_met_0 = &g_sw_met_11;
+    threadgroup array<uint2, int(1024)> g_sw_key_11;
+    (&kernelContext_107)->g_sw_key_0 = &g_sw_key_11;
+    threadgroup array<uint, int(1024)> g_sw_next_11;
+    (&kernelContext_107)->g_sw_next_0 = &g_sw_next_11;
+    threadgroup array<uint, int(256)> g_sw_share_11;
+    (&kernelContext_107)->g_sw_share_0 = &g_sw_share_11;
+    threadgroup array<uint, int(353)> g_sw_first_11;
+    (&kernelContext_107)->g_sw_first_0 = &g_sw_first_11;
     threadgroup array<uint, int(352)> g_sw_sides_11;
     (&kernelContext_107)->g_sw_sides_0 = &g_sw_sides_11;
-    threadgroup array<float4, int(896)> g_sw_pool_11;
-    (&kernelContext_107)->g_sw_pool_0 = &g_sw_pool_11;
+    threadgroup array<float4, int(368)> g_sw_place_11;
+    (&kernelContext_107)->g_sw_place_0 = &g_sw_place_11;
+    threadgroup array<float4, int(224)> g_sw_turn_11;
+    (&kernelContext_107)->g_sw_turn_0 = &g_sw_turn_11;
+    threadgroup array<float4, int(224)> g_sw_going_11;
+    (&kernelContext_107)->g_sw_going_0 = &g_sw_going_11;
+    threadgroup array<float2, int(224)> g_sw_spin_11;
+    (&kernelContext_107)->g_sw_spin_0 = &g_sw_spin_11;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_11;
     (&kernelContext_107)->g_sw_pulled_0 = &g_sw_pulled_11;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_11;
@@ -4682,6 +4908,10 @@ uint a_anchor_0(KernelContext_0 thread* kernelContext_105)
     (&kernelContext_107)->g_sw_work_0 = &g_sw_work_11;
     threadgroup array<uint4, int(128)> g_sw_open_11;
     (&kernelContext_107)->g_sw_open_0 = &g_sw_open_11;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_11;
+    (&kernelContext_107)->g_sw_marks_0 = &g_sw_marks_11;
+    threadgroup array<uint, int(96)> g_sw_from_11;
+    (&kernelContext_107)->g_sw_from_0 = &g_sw_from_11;
     threadgroup uint g_sw_tied_11;
     (&kernelContext_107)->g_sw_tied_0 = &g_sw_tied_11;
     threadgroup atomic<uint> g_sw_placed_11;
@@ -4802,10 +5032,26 @@ uint find_0(uint x_4, KernelContext_0 thread* kernelContext_108)
     (&kernelContext_109)->g_gi_lo_0 = &g_gi_lo_12;
     threadgroup array<uint, int(1280)> g_gi_hi_12;
     (&kernelContext_109)->g_gi_hi_0 = &g_gi_hi_12;
+    threadgroup atomic<uint> g_sw_met_12;
+    (&kernelContext_109)->g_sw_met_0 = &g_sw_met_12;
+    threadgroup array<uint2, int(1024)> g_sw_key_12;
+    (&kernelContext_109)->g_sw_key_0 = &g_sw_key_12;
+    threadgroup array<uint, int(1024)> g_sw_next_12;
+    (&kernelContext_109)->g_sw_next_0 = &g_sw_next_12;
+    threadgroup array<uint, int(256)> g_sw_share_12;
+    (&kernelContext_109)->g_sw_share_0 = &g_sw_share_12;
+    threadgroup array<uint, int(353)> g_sw_first_12;
+    (&kernelContext_109)->g_sw_first_0 = &g_sw_first_12;
     threadgroup array<uint, int(352)> g_sw_sides_12;
     (&kernelContext_109)->g_sw_sides_0 = &g_sw_sides_12;
-    threadgroup array<float4, int(896)> g_sw_pool_12;
-    (&kernelContext_109)->g_sw_pool_0 = &g_sw_pool_12;
+    threadgroup array<float4, int(368)> g_sw_place_12;
+    (&kernelContext_109)->g_sw_place_0 = &g_sw_place_12;
+    threadgroup array<float4, int(224)> g_sw_turn_12;
+    (&kernelContext_109)->g_sw_turn_0 = &g_sw_turn_12;
+    threadgroup array<float4, int(224)> g_sw_going_12;
+    (&kernelContext_109)->g_sw_going_0 = &g_sw_going_12;
+    threadgroup array<float2, int(224)> g_sw_spin_12;
+    (&kernelContext_109)->g_sw_spin_0 = &g_sw_spin_12;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_12;
     (&kernelContext_109)->g_sw_pulled_0 = &g_sw_pulled_12;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_12;
@@ -4820,6 +5066,10 @@ uint find_0(uint x_4, KernelContext_0 thread* kernelContext_108)
     (&kernelContext_109)->g_sw_work_0 = &g_sw_work_12;
     threadgroup array<uint4, int(128)> g_sw_open_12;
     (&kernelContext_109)->g_sw_open_0 = &g_sw_open_12;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_12;
+    (&kernelContext_109)->g_sw_marks_0 = &g_sw_marks_12;
+    threadgroup array<uint, int(96)> g_sw_from_12;
+    (&kernelContext_109)->g_sw_from_0 = &g_sw_from_12;
     threadgroup uint g_sw_tied_12;
     (&kernelContext_109)->g_sw_tied_0 = &g_sw_tied_12;
     threadgroup atomic<uint> g_sw_placed_12;
@@ -4930,10 +5180,26 @@ uint find_0(uint x_4, KernelContext_0 thread* kernelContext_108)
     (&kernelContext_110)->g_gi_lo_0 = &g_gi_lo_13;
     threadgroup array<uint, int(1280)> g_gi_hi_13;
     (&kernelContext_110)->g_gi_hi_0 = &g_gi_hi_13;
+    threadgroup atomic<uint> g_sw_met_13;
+    (&kernelContext_110)->g_sw_met_0 = &g_sw_met_13;
+    threadgroup array<uint2, int(1024)> g_sw_key_13;
+    (&kernelContext_110)->g_sw_key_0 = &g_sw_key_13;
+    threadgroup array<uint, int(1024)> g_sw_next_13;
+    (&kernelContext_110)->g_sw_next_0 = &g_sw_next_13;
+    threadgroup array<uint, int(256)> g_sw_share_13;
+    (&kernelContext_110)->g_sw_share_0 = &g_sw_share_13;
+    threadgroup array<uint, int(353)> g_sw_first_13;
+    (&kernelContext_110)->g_sw_first_0 = &g_sw_first_13;
     threadgroup array<uint, int(352)> g_sw_sides_13;
     (&kernelContext_110)->g_sw_sides_0 = &g_sw_sides_13;
-    threadgroup array<float4, int(896)> g_sw_pool_13;
-    (&kernelContext_110)->g_sw_pool_0 = &g_sw_pool_13;
+    threadgroup array<float4, int(368)> g_sw_place_13;
+    (&kernelContext_110)->g_sw_place_0 = &g_sw_place_13;
+    threadgroup array<float4, int(224)> g_sw_turn_13;
+    (&kernelContext_110)->g_sw_turn_0 = &g_sw_turn_13;
+    threadgroup array<float4, int(224)> g_sw_going_13;
+    (&kernelContext_110)->g_sw_going_0 = &g_sw_going_13;
+    threadgroup array<float2, int(224)> g_sw_spin_13;
+    (&kernelContext_110)->g_sw_spin_0 = &g_sw_spin_13;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_13;
     (&kernelContext_110)->g_sw_pulled_0 = &g_sw_pulled_13;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_13;
@@ -4948,6 +5214,10 @@ uint find_0(uint x_4, KernelContext_0 thread* kernelContext_108)
     (&kernelContext_110)->g_sw_work_0 = &g_sw_work_13;
     threadgroup array<uint4, int(128)> g_sw_open_13;
     (&kernelContext_110)->g_sw_open_0 = &g_sw_open_13;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_13;
+    (&kernelContext_110)->g_sw_marks_0 = &g_sw_marks_13;
+    threadgroup array<uint, int(96)> g_sw_from_13;
+    (&kernelContext_110)->g_sw_from_0 = &g_sw_from_13;
     threadgroup uint g_sw_tied_13;
     (&kernelContext_110)->g_sw_tied_0 = &g_sw_tied_13;
     threadgroup atomic<uint> g_sw_placed_13;
@@ -5078,10 +5348,26 @@ bool is_root_0(uint c_9, KernelContext_0 thread* kernelContext_111)
     (&kernelContext_112)->g_gi_lo_0 = &g_gi_lo_14;
     threadgroup array<uint, int(1280)> g_gi_hi_14;
     (&kernelContext_112)->g_gi_hi_0 = &g_gi_hi_14;
+    threadgroup atomic<uint> g_sw_met_14;
+    (&kernelContext_112)->g_sw_met_0 = &g_sw_met_14;
+    threadgroup array<uint2, int(1024)> g_sw_key_14;
+    (&kernelContext_112)->g_sw_key_0 = &g_sw_key_14;
+    threadgroup array<uint, int(1024)> g_sw_next_14;
+    (&kernelContext_112)->g_sw_next_0 = &g_sw_next_14;
+    threadgroup array<uint, int(256)> g_sw_share_14;
+    (&kernelContext_112)->g_sw_share_0 = &g_sw_share_14;
+    threadgroup array<uint, int(353)> g_sw_first_14;
+    (&kernelContext_112)->g_sw_first_0 = &g_sw_first_14;
     threadgroup array<uint, int(352)> g_sw_sides_14;
     (&kernelContext_112)->g_sw_sides_0 = &g_sw_sides_14;
-    threadgroup array<float4, int(896)> g_sw_pool_14;
-    (&kernelContext_112)->g_sw_pool_0 = &g_sw_pool_14;
+    threadgroup array<float4, int(368)> g_sw_place_14;
+    (&kernelContext_112)->g_sw_place_0 = &g_sw_place_14;
+    threadgroup array<float4, int(224)> g_sw_turn_14;
+    (&kernelContext_112)->g_sw_turn_0 = &g_sw_turn_14;
+    threadgroup array<float4, int(224)> g_sw_going_14;
+    (&kernelContext_112)->g_sw_going_0 = &g_sw_going_14;
+    threadgroup array<float2, int(224)> g_sw_spin_14;
+    (&kernelContext_112)->g_sw_spin_0 = &g_sw_spin_14;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_14;
     (&kernelContext_112)->g_sw_pulled_0 = &g_sw_pulled_14;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_14;
@@ -5096,6 +5382,10 @@ bool is_root_0(uint c_9, KernelContext_0 thread* kernelContext_111)
     (&kernelContext_112)->g_sw_work_0 = &g_sw_work_14;
     threadgroup array<uint4, int(128)> g_sw_open_14;
     (&kernelContext_112)->g_sw_open_0 = &g_sw_open_14;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_14;
+    (&kernelContext_112)->g_sw_marks_0 = &g_sw_marks_14;
+    threadgroup array<uint, int(96)> g_sw_from_14;
+    (&kernelContext_112)->g_sw_from_0 = &g_sw_from_14;
     threadgroup uint g_sw_tied_14;
     (&kernelContext_112)->g_sw_tied_0 = &g_sw_tied_14;
     threadgroup atomic<uint> g_sw_placed_14;
@@ -5161,10 +5451,26 @@ bool is_root_0(uint c_9, KernelContext_0 thread* kernelContext_111)
     (&kernelContext_113)->g_gi_lo_0 = &g_gi_lo_15;
     threadgroup array<uint, int(1280)> g_gi_hi_15;
     (&kernelContext_113)->g_gi_hi_0 = &g_gi_hi_15;
+    threadgroup atomic<uint> g_sw_met_15;
+    (&kernelContext_113)->g_sw_met_0 = &g_sw_met_15;
+    threadgroup array<uint2, int(1024)> g_sw_key_15;
+    (&kernelContext_113)->g_sw_key_0 = &g_sw_key_15;
+    threadgroup array<uint, int(1024)> g_sw_next_15;
+    (&kernelContext_113)->g_sw_next_0 = &g_sw_next_15;
+    threadgroup array<uint, int(256)> g_sw_share_15;
+    (&kernelContext_113)->g_sw_share_0 = &g_sw_share_15;
+    threadgroup array<uint, int(353)> g_sw_first_15;
+    (&kernelContext_113)->g_sw_first_0 = &g_sw_first_15;
     threadgroup array<uint, int(352)> g_sw_sides_15;
     (&kernelContext_113)->g_sw_sides_0 = &g_sw_sides_15;
-    threadgroup array<float4, int(896)> g_sw_pool_15;
-    (&kernelContext_113)->g_sw_pool_0 = &g_sw_pool_15;
+    threadgroup array<float4, int(368)> g_sw_place_15;
+    (&kernelContext_113)->g_sw_place_0 = &g_sw_place_15;
+    threadgroup array<float4, int(224)> g_sw_turn_15;
+    (&kernelContext_113)->g_sw_turn_0 = &g_sw_turn_15;
+    threadgroup array<float4, int(224)> g_sw_going_15;
+    (&kernelContext_113)->g_sw_going_0 = &g_sw_going_15;
+    threadgroup array<float2, int(224)> g_sw_spin_15;
+    (&kernelContext_113)->g_sw_spin_0 = &g_sw_spin_15;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_15;
     (&kernelContext_113)->g_sw_pulled_0 = &g_sw_pulled_15;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_15;
@@ -5179,6 +5485,10 @@ bool is_root_0(uint c_9, KernelContext_0 thread* kernelContext_111)
     (&kernelContext_113)->g_sw_work_0 = &g_sw_work_15;
     threadgroup array<uint4, int(128)> g_sw_open_15;
     (&kernelContext_113)->g_sw_open_0 = &g_sw_open_15;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_15;
+    (&kernelContext_113)->g_sw_marks_0 = &g_sw_marks_15;
+    threadgroup array<uint, int(96)> g_sw_from_15;
+    (&kernelContext_113)->g_sw_from_0 = &g_sw_from_15;
     threadgroup uint g_sw_tied_15;
     (&kernelContext_113)->g_sw_tied_0 = &g_sw_tied_15;
     threadgroup atomic<uint> g_sw_placed_15;
@@ -5248,10 +5558,26 @@ bool is_root_0(uint c_9, KernelContext_0 thread* kernelContext_111)
     (&kernelContext_114)->g_gi_lo_0 = &g_gi_lo_16;
     threadgroup array<uint, int(1280)> g_gi_hi_16;
     (&kernelContext_114)->g_gi_hi_0 = &g_gi_hi_16;
+    threadgroup atomic<uint> g_sw_met_16;
+    (&kernelContext_114)->g_sw_met_0 = &g_sw_met_16;
+    threadgroup array<uint2, int(1024)> g_sw_key_16;
+    (&kernelContext_114)->g_sw_key_0 = &g_sw_key_16;
+    threadgroup array<uint, int(1024)> g_sw_next_16;
+    (&kernelContext_114)->g_sw_next_0 = &g_sw_next_16;
+    threadgroup array<uint, int(256)> g_sw_share_16;
+    (&kernelContext_114)->g_sw_share_0 = &g_sw_share_16;
+    threadgroup array<uint, int(353)> g_sw_first_16;
+    (&kernelContext_114)->g_sw_first_0 = &g_sw_first_16;
     threadgroup array<uint, int(352)> g_sw_sides_16;
     (&kernelContext_114)->g_sw_sides_0 = &g_sw_sides_16;
-    threadgroup array<float4, int(896)> g_sw_pool_16;
-    (&kernelContext_114)->g_sw_pool_0 = &g_sw_pool_16;
+    threadgroup array<float4, int(368)> g_sw_place_16;
+    (&kernelContext_114)->g_sw_place_0 = &g_sw_place_16;
+    threadgroup array<float4, int(224)> g_sw_turn_16;
+    (&kernelContext_114)->g_sw_turn_0 = &g_sw_turn_16;
+    threadgroup array<float4, int(224)> g_sw_going_16;
+    (&kernelContext_114)->g_sw_going_0 = &g_sw_going_16;
+    threadgroup array<float2, int(224)> g_sw_spin_16;
+    (&kernelContext_114)->g_sw_spin_0 = &g_sw_spin_16;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_16;
     (&kernelContext_114)->g_sw_pulled_0 = &g_sw_pulled_16;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_16;
@@ -5266,6 +5592,10 @@ bool is_root_0(uint c_9, KernelContext_0 thread* kernelContext_111)
     (&kernelContext_114)->g_sw_work_0 = &g_sw_work_16;
     threadgroup array<uint4, int(128)> g_sw_open_16;
     (&kernelContext_114)->g_sw_open_0 = &g_sw_open_16;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_16;
+    (&kernelContext_114)->g_sw_marks_0 = &g_sw_marks_16;
+    threadgroup array<uint, int(96)> g_sw_from_16;
+    (&kernelContext_114)->g_sw_from_0 = &g_sw_from_16;
     threadgroup uint g_sw_tied_16;
     (&kernelContext_114)->g_sw_tied_0 = &g_sw_tied_16;
     threadgroup atomic<uint> g_sw_placed_16;
@@ -5351,10 +5681,26 @@ bool is_root_0(uint c_9, KernelContext_0 thread* kernelContext_111)
     (&kernelContext_115)->g_gi_lo_0 = &g_gi_lo_17;
     threadgroup array<uint, int(1280)> g_gi_hi_17;
     (&kernelContext_115)->g_gi_hi_0 = &g_gi_hi_17;
+    threadgroup atomic<uint> g_sw_met_17;
+    (&kernelContext_115)->g_sw_met_0 = &g_sw_met_17;
+    threadgroup array<uint2, int(1024)> g_sw_key_17;
+    (&kernelContext_115)->g_sw_key_0 = &g_sw_key_17;
+    threadgroup array<uint, int(1024)> g_sw_next_17;
+    (&kernelContext_115)->g_sw_next_0 = &g_sw_next_17;
+    threadgroup array<uint, int(256)> g_sw_share_17;
+    (&kernelContext_115)->g_sw_share_0 = &g_sw_share_17;
+    threadgroup array<uint, int(353)> g_sw_first_17;
+    (&kernelContext_115)->g_sw_first_0 = &g_sw_first_17;
     threadgroup array<uint, int(352)> g_sw_sides_17;
     (&kernelContext_115)->g_sw_sides_0 = &g_sw_sides_17;
-    threadgroup array<float4, int(896)> g_sw_pool_17;
-    (&kernelContext_115)->g_sw_pool_0 = &g_sw_pool_17;
+    threadgroup array<float4, int(368)> g_sw_place_17;
+    (&kernelContext_115)->g_sw_place_0 = &g_sw_place_17;
+    threadgroup array<float4, int(224)> g_sw_turn_17;
+    (&kernelContext_115)->g_sw_turn_0 = &g_sw_turn_17;
+    threadgroup array<float4, int(224)> g_sw_going_17;
+    (&kernelContext_115)->g_sw_going_0 = &g_sw_going_17;
+    threadgroup array<float2, int(224)> g_sw_spin_17;
+    (&kernelContext_115)->g_sw_spin_0 = &g_sw_spin_17;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_17;
     (&kernelContext_115)->g_sw_pulled_0 = &g_sw_pulled_17;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_17;
@@ -5369,6 +5715,10 @@ bool is_root_0(uint c_9, KernelContext_0 thread* kernelContext_111)
     (&kernelContext_115)->g_sw_work_0 = &g_sw_work_17;
     threadgroup array<uint4, int(128)> g_sw_open_17;
     (&kernelContext_115)->g_sw_open_0 = &g_sw_open_17;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_17;
+    (&kernelContext_115)->g_sw_marks_0 = &g_sw_marks_17;
+    threadgroup array<uint, int(96)> g_sw_from_17;
+    (&kernelContext_115)->g_sw_from_0 = &g_sw_from_17;
     threadgroup uint g_sw_tied_17;
     (&kernelContext_115)->g_sw_tied_0 = &g_sw_tied_17;
     threadgroup atomic<uint> g_sw_placed_17;
@@ -5499,10 +5849,26 @@ bool is_root_0(uint c_9, KernelContext_0 thread* kernelContext_111)
     (&kernelContext_116)->g_gi_lo_0 = &g_gi_lo_18;
     threadgroup array<uint, int(1280)> g_gi_hi_18;
     (&kernelContext_116)->g_gi_hi_0 = &g_gi_hi_18;
+    threadgroup atomic<uint> g_sw_met_18;
+    (&kernelContext_116)->g_sw_met_0 = &g_sw_met_18;
+    threadgroup array<uint2, int(1024)> g_sw_key_18;
+    (&kernelContext_116)->g_sw_key_0 = &g_sw_key_18;
+    threadgroup array<uint, int(1024)> g_sw_next_18;
+    (&kernelContext_116)->g_sw_next_0 = &g_sw_next_18;
+    threadgroup array<uint, int(256)> g_sw_share_18;
+    (&kernelContext_116)->g_sw_share_0 = &g_sw_share_18;
+    threadgroup array<uint, int(353)> g_sw_first_18;
+    (&kernelContext_116)->g_sw_first_0 = &g_sw_first_18;
     threadgroup array<uint, int(352)> g_sw_sides_18;
     (&kernelContext_116)->g_sw_sides_0 = &g_sw_sides_18;
-    threadgroup array<float4, int(896)> g_sw_pool_18;
-    (&kernelContext_116)->g_sw_pool_0 = &g_sw_pool_18;
+    threadgroup array<float4, int(368)> g_sw_place_18;
+    (&kernelContext_116)->g_sw_place_0 = &g_sw_place_18;
+    threadgroup array<float4, int(224)> g_sw_turn_18;
+    (&kernelContext_116)->g_sw_turn_0 = &g_sw_turn_18;
+    threadgroup array<float4, int(224)> g_sw_going_18;
+    (&kernelContext_116)->g_sw_going_0 = &g_sw_going_18;
+    threadgroup array<float2, int(224)> g_sw_spin_18;
+    (&kernelContext_116)->g_sw_spin_0 = &g_sw_spin_18;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_18;
     (&kernelContext_116)->g_sw_pulled_0 = &g_sw_pulled_18;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_18;
@@ -5517,6 +5883,10 @@ bool is_root_0(uint c_9, KernelContext_0 thread* kernelContext_111)
     (&kernelContext_116)->g_sw_work_0 = &g_sw_work_18;
     threadgroup array<uint4, int(128)> g_sw_open_18;
     (&kernelContext_116)->g_sw_open_0 = &g_sw_open_18;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_18;
+    (&kernelContext_116)->g_sw_marks_0 = &g_sw_marks_18;
+    threadgroup array<uint, int(96)> g_sw_from_18;
+    (&kernelContext_116)->g_sw_from_0 = &g_sw_from_18;
     threadgroup uint g_sw_tied_18;
     (&kernelContext_116)->g_sw_tied_0 = &g_sw_tied_18;
     threadgroup atomic<uint> g_sw_placed_18;
@@ -5616,10 +5986,26 @@ bool is_root_0(uint c_9, KernelContext_0 thread* kernelContext_111)
     (&kernelContext_117)->g_gi_lo_0 = &g_gi_lo_19;
     threadgroup array<uint, int(1280)> g_gi_hi_19;
     (&kernelContext_117)->g_gi_hi_0 = &g_gi_hi_19;
+    threadgroup atomic<uint> g_sw_met_19;
+    (&kernelContext_117)->g_sw_met_0 = &g_sw_met_19;
+    threadgroup array<uint2, int(1024)> g_sw_key_19;
+    (&kernelContext_117)->g_sw_key_0 = &g_sw_key_19;
+    threadgroup array<uint, int(1024)> g_sw_next_19;
+    (&kernelContext_117)->g_sw_next_0 = &g_sw_next_19;
+    threadgroup array<uint, int(256)> g_sw_share_19;
+    (&kernelContext_117)->g_sw_share_0 = &g_sw_share_19;
+    threadgroup array<uint, int(353)> g_sw_first_19;
+    (&kernelContext_117)->g_sw_first_0 = &g_sw_first_19;
     threadgroup array<uint, int(352)> g_sw_sides_19;
     (&kernelContext_117)->g_sw_sides_0 = &g_sw_sides_19;
-    threadgroup array<float4, int(896)> g_sw_pool_19;
-    (&kernelContext_117)->g_sw_pool_0 = &g_sw_pool_19;
+    threadgroup array<float4, int(368)> g_sw_place_19;
+    (&kernelContext_117)->g_sw_place_0 = &g_sw_place_19;
+    threadgroup array<float4, int(224)> g_sw_turn_19;
+    (&kernelContext_117)->g_sw_turn_0 = &g_sw_turn_19;
+    threadgroup array<float4, int(224)> g_sw_going_19;
+    (&kernelContext_117)->g_sw_going_0 = &g_sw_going_19;
+    threadgroup array<float2, int(224)> g_sw_spin_19;
+    (&kernelContext_117)->g_sw_spin_0 = &g_sw_spin_19;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_19;
     (&kernelContext_117)->g_sw_pulled_0 = &g_sw_pulled_19;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_19;
@@ -5634,6 +6020,10 @@ bool is_root_0(uint c_9, KernelContext_0 thread* kernelContext_111)
     (&kernelContext_117)->g_sw_work_0 = &g_sw_work_19;
     threadgroup array<uint4, int(128)> g_sw_open_19;
     (&kernelContext_117)->g_sw_open_0 = &g_sw_open_19;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_19;
+    (&kernelContext_117)->g_sw_marks_0 = &g_sw_marks_19;
+    threadgroup array<uint, int(96)> g_sw_from_19;
+    (&kernelContext_117)->g_sw_from_0 = &g_sw_from_19;
     threadgroup uint g_sw_tied_19;
     (&kernelContext_117)->g_sw_tied_0 = &g_sw_tied_19;
     threadgroup atomic<uint> g_sw_placed_19;
@@ -5694,10 +6084,26 @@ bool is_root_0(uint c_9, KernelContext_0 thread* kernelContext_111)
     (&kernelContext_118)->g_gi_lo_0 = &g_gi_lo_20;
     threadgroup array<uint, int(1280)> g_gi_hi_20;
     (&kernelContext_118)->g_gi_hi_0 = &g_gi_hi_20;
+    threadgroup atomic<uint> g_sw_met_20;
+    (&kernelContext_118)->g_sw_met_0 = &g_sw_met_20;
+    threadgroup array<uint2, int(1024)> g_sw_key_20;
+    (&kernelContext_118)->g_sw_key_0 = &g_sw_key_20;
+    threadgroup array<uint, int(1024)> g_sw_next_20;
+    (&kernelContext_118)->g_sw_next_0 = &g_sw_next_20;
+    threadgroup array<uint, int(256)> g_sw_share_20;
+    (&kernelContext_118)->g_sw_share_0 = &g_sw_share_20;
+    threadgroup array<uint, int(353)> g_sw_first_20;
+    (&kernelContext_118)->g_sw_first_0 = &g_sw_first_20;
     threadgroup array<uint, int(352)> g_sw_sides_20;
     (&kernelContext_118)->g_sw_sides_0 = &g_sw_sides_20;
-    threadgroup array<float4, int(896)> g_sw_pool_20;
-    (&kernelContext_118)->g_sw_pool_0 = &g_sw_pool_20;
+    threadgroup array<float4, int(368)> g_sw_place_20;
+    (&kernelContext_118)->g_sw_place_0 = &g_sw_place_20;
+    threadgroup array<float4, int(224)> g_sw_turn_20;
+    (&kernelContext_118)->g_sw_turn_0 = &g_sw_turn_20;
+    threadgroup array<float4, int(224)> g_sw_going_20;
+    (&kernelContext_118)->g_sw_going_0 = &g_sw_going_20;
+    threadgroup array<float2, int(224)> g_sw_spin_20;
+    (&kernelContext_118)->g_sw_spin_0 = &g_sw_spin_20;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_20;
     (&kernelContext_118)->g_sw_pulled_0 = &g_sw_pulled_20;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_20;
@@ -5712,6 +6118,10 @@ bool is_root_0(uint c_9, KernelContext_0 thread* kernelContext_111)
     (&kernelContext_118)->g_sw_work_0 = &g_sw_work_20;
     threadgroup array<uint4, int(128)> g_sw_open_20;
     (&kernelContext_118)->g_sw_open_0 = &g_sw_open_20;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_20;
+    (&kernelContext_118)->g_sw_marks_0 = &g_sw_marks_20;
+    threadgroup array<uint, int(96)> g_sw_from_20;
+    (&kernelContext_118)->g_sw_from_0 = &g_sw_from_20;
     threadgroup uint g_sw_tied_20;
     (&kernelContext_118)->g_sw_tied_0 = &g_sw_tied_20;
     threadgroup atomic<uint> g_sw_placed_20;
@@ -5808,10 +6218,26 @@ uint free_total_0(KernelContext_0 thread* kernelContext_122)
     (&kernelContext_123)->g_gi_lo_0 = &g_gi_lo_21;
     threadgroup array<uint, int(1280)> g_gi_hi_21;
     (&kernelContext_123)->g_gi_hi_0 = &g_gi_hi_21;
+    threadgroup atomic<uint> g_sw_met_21;
+    (&kernelContext_123)->g_sw_met_0 = &g_sw_met_21;
+    threadgroup array<uint2, int(1024)> g_sw_key_21;
+    (&kernelContext_123)->g_sw_key_0 = &g_sw_key_21;
+    threadgroup array<uint, int(1024)> g_sw_next_21;
+    (&kernelContext_123)->g_sw_next_0 = &g_sw_next_21;
+    threadgroup array<uint, int(256)> g_sw_share_21;
+    (&kernelContext_123)->g_sw_share_0 = &g_sw_share_21;
+    threadgroup array<uint, int(353)> g_sw_first_21;
+    (&kernelContext_123)->g_sw_first_0 = &g_sw_first_21;
     threadgroup array<uint, int(352)> g_sw_sides_21;
     (&kernelContext_123)->g_sw_sides_0 = &g_sw_sides_21;
-    threadgroup array<float4, int(896)> g_sw_pool_21;
-    (&kernelContext_123)->g_sw_pool_0 = &g_sw_pool_21;
+    threadgroup array<float4, int(368)> g_sw_place_21;
+    (&kernelContext_123)->g_sw_place_0 = &g_sw_place_21;
+    threadgroup array<float4, int(224)> g_sw_turn_21;
+    (&kernelContext_123)->g_sw_turn_0 = &g_sw_turn_21;
+    threadgroup array<float4, int(224)> g_sw_going_21;
+    (&kernelContext_123)->g_sw_going_0 = &g_sw_going_21;
+    threadgroup array<float2, int(224)> g_sw_spin_21;
+    (&kernelContext_123)->g_sw_spin_0 = &g_sw_spin_21;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_21;
     (&kernelContext_123)->g_sw_pulled_0 = &g_sw_pulled_21;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_21;
@@ -5826,6 +6252,10 @@ uint free_total_0(KernelContext_0 thread* kernelContext_122)
     (&kernelContext_123)->g_sw_work_0 = &g_sw_work_21;
     threadgroup array<uint4, int(128)> g_sw_open_21;
     (&kernelContext_123)->g_sw_open_0 = &g_sw_open_21;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_21;
+    (&kernelContext_123)->g_sw_marks_0 = &g_sw_marks_21;
+    threadgroup array<uint, int(96)> g_sw_from_21;
+    (&kernelContext_123)->g_sw_from_0 = &g_sw_from_21;
     threadgroup uint g_sw_tied_21;
     (&kernelContext_123)->g_sw_tied_0 = &g_sw_tied_21;
     threadgroup atomic<uint> g_sw_placed_21;
@@ -6151,10 +6581,26 @@ uint frame_step_0(KernelContext_0 thread* kernelContext_126)
     (&kernelContext_127)->g_gi_lo_0 = &g_gi_lo_22;
     threadgroup array<uint, int(1280)> g_gi_hi_22;
     (&kernelContext_127)->g_gi_hi_0 = &g_gi_hi_22;
+    threadgroup atomic<uint> g_sw_met_22;
+    (&kernelContext_127)->g_sw_met_0 = &g_sw_met_22;
+    threadgroup array<uint2, int(1024)> g_sw_key_22;
+    (&kernelContext_127)->g_sw_key_0 = &g_sw_key_22;
+    threadgroup array<uint, int(1024)> g_sw_next_22;
+    (&kernelContext_127)->g_sw_next_0 = &g_sw_next_22;
+    threadgroup array<uint, int(256)> g_sw_share_22;
+    (&kernelContext_127)->g_sw_share_0 = &g_sw_share_22;
+    threadgroup array<uint, int(353)> g_sw_first_22;
+    (&kernelContext_127)->g_sw_first_0 = &g_sw_first_22;
     threadgroup array<uint, int(352)> g_sw_sides_22;
     (&kernelContext_127)->g_sw_sides_0 = &g_sw_sides_22;
-    threadgroup array<float4, int(896)> g_sw_pool_22;
-    (&kernelContext_127)->g_sw_pool_0 = &g_sw_pool_22;
+    threadgroup array<float4, int(368)> g_sw_place_22;
+    (&kernelContext_127)->g_sw_place_0 = &g_sw_place_22;
+    threadgroup array<float4, int(224)> g_sw_turn_22;
+    (&kernelContext_127)->g_sw_turn_0 = &g_sw_turn_22;
+    threadgroup array<float4, int(224)> g_sw_going_22;
+    (&kernelContext_127)->g_sw_going_0 = &g_sw_going_22;
+    threadgroup array<float2, int(224)> g_sw_spin_22;
+    (&kernelContext_127)->g_sw_spin_0 = &g_sw_spin_22;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_22;
     (&kernelContext_127)->g_sw_pulled_0 = &g_sw_pulled_22;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_22;
@@ -6169,6 +6615,10 @@ uint frame_step_0(KernelContext_0 thread* kernelContext_126)
     (&kernelContext_127)->g_sw_work_0 = &g_sw_work_22;
     threadgroup array<uint4, int(128)> g_sw_open_22;
     (&kernelContext_127)->g_sw_open_0 = &g_sw_open_22;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_22;
+    (&kernelContext_127)->g_sw_marks_0 = &g_sw_marks_22;
+    threadgroup array<uint, int(96)> g_sw_from_22;
+    (&kernelContext_127)->g_sw_from_0 = &g_sw_from_22;
     threadgroup uint g_sw_tied_22;
     (&kernelContext_127)->g_sw_tied_0 = &g_sw_tied_22;
     threadgroup atomic<uint> g_sw_placed_22;
@@ -6380,10 +6830,26 @@ uint f_events_0(KernelContext_0 thread* kernelContext_128)
     (&kernelContext_129)->g_gi_lo_0 = &g_gi_lo_23;
     threadgroup array<uint, int(1280)> g_gi_hi_23;
     (&kernelContext_129)->g_gi_hi_0 = &g_gi_hi_23;
+    threadgroup atomic<uint> g_sw_met_23;
+    (&kernelContext_129)->g_sw_met_0 = &g_sw_met_23;
+    threadgroup array<uint2, int(1024)> g_sw_key_23;
+    (&kernelContext_129)->g_sw_key_0 = &g_sw_key_23;
+    threadgroup array<uint, int(1024)> g_sw_next_23;
+    (&kernelContext_129)->g_sw_next_0 = &g_sw_next_23;
+    threadgroup array<uint, int(256)> g_sw_share_23;
+    (&kernelContext_129)->g_sw_share_0 = &g_sw_share_23;
+    threadgroup array<uint, int(353)> g_sw_first_23;
+    (&kernelContext_129)->g_sw_first_0 = &g_sw_first_23;
     threadgroup array<uint, int(352)> g_sw_sides_23;
     (&kernelContext_129)->g_sw_sides_0 = &g_sw_sides_23;
-    threadgroup array<float4, int(896)> g_sw_pool_23;
-    (&kernelContext_129)->g_sw_pool_0 = &g_sw_pool_23;
+    threadgroup array<float4, int(368)> g_sw_place_23;
+    (&kernelContext_129)->g_sw_place_0 = &g_sw_place_23;
+    threadgroup array<float4, int(224)> g_sw_turn_23;
+    (&kernelContext_129)->g_sw_turn_0 = &g_sw_turn_23;
+    threadgroup array<float4, int(224)> g_sw_going_23;
+    (&kernelContext_129)->g_sw_going_0 = &g_sw_going_23;
+    threadgroup array<float2, int(224)> g_sw_spin_23;
+    (&kernelContext_129)->g_sw_spin_0 = &g_sw_spin_23;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_23;
     (&kernelContext_129)->g_sw_pulled_0 = &g_sw_pulled_23;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_23;
@@ -6398,6 +6864,10 @@ uint f_events_0(KernelContext_0 thread* kernelContext_128)
     (&kernelContext_129)->g_sw_work_0 = &g_sw_work_23;
     threadgroup array<uint4, int(128)> g_sw_open_23;
     (&kernelContext_129)->g_sw_open_0 = &g_sw_open_23;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_23;
+    (&kernelContext_129)->g_sw_marks_0 = &g_sw_marks_23;
+    threadgroup array<uint, int(96)> g_sw_from_23;
+    (&kernelContext_129)->g_sw_from_0 = &g_sw_from_23;
     threadgroup uint g_sw_tied_23;
     (&kernelContext_129)->g_sw_tied_0 = &g_sw_tied_23;
     threadgroup atomic<uint> g_sw_placed_23;
@@ -6507,10 +6977,26 @@ uint f_events_0(KernelContext_0 thread* kernelContext_128)
     (&kernelContext_130)->g_gi_lo_0 = &g_gi_lo_24;
     threadgroup array<uint, int(1280)> g_gi_hi_24;
     (&kernelContext_130)->g_gi_hi_0 = &g_gi_hi_24;
+    threadgroup atomic<uint> g_sw_met_24;
+    (&kernelContext_130)->g_sw_met_0 = &g_sw_met_24;
+    threadgroup array<uint2, int(1024)> g_sw_key_24;
+    (&kernelContext_130)->g_sw_key_0 = &g_sw_key_24;
+    threadgroup array<uint, int(1024)> g_sw_next_24;
+    (&kernelContext_130)->g_sw_next_0 = &g_sw_next_24;
+    threadgroup array<uint, int(256)> g_sw_share_24;
+    (&kernelContext_130)->g_sw_share_0 = &g_sw_share_24;
+    threadgroup array<uint, int(353)> g_sw_first_24;
+    (&kernelContext_130)->g_sw_first_0 = &g_sw_first_24;
     threadgroup array<uint, int(352)> g_sw_sides_24;
     (&kernelContext_130)->g_sw_sides_0 = &g_sw_sides_24;
-    threadgroup array<float4, int(896)> g_sw_pool_24;
-    (&kernelContext_130)->g_sw_pool_0 = &g_sw_pool_24;
+    threadgroup array<float4, int(368)> g_sw_place_24;
+    (&kernelContext_130)->g_sw_place_0 = &g_sw_place_24;
+    threadgroup array<float4, int(224)> g_sw_turn_24;
+    (&kernelContext_130)->g_sw_turn_0 = &g_sw_turn_24;
+    threadgroup array<float4, int(224)> g_sw_going_24;
+    (&kernelContext_130)->g_sw_going_0 = &g_sw_going_24;
+    threadgroup array<float2, int(224)> g_sw_spin_24;
+    (&kernelContext_130)->g_sw_spin_0 = &g_sw_spin_24;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_24;
     (&kernelContext_130)->g_sw_pulled_0 = &g_sw_pulled_24;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_24;
@@ -6525,6 +7011,10 @@ uint f_events_0(KernelContext_0 thread* kernelContext_128)
     (&kernelContext_130)->g_sw_work_0 = &g_sw_work_24;
     threadgroup array<uint4, int(128)> g_sw_open_24;
     (&kernelContext_130)->g_sw_open_0 = &g_sw_open_24;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_24;
+    (&kernelContext_130)->g_sw_marks_0 = &g_sw_marks_24;
+    threadgroup array<uint, int(96)> g_sw_from_24;
+    (&kernelContext_130)->g_sw_from_0 = &g_sw_from_24;
     threadgroup uint g_sw_tied_24;
     (&kernelContext_130)->g_sw_tied_0 = &g_sw_tied_24;
     threadgroup atomic<uint> g_sw_placed_24;
@@ -6683,10 +7173,26 @@ uint f_events_0(KernelContext_0 thread* kernelContext_128)
     (&kernelContext_131)->g_gi_lo_0 = &g_gi_lo_25;
     threadgroup array<uint, int(1280)> g_gi_hi_25;
     (&kernelContext_131)->g_gi_hi_0 = &g_gi_hi_25;
+    threadgroup atomic<uint> g_sw_met_25;
+    (&kernelContext_131)->g_sw_met_0 = &g_sw_met_25;
+    threadgroup array<uint2, int(1024)> g_sw_key_25;
+    (&kernelContext_131)->g_sw_key_0 = &g_sw_key_25;
+    threadgroup array<uint, int(1024)> g_sw_next_25;
+    (&kernelContext_131)->g_sw_next_0 = &g_sw_next_25;
+    threadgroup array<uint, int(256)> g_sw_share_25;
+    (&kernelContext_131)->g_sw_share_0 = &g_sw_share_25;
+    threadgroup array<uint, int(353)> g_sw_first_25;
+    (&kernelContext_131)->g_sw_first_0 = &g_sw_first_25;
     threadgroup array<uint, int(352)> g_sw_sides_25;
     (&kernelContext_131)->g_sw_sides_0 = &g_sw_sides_25;
-    threadgroup array<float4, int(896)> g_sw_pool_25;
-    (&kernelContext_131)->g_sw_pool_0 = &g_sw_pool_25;
+    threadgroup array<float4, int(368)> g_sw_place_25;
+    (&kernelContext_131)->g_sw_place_0 = &g_sw_place_25;
+    threadgroup array<float4, int(224)> g_sw_turn_25;
+    (&kernelContext_131)->g_sw_turn_0 = &g_sw_turn_25;
+    threadgroup array<float4, int(224)> g_sw_going_25;
+    (&kernelContext_131)->g_sw_going_0 = &g_sw_going_25;
+    threadgroup array<float2, int(224)> g_sw_spin_25;
+    (&kernelContext_131)->g_sw_spin_0 = &g_sw_spin_25;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_25;
     (&kernelContext_131)->g_sw_pulled_0 = &g_sw_pulled_25;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_25;
@@ -6701,6 +7207,10 @@ uint f_events_0(KernelContext_0 thread* kernelContext_128)
     (&kernelContext_131)->g_sw_work_0 = &g_sw_work_25;
     threadgroup array<uint4, int(128)> g_sw_open_25;
     (&kernelContext_131)->g_sw_open_0 = &g_sw_open_25;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_25;
+    (&kernelContext_131)->g_sw_marks_0 = &g_sw_marks_25;
+    threadgroup array<uint, int(96)> g_sw_from_25;
+    (&kernelContext_131)->g_sw_from_0 = &g_sw_from_25;
     threadgroup uint g_sw_tied_25;
     (&kernelContext_131)->g_sw_tied_0 = &g_sw_tied_25;
     threadgroup atomic<uint> g_sw_placed_25;
@@ -6821,10 +7331,26 @@ void write_object_0(uint o_4, const Quat_0 thread* q_21, float3 t_11, float4 col
     (&kernelContext_133)->g_gi_lo_0 = &g_gi_lo_26;
     threadgroup array<uint, int(1280)> g_gi_hi_26;
     (&kernelContext_133)->g_gi_hi_0 = &g_gi_hi_26;
+    threadgroup atomic<uint> g_sw_met_26;
+    (&kernelContext_133)->g_sw_met_0 = &g_sw_met_26;
+    threadgroup array<uint2, int(1024)> g_sw_key_26;
+    (&kernelContext_133)->g_sw_key_0 = &g_sw_key_26;
+    threadgroup array<uint, int(1024)> g_sw_next_26;
+    (&kernelContext_133)->g_sw_next_0 = &g_sw_next_26;
+    threadgroup array<uint, int(256)> g_sw_share_26;
+    (&kernelContext_133)->g_sw_share_0 = &g_sw_share_26;
+    threadgroup array<uint, int(353)> g_sw_first_26;
+    (&kernelContext_133)->g_sw_first_0 = &g_sw_first_26;
     threadgroup array<uint, int(352)> g_sw_sides_26;
     (&kernelContext_133)->g_sw_sides_0 = &g_sw_sides_26;
-    threadgroup array<float4, int(896)> g_sw_pool_26;
-    (&kernelContext_133)->g_sw_pool_0 = &g_sw_pool_26;
+    threadgroup array<float4, int(368)> g_sw_place_26;
+    (&kernelContext_133)->g_sw_place_0 = &g_sw_place_26;
+    threadgroup array<float4, int(224)> g_sw_turn_26;
+    (&kernelContext_133)->g_sw_turn_0 = &g_sw_turn_26;
+    threadgroup array<float4, int(224)> g_sw_going_26;
+    (&kernelContext_133)->g_sw_going_0 = &g_sw_going_26;
+    threadgroup array<float2, int(224)> g_sw_spin_26;
+    (&kernelContext_133)->g_sw_spin_0 = &g_sw_spin_26;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_26;
     (&kernelContext_133)->g_sw_pulled_0 = &g_sw_pulled_26;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_26;
@@ -6839,6 +7365,10 @@ void write_object_0(uint o_4, const Quat_0 thread* q_21, float3 t_11, float4 col
     (&kernelContext_133)->g_sw_work_0 = &g_sw_work_26;
     threadgroup array<uint4, int(128)> g_sw_open_26;
     (&kernelContext_133)->g_sw_open_0 = &g_sw_open_26;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_26;
+    (&kernelContext_133)->g_sw_marks_0 = &g_sw_marks_26;
+    threadgroup array<uint, int(96)> g_sw_from_26;
+    (&kernelContext_133)->g_sw_from_0 = &g_sw_from_26;
     threadgroup uint g_sw_tied_26;
     (&kernelContext_133)->g_sw_tied_0 = &g_sw_tied_26;
     threadgroup atomic<uint> g_sw_placed_26;
@@ -6989,10 +7519,26 @@ void write_object_0(uint o_4, const Quat_0 thread* q_21, float3 t_11, float4 col
     (&kernelContext_134)->g_gi_lo_0 = &g_gi_lo_27;
     threadgroup array<uint, int(1280)> g_gi_hi_27;
     (&kernelContext_134)->g_gi_hi_0 = &g_gi_hi_27;
+    threadgroup atomic<uint> g_sw_met_27;
+    (&kernelContext_134)->g_sw_met_0 = &g_sw_met_27;
+    threadgroup array<uint2, int(1024)> g_sw_key_27;
+    (&kernelContext_134)->g_sw_key_0 = &g_sw_key_27;
+    threadgroup array<uint, int(1024)> g_sw_next_27;
+    (&kernelContext_134)->g_sw_next_0 = &g_sw_next_27;
+    threadgroup array<uint, int(256)> g_sw_share_27;
+    (&kernelContext_134)->g_sw_share_0 = &g_sw_share_27;
+    threadgroup array<uint, int(353)> g_sw_first_27;
+    (&kernelContext_134)->g_sw_first_0 = &g_sw_first_27;
     threadgroup array<uint, int(352)> g_sw_sides_27;
     (&kernelContext_134)->g_sw_sides_0 = &g_sw_sides_27;
-    threadgroup array<float4, int(896)> g_sw_pool_27;
-    (&kernelContext_134)->g_sw_pool_0 = &g_sw_pool_27;
+    threadgroup array<float4, int(368)> g_sw_place_27;
+    (&kernelContext_134)->g_sw_place_0 = &g_sw_place_27;
+    threadgroup array<float4, int(224)> g_sw_turn_27;
+    (&kernelContext_134)->g_sw_turn_0 = &g_sw_turn_27;
+    threadgroup array<float4, int(224)> g_sw_going_27;
+    (&kernelContext_134)->g_sw_going_0 = &g_sw_going_27;
+    threadgroup array<float2, int(224)> g_sw_spin_27;
+    (&kernelContext_134)->g_sw_spin_0 = &g_sw_spin_27;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_27;
     (&kernelContext_134)->g_sw_pulled_0 = &g_sw_pulled_27;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_27;
@@ -7007,6 +7553,10 @@ void write_object_0(uint o_4, const Quat_0 thread* q_21, float3 t_11, float4 col
     (&kernelContext_134)->g_sw_work_0 = &g_sw_work_27;
     threadgroup array<uint4, int(128)> g_sw_open_27;
     (&kernelContext_134)->g_sw_open_0 = &g_sw_open_27;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_27;
+    (&kernelContext_134)->g_sw_marks_0 = &g_sw_marks_27;
+    threadgroup array<uint, int(96)> g_sw_from_27;
+    (&kernelContext_134)->g_sw_from_0 = &g_sw_from_27;
     threadgroup uint g_sw_tied_27;
     (&kernelContext_134)->g_sw_tied_0 = &g_sw_tied_27;
     threadgroup atomic<uint> g_sw_placed_27;
@@ -7115,10 +7665,26 @@ void write_line_vertex_0(uint v_15, float3 p_14, KernelContext_0 thread* kernelC
     (&kernelContext_137)->g_gi_lo_0 = &g_gi_lo_28;
     threadgroup array<uint, int(1280)> g_gi_hi_28;
     (&kernelContext_137)->g_gi_hi_0 = &g_gi_hi_28;
+    threadgroup atomic<uint> g_sw_met_28;
+    (&kernelContext_137)->g_sw_met_0 = &g_sw_met_28;
+    threadgroup array<uint2, int(1024)> g_sw_key_28;
+    (&kernelContext_137)->g_sw_key_0 = &g_sw_key_28;
+    threadgroup array<uint, int(1024)> g_sw_next_28;
+    (&kernelContext_137)->g_sw_next_0 = &g_sw_next_28;
+    threadgroup array<uint, int(256)> g_sw_share_28;
+    (&kernelContext_137)->g_sw_share_0 = &g_sw_share_28;
+    threadgroup array<uint, int(353)> g_sw_first_28;
+    (&kernelContext_137)->g_sw_first_0 = &g_sw_first_28;
     threadgroup array<uint, int(352)> g_sw_sides_28;
     (&kernelContext_137)->g_sw_sides_0 = &g_sw_sides_28;
-    threadgroup array<float4, int(896)> g_sw_pool_28;
-    (&kernelContext_137)->g_sw_pool_0 = &g_sw_pool_28;
+    threadgroup array<float4, int(368)> g_sw_place_28;
+    (&kernelContext_137)->g_sw_place_0 = &g_sw_place_28;
+    threadgroup array<float4, int(224)> g_sw_turn_28;
+    (&kernelContext_137)->g_sw_turn_0 = &g_sw_turn_28;
+    threadgroup array<float4, int(224)> g_sw_going_28;
+    (&kernelContext_137)->g_sw_going_0 = &g_sw_going_28;
+    threadgroup array<float2, int(224)> g_sw_spin_28;
+    (&kernelContext_137)->g_sw_spin_0 = &g_sw_spin_28;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_28;
     (&kernelContext_137)->g_sw_pulled_0 = &g_sw_pulled_28;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_28;
@@ -7133,6 +7699,10 @@ void write_line_vertex_0(uint v_15, float3 p_14, KernelContext_0 thread* kernelC
     (&kernelContext_137)->g_sw_work_0 = &g_sw_work_28;
     threadgroup array<uint4, int(128)> g_sw_open_28;
     (&kernelContext_137)->g_sw_open_0 = &g_sw_open_28;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_28;
+    (&kernelContext_137)->g_sw_marks_0 = &g_sw_marks_28;
+    threadgroup array<uint, int(96)> g_sw_from_28;
+    (&kernelContext_137)->g_sw_from_0 = &g_sw_from_28;
     threadgroup uint g_sw_tied_28;
     (&kernelContext_137)->g_sw_tied_0 = &g_sw_tied_28;
     threadgroup atomic<uint> g_sw_placed_28;
@@ -7207,10 +7777,26 @@ void write_line_vertex_0(uint v_15, float3 p_14, KernelContext_0 thread* kernelC
     (&kernelContext_138)->g_gi_lo_0 = &g_gi_lo_29;
     threadgroup array<uint, int(1280)> g_gi_hi_29;
     (&kernelContext_138)->g_gi_hi_0 = &g_gi_hi_29;
+    threadgroup atomic<uint> g_sw_met_29;
+    (&kernelContext_138)->g_sw_met_0 = &g_sw_met_29;
+    threadgroup array<uint2, int(1024)> g_sw_key_29;
+    (&kernelContext_138)->g_sw_key_0 = &g_sw_key_29;
+    threadgroup array<uint, int(1024)> g_sw_next_29;
+    (&kernelContext_138)->g_sw_next_0 = &g_sw_next_29;
+    threadgroup array<uint, int(256)> g_sw_share_29;
+    (&kernelContext_138)->g_sw_share_0 = &g_sw_share_29;
+    threadgroup array<uint, int(353)> g_sw_first_29;
+    (&kernelContext_138)->g_sw_first_0 = &g_sw_first_29;
     threadgroup array<uint, int(352)> g_sw_sides_29;
     (&kernelContext_138)->g_sw_sides_0 = &g_sw_sides_29;
-    threadgroup array<float4, int(896)> g_sw_pool_29;
-    (&kernelContext_138)->g_sw_pool_0 = &g_sw_pool_29;
+    threadgroup array<float4, int(368)> g_sw_place_29;
+    (&kernelContext_138)->g_sw_place_0 = &g_sw_place_29;
+    threadgroup array<float4, int(224)> g_sw_turn_29;
+    (&kernelContext_138)->g_sw_turn_0 = &g_sw_turn_29;
+    threadgroup array<float4, int(224)> g_sw_going_29;
+    (&kernelContext_138)->g_sw_going_0 = &g_sw_going_29;
+    threadgroup array<float2, int(224)> g_sw_spin_29;
+    (&kernelContext_138)->g_sw_spin_0 = &g_sw_spin_29;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_29;
     (&kernelContext_138)->g_sw_pulled_0 = &g_sw_pulled_29;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_29;
@@ -7225,6 +7811,10 @@ void write_line_vertex_0(uint v_15, float3 p_14, KernelContext_0 thread* kernelC
     (&kernelContext_138)->g_sw_work_0 = &g_sw_work_29;
     threadgroup array<uint4, int(128)> g_sw_open_29;
     (&kernelContext_138)->g_sw_open_0 = &g_sw_open_29;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_29;
+    (&kernelContext_138)->g_sw_marks_0 = &g_sw_marks_29;
+    threadgroup array<uint, int(96)> g_sw_from_29;
+    (&kernelContext_138)->g_sw_from_0 = &g_sw_from_29;
     threadgroup uint g_sw_tied_29;
     (&kernelContext_138)->g_sw_tied_0 = &g_sw_tied_29;
     threadgroup atomic<uint> g_sw_placed_29;
@@ -7319,10 +7909,26 @@ uint ordered_0(float f_9)
     (&kernelContext_139)->g_gi_lo_0 = &g_gi_lo_30;
     threadgroup array<uint, int(1280)> g_gi_hi_30;
     (&kernelContext_139)->g_gi_hi_0 = &g_gi_hi_30;
+    threadgroup atomic<uint> g_sw_met_30;
+    (&kernelContext_139)->g_sw_met_0 = &g_sw_met_30;
+    threadgroup array<uint2, int(1024)> g_sw_key_30;
+    (&kernelContext_139)->g_sw_key_0 = &g_sw_key_30;
+    threadgroup array<uint, int(1024)> g_sw_next_30;
+    (&kernelContext_139)->g_sw_next_0 = &g_sw_next_30;
+    threadgroup array<uint, int(256)> g_sw_share_30;
+    (&kernelContext_139)->g_sw_share_0 = &g_sw_share_30;
+    threadgroup array<uint, int(353)> g_sw_first_30;
+    (&kernelContext_139)->g_sw_first_0 = &g_sw_first_30;
     threadgroup array<uint, int(352)> g_sw_sides_30;
     (&kernelContext_139)->g_sw_sides_0 = &g_sw_sides_30;
-    threadgroup array<float4, int(896)> g_sw_pool_30;
-    (&kernelContext_139)->g_sw_pool_0 = &g_sw_pool_30;
+    threadgroup array<float4, int(368)> g_sw_place_30;
+    (&kernelContext_139)->g_sw_place_0 = &g_sw_place_30;
+    threadgroup array<float4, int(224)> g_sw_turn_30;
+    (&kernelContext_139)->g_sw_turn_0 = &g_sw_turn_30;
+    threadgroup array<float4, int(224)> g_sw_going_30;
+    (&kernelContext_139)->g_sw_going_0 = &g_sw_going_30;
+    threadgroup array<float2, int(224)> g_sw_spin_30;
+    (&kernelContext_139)->g_sw_spin_0 = &g_sw_spin_30;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_30;
     (&kernelContext_139)->g_sw_pulled_0 = &g_sw_pulled_30;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_30;
@@ -7337,6 +7943,10 @@ uint ordered_0(float f_9)
     (&kernelContext_139)->g_sw_work_0 = &g_sw_work_30;
     threadgroup array<uint4, int(128)> g_sw_open_30;
     (&kernelContext_139)->g_sw_open_0 = &g_sw_open_30;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_30;
+    (&kernelContext_139)->g_sw_marks_0 = &g_sw_marks_30;
+    threadgroup array<uint, int(96)> g_sw_from_30;
+    (&kernelContext_139)->g_sw_from_0 = &g_sw_from_30;
     threadgroup uint g_sw_tied_30;
     (&kernelContext_139)->g_sw_tied_0 = &g_sw_tied_30;
     threadgroup atomic<uint> g_sw_placed_30;
@@ -7492,10 +8102,26 @@ void shot_motion_0(uint k_29, float3 thread* c_19, float3 thread* vs_0, Quat_0 t
     (&kernelContext_141)->g_gi_lo_0 = &g_gi_lo_31;
     threadgroup array<uint, int(1280)> g_gi_hi_31;
     (&kernelContext_141)->g_gi_hi_0 = &g_gi_hi_31;
+    threadgroup atomic<uint> g_sw_met_31;
+    (&kernelContext_141)->g_sw_met_0 = &g_sw_met_31;
+    threadgroup array<uint2, int(1024)> g_sw_key_31;
+    (&kernelContext_141)->g_sw_key_0 = &g_sw_key_31;
+    threadgroup array<uint, int(1024)> g_sw_next_31;
+    (&kernelContext_141)->g_sw_next_0 = &g_sw_next_31;
+    threadgroup array<uint, int(256)> g_sw_share_31;
+    (&kernelContext_141)->g_sw_share_0 = &g_sw_share_31;
+    threadgroup array<uint, int(353)> g_sw_first_31;
+    (&kernelContext_141)->g_sw_first_0 = &g_sw_first_31;
     threadgroup array<uint, int(352)> g_sw_sides_31;
     (&kernelContext_141)->g_sw_sides_0 = &g_sw_sides_31;
-    threadgroup array<float4, int(896)> g_sw_pool_31;
-    (&kernelContext_141)->g_sw_pool_0 = &g_sw_pool_31;
+    threadgroup array<float4, int(368)> g_sw_place_31;
+    (&kernelContext_141)->g_sw_place_0 = &g_sw_place_31;
+    threadgroup array<float4, int(224)> g_sw_turn_31;
+    (&kernelContext_141)->g_sw_turn_0 = &g_sw_turn_31;
+    threadgroup array<float4, int(224)> g_sw_going_31;
+    (&kernelContext_141)->g_sw_going_0 = &g_sw_going_31;
+    threadgroup array<float2, int(224)> g_sw_spin_31;
+    (&kernelContext_141)->g_sw_spin_0 = &g_sw_spin_31;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_31;
     (&kernelContext_141)->g_sw_pulled_0 = &g_sw_pulled_31;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_31;
@@ -7510,6 +8136,10 @@ void shot_motion_0(uint k_29, float3 thread* c_19, float3 thread* vs_0, Quat_0 t
     (&kernelContext_141)->g_sw_work_0 = &g_sw_work_31;
     threadgroup array<uint4, int(128)> g_sw_open_31;
     (&kernelContext_141)->g_sw_open_0 = &g_sw_open_31;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_31;
+    (&kernelContext_141)->g_sw_marks_0 = &g_sw_marks_31;
+    threadgroup array<uint, int(96)> g_sw_from_31;
+    (&kernelContext_141)->g_sw_from_0 = &g_sw_from_31;
     threadgroup uint g_sw_tied_31;
     (&kernelContext_141)->g_sw_tied_0 = &g_sw_tied_31;
     threadgroup atomic<uint> g_sw_placed_31;
@@ -7692,10 +8322,26 @@ void shot_motion_0(uint k_29, float3 thread* c_19, float3 thread* vs_0, Quat_0 t
     (&kernelContext_142)->g_gi_lo_0 = &g_gi_lo_32;
     threadgroup array<uint, int(1280)> g_gi_hi_32;
     (&kernelContext_142)->g_gi_hi_0 = &g_gi_hi_32;
+    threadgroup atomic<uint> g_sw_met_32;
+    (&kernelContext_142)->g_sw_met_0 = &g_sw_met_32;
+    threadgroup array<uint2, int(1024)> g_sw_key_32;
+    (&kernelContext_142)->g_sw_key_0 = &g_sw_key_32;
+    threadgroup array<uint, int(1024)> g_sw_next_32;
+    (&kernelContext_142)->g_sw_next_0 = &g_sw_next_32;
+    threadgroup array<uint, int(256)> g_sw_share_32;
+    (&kernelContext_142)->g_sw_share_0 = &g_sw_share_32;
+    threadgroup array<uint, int(353)> g_sw_first_32;
+    (&kernelContext_142)->g_sw_first_0 = &g_sw_first_32;
     threadgroup array<uint, int(352)> g_sw_sides_32;
     (&kernelContext_142)->g_sw_sides_0 = &g_sw_sides_32;
-    threadgroup array<float4, int(896)> g_sw_pool_32;
-    (&kernelContext_142)->g_sw_pool_0 = &g_sw_pool_32;
+    threadgroup array<float4, int(368)> g_sw_place_32;
+    (&kernelContext_142)->g_sw_place_0 = &g_sw_place_32;
+    threadgroup array<float4, int(224)> g_sw_turn_32;
+    (&kernelContext_142)->g_sw_turn_0 = &g_sw_turn_32;
+    threadgroup array<float4, int(224)> g_sw_going_32;
+    (&kernelContext_142)->g_sw_going_0 = &g_sw_going_32;
+    threadgroup array<float2, int(224)> g_sw_spin_32;
+    (&kernelContext_142)->g_sw_spin_0 = &g_sw_spin_32;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_32;
     (&kernelContext_142)->g_sw_pulled_0 = &g_sw_pulled_32;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_32;
@@ -7710,6 +8356,10 @@ void shot_motion_0(uint k_29, float3 thread* c_19, float3 thread* vs_0, Quat_0 t
     (&kernelContext_142)->g_sw_work_0 = &g_sw_work_32;
     threadgroup array<uint4, int(128)> g_sw_open_32;
     (&kernelContext_142)->g_sw_open_0 = &g_sw_open_32;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_32;
+    (&kernelContext_142)->g_sw_marks_0 = &g_sw_marks_32;
+    threadgroup array<uint, int(96)> g_sw_from_32;
+    (&kernelContext_142)->g_sw_from_0 = &g_sw_from_32;
     threadgroup uint g_sw_tied_32;
     (&kernelContext_142)->g_sw_tied_0 = &g_sw_tied_32;
     threadgroup atomic<uint> g_sw_placed_32;
@@ -7905,10 +8555,26 @@ void sweep_axis_0(float3 axis_1, float3 o_6, float3 rel_3, float ext_34, float t
     (&kernelContext_144)->g_gi_lo_0 = &g_gi_lo_33;
     threadgroup array<uint, int(1280)> g_gi_hi_33;
     (&kernelContext_144)->g_gi_hi_0 = &g_gi_hi_33;
+    threadgroup atomic<uint> g_sw_met_33;
+    (&kernelContext_144)->g_sw_met_0 = &g_sw_met_33;
+    threadgroup array<uint2, int(1024)> g_sw_key_33;
+    (&kernelContext_144)->g_sw_key_0 = &g_sw_key_33;
+    threadgroup array<uint, int(1024)> g_sw_next_33;
+    (&kernelContext_144)->g_sw_next_0 = &g_sw_next_33;
+    threadgroup array<uint, int(256)> g_sw_share_33;
+    (&kernelContext_144)->g_sw_share_0 = &g_sw_share_33;
+    threadgroup array<uint, int(353)> g_sw_first_33;
+    (&kernelContext_144)->g_sw_first_0 = &g_sw_first_33;
     threadgroup array<uint, int(352)> g_sw_sides_33;
     (&kernelContext_144)->g_sw_sides_0 = &g_sw_sides_33;
-    threadgroup array<float4, int(896)> g_sw_pool_33;
-    (&kernelContext_144)->g_sw_pool_0 = &g_sw_pool_33;
+    threadgroup array<float4, int(368)> g_sw_place_33;
+    (&kernelContext_144)->g_sw_place_0 = &g_sw_place_33;
+    threadgroup array<float4, int(224)> g_sw_turn_33;
+    (&kernelContext_144)->g_sw_turn_0 = &g_sw_turn_33;
+    threadgroup array<float4, int(224)> g_sw_going_33;
+    (&kernelContext_144)->g_sw_going_0 = &g_sw_going_33;
+    threadgroup array<float2, int(224)> g_sw_spin_33;
+    (&kernelContext_144)->g_sw_spin_0 = &g_sw_spin_33;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_33;
     (&kernelContext_144)->g_sw_pulled_0 = &g_sw_pulled_33;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_33;
@@ -7923,6 +8589,10 @@ void sweep_axis_0(float3 axis_1, float3 o_6, float3 rel_3, float ext_34, float t
     (&kernelContext_144)->g_sw_work_0 = &g_sw_work_33;
     threadgroup array<uint4, int(128)> g_sw_open_33;
     (&kernelContext_144)->g_sw_open_0 = &g_sw_open_33;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_33;
+    (&kernelContext_144)->g_sw_marks_0 = &g_sw_marks_33;
+    threadgroup array<uint, int(96)> g_sw_from_33;
+    (&kernelContext_144)->g_sw_from_0 = &g_sw_from_33;
     threadgroup uint g_sw_tied_33;
     (&kernelContext_144)->g_sw_tied_0 = &g_sw_tied_33;
     threadgroup atomic<uint> g_sw_placed_33;
@@ -8130,10 +8800,26 @@ void sweep_axis_0(float3 axis_1, float3 o_6, float3 rel_3, float ext_34, float t
     (&kernelContext_145)->g_gi_lo_0 = &g_gi_lo_34;
     threadgroup array<uint, int(1280)> g_gi_hi_34;
     (&kernelContext_145)->g_gi_hi_0 = &g_gi_hi_34;
+    threadgroup atomic<uint> g_sw_met_34;
+    (&kernelContext_145)->g_sw_met_0 = &g_sw_met_34;
+    threadgroup array<uint2, int(1024)> g_sw_key_34;
+    (&kernelContext_145)->g_sw_key_0 = &g_sw_key_34;
+    threadgroup array<uint, int(1024)> g_sw_next_34;
+    (&kernelContext_145)->g_sw_next_0 = &g_sw_next_34;
+    threadgroup array<uint, int(256)> g_sw_share_34;
+    (&kernelContext_145)->g_sw_share_0 = &g_sw_share_34;
+    threadgroup array<uint, int(353)> g_sw_first_34;
+    (&kernelContext_145)->g_sw_first_0 = &g_sw_first_34;
     threadgroup array<uint, int(352)> g_sw_sides_34;
     (&kernelContext_145)->g_sw_sides_0 = &g_sw_sides_34;
-    threadgroup array<float4, int(896)> g_sw_pool_34;
-    (&kernelContext_145)->g_sw_pool_0 = &g_sw_pool_34;
+    threadgroup array<float4, int(368)> g_sw_place_34;
+    (&kernelContext_145)->g_sw_place_0 = &g_sw_place_34;
+    threadgroup array<float4, int(224)> g_sw_turn_34;
+    (&kernelContext_145)->g_sw_turn_0 = &g_sw_turn_34;
+    threadgroup array<float4, int(224)> g_sw_going_34;
+    (&kernelContext_145)->g_sw_going_0 = &g_sw_going_34;
+    threadgroup array<float2, int(224)> g_sw_spin_34;
+    (&kernelContext_145)->g_sw_spin_0 = &g_sw_spin_34;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_34;
     (&kernelContext_145)->g_sw_pulled_0 = &g_sw_pulled_34;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_34;
@@ -8148,6 +8834,10 @@ void sweep_axis_0(float3 axis_1, float3 o_6, float3 rel_3, float ext_34, float t
     (&kernelContext_145)->g_sw_work_0 = &g_sw_work_34;
     threadgroup array<uint4, int(128)> g_sw_open_34;
     (&kernelContext_145)->g_sw_open_0 = &g_sw_open_34;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_34;
+    (&kernelContext_145)->g_sw_marks_0 = &g_sw_marks_34;
+    threadgroup array<uint, int(96)> g_sw_from_34;
+    (&kernelContext_145)->g_sw_from_0 = &g_sw_from_34;
     threadgroup uint g_sw_tied_34;
     (&kernelContext_145)->g_sw_tied_0 = &g_sw_tied_34;
     threadgroup atomic<uint> g_sw_placed_34;
@@ -8249,10 +8939,26 @@ float shot_lead_0(uint k_34, float3 d_22, KernelContext_0 thread* kernelContext_
     (&kernelContext_147)->g_gi_lo_0 = &g_gi_lo_35;
     threadgroup array<uint, int(1280)> g_gi_hi_35;
     (&kernelContext_147)->g_gi_hi_0 = &g_gi_hi_35;
+    threadgroup atomic<uint> g_sw_met_35;
+    (&kernelContext_147)->g_sw_met_0 = &g_sw_met_35;
+    threadgroup array<uint2, int(1024)> g_sw_key_35;
+    (&kernelContext_147)->g_sw_key_0 = &g_sw_key_35;
+    threadgroup array<uint, int(1024)> g_sw_next_35;
+    (&kernelContext_147)->g_sw_next_0 = &g_sw_next_35;
+    threadgroup array<uint, int(256)> g_sw_share_35;
+    (&kernelContext_147)->g_sw_share_0 = &g_sw_share_35;
+    threadgroup array<uint, int(353)> g_sw_first_35;
+    (&kernelContext_147)->g_sw_first_0 = &g_sw_first_35;
     threadgroup array<uint, int(352)> g_sw_sides_35;
     (&kernelContext_147)->g_sw_sides_0 = &g_sw_sides_35;
-    threadgroup array<float4, int(896)> g_sw_pool_35;
-    (&kernelContext_147)->g_sw_pool_0 = &g_sw_pool_35;
+    threadgroup array<float4, int(368)> g_sw_place_35;
+    (&kernelContext_147)->g_sw_place_0 = &g_sw_place_35;
+    threadgroup array<float4, int(224)> g_sw_turn_35;
+    (&kernelContext_147)->g_sw_turn_0 = &g_sw_turn_35;
+    threadgroup array<float4, int(224)> g_sw_going_35;
+    (&kernelContext_147)->g_sw_going_0 = &g_sw_going_35;
+    threadgroup array<float2, int(224)> g_sw_spin_35;
+    (&kernelContext_147)->g_sw_spin_0 = &g_sw_spin_35;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_35;
     (&kernelContext_147)->g_sw_pulled_0 = &g_sw_pulled_35;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_35;
@@ -8267,6 +8973,10 @@ float shot_lead_0(uint k_34, float3 d_22, KernelContext_0 thread* kernelContext_
     (&kernelContext_147)->g_sw_work_0 = &g_sw_work_35;
     threadgroup array<uint4, int(128)> g_sw_open_35;
     (&kernelContext_147)->g_sw_open_0 = &g_sw_open_35;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_35;
+    (&kernelContext_147)->g_sw_marks_0 = &g_sw_marks_35;
+    threadgroup array<uint, int(96)> g_sw_from_35;
+    (&kernelContext_147)->g_sw_from_0 = &g_sw_from_35;
     threadgroup uint g_sw_tied_35;
     (&kernelContext_147)->g_sw_tied_0 = &g_sw_tied_35;
     threadgroup atomic<uint> g_sw_placed_35;
@@ -8400,10 +9110,26 @@ bool strike_share_breaks_0(uint4 bond_1, float3 contact_18, float force_2, Kerne
     (&kernelContext_149)->g_gi_lo_0 = &g_gi_lo_36;
     threadgroup array<uint, int(1280)> g_gi_hi_36;
     (&kernelContext_149)->g_gi_hi_0 = &g_gi_hi_36;
+    threadgroup atomic<uint> g_sw_met_36;
+    (&kernelContext_149)->g_sw_met_0 = &g_sw_met_36;
+    threadgroup array<uint2, int(1024)> g_sw_key_36;
+    (&kernelContext_149)->g_sw_key_0 = &g_sw_key_36;
+    threadgroup array<uint, int(1024)> g_sw_next_36;
+    (&kernelContext_149)->g_sw_next_0 = &g_sw_next_36;
+    threadgroup array<uint, int(256)> g_sw_share_36;
+    (&kernelContext_149)->g_sw_share_0 = &g_sw_share_36;
+    threadgroup array<uint, int(353)> g_sw_first_36;
+    (&kernelContext_149)->g_sw_first_0 = &g_sw_first_36;
     threadgroup array<uint, int(352)> g_sw_sides_36;
     (&kernelContext_149)->g_sw_sides_0 = &g_sw_sides_36;
-    threadgroup array<float4, int(896)> g_sw_pool_36;
-    (&kernelContext_149)->g_sw_pool_0 = &g_sw_pool_36;
+    threadgroup array<float4, int(368)> g_sw_place_36;
+    (&kernelContext_149)->g_sw_place_0 = &g_sw_place_36;
+    threadgroup array<float4, int(224)> g_sw_turn_36;
+    (&kernelContext_149)->g_sw_turn_0 = &g_sw_turn_36;
+    threadgroup array<float4, int(224)> g_sw_going_36;
+    (&kernelContext_149)->g_sw_going_0 = &g_sw_going_36;
+    threadgroup array<float2, int(224)> g_sw_spin_36;
+    (&kernelContext_149)->g_sw_spin_0 = &g_sw_spin_36;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_36;
     (&kernelContext_149)->g_sw_pulled_0 = &g_sw_pulled_36;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_36;
@@ -8418,6 +9144,10 @@ bool strike_share_breaks_0(uint4 bond_1, float3 contact_18, float force_2, Kerne
     (&kernelContext_149)->g_sw_work_0 = &g_sw_work_36;
     threadgroup array<uint4, int(128)> g_sw_open_36;
     (&kernelContext_149)->g_sw_open_0 = &g_sw_open_36;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_36;
+    (&kernelContext_149)->g_sw_marks_0 = &g_sw_marks_36;
+    threadgroup array<uint, int(96)> g_sw_from_36;
+    (&kernelContext_149)->g_sw_from_0 = &g_sw_from_36;
     threadgroup uint g_sw_tied_36;
     (&kernelContext_149)->g_sw_tied_0 = &g_sw_tied_36;
     threadgroup atomic<uint> g_sw_placed_36;
@@ -8516,10 +9246,26 @@ bool strike_share_breaks_0(uint4 bond_1, float3 contact_18, float force_2, Kerne
     (&kernelContext_150)->g_gi_lo_0 = &g_gi_lo_37;
     threadgroup array<uint, int(1280)> g_gi_hi_37;
     (&kernelContext_150)->g_gi_hi_0 = &g_gi_hi_37;
+    threadgroup atomic<uint> g_sw_met_37;
+    (&kernelContext_150)->g_sw_met_0 = &g_sw_met_37;
+    threadgroup array<uint2, int(1024)> g_sw_key_37;
+    (&kernelContext_150)->g_sw_key_0 = &g_sw_key_37;
+    threadgroup array<uint, int(1024)> g_sw_next_37;
+    (&kernelContext_150)->g_sw_next_0 = &g_sw_next_37;
+    threadgroup array<uint, int(256)> g_sw_share_37;
+    (&kernelContext_150)->g_sw_share_0 = &g_sw_share_37;
+    threadgroup array<uint, int(353)> g_sw_first_37;
+    (&kernelContext_150)->g_sw_first_0 = &g_sw_first_37;
     threadgroup array<uint, int(352)> g_sw_sides_37;
     (&kernelContext_150)->g_sw_sides_0 = &g_sw_sides_37;
-    threadgroup array<float4, int(896)> g_sw_pool_37;
-    (&kernelContext_150)->g_sw_pool_0 = &g_sw_pool_37;
+    threadgroup array<float4, int(368)> g_sw_place_37;
+    (&kernelContext_150)->g_sw_place_0 = &g_sw_place_37;
+    threadgroup array<float4, int(224)> g_sw_turn_37;
+    (&kernelContext_150)->g_sw_turn_0 = &g_sw_turn_37;
+    threadgroup array<float4, int(224)> g_sw_going_37;
+    (&kernelContext_150)->g_sw_going_0 = &g_sw_going_37;
+    threadgroup array<float2, int(224)> g_sw_spin_37;
+    (&kernelContext_150)->g_sw_spin_0 = &g_sw_spin_37;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_37;
     (&kernelContext_150)->g_sw_pulled_0 = &g_sw_pulled_37;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_37;
@@ -8534,6 +9280,10 @@ bool strike_share_breaks_0(uint4 bond_1, float3 contact_18, float force_2, Kerne
     (&kernelContext_150)->g_sw_work_0 = &g_sw_work_37;
     threadgroup array<uint4, int(128)> g_sw_open_37;
     (&kernelContext_150)->g_sw_open_0 = &g_sw_open_37;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_37;
+    (&kernelContext_150)->g_sw_marks_0 = &g_sw_marks_37;
+    threadgroup array<uint, int(96)> g_sw_from_37;
+    (&kernelContext_150)->g_sw_from_0 = &g_sw_from_37;
     threadgroup uint g_sw_tied_37;
     (&kernelContext_150)->g_sw_tied_0 = &g_sw_tied_37;
     threadgroup atomic<uint> g_sw_placed_37;
@@ -8641,10 +9391,26 @@ uint a_lp_0(uint b_44, KernelContext_0 thread* kernelContext_151)
     (&kernelContext_152)->g_gi_lo_0 = &g_gi_lo_38;
     threadgroup array<uint, int(1280)> g_gi_hi_38;
     (&kernelContext_152)->g_gi_hi_0 = &g_gi_hi_38;
+    threadgroup atomic<uint> g_sw_met_38;
+    (&kernelContext_152)->g_sw_met_0 = &g_sw_met_38;
+    threadgroup array<uint2, int(1024)> g_sw_key_38;
+    (&kernelContext_152)->g_sw_key_0 = &g_sw_key_38;
+    threadgroup array<uint, int(1024)> g_sw_next_38;
+    (&kernelContext_152)->g_sw_next_0 = &g_sw_next_38;
+    threadgroup array<uint, int(256)> g_sw_share_38;
+    (&kernelContext_152)->g_sw_share_0 = &g_sw_share_38;
+    threadgroup array<uint, int(353)> g_sw_first_38;
+    (&kernelContext_152)->g_sw_first_0 = &g_sw_first_38;
     threadgroup array<uint, int(352)> g_sw_sides_38;
     (&kernelContext_152)->g_sw_sides_0 = &g_sw_sides_38;
-    threadgroup array<float4, int(896)> g_sw_pool_38;
-    (&kernelContext_152)->g_sw_pool_0 = &g_sw_pool_38;
+    threadgroup array<float4, int(368)> g_sw_place_38;
+    (&kernelContext_152)->g_sw_place_0 = &g_sw_place_38;
+    threadgroup array<float4, int(224)> g_sw_turn_38;
+    (&kernelContext_152)->g_sw_turn_0 = &g_sw_turn_38;
+    threadgroup array<float4, int(224)> g_sw_going_38;
+    (&kernelContext_152)->g_sw_going_0 = &g_sw_going_38;
+    threadgroup array<float2, int(224)> g_sw_spin_38;
+    (&kernelContext_152)->g_sw_spin_0 = &g_sw_spin_38;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_38;
     (&kernelContext_152)->g_sw_pulled_0 = &g_sw_pulled_38;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_38;
@@ -8659,6 +9425,10 @@ uint a_lp_0(uint b_44, KernelContext_0 thread* kernelContext_151)
     (&kernelContext_152)->g_sw_work_0 = &g_sw_work_38;
     threadgroup array<uint4, int(128)> g_sw_open_38;
     (&kernelContext_152)->g_sw_open_0 = &g_sw_open_38;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_38;
+    (&kernelContext_152)->g_sw_marks_0 = &g_sw_marks_38;
+    threadgroup array<uint, int(96)> g_sw_from_38;
+    (&kernelContext_152)->g_sw_from_0 = &g_sw_from_38;
     threadgroup uint g_sw_tied_38;
     (&kernelContext_152)->g_sw_tied_0 = &g_sw_tied_38;
     threadgroup atomic<uint> g_sw_placed_38;
@@ -8863,10 +9633,26 @@ void add64w_1(uint at_19, float value_5, float scale_4, KernelContext_0 thread* 
     (&kernelContext_155)->g_gi_lo_0 = &g_gi_lo_39;
     threadgroup array<uint, int(1280)> g_gi_hi_39;
     (&kernelContext_155)->g_gi_hi_0 = &g_gi_hi_39;
+    threadgroup atomic<uint> g_sw_met_39;
+    (&kernelContext_155)->g_sw_met_0 = &g_sw_met_39;
+    threadgroup array<uint2, int(1024)> g_sw_key_39;
+    (&kernelContext_155)->g_sw_key_0 = &g_sw_key_39;
+    threadgroup array<uint, int(1024)> g_sw_next_39;
+    (&kernelContext_155)->g_sw_next_0 = &g_sw_next_39;
+    threadgroup array<uint, int(256)> g_sw_share_39;
+    (&kernelContext_155)->g_sw_share_0 = &g_sw_share_39;
+    threadgroup array<uint, int(353)> g_sw_first_39;
+    (&kernelContext_155)->g_sw_first_0 = &g_sw_first_39;
     threadgroup array<uint, int(352)> g_sw_sides_39;
     (&kernelContext_155)->g_sw_sides_0 = &g_sw_sides_39;
-    threadgroup array<float4, int(896)> g_sw_pool_39;
-    (&kernelContext_155)->g_sw_pool_0 = &g_sw_pool_39;
+    threadgroup array<float4, int(368)> g_sw_place_39;
+    (&kernelContext_155)->g_sw_place_0 = &g_sw_place_39;
+    threadgroup array<float4, int(224)> g_sw_turn_39;
+    (&kernelContext_155)->g_sw_turn_0 = &g_sw_turn_39;
+    threadgroup array<float4, int(224)> g_sw_going_39;
+    (&kernelContext_155)->g_sw_going_0 = &g_sw_going_39;
+    threadgroup array<float2, int(224)> g_sw_spin_39;
+    (&kernelContext_155)->g_sw_spin_0 = &g_sw_spin_39;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_39;
     (&kernelContext_155)->g_sw_pulled_0 = &g_sw_pulled_39;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_39;
@@ -8881,6 +9667,10 @@ void add64w_1(uint at_19, float value_5, float scale_4, KernelContext_0 thread* 
     (&kernelContext_155)->g_sw_work_0 = &g_sw_work_39;
     threadgroup array<uint4, int(128)> g_sw_open_39;
     (&kernelContext_155)->g_sw_open_0 = &g_sw_open_39;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_39;
+    (&kernelContext_155)->g_sw_marks_0 = &g_sw_marks_39;
+    threadgroup array<uint, int(96)> g_sw_from_39;
+    (&kernelContext_155)->g_sw_from_0 = &g_sw_from_39;
     threadgroup uint g_sw_tied_39;
     (&kernelContext_155)->g_sw_tied_0 = &g_sw_tied_39;
     threadgroup atomic<uint> g_sw_placed_39;
@@ -9086,10 +9876,26 @@ float3 read64w3_0(uint at_21, float scale_5, KernelContext_0 thread* kernelConte
     (&kernelContext_163)->g_gi_lo_0 = &g_gi_lo_40;
     threadgroup array<uint, int(1280)> g_gi_hi_40;
     (&kernelContext_163)->g_gi_hi_0 = &g_gi_hi_40;
+    threadgroup atomic<uint> g_sw_met_40;
+    (&kernelContext_163)->g_sw_met_0 = &g_sw_met_40;
+    threadgroup array<uint2, int(1024)> g_sw_key_40;
+    (&kernelContext_163)->g_sw_key_0 = &g_sw_key_40;
+    threadgroup array<uint, int(1024)> g_sw_next_40;
+    (&kernelContext_163)->g_sw_next_0 = &g_sw_next_40;
+    threadgroup array<uint, int(256)> g_sw_share_40;
+    (&kernelContext_163)->g_sw_share_0 = &g_sw_share_40;
+    threadgroup array<uint, int(353)> g_sw_first_40;
+    (&kernelContext_163)->g_sw_first_0 = &g_sw_first_40;
     threadgroup array<uint, int(352)> g_sw_sides_40;
     (&kernelContext_163)->g_sw_sides_0 = &g_sw_sides_40;
-    threadgroup array<float4, int(896)> g_sw_pool_40;
-    (&kernelContext_163)->g_sw_pool_0 = &g_sw_pool_40;
+    threadgroup array<float4, int(368)> g_sw_place_40;
+    (&kernelContext_163)->g_sw_place_0 = &g_sw_place_40;
+    threadgroup array<float4, int(224)> g_sw_turn_40;
+    (&kernelContext_163)->g_sw_turn_0 = &g_sw_turn_40;
+    threadgroup array<float4, int(224)> g_sw_going_40;
+    (&kernelContext_163)->g_sw_going_0 = &g_sw_going_40;
+    threadgroup array<float2, int(224)> g_sw_spin_40;
+    (&kernelContext_163)->g_sw_spin_0 = &g_sw_spin_40;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_40;
     (&kernelContext_163)->g_sw_pulled_0 = &g_sw_pulled_40;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_40;
@@ -9104,6 +9910,10 @@ float3 read64w3_0(uint at_21, float scale_5, KernelContext_0 thread* kernelConte
     (&kernelContext_163)->g_sw_work_0 = &g_sw_work_40;
     threadgroup array<uint4, int(128)> g_sw_open_40;
     (&kernelContext_163)->g_sw_open_0 = &g_sw_open_40;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_40;
+    (&kernelContext_163)->g_sw_marks_0 = &g_sw_marks_40;
+    threadgroup array<uint, int(96)> g_sw_from_40;
+    (&kernelContext_163)->g_sw_from_0 = &g_sw_from_40;
     threadgroup uint g_sw_tied_40;
     (&kernelContext_163)->g_sw_tied_0 = &g_sw_tied_40;
     threadgroup atomic<uint> g_sw_placed_40;
@@ -9788,10 +10598,26 @@ bool lp_factor_0(uint k_49, KernelContext_0 thread* kernelContext_166)
     (&kernelContext_167)->g_gi_lo_0 = &g_gi_lo_41;
     threadgroup array<uint, int(1280)> g_gi_hi_41;
     (&kernelContext_167)->g_gi_hi_0 = &g_gi_hi_41;
+    threadgroup atomic<uint> g_sw_met_41;
+    (&kernelContext_167)->g_sw_met_0 = &g_sw_met_41;
+    threadgroup array<uint2, int(1024)> g_sw_key_41;
+    (&kernelContext_167)->g_sw_key_0 = &g_sw_key_41;
+    threadgroup array<uint, int(1024)> g_sw_next_41;
+    (&kernelContext_167)->g_sw_next_0 = &g_sw_next_41;
+    threadgroup array<uint, int(256)> g_sw_share_41;
+    (&kernelContext_167)->g_sw_share_0 = &g_sw_share_41;
+    threadgroup array<uint, int(353)> g_sw_first_41;
+    (&kernelContext_167)->g_sw_first_0 = &g_sw_first_41;
     threadgroup array<uint, int(352)> g_sw_sides_41;
     (&kernelContext_167)->g_sw_sides_0 = &g_sw_sides_41;
-    threadgroup array<float4, int(896)> g_sw_pool_41;
-    (&kernelContext_167)->g_sw_pool_0 = &g_sw_pool_41;
+    threadgroup array<float4, int(368)> g_sw_place_41;
+    (&kernelContext_167)->g_sw_place_0 = &g_sw_place_41;
+    threadgroup array<float4, int(224)> g_sw_turn_41;
+    (&kernelContext_167)->g_sw_turn_0 = &g_sw_turn_41;
+    threadgroup array<float4, int(224)> g_sw_going_41;
+    (&kernelContext_167)->g_sw_going_0 = &g_sw_going_41;
+    threadgroup array<float2, int(224)> g_sw_spin_41;
+    (&kernelContext_167)->g_sw_spin_0 = &g_sw_spin_41;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_41;
     (&kernelContext_167)->g_sw_pulled_0 = &g_sw_pulled_41;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_41;
@@ -9806,6 +10632,10 @@ bool lp_factor_0(uint k_49, KernelContext_0 thread* kernelContext_166)
     (&kernelContext_167)->g_sw_work_0 = &g_sw_work_41;
     threadgroup array<uint4, int(128)> g_sw_open_41;
     (&kernelContext_167)->g_sw_open_0 = &g_sw_open_41;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_41;
+    (&kernelContext_167)->g_sw_marks_0 = &g_sw_marks_41;
+    threadgroup array<uint, int(96)> g_sw_from_41;
+    (&kernelContext_167)->g_sw_from_0 = &g_sw_from_41;
     threadgroup uint g_sw_tied_41;
     (&kernelContext_167)->g_sw_tied_0 = &g_sw_tied_41;
     threadgroup atomic<uint> g_sw_placed_41;
@@ -10140,10 +10970,26 @@ LpStep_0 st_step_0(uint k_51, uint state_3, uint from_1, KernelContext_0 thread*
     (&kernelContext_170)->g_gi_lo_0 = &g_gi_lo_42;
     threadgroup array<uint, int(1280)> g_gi_hi_42;
     (&kernelContext_170)->g_gi_hi_0 = &g_gi_hi_42;
+    threadgroup atomic<uint> g_sw_met_42;
+    (&kernelContext_170)->g_sw_met_0 = &g_sw_met_42;
+    threadgroup array<uint2, int(1024)> g_sw_key_42;
+    (&kernelContext_170)->g_sw_key_0 = &g_sw_key_42;
+    threadgroup array<uint, int(1024)> g_sw_next_42;
+    (&kernelContext_170)->g_sw_next_0 = &g_sw_next_42;
+    threadgroup array<uint, int(256)> g_sw_share_42;
+    (&kernelContext_170)->g_sw_share_0 = &g_sw_share_42;
+    threadgroup array<uint, int(353)> g_sw_first_42;
+    (&kernelContext_170)->g_sw_first_0 = &g_sw_first_42;
     threadgroup array<uint, int(352)> g_sw_sides_42;
     (&kernelContext_170)->g_sw_sides_0 = &g_sw_sides_42;
-    threadgroup array<float4, int(896)> g_sw_pool_42;
-    (&kernelContext_170)->g_sw_pool_0 = &g_sw_pool_42;
+    threadgroup array<float4, int(368)> g_sw_place_42;
+    (&kernelContext_170)->g_sw_place_0 = &g_sw_place_42;
+    threadgroup array<float4, int(224)> g_sw_turn_42;
+    (&kernelContext_170)->g_sw_turn_0 = &g_sw_turn_42;
+    threadgroup array<float4, int(224)> g_sw_going_42;
+    (&kernelContext_170)->g_sw_going_0 = &g_sw_going_42;
+    threadgroup array<float2, int(224)> g_sw_spin_42;
+    (&kernelContext_170)->g_sw_spin_0 = &g_sw_spin_42;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_42;
     (&kernelContext_170)->g_sw_pulled_0 = &g_sw_pulled_42;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_42;
@@ -10158,6 +11004,10 @@ LpStep_0 st_step_0(uint k_51, uint state_3, uint from_1, KernelContext_0 thread*
     (&kernelContext_170)->g_sw_work_0 = &g_sw_work_42;
     threadgroup array<uint4, int(128)> g_sw_open_42;
     (&kernelContext_170)->g_sw_open_0 = &g_sw_open_42;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_42;
+    (&kernelContext_170)->g_sw_marks_0 = &g_sw_marks_42;
+    threadgroup array<uint, int(96)> g_sw_from_42;
+    (&kernelContext_170)->g_sw_from_0 = &g_sw_from_42;
     threadgroup uint g_sw_tied_42;
     (&kernelContext_170)->g_sw_tied_0 = &g_sw_tied_42;
     threadgroup atomic<uint> g_sw_placed_42;
@@ -10238,10 +11088,26 @@ LpStep_0 st_step_0(uint k_51, uint state_3, uint from_1, KernelContext_0 thread*
     (&kernelContext_171)->g_gi_lo_0 = &g_gi_lo_43;
     threadgroup array<uint, int(1280)> g_gi_hi_43;
     (&kernelContext_171)->g_gi_hi_0 = &g_gi_hi_43;
+    threadgroup atomic<uint> g_sw_met_43;
+    (&kernelContext_171)->g_sw_met_0 = &g_sw_met_43;
+    threadgroup array<uint2, int(1024)> g_sw_key_43;
+    (&kernelContext_171)->g_sw_key_0 = &g_sw_key_43;
+    threadgroup array<uint, int(1024)> g_sw_next_43;
+    (&kernelContext_171)->g_sw_next_0 = &g_sw_next_43;
+    threadgroup array<uint, int(256)> g_sw_share_43;
+    (&kernelContext_171)->g_sw_share_0 = &g_sw_share_43;
+    threadgroup array<uint, int(353)> g_sw_first_43;
+    (&kernelContext_171)->g_sw_first_0 = &g_sw_first_43;
     threadgroup array<uint, int(352)> g_sw_sides_43;
     (&kernelContext_171)->g_sw_sides_0 = &g_sw_sides_43;
-    threadgroup array<float4, int(896)> g_sw_pool_43;
-    (&kernelContext_171)->g_sw_pool_0 = &g_sw_pool_43;
+    threadgroup array<float4, int(368)> g_sw_place_43;
+    (&kernelContext_171)->g_sw_place_0 = &g_sw_place_43;
+    threadgroup array<float4, int(224)> g_sw_turn_43;
+    (&kernelContext_171)->g_sw_turn_0 = &g_sw_turn_43;
+    threadgroup array<float4, int(224)> g_sw_going_43;
+    (&kernelContext_171)->g_sw_going_0 = &g_sw_going_43;
+    threadgroup array<float2, int(224)> g_sw_spin_43;
+    (&kernelContext_171)->g_sw_spin_0 = &g_sw_spin_43;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_43;
     (&kernelContext_171)->g_sw_pulled_0 = &g_sw_pulled_43;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_43;
@@ -10256,6 +11122,10 @@ LpStep_0 st_step_0(uint k_51, uint state_3, uint from_1, KernelContext_0 thread*
     (&kernelContext_171)->g_sw_work_0 = &g_sw_work_43;
     threadgroup array<uint4, int(128)> g_sw_open_43;
     (&kernelContext_171)->g_sw_open_0 = &g_sw_open_43;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_43;
+    (&kernelContext_171)->g_sw_marks_0 = &g_sw_marks_43;
+    threadgroup array<uint, int(96)> g_sw_from_43;
+    (&kernelContext_171)->g_sw_from_0 = &g_sw_from_43;
     threadgroup uint g_sw_tied_43;
     (&kernelContext_171)->g_sw_tied_0 = &g_sw_tied_43;
     threadgroup atomic<uint> g_sw_placed_43;
@@ -10413,10 +11283,26 @@ void lp_sweep_0(uint k_55, uint from_3, KernelContext_0 thread* kernelContext_17
     (&kernelContext_174)->g_gi_lo_0 = &g_gi_lo_44;
     threadgroup array<uint, int(1280)> g_gi_hi_44;
     (&kernelContext_174)->g_gi_hi_0 = &g_gi_hi_44;
+    threadgroup atomic<uint> g_sw_met_44;
+    (&kernelContext_174)->g_sw_met_0 = &g_sw_met_44;
+    threadgroup array<uint2, int(1024)> g_sw_key_44;
+    (&kernelContext_174)->g_sw_key_0 = &g_sw_key_44;
+    threadgroup array<uint, int(1024)> g_sw_next_44;
+    (&kernelContext_174)->g_sw_next_0 = &g_sw_next_44;
+    threadgroup array<uint, int(256)> g_sw_share_44;
+    (&kernelContext_174)->g_sw_share_0 = &g_sw_share_44;
+    threadgroup array<uint, int(353)> g_sw_first_44;
+    (&kernelContext_174)->g_sw_first_0 = &g_sw_first_44;
     threadgroup array<uint, int(352)> g_sw_sides_44;
     (&kernelContext_174)->g_sw_sides_0 = &g_sw_sides_44;
-    threadgroup array<float4, int(896)> g_sw_pool_44;
-    (&kernelContext_174)->g_sw_pool_0 = &g_sw_pool_44;
+    threadgroup array<float4, int(368)> g_sw_place_44;
+    (&kernelContext_174)->g_sw_place_0 = &g_sw_place_44;
+    threadgroup array<float4, int(224)> g_sw_turn_44;
+    (&kernelContext_174)->g_sw_turn_0 = &g_sw_turn_44;
+    threadgroup array<float4, int(224)> g_sw_going_44;
+    (&kernelContext_174)->g_sw_going_0 = &g_sw_going_44;
+    threadgroup array<float2, int(224)> g_sw_spin_44;
+    (&kernelContext_174)->g_sw_spin_0 = &g_sw_spin_44;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_44;
     (&kernelContext_174)->g_sw_pulled_0 = &g_sw_pulled_44;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_44;
@@ -10431,6 +11317,10 @@ void lp_sweep_0(uint k_55, uint from_3, KernelContext_0 thread* kernelContext_17
     (&kernelContext_174)->g_sw_work_0 = &g_sw_work_44;
     threadgroup array<uint4, int(128)> g_sw_open_44;
     (&kernelContext_174)->g_sw_open_0 = &g_sw_open_44;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_44;
+    (&kernelContext_174)->g_sw_marks_0 = &g_sw_marks_44;
+    threadgroup array<uint, int(96)> g_sw_from_44;
+    (&kernelContext_174)->g_sw_from_0 = &g_sw_from_44;
     threadgroup uint g_sw_tied_44;
     (&kernelContext_174)->g_sw_tied_0 = &g_sw_tied_44;
     threadgroup atomic<uint> g_sw_placed_44;
@@ -10489,10 +11379,26 @@ void lp_sweep_0(uint k_55, uint from_3, KernelContext_0 thread* kernelContext_17
     (&kernelContext_175)->g_gi_lo_0 = &g_gi_lo_45;
     threadgroup array<uint, int(1280)> g_gi_hi_45;
     (&kernelContext_175)->g_gi_hi_0 = &g_gi_hi_45;
+    threadgroup atomic<uint> g_sw_met_45;
+    (&kernelContext_175)->g_sw_met_0 = &g_sw_met_45;
+    threadgroup array<uint2, int(1024)> g_sw_key_45;
+    (&kernelContext_175)->g_sw_key_0 = &g_sw_key_45;
+    threadgroup array<uint, int(1024)> g_sw_next_45;
+    (&kernelContext_175)->g_sw_next_0 = &g_sw_next_45;
+    threadgroup array<uint, int(256)> g_sw_share_45;
+    (&kernelContext_175)->g_sw_share_0 = &g_sw_share_45;
+    threadgroup array<uint, int(353)> g_sw_first_45;
+    (&kernelContext_175)->g_sw_first_0 = &g_sw_first_45;
     threadgroup array<uint, int(352)> g_sw_sides_45;
     (&kernelContext_175)->g_sw_sides_0 = &g_sw_sides_45;
-    threadgroup array<float4, int(896)> g_sw_pool_45;
-    (&kernelContext_175)->g_sw_pool_0 = &g_sw_pool_45;
+    threadgroup array<float4, int(368)> g_sw_place_45;
+    (&kernelContext_175)->g_sw_place_0 = &g_sw_place_45;
+    threadgroup array<float4, int(224)> g_sw_turn_45;
+    (&kernelContext_175)->g_sw_turn_0 = &g_sw_turn_45;
+    threadgroup array<float4, int(224)> g_sw_going_45;
+    (&kernelContext_175)->g_sw_going_0 = &g_sw_going_45;
+    threadgroup array<float2, int(224)> g_sw_spin_45;
+    (&kernelContext_175)->g_sw_spin_0 = &g_sw_spin_45;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_45;
     (&kernelContext_175)->g_sw_pulled_0 = &g_sw_pulled_45;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_45;
@@ -10507,6 +11413,10 @@ void lp_sweep_0(uint k_55, uint from_3, KernelContext_0 thread* kernelContext_17
     (&kernelContext_175)->g_sw_work_0 = &g_sw_work_45;
     threadgroup array<uint4, int(128)> g_sw_open_45;
     (&kernelContext_175)->g_sw_open_0 = &g_sw_open_45;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_45;
+    (&kernelContext_175)->g_sw_marks_0 = &g_sw_marks_45;
+    threadgroup array<uint, int(96)> g_sw_from_45;
+    (&kernelContext_175)->g_sw_from_0 = &g_sw_from_45;
     threadgroup uint g_sw_tied_45;
     (&kernelContext_175)->g_sw_tied_0 = &g_sw_tied_45;
     threadgroup atomic<uint> g_sw_placed_45;
@@ -10694,10 +11604,26 @@ float4 failure_indices_0(const JointMaterial_0 thread* mat_1, const JointBond_0 
     (&kernelContext_180)->g_gi_lo_0 = &g_gi_lo_46;
     threadgroup array<uint, int(1280)> g_gi_hi_46;
     (&kernelContext_180)->g_gi_hi_0 = &g_gi_hi_46;
+    threadgroup atomic<uint> g_sw_met_46;
+    (&kernelContext_180)->g_sw_met_0 = &g_sw_met_46;
+    threadgroup array<uint2, int(1024)> g_sw_key_46;
+    (&kernelContext_180)->g_sw_key_0 = &g_sw_key_46;
+    threadgroup array<uint, int(1024)> g_sw_next_46;
+    (&kernelContext_180)->g_sw_next_0 = &g_sw_next_46;
+    threadgroup array<uint, int(256)> g_sw_share_46;
+    (&kernelContext_180)->g_sw_share_0 = &g_sw_share_46;
+    threadgroup array<uint, int(353)> g_sw_first_46;
+    (&kernelContext_180)->g_sw_first_0 = &g_sw_first_46;
     threadgroup array<uint, int(352)> g_sw_sides_46;
     (&kernelContext_180)->g_sw_sides_0 = &g_sw_sides_46;
-    threadgroup array<float4, int(896)> g_sw_pool_46;
-    (&kernelContext_180)->g_sw_pool_0 = &g_sw_pool_46;
+    threadgroup array<float4, int(368)> g_sw_place_46;
+    (&kernelContext_180)->g_sw_place_0 = &g_sw_place_46;
+    threadgroup array<float4, int(224)> g_sw_turn_46;
+    (&kernelContext_180)->g_sw_turn_0 = &g_sw_turn_46;
+    threadgroup array<float4, int(224)> g_sw_going_46;
+    (&kernelContext_180)->g_sw_going_0 = &g_sw_going_46;
+    threadgroup array<float2, int(224)> g_sw_spin_46;
+    (&kernelContext_180)->g_sw_spin_0 = &g_sw_spin_46;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_46;
     (&kernelContext_180)->g_sw_pulled_0 = &g_sw_pulled_46;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_46;
@@ -10712,6 +11638,10 @@ float4 failure_indices_0(const JointMaterial_0 thread* mat_1, const JointBond_0 
     (&kernelContext_180)->g_sw_work_0 = &g_sw_work_46;
     threadgroup array<uint4, int(128)> g_sw_open_46;
     (&kernelContext_180)->g_sw_open_0 = &g_sw_open_46;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_46;
+    (&kernelContext_180)->g_sw_marks_0 = &g_sw_marks_46;
+    threadgroup array<uint, int(96)> g_sw_from_46;
+    (&kernelContext_180)->g_sw_from_0 = &g_sw_from_46;
     threadgroup uint g_sw_tied_46;
     (&kernelContext_180)->g_sw_tied_0 = &g_sw_tied_46;
     threadgroup atomic<uint> g_sw_placed_46;
@@ -10815,10 +11745,26 @@ uint lp_view_0(uint k_56, KernelContext_0 thread* kernelContext_181)
     (&kernelContext_182)->g_gi_lo_0 = &g_gi_lo_47;
     threadgroup array<uint, int(1280)> g_gi_hi_47;
     (&kernelContext_182)->g_gi_hi_0 = &g_gi_hi_47;
+    threadgroup atomic<uint> g_sw_met_47;
+    (&kernelContext_182)->g_sw_met_0 = &g_sw_met_47;
+    threadgroup array<uint2, int(1024)> g_sw_key_47;
+    (&kernelContext_182)->g_sw_key_0 = &g_sw_key_47;
+    threadgroup array<uint, int(1024)> g_sw_next_47;
+    (&kernelContext_182)->g_sw_next_0 = &g_sw_next_47;
+    threadgroup array<uint, int(256)> g_sw_share_47;
+    (&kernelContext_182)->g_sw_share_0 = &g_sw_share_47;
+    threadgroup array<uint, int(353)> g_sw_first_47;
+    (&kernelContext_182)->g_sw_first_0 = &g_sw_first_47;
     threadgroup array<uint, int(352)> g_sw_sides_47;
     (&kernelContext_182)->g_sw_sides_0 = &g_sw_sides_47;
-    threadgroup array<float4, int(896)> g_sw_pool_47;
-    (&kernelContext_182)->g_sw_pool_0 = &g_sw_pool_47;
+    threadgroup array<float4, int(368)> g_sw_place_47;
+    (&kernelContext_182)->g_sw_place_0 = &g_sw_place_47;
+    threadgroup array<float4, int(224)> g_sw_turn_47;
+    (&kernelContext_182)->g_sw_turn_0 = &g_sw_turn_47;
+    threadgroup array<float4, int(224)> g_sw_going_47;
+    (&kernelContext_182)->g_sw_going_0 = &g_sw_going_47;
+    threadgroup array<float2, int(224)> g_sw_spin_47;
+    (&kernelContext_182)->g_sw_spin_0 = &g_sw_spin_47;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_47;
     (&kernelContext_182)->g_sw_pulled_0 = &g_sw_pulled_47;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_47;
@@ -10833,6 +11779,10 @@ uint lp_view_0(uint k_56, KernelContext_0 thread* kernelContext_181)
     (&kernelContext_182)->g_sw_work_0 = &g_sw_work_47;
     threadgroup array<uint4, int(128)> g_sw_open_47;
     (&kernelContext_182)->g_sw_open_0 = &g_sw_open_47;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_47;
+    (&kernelContext_182)->g_sw_marks_0 = &g_sw_marks_47;
+    threadgroup array<uint, int(96)> g_sw_from_47;
+    (&kernelContext_182)->g_sw_from_0 = &g_sw_from_47;
     threadgroup uint g_sw_tied_47;
     (&kernelContext_182)->g_sw_tied_0 = &g_sw_tied_47;
     threadgroup atomic<uint> g_sw_placed_47;
@@ -10950,10 +11900,26 @@ uint sw_piece_0(uint j_11)
     (&kernelContext_183)->g_gi_lo_0 = &g_gi_lo_48;
     threadgroup array<uint, int(1280)> g_gi_hi_48;
     (&kernelContext_183)->g_gi_hi_0 = &g_gi_hi_48;
+    threadgroup atomic<uint> g_sw_met_48;
+    (&kernelContext_183)->g_sw_met_0 = &g_sw_met_48;
+    threadgroup array<uint2, int(1024)> g_sw_key_48;
+    (&kernelContext_183)->g_sw_key_0 = &g_sw_key_48;
+    threadgroup array<uint, int(1024)> g_sw_next_48;
+    (&kernelContext_183)->g_sw_next_0 = &g_sw_next_48;
+    threadgroup array<uint, int(256)> g_sw_share_48;
+    (&kernelContext_183)->g_sw_share_0 = &g_sw_share_48;
+    threadgroup array<uint, int(353)> g_sw_first_48;
+    (&kernelContext_183)->g_sw_first_0 = &g_sw_first_48;
     threadgroup array<uint, int(352)> g_sw_sides_48;
     (&kernelContext_183)->g_sw_sides_0 = &g_sw_sides_48;
-    threadgroup array<float4, int(896)> g_sw_pool_48;
-    (&kernelContext_183)->g_sw_pool_0 = &g_sw_pool_48;
+    threadgroup array<float4, int(368)> g_sw_place_48;
+    (&kernelContext_183)->g_sw_place_0 = &g_sw_place_48;
+    threadgroup array<float4, int(224)> g_sw_turn_48;
+    (&kernelContext_183)->g_sw_turn_0 = &g_sw_turn_48;
+    threadgroup array<float4, int(224)> g_sw_going_48;
+    (&kernelContext_183)->g_sw_going_0 = &g_sw_going_48;
+    threadgroup array<float2, int(224)> g_sw_spin_48;
+    (&kernelContext_183)->g_sw_spin_0 = &g_sw_spin_48;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_48;
     (&kernelContext_183)->g_sw_pulled_0 = &g_sw_pulled_48;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_48;
@@ -10968,6 +11934,10 @@ uint sw_piece_0(uint j_11)
     (&kernelContext_183)->g_sw_work_0 = &g_sw_work_48;
     threadgroup array<uint4, int(128)> g_sw_open_48;
     (&kernelContext_183)->g_sw_open_0 = &g_sw_open_48;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_48;
+    (&kernelContext_183)->g_sw_marks_0 = &g_sw_marks_48;
+    threadgroup array<uint, int(96)> g_sw_from_48;
+    (&kernelContext_183)->g_sw_from_0 = &g_sw_from_48;
     threadgroup uint g_sw_tied_48;
     (&kernelContext_183)->g_sw_tied_0 = &g_sw_tied_48;
     threadgroup atomic<uint> g_sw_placed_48;
@@ -11119,10 +12089,26 @@ uint sw_piece_0(uint j_11)
     (&kernelContext_184)->g_gi_lo_0 = &g_gi_lo_49;
     threadgroup array<uint, int(1280)> g_gi_hi_49;
     (&kernelContext_184)->g_gi_hi_0 = &g_gi_hi_49;
+    threadgroup atomic<uint> g_sw_met_49;
+    (&kernelContext_184)->g_sw_met_0 = &g_sw_met_49;
+    threadgroup array<uint2, int(1024)> g_sw_key_49;
+    (&kernelContext_184)->g_sw_key_0 = &g_sw_key_49;
+    threadgroup array<uint, int(1024)> g_sw_next_49;
+    (&kernelContext_184)->g_sw_next_0 = &g_sw_next_49;
+    threadgroup array<uint, int(256)> g_sw_share_49;
+    (&kernelContext_184)->g_sw_share_0 = &g_sw_share_49;
+    threadgroup array<uint, int(353)> g_sw_first_49;
+    (&kernelContext_184)->g_sw_first_0 = &g_sw_first_49;
     threadgroup array<uint, int(352)> g_sw_sides_49;
     (&kernelContext_184)->g_sw_sides_0 = &g_sw_sides_49;
-    threadgroup array<float4, int(896)> g_sw_pool_49;
-    (&kernelContext_184)->g_sw_pool_0 = &g_sw_pool_49;
+    threadgroup array<float4, int(368)> g_sw_place_49;
+    (&kernelContext_184)->g_sw_place_0 = &g_sw_place_49;
+    threadgroup array<float4, int(224)> g_sw_turn_49;
+    (&kernelContext_184)->g_sw_turn_0 = &g_sw_turn_49;
+    threadgroup array<float4, int(224)> g_sw_going_49;
+    (&kernelContext_184)->g_sw_going_0 = &g_sw_going_49;
+    threadgroup array<float2, int(224)> g_sw_spin_49;
+    (&kernelContext_184)->g_sw_spin_0 = &g_sw_spin_49;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_49;
     (&kernelContext_184)->g_sw_pulled_0 = &g_sw_pulled_49;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_49;
@@ -11137,6 +12123,10 @@ uint sw_piece_0(uint j_11)
     (&kernelContext_184)->g_sw_work_0 = &g_sw_work_49;
     threadgroup array<uint4, int(128)> g_sw_open_49;
     (&kernelContext_184)->g_sw_open_0 = &g_sw_open_49;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_49;
+    (&kernelContext_184)->g_sw_marks_0 = &g_sw_marks_49;
+    threadgroup array<uint, int(96)> g_sw_from_49;
+    (&kernelContext_184)->g_sw_from_0 = &g_sw_from_49;
     threadgroup uint g_sw_tied_49;
     (&kernelContext_184)->g_sw_tied_0 = &g_sw_tied_49;
     threadgroup atomic<uint> g_sw_placed_49;
@@ -11201,10 +12191,26 @@ uint sw_piece_0(uint j_11)
     (&kernelContext_185)->g_gi_lo_0 = &g_gi_lo_50;
     threadgroup array<uint, int(1280)> g_gi_hi_50;
     (&kernelContext_185)->g_gi_hi_0 = &g_gi_hi_50;
+    threadgroup atomic<uint> g_sw_met_50;
+    (&kernelContext_185)->g_sw_met_0 = &g_sw_met_50;
+    threadgroup array<uint2, int(1024)> g_sw_key_50;
+    (&kernelContext_185)->g_sw_key_0 = &g_sw_key_50;
+    threadgroup array<uint, int(1024)> g_sw_next_50;
+    (&kernelContext_185)->g_sw_next_0 = &g_sw_next_50;
+    threadgroup array<uint, int(256)> g_sw_share_50;
+    (&kernelContext_185)->g_sw_share_0 = &g_sw_share_50;
+    threadgroup array<uint, int(353)> g_sw_first_50;
+    (&kernelContext_185)->g_sw_first_0 = &g_sw_first_50;
     threadgroup array<uint, int(352)> g_sw_sides_50;
     (&kernelContext_185)->g_sw_sides_0 = &g_sw_sides_50;
-    threadgroup array<float4, int(896)> g_sw_pool_50;
-    (&kernelContext_185)->g_sw_pool_0 = &g_sw_pool_50;
+    threadgroup array<float4, int(368)> g_sw_place_50;
+    (&kernelContext_185)->g_sw_place_0 = &g_sw_place_50;
+    threadgroup array<float4, int(224)> g_sw_turn_50;
+    (&kernelContext_185)->g_sw_turn_0 = &g_sw_turn_50;
+    threadgroup array<float4, int(224)> g_sw_going_50;
+    (&kernelContext_185)->g_sw_going_0 = &g_sw_going_50;
+    threadgroup array<float2, int(224)> g_sw_spin_50;
+    (&kernelContext_185)->g_sw_spin_0 = &g_sw_spin_50;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_50;
     (&kernelContext_185)->g_sw_pulled_0 = &g_sw_pulled_50;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_50;
@@ -11219,6 +12225,10 @@ uint sw_piece_0(uint j_11)
     (&kernelContext_185)->g_sw_work_0 = &g_sw_work_50;
     threadgroup array<uint4, int(128)> g_sw_open_50;
     (&kernelContext_185)->g_sw_open_0 = &g_sw_open_50;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_50;
+    (&kernelContext_185)->g_sw_marks_0 = &g_sw_marks_50;
+    threadgroup array<uint, int(96)> g_sw_from_50;
+    (&kernelContext_185)->g_sw_from_0 = &g_sw_from_50;
     threadgroup uint g_sw_tied_50;
     (&kernelContext_185)->g_sw_tied_0 = &g_sw_tied_50;
     threadgroup atomic<uint> g_sw_placed_50;
@@ -11313,10 +12323,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_187)->g_gi_lo_0 = &g_gi_lo_51;
     threadgroup array<uint, int(1280)> g_gi_hi_51;
     (&kernelContext_187)->g_gi_hi_0 = &g_gi_hi_51;
+    threadgroup atomic<uint> g_sw_met_51;
+    (&kernelContext_187)->g_sw_met_0 = &g_sw_met_51;
+    threadgroup array<uint2, int(1024)> g_sw_key_51;
+    (&kernelContext_187)->g_sw_key_0 = &g_sw_key_51;
+    threadgroup array<uint, int(1024)> g_sw_next_51;
+    (&kernelContext_187)->g_sw_next_0 = &g_sw_next_51;
+    threadgroup array<uint, int(256)> g_sw_share_51;
+    (&kernelContext_187)->g_sw_share_0 = &g_sw_share_51;
+    threadgroup array<uint, int(353)> g_sw_first_51;
+    (&kernelContext_187)->g_sw_first_0 = &g_sw_first_51;
     threadgroup array<uint, int(352)> g_sw_sides_51;
     (&kernelContext_187)->g_sw_sides_0 = &g_sw_sides_51;
-    threadgroup array<float4, int(896)> g_sw_pool_51;
-    (&kernelContext_187)->g_sw_pool_0 = &g_sw_pool_51;
+    threadgroup array<float4, int(368)> g_sw_place_51;
+    (&kernelContext_187)->g_sw_place_0 = &g_sw_place_51;
+    threadgroup array<float4, int(224)> g_sw_turn_51;
+    (&kernelContext_187)->g_sw_turn_0 = &g_sw_turn_51;
+    threadgroup array<float4, int(224)> g_sw_going_51;
+    (&kernelContext_187)->g_sw_going_0 = &g_sw_going_51;
+    threadgroup array<float2, int(224)> g_sw_spin_51;
+    (&kernelContext_187)->g_sw_spin_0 = &g_sw_spin_51;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_51;
     (&kernelContext_187)->g_sw_pulled_0 = &g_sw_pulled_51;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_51;
@@ -11331,6 +12357,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_187)->g_sw_work_0 = &g_sw_work_51;
     threadgroup array<uint4, int(128)> g_sw_open_51;
     (&kernelContext_187)->g_sw_open_0 = &g_sw_open_51;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_51;
+    (&kernelContext_187)->g_sw_marks_0 = &g_sw_marks_51;
+    threadgroup array<uint, int(96)> g_sw_from_51;
+    (&kernelContext_187)->g_sw_from_0 = &g_sw_from_51;
     threadgroup uint g_sw_tied_51;
     (&kernelContext_187)->g_sw_tied_0 = &g_sw_tied_51;
     threadgroup atomic<uint> g_sw_placed_51;
@@ -11388,10 +12418,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_188)->g_gi_lo_0 = &g_gi_lo_52;
     threadgroup array<uint, int(1280)> g_gi_hi_52;
     (&kernelContext_188)->g_gi_hi_0 = &g_gi_hi_52;
+    threadgroup atomic<uint> g_sw_met_52;
+    (&kernelContext_188)->g_sw_met_0 = &g_sw_met_52;
+    threadgroup array<uint2, int(1024)> g_sw_key_52;
+    (&kernelContext_188)->g_sw_key_0 = &g_sw_key_52;
+    threadgroup array<uint, int(1024)> g_sw_next_52;
+    (&kernelContext_188)->g_sw_next_0 = &g_sw_next_52;
+    threadgroup array<uint, int(256)> g_sw_share_52;
+    (&kernelContext_188)->g_sw_share_0 = &g_sw_share_52;
+    threadgroup array<uint, int(353)> g_sw_first_52;
+    (&kernelContext_188)->g_sw_first_0 = &g_sw_first_52;
     threadgroup array<uint, int(352)> g_sw_sides_52;
     (&kernelContext_188)->g_sw_sides_0 = &g_sw_sides_52;
-    threadgroup array<float4, int(896)> g_sw_pool_52;
-    (&kernelContext_188)->g_sw_pool_0 = &g_sw_pool_52;
+    threadgroup array<float4, int(368)> g_sw_place_52;
+    (&kernelContext_188)->g_sw_place_0 = &g_sw_place_52;
+    threadgroup array<float4, int(224)> g_sw_turn_52;
+    (&kernelContext_188)->g_sw_turn_0 = &g_sw_turn_52;
+    threadgroup array<float4, int(224)> g_sw_going_52;
+    (&kernelContext_188)->g_sw_going_0 = &g_sw_going_52;
+    threadgroup array<float2, int(224)> g_sw_spin_52;
+    (&kernelContext_188)->g_sw_spin_0 = &g_sw_spin_52;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_52;
     (&kernelContext_188)->g_sw_pulled_0 = &g_sw_pulled_52;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_52;
@@ -11406,6 +12452,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_188)->g_sw_work_0 = &g_sw_work_52;
     threadgroup array<uint4, int(128)> g_sw_open_52;
     (&kernelContext_188)->g_sw_open_0 = &g_sw_open_52;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_52;
+    (&kernelContext_188)->g_sw_marks_0 = &g_sw_marks_52;
+    threadgroup array<uint, int(96)> g_sw_from_52;
+    (&kernelContext_188)->g_sw_from_0 = &g_sw_from_52;
     threadgroup uint g_sw_tied_52;
     (&kernelContext_188)->g_sw_tied_0 = &g_sw_tied_52;
     threadgroup atomic<uint> g_sw_placed_52;
@@ -11463,10 +12513,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_189)->g_gi_lo_0 = &g_gi_lo_53;
     threadgroup array<uint, int(1280)> g_gi_hi_53;
     (&kernelContext_189)->g_gi_hi_0 = &g_gi_hi_53;
+    threadgroup atomic<uint> g_sw_met_53;
+    (&kernelContext_189)->g_sw_met_0 = &g_sw_met_53;
+    threadgroup array<uint2, int(1024)> g_sw_key_53;
+    (&kernelContext_189)->g_sw_key_0 = &g_sw_key_53;
+    threadgroup array<uint, int(1024)> g_sw_next_53;
+    (&kernelContext_189)->g_sw_next_0 = &g_sw_next_53;
+    threadgroup array<uint, int(256)> g_sw_share_53;
+    (&kernelContext_189)->g_sw_share_0 = &g_sw_share_53;
+    threadgroup array<uint, int(353)> g_sw_first_53;
+    (&kernelContext_189)->g_sw_first_0 = &g_sw_first_53;
     threadgroup array<uint, int(352)> g_sw_sides_53;
     (&kernelContext_189)->g_sw_sides_0 = &g_sw_sides_53;
-    threadgroup array<float4, int(896)> g_sw_pool_53;
-    (&kernelContext_189)->g_sw_pool_0 = &g_sw_pool_53;
+    threadgroup array<float4, int(368)> g_sw_place_53;
+    (&kernelContext_189)->g_sw_place_0 = &g_sw_place_53;
+    threadgroup array<float4, int(224)> g_sw_turn_53;
+    (&kernelContext_189)->g_sw_turn_0 = &g_sw_turn_53;
+    threadgroup array<float4, int(224)> g_sw_going_53;
+    (&kernelContext_189)->g_sw_going_0 = &g_sw_going_53;
+    threadgroup array<float2, int(224)> g_sw_spin_53;
+    (&kernelContext_189)->g_sw_spin_0 = &g_sw_spin_53;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_53;
     (&kernelContext_189)->g_sw_pulled_0 = &g_sw_pulled_53;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_53;
@@ -11481,6 +12547,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_189)->g_sw_work_0 = &g_sw_work_53;
     threadgroup array<uint4, int(128)> g_sw_open_53;
     (&kernelContext_189)->g_sw_open_0 = &g_sw_open_53;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_53;
+    (&kernelContext_189)->g_sw_marks_0 = &g_sw_marks_53;
+    threadgroup array<uint, int(96)> g_sw_from_53;
+    (&kernelContext_189)->g_sw_from_0 = &g_sw_from_53;
     threadgroup uint g_sw_tied_53;
     (&kernelContext_189)->g_sw_tied_0 = &g_sw_tied_53;
     threadgroup atomic<uint> g_sw_placed_53;
@@ -11538,10 +12608,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_190)->g_gi_lo_0 = &g_gi_lo_54;
     threadgroup array<uint, int(1280)> g_gi_hi_54;
     (&kernelContext_190)->g_gi_hi_0 = &g_gi_hi_54;
+    threadgroup atomic<uint> g_sw_met_54;
+    (&kernelContext_190)->g_sw_met_0 = &g_sw_met_54;
+    threadgroup array<uint2, int(1024)> g_sw_key_54;
+    (&kernelContext_190)->g_sw_key_0 = &g_sw_key_54;
+    threadgroup array<uint, int(1024)> g_sw_next_54;
+    (&kernelContext_190)->g_sw_next_0 = &g_sw_next_54;
+    threadgroup array<uint, int(256)> g_sw_share_54;
+    (&kernelContext_190)->g_sw_share_0 = &g_sw_share_54;
+    threadgroup array<uint, int(353)> g_sw_first_54;
+    (&kernelContext_190)->g_sw_first_0 = &g_sw_first_54;
     threadgroup array<uint, int(352)> g_sw_sides_54;
     (&kernelContext_190)->g_sw_sides_0 = &g_sw_sides_54;
-    threadgroup array<float4, int(896)> g_sw_pool_54;
-    (&kernelContext_190)->g_sw_pool_0 = &g_sw_pool_54;
+    threadgroup array<float4, int(368)> g_sw_place_54;
+    (&kernelContext_190)->g_sw_place_0 = &g_sw_place_54;
+    threadgroup array<float4, int(224)> g_sw_turn_54;
+    (&kernelContext_190)->g_sw_turn_0 = &g_sw_turn_54;
+    threadgroup array<float4, int(224)> g_sw_going_54;
+    (&kernelContext_190)->g_sw_going_0 = &g_sw_going_54;
+    threadgroup array<float2, int(224)> g_sw_spin_54;
+    (&kernelContext_190)->g_sw_spin_0 = &g_sw_spin_54;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_54;
     (&kernelContext_190)->g_sw_pulled_0 = &g_sw_pulled_54;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_54;
@@ -11556,6 +12642,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_190)->g_sw_work_0 = &g_sw_work_54;
     threadgroup array<uint4, int(128)> g_sw_open_54;
     (&kernelContext_190)->g_sw_open_0 = &g_sw_open_54;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_54;
+    (&kernelContext_190)->g_sw_marks_0 = &g_sw_marks_54;
+    threadgroup array<uint, int(96)> g_sw_from_54;
+    (&kernelContext_190)->g_sw_from_0 = &g_sw_from_54;
     threadgroup uint g_sw_tied_54;
     (&kernelContext_190)->g_sw_tied_0 = &g_sw_tied_54;
     threadgroup atomic<uint> g_sw_placed_54;
@@ -11613,10 +12703,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_191)->g_gi_lo_0 = &g_gi_lo_55;
     threadgroup array<uint, int(1280)> g_gi_hi_55;
     (&kernelContext_191)->g_gi_hi_0 = &g_gi_hi_55;
+    threadgroup atomic<uint> g_sw_met_55;
+    (&kernelContext_191)->g_sw_met_0 = &g_sw_met_55;
+    threadgroup array<uint2, int(1024)> g_sw_key_55;
+    (&kernelContext_191)->g_sw_key_0 = &g_sw_key_55;
+    threadgroup array<uint, int(1024)> g_sw_next_55;
+    (&kernelContext_191)->g_sw_next_0 = &g_sw_next_55;
+    threadgroup array<uint, int(256)> g_sw_share_55;
+    (&kernelContext_191)->g_sw_share_0 = &g_sw_share_55;
+    threadgroup array<uint, int(353)> g_sw_first_55;
+    (&kernelContext_191)->g_sw_first_0 = &g_sw_first_55;
     threadgroup array<uint, int(352)> g_sw_sides_55;
     (&kernelContext_191)->g_sw_sides_0 = &g_sw_sides_55;
-    threadgroup array<float4, int(896)> g_sw_pool_55;
-    (&kernelContext_191)->g_sw_pool_0 = &g_sw_pool_55;
+    threadgroup array<float4, int(368)> g_sw_place_55;
+    (&kernelContext_191)->g_sw_place_0 = &g_sw_place_55;
+    threadgroup array<float4, int(224)> g_sw_turn_55;
+    (&kernelContext_191)->g_sw_turn_0 = &g_sw_turn_55;
+    threadgroup array<float4, int(224)> g_sw_going_55;
+    (&kernelContext_191)->g_sw_going_0 = &g_sw_going_55;
+    threadgroup array<float2, int(224)> g_sw_spin_55;
+    (&kernelContext_191)->g_sw_spin_0 = &g_sw_spin_55;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_55;
     (&kernelContext_191)->g_sw_pulled_0 = &g_sw_pulled_55;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_55;
@@ -11631,6 +12737,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_191)->g_sw_work_0 = &g_sw_work_55;
     threadgroup array<uint4, int(128)> g_sw_open_55;
     (&kernelContext_191)->g_sw_open_0 = &g_sw_open_55;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_55;
+    (&kernelContext_191)->g_sw_marks_0 = &g_sw_marks_55;
+    threadgroup array<uint, int(96)> g_sw_from_55;
+    (&kernelContext_191)->g_sw_from_0 = &g_sw_from_55;
     threadgroup uint g_sw_tied_55;
     (&kernelContext_191)->g_sw_tied_0 = &g_sw_tied_55;
     threadgroup atomic<uint> g_sw_placed_55;
@@ -11698,10 +12808,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_192)->g_gi_lo_0 = &g_gi_lo_56;
     threadgroup array<uint, int(1280)> g_gi_hi_56;
     (&kernelContext_192)->g_gi_hi_0 = &g_gi_hi_56;
+    threadgroup atomic<uint> g_sw_met_56;
+    (&kernelContext_192)->g_sw_met_0 = &g_sw_met_56;
+    threadgroup array<uint2, int(1024)> g_sw_key_56;
+    (&kernelContext_192)->g_sw_key_0 = &g_sw_key_56;
+    threadgroup array<uint, int(1024)> g_sw_next_56;
+    (&kernelContext_192)->g_sw_next_0 = &g_sw_next_56;
+    threadgroup array<uint, int(256)> g_sw_share_56;
+    (&kernelContext_192)->g_sw_share_0 = &g_sw_share_56;
+    threadgroup array<uint, int(353)> g_sw_first_56;
+    (&kernelContext_192)->g_sw_first_0 = &g_sw_first_56;
     threadgroup array<uint, int(352)> g_sw_sides_56;
     (&kernelContext_192)->g_sw_sides_0 = &g_sw_sides_56;
-    threadgroup array<float4, int(896)> g_sw_pool_56;
-    (&kernelContext_192)->g_sw_pool_0 = &g_sw_pool_56;
+    threadgroup array<float4, int(368)> g_sw_place_56;
+    (&kernelContext_192)->g_sw_place_0 = &g_sw_place_56;
+    threadgroup array<float4, int(224)> g_sw_turn_56;
+    (&kernelContext_192)->g_sw_turn_0 = &g_sw_turn_56;
+    threadgroup array<float4, int(224)> g_sw_going_56;
+    (&kernelContext_192)->g_sw_going_0 = &g_sw_going_56;
+    threadgroup array<float2, int(224)> g_sw_spin_56;
+    (&kernelContext_192)->g_sw_spin_0 = &g_sw_spin_56;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_56;
     (&kernelContext_192)->g_sw_pulled_0 = &g_sw_pulled_56;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_56;
@@ -11716,6 +12842,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_192)->g_sw_work_0 = &g_sw_work_56;
     threadgroup array<uint4, int(128)> g_sw_open_56;
     (&kernelContext_192)->g_sw_open_0 = &g_sw_open_56;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_56;
+    (&kernelContext_192)->g_sw_marks_0 = &g_sw_marks_56;
+    threadgroup array<uint, int(96)> g_sw_from_56;
+    (&kernelContext_192)->g_sw_from_0 = &g_sw_from_56;
     threadgroup uint g_sw_tied_56;
     (&kernelContext_192)->g_sw_tied_0 = &g_sw_tied_56;
     threadgroup atomic<uint> g_sw_placed_56;
@@ -11773,10 +12903,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_193)->g_gi_lo_0 = &g_gi_lo_57;
     threadgroup array<uint, int(1280)> g_gi_hi_57;
     (&kernelContext_193)->g_gi_hi_0 = &g_gi_hi_57;
+    threadgroup atomic<uint> g_sw_met_57;
+    (&kernelContext_193)->g_sw_met_0 = &g_sw_met_57;
+    threadgroup array<uint2, int(1024)> g_sw_key_57;
+    (&kernelContext_193)->g_sw_key_0 = &g_sw_key_57;
+    threadgroup array<uint, int(1024)> g_sw_next_57;
+    (&kernelContext_193)->g_sw_next_0 = &g_sw_next_57;
+    threadgroup array<uint, int(256)> g_sw_share_57;
+    (&kernelContext_193)->g_sw_share_0 = &g_sw_share_57;
+    threadgroup array<uint, int(353)> g_sw_first_57;
+    (&kernelContext_193)->g_sw_first_0 = &g_sw_first_57;
     threadgroup array<uint, int(352)> g_sw_sides_57;
     (&kernelContext_193)->g_sw_sides_0 = &g_sw_sides_57;
-    threadgroup array<float4, int(896)> g_sw_pool_57;
-    (&kernelContext_193)->g_sw_pool_0 = &g_sw_pool_57;
+    threadgroup array<float4, int(368)> g_sw_place_57;
+    (&kernelContext_193)->g_sw_place_0 = &g_sw_place_57;
+    threadgroup array<float4, int(224)> g_sw_turn_57;
+    (&kernelContext_193)->g_sw_turn_0 = &g_sw_turn_57;
+    threadgroup array<float4, int(224)> g_sw_going_57;
+    (&kernelContext_193)->g_sw_going_0 = &g_sw_going_57;
+    threadgroup array<float2, int(224)> g_sw_spin_57;
+    (&kernelContext_193)->g_sw_spin_0 = &g_sw_spin_57;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_57;
     (&kernelContext_193)->g_sw_pulled_0 = &g_sw_pulled_57;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_57;
@@ -11791,6 +12937,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_193)->g_sw_work_0 = &g_sw_work_57;
     threadgroup array<uint4, int(128)> g_sw_open_57;
     (&kernelContext_193)->g_sw_open_0 = &g_sw_open_57;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_57;
+    (&kernelContext_193)->g_sw_marks_0 = &g_sw_marks_57;
+    threadgroup array<uint, int(96)> g_sw_from_57;
+    (&kernelContext_193)->g_sw_from_0 = &g_sw_from_57;
     threadgroup uint g_sw_tied_57;
     (&kernelContext_193)->g_sw_tied_0 = &g_sw_tied_57;
     threadgroup atomic<uint> g_sw_placed_57;
@@ -11848,10 +12998,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_194)->g_gi_lo_0 = &g_gi_lo_58;
     threadgroup array<uint, int(1280)> g_gi_hi_58;
     (&kernelContext_194)->g_gi_hi_0 = &g_gi_hi_58;
+    threadgroup atomic<uint> g_sw_met_58;
+    (&kernelContext_194)->g_sw_met_0 = &g_sw_met_58;
+    threadgroup array<uint2, int(1024)> g_sw_key_58;
+    (&kernelContext_194)->g_sw_key_0 = &g_sw_key_58;
+    threadgroup array<uint, int(1024)> g_sw_next_58;
+    (&kernelContext_194)->g_sw_next_0 = &g_sw_next_58;
+    threadgroup array<uint, int(256)> g_sw_share_58;
+    (&kernelContext_194)->g_sw_share_0 = &g_sw_share_58;
+    threadgroup array<uint, int(353)> g_sw_first_58;
+    (&kernelContext_194)->g_sw_first_0 = &g_sw_first_58;
     threadgroup array<uint, int(352)> g_sw_sides_58;
     (&kernelContext_194)->g_sw_sides_0 = &g_sw_sides_58;
-    threadgroup array<float4, int(896)> g_sw_pool_58;
-    (&kernelContext_194)->g_sw_pool_0 = &g_sw_pool_58;
+    threadgroup array<float4, int(368)> g_sw_place_58;
+    (&kernelContext_194)->g_sw_place_0 = &g_sw_place_58;
+    threadgroup array<float4, int(224)> g_sw_turn_58;
+    (&kernelContext_194)->g_sw_turn_0 = &g_sw_turn_58;
+    threadgroup array<float4, int(224)> g_sw_going_58;
+    (&kernelContext_194)->g_sw_going_0 = &g_sw_going_58;
+    threadgroup array<float2, int(224)> g_sw_spin_58;
+    (&kernelContext_194)->g_sw_spin_0 = &g_sw_spin_58;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_58;
     (&kernelContext_194)->g_sw_pulled_0 = &g_sw_pulled_58;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_58;
@@ -11866,6 +13032,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_194)->g_sw_work_0 = &g_sw_work_58;
     threadgroup array<uint4, int(128)> g_sw_open_58;
     (&kernelContext_194)->g_sw_open_0 = &g_sw_open_58;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_58;
+    (&kernelContext_194)->g_sw_marks_0 = &g_sw_marks_58;
+    threadgroup array<uint, int(96)> g_sw_from_58;
+    (&kernelContext_194)->g_sw_from_0 = &g_sw_from_58;
     threadgroup uint g_sw_tied_58;
     (&kernelContext_194)->g_sw_tied_0 = &g_sw_tied_58;
     threadgroup atomic<uint> g_sw_placed_58;
@@ -11923,10 +13093,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_195)->g_gi_lo_0 = &g_gi_lo_59;
     threadgroup array<uint, int(1280)> g_gi_hi_59;
     (&kernelContext_195)->g_gi_hi_0 = &g_gi_hi_59;
+    threadgroup atomic<uint> g_sw_met_59;
+    (&kernelContext_195)->g_sw_met_0 = &g_sw_met_59;
+    threadgroup array<uint2, int(1024)> g_sw_key_59;
+    (&kernelContext_195)->g_sw_key_0 = &g_sw_key_59;
+    threadgroup array<uint, int(1024)> g_sw_next_59;
+    (&kernelContext_195)->g_sw_next_0 = &g_sw_next_59;
+    threadgroup array<uint, int(256)> g_sw_share_59;
+    (&kernelContext_195)->g_sw_share_0 = &g_sw_share_59;
+    threadgroup array<uint, int(353)> g_sw_first_59;
+    (&kernelContext_195)->g_sw_first_0 = &g_sw_first_59;
     threadgroup array<uint, int(352)> g_sw_sides_59;
     (&kernelContext_195)->g_sw_sides_0 = &g_sw_sides_59;
-    threadgroup array<float4, int(896)> g_sw_pool_59;
-    (&kernelContext_195)->g_sw_pool_0 = &g_sw_pool_59;
+    threadgroup array<float4, int(368)> g_sw_place_59;
+    (&kernelContext_195)->g_sw_place_0 = &g_sw_place_59;
+    threadgroup array<float4, int(224)> g_sw_turn_59;
+    (&kernelContext_195)->g_sw_turn_0 = &g_sw_turn_59;
+    threadgroup array<float4, int(224)> g_sw_going_59;
+    (&kernelContext_195)->g_sw_going_0 = &g_sw_going_59;
+    threadgroup array<float2, int(224)> g_sw_spin_59;
+    (&kernelContext_195)->g_sw_spin_0 = &g_sw_spin_59;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_59;
     (&kernelContext_195)->g_sw_pulled_0 = &g_sw_pulled_59;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_59;
@@ -11941,6 +13127,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_195)->g_sw_work_0 = &g_sw_work_59;
     threadgroup array<uint4, int(128)> g_sw_open_59;
     (&kernelContext_195)->g_sw_open_0 = &g_sw_open_59;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_59;
+    (&kernelContext_195)->g_sw_marks_0 = &g_sw_marks_59;
+    threadgroup array<uint, int(96)> g_sw_from_59;
+    (&kernelContext_195)->g_sw_from_0 = &g_sw_from_59;
     threadgroup uint g_sw_tied_59;
     (&kernelContext_195)->g_sw_tied_0 = &g_sw_tied_59;
     threadgroup atomic<uint> g_sw_placed_59;
@@ -11998,10 +13188,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_196)->g_gi_lo_0 = &g_gi_lo_60;
     threadgroup array<uint, int(1280)> g_gi_hi_60;
     (&kernelContext_196)->g_gi_hi_0 = &g_gi_hi_60;
+    threadgroup atomic<uint> g_sw_met_60;
+    (&kernelContext_196)->g_sw_met_0 = &g_sw_met_60;
+    threadgroup array<uint2, int(1024)> g_sw_key_60;
+    (&kernelContext_196)->g_sw_key_0 = &g_sw_key_60;
+    threadgroup array<uint, int(1024)> g_sw_next_60;
+    (&kernelContext_196)->g_sw_next_0 = &g_sw_next_60;
+    threadgroup array<uint, int(256)> g_sw_share_60;
+    (&kernelContext_196)->g_sw_share_0 = &g_sw_share_60;
+    threadgroup array<uint, int(353)> g_sw_first_60;
+    (&kernelContext_196)->g_sw_first_0 = &g_sw_first_60;
     threadgroup array<uint, int(352)> g_sw_sides_60;
     (&kernelContext_196)->g_sw_sides_0 = &g_sw_sides_60;
-    threadgroup array<float4, int(896)> g_sw_pool_60;
-    (&kernelContext_196)->g_sw_pool_0 = &g_sw_pool_60;
+    threadgroup array<float4, int(368)> g_sw_place_60;
+    (&kernelContext_196)->g_sw_place_0 = &g_sw_place_60;
+    threadgroup array<float4, int(224)> g_sw_turn_60;
+    (&kernelContext_196)->g_sw_turn_0 = &g_sw_turn_60;
+    threadgroup array<float4, int(224)> g_sw_going_60;
+    (&kernelContext_196)->g_sw_going_0 = &g_sw_going_60;
+    threadgroup array<float2, int(224)> g_sw_spin_60;
+    (&kernelContext_196)->g_sw_spin_0 = &g_sw_spin_60;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_60;
     (&kernelContext_196)->g_sw_pulled_0 = &g_sw_pulled_60;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_60;
@@ -12016,6 +13222,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_196)->g_sw_work_0 = &g_sw_work_60;
     threadgroup array<uint4, int(128)> g_sw_open_60;
     (&kernelContext_196)->g_sw_open_0 = &g_sw_open_60;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_60;
+    (&kernelContext_196)->g_sw_marks_0 = &g_sw_marks_60;
+    threadgroup array<uint, int(96)> g_sw_from_60;
+    (&kernelContext_196)->g_sw_from_0 = &g_sw_from_60;
     threadgroup uint g_sw_tied_60;
     (&kernelContext_196)->g_sw_tied_0 = &g_sw_tied_60;
     threadgroup atomic<uint> g_sw_placed_60;
@@ -12070,10 +13280,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_197)->g_gi_lo_0 = &g_gi_lo_61;
     threadgroup array<uint, int(1280)> g_gi_hi_61;
     (&kernelContext_197)->g_gi_hi_0 = &g_gi_hi_61;
+    threadgroup atomic<uint> g_sw_met_61;
+    (&kernelContext_197)->g_sw_met_0 = &g_sw_met_61;
+    threadgroup array<uint2, int(1024)> g_sw_key_61;
+    (&kernelContext_197)->g_sw_key_0 = &g_sw_key_61;
+    threadgroup array<uint, int(1024)> g_sw_next_61;
+    (&kernelContext_197)->g_sw_next_0 = &g_sw_next_61;
+    threadgroup array<uint, int(256)> g_sw_share_61;
+    (&kernelContext_197)->g_sw_share_0 = &g_sw_share_61;
+    threadgroup array<uint, int(353)> g_sw_first_61;
+    (&kernelContext_197)->g_sw_first_0 = &g_sw_first_61;
     threadgroup array<uint, int(352)> g_sw_sides_61;
     (&kernelContext_197)->g_sw_sides_0 = &g_sw_sides_61;
-    threadgroup array<float4, int(896)> g_sw_pool_61;
-    (&kernelContext_197)->g_sw_pool_0 = &g_sw_pool_61;
+    threadgroup array<float4, int(368)> g_sw_place_61;
+    (&kernelContext_197)->g_sw_place_0 = &g_sw_place_61;
+    threadgroup array<float4, int(224)> g_sw_turn_61;
+    (&kernelContext_197)->g_sw_turn_0 = &g_sw_turn_61;
+    threadgroup array<float4, int(224)> g_sw_going_61;
+    (&kernelContext_197)->g_sw_going_0 = &g_sw_going_61;
+    threadgroup array<float2, int(224)> g_sw_spin_61;
+    (&kernelContext_197)->g_sw_spin_0 = &g_sw_spin_61;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_61;
     (&kernelContext_197)->g_sw_pulled_0 = &g_sw_pulled_61;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_61;
@@ -12088,6 +13314,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_197)->g_sw_work_0 = &g_sw_work_61;
     threadgroup array<uint4, int(128)> g_sw_open_61;
     (&kernelContext_197)->g_sw_open_0 = &g_sw_open_61;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_61;
+    (&kernelContext_197)->g_sw_marks_0 = &g_sw_marks_61;
+    threadgroup array<uint, int(96)> g_sw_from_61;
+    (&kernelContext_197)->g_sw_from_0 = &g_sw_from_61;
     threadgroup uint g_sw_tied_61;
     (&kernelContext_197)->g_sw_tied_0 = &g_sw_tied_61;
     threadgroup atomic<uint> g_sw_placed_61;
@@ -12142,10 +13372,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_198)->g_gi_lo_0 = &g_gi_lo_62;
     threadgroup array<uint, int(1280)> g_gi_hi_62;
     (&kernelContext_198)->g_gi_hi_0 = &g_gi_hi_62;
+    threadgroup atomic<uint> g_sw_met_62;
+    (&kernelContext_198)->g_sw_met_0 = &g_sw_met_62;
+    threadgroup array<uint2, int(1024)> g_sw_key_62;
+    (&kernelContext_198)->g_sw_key_0 = &g_sw_key_62;
+    threadgroup array<uint, int(1024)> g_sw_next_62;
+    (&kernelContext_198)->g_sw_next_0 = &g_sw_next_62;
+    threadgroup array<uint, int(256)> g_sw_share_62;
+    (&kernelContext_198)->g_sw_share_0 = &g_sw_share_62;
+    threadgroup array<uint, int(353)> g_sw_first_62;
+    (&kernelContext_198)->g_sw_first_0 = &g_sw_first_62;
     threadgroup array<uint, int(352)> g_sw_sides_62;
     (&kernelContext_198)->g_sw_sides_0 = &g_sw_sides_62;
-    threadgroup array<float4, int(896)> g_sw_pool_62;
-    (&kernelContext_198)->g_sw_pool_0 = &g_sw_pool_62;
+    threadgroup array<float4, int(368)> g_sw_place_62;
+    (&kernelContext_198)->g_sw_place_0 = &g_sw_place_62;
+    threadgroup array<float4, int(224)> g_sw_turn_62;
+    (&kernelContext_198)->g_sw_turn_0 = &g_sw_turn_62;
+    threadgroup array<float4, int(224)> g_sw_going_62;
+    (&kernelContext_198)->g_sw_going_0 = &g_sw_going_62;
+    threadgroup array<float2, int(224)> g_sw_spin_62;
+    (&kernelContext_198)->g_sw_spin_0 = &g_sw_spin_62;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_62;
     (&kernelContext_198)->g_sw_pulled_0 = &g_sw_pulled_62;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_62;
@@ -12160,6 +13406,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_198)->g_sw_work_0 = &g_sw_work_62;
     threadgroup array<uint4, int(128)> g_sw_open_62;
     (&kernelContext_198)->g_sw_open_0 = &g_sw_open_62;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_62;
+    (&kernelContext_198)->g_sw_marks_0 = &g_sw_marks_62;
+    threadgroup array<uint, int(96)> g_sw_from_62;
+    (&kernelContext_198)->g_sw_from_0 = &g_sw_from_62;
     threadgroup uint g_sw_tied_62;
     (&kernelContext_198)->g_sw_tied_0 = &g_sw_tied_62;
     threadgroup atomic<uint> g_sw_placed_62;
@@ -12214,10 +13464,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_199)->g_gi_lo_0 = &g_gi_lo_63;
     threadgroup array<uint, int(1280)> g_gi_hi_63;
     (&kernelContext_199)->g_gi_hi_0 = &g_gi_hi_63;
+    threadgroup atomic<uint> g_sw_met_63;
+    (&kernelContext_199)->g_sw_met_0 = &g_sw_met_63;
+    threadgroup array<uint2, int(1024)> g_sw_key_63;
+    (&kernelContext_199)->g_sw_key_0 = &g_sw_key_63;
+    threadgroup array<uint, int(1024)> g_sw_next_63;
+    (&kernelContext_199)->g_sw_next_0 = &g_sw_next_63;
+    threadgroup array<uint, int(256)> g_sw_share_63;
+    (&kernelContext_199)->g_sw_share_0 = &g_sw_share_63;
+    threadgroup array<uint, int(353)> g_sw_first_63;
+    (&kernelContext_199)->g_sw_first_0 = &g_sw_first_63;
     threadgroup array<uint, int(352)> g_sw_sides_63;
     (&kernelContext_199)->g_sw_sides_0 = &g_sw_sides_63;
-    threadgroup array<float4, int(896)> g_sw_pool_63;
-    (&kernelContext_199)->g_sw_pool_0 = &g_sw_pool_63;
+    threadgroup array<float4, int(368)> g_sw_place_63;
+    (&kernelContext_199)->g_sw_place_0 = &g_sw_place_63;
+    threadgroup array<float4, int(224)> g_sw_turn_63;
+    (&kernelContext_199)->g_sw_turn_0 = &g_sw_turn_63;
+    threadgroup array<float4, int(224)> g_sw_going_63;
+    (&kernelContext_199)->g_sw_going_0 = &g_sw_going_63;
+    threadgroup array<float2, int(224)> g_sw_spin_63;
+    (&kernelContext_199)->g_sw_spin_0 = &g_sw_spin_63;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_63;
     (&kernelContext_199)->g_sw_pulled_0 = &g_sw_pulled_63;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_63;
@@ -12232,6 +13498,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_199)->g_sw_work_0 = &g_sw_work_63;
     threadgroup array<uint4, int(128)> g_sw_open_63;
     (&kernelContext_199)->g_sw_open_0 = &g_sw_open_63;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_63;
+    (&kernelContext_199)->g_sw_marks_0 = &g_sw_marks_63;
+    threadgroup array<uint, int(96)> g_sw_from_63;
+    (&kernelContext_199)->g_sw_from_0 = &g_sw_from_63;
     threadgroup uint g_sw_tied_63;
     (&kernelContext_199)->g_sw_tied_0 = &g_sw_tied_63;
     threadgroup atomic<uint> g_sw_placed_63;
@@ -12286,10 +13556,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_200)->g_gi_lo_0 = &g_gi_lo_64;
     threadgroup array<uint, int(1280)> g_gi_hi_64;
     (&kernelContext_200)->g_gi_hi_0 = &g_gi_hi_64;
+    threadgroup atomic<uint> g_sw_met_64;
+    (&kernelContext_200)->g_sw_met_0 = &g_sw_met_64;
+    threadgroup array<uint2, int(1024)> g_sw_key_64;
+    (&kernelContext_200)->g_sw_key_0 = &g_sw_key_64;
+    threadgroup array<uint, int(1024)> g_sw_next_64;
+    (&kernelContext_200)->g_sw_next_0 = &g_sw_next_64;
+    threadgroup array<uint, int(256)> g_sw_share_64;
+    (&kernelContext_200)->g_sw_share_0 = &g_sw_share_64;
+    threadgroup array<uint, int(353)> g_sw_first_64;
+    (&kernelContext_200)->g_sw_first_0 = &g_sw_first_64;
     threadgroup array<uint, int(352)> g_sw_sides_64;
     (&kernelContext_200)->g_sw_sides_0 = &g_sw_sides_64;
-    threadgroup array<float4, int(896)> g_sw_pool_64;
-    (&kernelContext_200)->g_sw_pool_0 = &g_sw_pool_64;
+    threadgroup array<float4, int(368)> g_sw_place_64;
+    (&kernelContext_200)->g_sw_place_0 = &g_sw_place_64;
+    threadgroup array<float4, int(224)> g_sw_turn_64;
+    (&kernelContext_200)->g_sw_turn_0 = &g_sw_turn_64;
+    threadgroup array<float4, int(224)> g_sw_going_64;
+    (&kernelContext_200)->g_sw_going_0 = &g_sw_going_64;
+    threadgroup array<float2, int(224)> g_sw_spin_64;
+    (&kernelContext_200)->g_sw_spin_0 = &g_sw_spin_64;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_64;
     (&kernelContext_200)->g_sw_pulled_0 = &g_sw_pulled_64;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_64;
@@ -12304,6 +13590,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_200)->g_sw_work_0 = &g_sw_work_64;
     threadgroup array<uint4, int(128)> g_sw_open_64;
     (&kernelContext_200)->g_sw_open_0 = &g_sw_open_64;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_64;
+    (&kernelContext_200)->g_sw_marks_0 = &g_sw_marks_64;
+    threadgroup array<uint, int(96)> g_sw_from_64;
+    (&kernelContext_200)->g_sw_from_0 = &g_sw_from_64;
     threadgroup uint g_sw_tied_64;
     (&kernelContext_200)->g_sw_tied_0 = &g_sw_tied_64;
     threadgroup atomic<uint> g_sw_placed_64;
@@ -12359,10 +13649,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_201)->g_gi_lo_0 = &g_gi_lo_65;
     threadgroup array<uint, int(1280)> g_gi_hi_65;
     (&kernelContext_201)->g_gi_hi_0 = &g_gi_hi_65;
+    threadgroup atomic<uint> g_sw_met_65;
+    (&kernelContext_201)->g_sw_met_0 = &g_sw_met_65;
+    threadgroup array<uint2, int(1024)> g_sw_key_65;
+    (&kernelContext_201)->g_sw_key_0 = &g_sw_key_65;
+    threadgroup array<uint, int(1024)> g_sw_next_65;
+    (&kernelContext_201)->g_sw_next_0 = &g_sw_next_65;
+    threadgroup array<uint, int(256)> g_sw_share_65;
+    (&kernelContext_201)->g_sw_share_0 = &g_sw_share_65;
+    threadgroup array<uint, int(353)> g_sw_first_65;
+    (&kernelContext_201)->g_sw_first_0 = &g_sw_first_65;
     threadgroup array<uint, int(352)> g_sw_sides_65;
     (&kernelContext_201)->g_sw_sides_0 = &g_sw_sides_65;
-    threadgroup array<float4, int(896)> g_sw_pool_65;
-    (&kernelContext_201)->g_sw_pool_0 = &g_sw_pool_65;
+    threadgroup array<float4, int(368)> g_sw_place_65;
+    (&kernelContext_201)->g_sw_place_0 = &g_sw_place_65;
+    threadgroup array<float4, int(224)> g_sw_turn_65;
+    (&kernelContext_201)->g_sw_turn_0 = &g_sw_turn_65;
+    threadgroup array<float4, int(224)> g_sw_going_65;
+    (&kernelContext_201)->g_sw_going_0 = &g_sw_going_65;
+    threadgroup array<float2, int(224)> g_sw_spin_65;
+    (&kernelContext_201)->g_sw_spin_0 = &g_sw_spin_65;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_65;
     (&kernelContext_201)->g_sw_pulled_0 = &g_sw_pulled_65;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_65;
@@ -12377,6 +13683,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_201)->g_sw_work_0 = &g_sw_work_65;
     threadgroup array<uint4, int(128)> g_sw_open_65;
     (&kernelContext_201)->g_sw_open_0 = &g_sw_open_65;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_65;
+    (&kernelContext_201)->g_sw_marks_0 = &g_sw_marks_65;
+    threadgroup array<uint, int(96)> g_sw_from_65;
+    (&kernelContext_201)->g_sw_from_0 = &g_sw_from_65;
     threadgroup uint g_sw_tied_65;
     (&kernelContext_201)->g_sw_tied_0 = &g_sw_tied_65;
     threadgroup atomic<uint> g_sw_placed_65;
@@ -12431,10 +13741,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_202)->g_gi_lo_0 = &g_gi_lo_66;
     threadgroup array<uint, int(1280)> g_gi_hi_66;
     (&kernelContext_202)->g_gi_hi_0 = &g_gi_hi_66;
+    threadgroup atomic<uint> g_sw_met_66;
+    (&kernelContext_202)->g_sw_met_0 = &g_sw_met_66;
+    threadgroup array<uint2, int(1024)> g_sw_key_66;
+    (&kernelContext_202)->g_sw_key_0 = &g_sw_key_66;
+    threadgroup array<uint, int(1024)> g_sw_next_66;
+    (&kernelContext_202)->g_sw_next_0 = &g_sw_next_66;
+    threadgroup array<uint, int(256)> g_sw_share_66;
+    (&kernelContext_202)->g_sw_share_0 = &g_sw_share_66;
+    threadgroup array<uint, int(353)> g_sw_first_66;
+    (&kernelContext_202)->g_sw_first_0 = &g_sw_first_66;
     threadgroup array<uint, int(352)> g_sw_sides_66;
     (&kernelContext_202)->g_sw_sides_0 = &g_sw_sides_66;
-    threadgroup array<float4, int(896)> g_sw_pool_66;
-    (&kernelContext_202)->g_sw_pool_0 = &g_sw_pool_66;
+    threadgroup array<float4, int(368)> g_sw_place_66;
+    (&kernelContext_202)->g_sw_place_0 = &g_sw_place_66;
+    threadgroup array<float4, int(224)> g_sw_turn_66;
+    (&kernelContext_202)->g_sw_turn_0 = &g_sw_turn_66;
+    threadgroup array<float4, int(224)> g_sw_going_66;
+    (&kernelContext_202)->g_sw_going_0 = &g_sw_going_66;
+    threadgroup array<float2, int(224)> g_sw_spin_66;
+    (&kernelContext_202)->g_sw_spin_0 = &g_sw_spin_66;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_66;
     (&kernelContext_202)->g_sw_pulled_0 = &g_sw_pulled_66;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_66;
@@ -12449,6 +13775,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_202)->g_sw_work_0 = &g_sw_work_66;
     threadgroup array<uint4, int(128)> g_sw_open_66;
     (&kernelContext_202)->g_sw_open_0 = &g_sw_open_66;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_66;
+    (&kernelContext_202)->g_sw_marks_0 = &g_sw_marks_66;
+    threadgroup array<uint, int(96)> g_sw_from_66;
+    (&kernelContext_202)->g_sw_from_0 = &g_sw_from_66;
     threadgroup uint g_sw_tied_66;
     (&kernelContext_202)->g_sw_tied_0 = &g_sw_tied_66;
     threadgroup atomic<uint> g_sw_placed_66;
@@ -12503,10 +13833,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_203)->g_gi_lo_0 = &g_gi_lo_67;
     threadgroup array<uint, int(1280)> g_gi_hi_67;
     (&kernelContext_203)->g_gi_hi_0 = &g_gi_hi_67;
+    threadgroup atomic<uint> g_sw_met_67;
+    (&kernelContext_203)->g_sw_met_0 = &g_sw_met_67;
+    threadgroup array<uint2, int(1024)> g_sw_key_67;
+    (&kernelContext_203)->g_sw_key_0 = &g_sw_key_67;
+    threadgroup array<uint, int(1024)> g_sw_next_67;
+    (&kernelContext_203)->g_sw_next_0 = &g_sw_next_67;
+    threadgroup array<uint, int(256)> g_sw_share_67;
+    (&kernelContext_203)->g_sw_share_0 = &g_sw_share_67;
+    threadgroup array<uint, int(353)> g_sw_first_67;
+    (&kernelContext_203)->g_sw_first_0 = &g_sw_first_67;
     threadgroup array<uint, int(352)> g_sw_sides_67;
     (&kernelContext_203)->g_sw_sides_0 = &g_sw_sides_67;
-    threadgroup array<float4, int(896)> g_sw_pool_67;
-    (&kernelContext_203)->g_sw_pool_0 = &g_sw_pool_67;
+    threadgroup array<float4, int(368)> g_sw_place_67;
+    (&kernelContext_203)->g_sw_place_0 = &g_sw_place_67;
+    threadgroup array<float4, int(224)> g_sw_turn_67;
+    (&kernelContext_203)->g_sw_turn_0 = &g_sw_turn_67;
+    threadgroup array<float4, int(224)> g_sw_going_67;
+    (&kernelContext_203)->g_sw_going_0 = &g_sw_going_67;
+    threadgroup array<float2, int(224)> g_sw_spin_67;
+    (&kernelContext_203)->g_sw_spin_0 = &g_sw_spin_67;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_67;
     (&kernelContext_203)->g_sw_pulled_0 = &g_sw_pulled_67;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_67;
@@ -12521,6 +13867,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_203)->g_sw_work_0 = &g_sw_work_67;
     threadgroup array<uint4, int(128)> g_sw_open_67;
     (&kernelContext_203)->g_sw_open_0 = &g_sw_open_67;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_67;
+    (&kernelContext_203)->g_sw_marks_0 = &g_sw_marks_67;
+    threadgroup array<uint, int(96)> g_sw_from_67;
+    (&kernelContext_203)->g_sw_from_0 = &g_sw_from_67;
     threadgroup uint g_sw_tied_67;
     (&kernelContext_203)->g_sw_tied_0 = &g_sw_tied_67;
     threadgroup atomic<uint> g_sw_placed_67;
@@ -12575,10 +13925,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_204)->g_gi_lo_0 = &g_gi_lo_68;
     threadgroup array<uint, int(1280)> g_gi_hi_68;
     (&kernelContext_204)->g_gi_hi_0 = &g_gi_hi_68;
+    threadgroup atomic<uint> g_sw_met_68;
+    (&kernelContext_204)->g_sw_met_0 = &g_sw_met_68;
+    threadgroup array<uint2, int(1024)> g_sw_key_68;
+    (&kernelContext_204)->g_sw_key_0 = &g_sw_key_68;
+    threadgroup array<uint, int(1024)> g_sw_next_68;
+    (&kernelContext_204)->g_sw_next_0 = &g_sw_next_68;
+    threadgroup array<uint, int(256)> g_sw_share_68;
+    (&kernelContext_204)->g_sw_share_0 = &g_sw_share_68;
+    threadgroup array<uint, int(353)> g_sw_first_68;
+    (&kernelContext_204)->g_sw_first_0 = &g_sw_first_68;
     threadgroup array<uint, int(352)> g_sw_sides_68;
     (&kernelContext_204)->g_sw_sides_0 = &g_sw_sides_68;
-    threadgroup array<float4, int(896)> g_sw_pool_68;
-    (&kernelContext_204)->g_sw_pool_0 = &g_sw_pool_68;
+    threadgroup array<float4, int(368)> g_sw_place_68;
+    (&kernelContext_204)->g_sw_place_0 = &g_sw_place_68;
+    threadgroup array<float4, int(224)> g_sw_turn_68;
+    (&kernelContext_204)->g_sw_turn_0 = &g_sw_turn_68;
+    threadgroup array<float4, int(224)> g_sw_going_68;
+    (&kernelContext_204)->g_sw_going_0 = &g_sw_going_68;
+    threadgroup array<float2, int(224)> g_sw_spin_68;
+    (&kernelContext_204)->g_sw_spin_0 = &g_sw_spin_68;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_68;
     (&kernelContext_204)->g_sw_pulled_0 = &g_sw_pulled_68;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_68;
@@ -12593,6 +13959,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_204)->g_sw_work_0 = &g_sw_work_68;
     threadgroup array<uint4, int(128)> g_sw_open_68;
     (&kernelContext_204)->g_sw_open_0 = &g_sw_open_68;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_68;
+    (&kernelContext_204)->g_sw_marks_0 = &g_sw_marks_68;
+    threadgroup array<uint, int(96)> g_sw_from_68;
+    (&kernelContext_204)->g_sw_from_0 = &g_sw_from_68;
     threadgroup uint g_sw_tied_68;
     (&kernelContext_204)->g_sw_tied_0 = &g_sw_tied_68;
     threadgroup atomic<uint> g_sw_placed_68;
@@ -12647,10 +14017,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_205)->g_gi_lo_0 = &g_gi_lo_69;
     threadgroup array<uint, int(1280)> g_gi_hi_69;
     (&kernelContext_205)->g_gi_hi_0 = &g_gi_hi_69;
+    threadgroup atomic<uint> g_sw_met_69;
+    (&kernelContext_205)->g_sw_met_0 = &g_sw_met_69;
+    threadgroup array<uint2, int(1024)> g_sw_key_69;
+    (&kernelContext_205)->g_sw_key_0 = &g_sw_key_69;
+    threadgroup array<uint, int(1024)> g_sw_next_69;
+    (&kernelContext_205)->g_sw_next_0 = &g_sw_next_69;
+    threadgroup array<uint, int(256)> g_sw_share_69;
+    (&kernelContext_205)->g_sw_share_0 = &g_sw_share_69;
+    threadgroup array<uint, int(353)> g_sw_first_69;
+    (&kernelContext_205)->g_sw_first_0 = &g_sw_first_69;
     threadgroup array<uint, int(352)> g_sw_sides_69;
     (&kernelContext_205)->g_sw_sides_0 = &g_sw_sides_69;
-    threadgroup array<float4, int(896)> g_sw_pool_69;
-    (&kernelContext_205)->g_sw_pool_0 = &g_sw_pool_69;
+    threadgroup array<float4, int(368)> g_sw_place_69;
+    (&kernelContext_205)->g_sw_place_0 = &g_sw_place_69;
+    threadgroup array<float4, int(224)> g_sw_turn_69;
+    (&kernelContext_205)->g_sw_turn_0 = &g_sw_turn_69;
+    threadgroup array<float4, int(224)> g_sw_going_69;
+    (&kernelContext_205)->g_sw_going_0 = &g_sw_going_69;
+    threadgroup array<float2, int(224)> g_sw_spin_69;
+    (&kernelContext_205)->g_sw_spin_0 = &g_sw_spin_69;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_69;
     (&kernelContext_205)->g_sw_pulled_0 = &g_sw_pulled_69;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_69;
@@ -12665,6 +14051,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_205)->g_sw_work_0 = &g_sw_work_69;
     threadgroup array<uint4, int(128)> g_sw_open_69;
     (&kernelContext_205)->g_sw_open_0 = &g_sw_open_69;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_69;
+    (&kernelContext_205)->g_sw_marks_0 = &g_sw_marks_69;
+    threadgroup array<uint, int(96)> g_sw_from_69;
+    (&kernelContext_205)->g_sw_from_0 = &g_sw_from_69;
     threadgroup uint g_sw_tied_69;
     (&kernelContext_205)->g_sw_tied_0 = &g_sw_tied_69;
     threadgroup atomic<uint> g_sw_placed_69;
@@ -12726,10 +14116,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_206)->g_gi_lo_0 = &g_gi_lo_70;
     threadgroup array<uint, int(1280)> g_gi_hi_70;
     (&kernelContext_206)->g_gi_hi_0 = &g_gi_hi_70;
+    threadgroup atomic<uint> g_sw_met_70;
+    (&kernelContext_206)->g_sw_met_0 = &g_sw_met_70;
+    threadgroup array<uint2, int(1024)> g_sw_key_70;
+    (&kernelContext_206)->g_sw_key_0 = &g_sw_key_70;
+    threadgroup array<uint, int(1024)> g_sw_next_70;
+    (&kernelContext_206)->g_sw_next_0 = &g_sw_next_70;
+    threadgroup array<uint, int(256)> g_sw_share_70;
+    (&kernelContext_206)->g_sw_share_0 = &g_sw_share_70;
+    threadgroup array<uint, int(353)> g_sw_first_70;
+    (&kernelContext_206)->g_sw_first_0 = &g_sw_first_70;
     threadgroup array<uint, int(352)> g_sw_sides_70;
     (&kernelContext_206)->g_sw_sides_0 = &g_sw_sides_70;
-    threadgroup array<float4, int(896)> g_sw_pool_70;
-    (&kernelContext_206)->g_sw_pool_0 = &g_sw_pool_70;
+    threadgroup array<float4, int(368)> g_sw_place_70;
+    (&kernelContext_206)->g_sw_place_0 = &g_sw_place_70;
+    threadgroup array<float4, int(224)> g_sw_turn_70;
+    (&kernelContext_206)->g_sw_turn_0 = &g_sw_turn_70;
+    threadgroup array<float4, int(224)> g_sw_going_70;
+    (&kernelContext_206)->g_sw_going_0 = &g_sw_going_70;
+    threadgroup array<float2, int(224)> g_sw_spin_70;
+    (&kernelContext_206)->g_sw_spin_0 = &g_sw_spin_70;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_70;
     (&kernelContext_206)->g_sw_pulled_0 = &g_sw_pulled_70;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_70;
@@ -12744,6 +14150,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_206)->g_sw_work_0 = &g_sw_work_70;
     threadgroup array<uint4, int(128)> g_sw_open_70;
     (&kernelContext_206)->g_sw_open_0 = &g_sw_open_70;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_70;
+    (&kernelContext_206)->g_sw_marks_0 = &g_sw_marks_70;
+    threadgroup array<uint, int(96)> g_sw_from_70;
+    (&kernelContext_206)->g_sw_from_0 = &g_sw_from_70;
     threadgroup uint g_sw_tied_70;
     (&kernelContext_206)->g_sw_tied_0 = &g_sw_tied_70;
     threadgroup atomic<uint> g_sw_placed_70;
@@ -12839,10 +14249,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_207)->g_gi_lo_0 = &g_gi_lo_71;
     threadgroup array<uint, int(1280)> g_gi_hi_71;
     (&kernelContext_207)->g_gi_hi_0 = &g_gi_hi_71;
+    threadgroup atomic<uint> g_sw_met_71;
+    (&kernelContext_207)->g_sw_met_0 = &g_sw_met_71;
+    threadgroup array<uint2, int(1024)> g_sw_key_71;
+    (&kernelContext_207)->g_sw_key_0 = &g_sw_key_71;
+    threadgroup array<uint, int(1024)> g_sw_next_71;
+    (&kernelContext_207)->g_sw_next_0 = &g_sw_next_71;
+    threadgroup array<uint, int(256)> g_sw_share_71;
+    (&kernelContext_207)->g_sw_share_0 = &g_sw_share_71;
+    threadgroup array<uint, int(353)> g_sw_first_71;
+    (&kernelContext_207)->g_sw_first_0 = &g_sw_first_71;
     threadgroup array<uint, int(352)> g_sw_sides_71;
     (&kernelContext_207)->g_sw_sides_0 = &g_sw_sides_71;
-    threadgroup array<float4, int(896)> g_sw_pool_71;
-    (&kernelContext_207)->g_sw_pool_0 = &g_sw_pool_71;
+    threadgroup array<float4, int(368)> g_sw_place_71;
+    (&kernelContext_207)->g_sw_place_0 = &g_sw_place_71;
+    threadgroup array<float4, int(224)> g_sw_turn_71;
+    (&kernelContext_207)->g_sw_turn_0 = &g_sw_turn_71;
+    threadgroup array<float4, int(224)> g_sw_going_71;
+    (&kernelContext_207)->g_sw_going_0 = &g_sw_going_71;
+    threadgroup array<float2, int(224)> g_sw_spin_71;
+    (&kernelContext_207)->g_sw_spin_0 = &g_sw_spin_71;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_71;
     (&kernelContext_207)->g_sw_pulled_0 = &g_sw_pulled_71;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_71;
@@ -12857,6 +14283,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_207)->g_sw_work_0 = &g_sw_work_71;
     threadgroup array<uint4, int(128)> g_sw_open_71;
     (&kernelContext_207)->g_sw_open_0 = &g_sw_open_71;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_71;
+    (&kernelContext_207)->g_sw_marks_0 = &g_sw_marks_71;
+    threadgroup array<uint, int(96)> g_sw_from_71;
+    (&kernelContext_207)->g_sw_from_0 = &g_sw_from_71;
     threadgroup uint g_sw_tied_71;
     (&kernelContext_207)->g_sw_tied_0 = &g_sw_tied_71;
     threadgroup atomic<uint> g_sw_placed_71;
@@ -12931,6 +14361,7 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
             _S1455 = 0U;
         }
         set_args_0(35U, _S1455, &kernelContext_207);
+        set_args_0(36U, 0U, &kernelContext_207);
         set_args_0(39U, 0U, &kernelContext_207);
     }
     return;
@@ -12982,10 +14413,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_208)->g_gi_lo_0 = &g_gi_lo_72;
     threadgroup array<uint, int(1280)> g_gi_hi_72;
     (&kernelContext_208)->g_gi_hi_0 = &g_gi_hi_72;
+    threadgroup atomic<uint> g_sw_met_72;
+    (&kernelContext_208)->g_sw_met_0 = &g_sw_met_72;
+    threadgroup array<uint2, int(1024)> g_sw_key_72;
+    (&kernelContext_208)->g_sw_key_0 = &g_sw_key_72;
+    threadgroup array<uint, int(1024)> g_sw_next_72;
+    (&kernelContext_208)->g_sw_next_0 = &g_sw_next_72;
+    threadgroup array<uint, int(256)> g_sw_share_72;
+    (&kernelContext_208)->g_sw_share_0 = &g_sw_share_72;
+    threadgroup array<uint, int(353)> g_sw_first_72;
+    (&kernelContext_208)->g_sw_first_0 = &g_sw_first_72;
     threadgroup array<uint, int(352)> g_sw_sides_72;
     (&kernelContext_208)->g_sw_sides_0 = &g_sw_sides_72;
-    threadgroup array<float4, int(896)> g_sw_pool_72;
-    (&kernelContext_208)->g_sw_pool_0 = &g_sw_pool_72;
+    threadgroup array<float4, int(368)> g_sw_place_72;
+    (&kernelContext_208)->g_sw_place_0 = &g_sw_place_72;
+    threadgroup array<float4, int(224)> g_sw_turn_72;
+    (&kernelContext_208)->g_sw_turn_0 = &g_sw_turn_72;
+    threadgroup array<float4, int(224)> g_sw_going_72;
+    (&kernelContext_208)->g_sw_going_0 = &g_sw_going_72;
+    threadgroup array<float2, int(224)> g_sw_spin_72;
+    (&kernelContext_208)->g_sw_spin_0 = &g_sw_spin_72;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_72;
     (&kernelContext_208)->g_sw_pulled_0 = &g_sw_pulled_72;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_72;
@@ -13000,6 +14447,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_208)->g_sw_work_0 = &g_sw_work_72;
     threadgroup array<uint4, int(128)> g_sw_open_72;
     (&kernelContext_208)->g_sw_open_0 = &g_sw_open_72;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_72;
+    (&kernelContext_208)->g_sw_marks_0 = &g_sw_marks_72;
+    threadgroup array<uint, int(96)> g_sw_from_72;
+    (&kernelContext_208)->g_sw_from_0 = &g_sw_from_72;
     threadgroup uint g_sw_tied_72;
     (&kernelContext_208)->g_sw_tied_0 = &g_sw_tied_72;
     threadgroup atomic<uint> g_sw_placed_72;
@@ -13054,10 +14505,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_209)->g_gi_lo_0 = &g_gi_lo_73;
     threadgroup array<uint, int(1280)> g_gi_hi_73;
     (&kernelContext_209)->g_gi_hi_0 = &g_gi_hi_73;
+    threadgroup atomic<uint> g_sw_met_73;
+    (&kernelContext_209)->g_sw_met_0 = &g_sw_met_73;
+    threadgroup array<uint2, int(1024)> g_sw_key_73;
+    (&kernelContext_209)->g_sw_key_0 = &g_sw_key_73;
+    threadgroup array<uint, int(1024)> g_sw_next_73;
+    (&kernelContext_209)->g_sw_next_0 = &g_sw_next_73;
+    threadgroup array<uint, int(256)> g_sw_share_73;
+    (&kernelContext_209)->g_sw_share_0 = &g_sw_share_73;
+    threadgroup array<uint, int(353)> g_sw_first_73;
+    (&kernelContext_209)->g_sw_first_0 = &g_sw_first_73;
     threadgroup array<uint, int(352)> g_sw_sides_73;
     (&kernelContext_209)->g_sw_sides_0 = &g_sw_sides_73;
-    threadgroup array<float4, int(896)> g_sw_pool_73;
-    (&kernelContext_209)->g_sw_pool_0 = &g_sw_pool_73;
+    threadgroup array<float4, int(368)> g_sw_place_73;
+    (&kernelContext_209)->g_sw_place_0 = &g_sw_place_73;
+    threadgroup array<float4, int(224)> g_sw_turn_73;
+    (&kernelContext_209)->g_sw_turn_0 = &g_sw_turn_73;
+    threadgroup array<float4, int(224)> g_sw_going_73;
+    (&kernelContext_209)->g_sw_going_0 = &g_sw_going_73;
+    threadgroup array<float2, int(224)> g_sw_spin_73;
+    (&kernelContext_209)->g_sw_spin_0 = &g_sw_spin_73;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_73;
     (&kernelContext_209)->g_sw_pulled_0 = &g_sw_pulled_73;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_73;
@@ -13072,6 +14539,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_209)->g_sw_work_0 = &g_sw_work_73;
     threadgroup array<uint4, int(128)> g_sw_open_73;
     (&kernelContext_209)->g_sw_open_0 = &g_sw_open_73;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_73;
+    (&kernelContext_209)->g_sw_marks_0 = &g_sw_marks_73;
+    threadgroup array<uint, int(96)> g_sw_from_73;
+    (&kernelContext_209)->g_sw_from_0 = &g_sw_from_73;
     threadgroup uint g_sw_tied_73;
     (&kernelContext_209)->g_sw_tied_0 = &g_sw_tied_73;
     threadgroup atomic<uint> g_sw_placed_73;
@@ -13126,10 +14597,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_210)->g_gi_lo_0 = &g_gi_lo_74;
     threadgroup array<uint, int(1280)> g_gi_hi_74;
     (&kernelContext_210)->g_gi_hi_0 = &g_gi_hi_74;
+    threadgroup atomic<uint> g_sw_met_74;
+    (&kernelContext_210)->g_sw_met_0 = &g_sw_met_74;
+    threadgroup array<uint2, int(1024)> g_sw_key_74;
+    (&kernelContext_210)->g_sw_key_0 = &g_sw_key_74;
+    threadgroup array<uint, int(1024)> g_sw_next_74;
+    (&kernelContext_210)->g_sw_next_0 = &g_sw_next_74;
+    threadgroup array<uint, int(256)> g_sw_share_74;
+    (&kernelContext_210)->g_sw_share_0 = &g_sw_share_74;
+    threadgroup array<uint, int(353)> g_sw_first_74;
+    (&kernelContext_210)->g_sw_first_0 = &g_sw_first_74;
     threadgroup array<uint, int(352)> g_sw_sides_74;
     (&kernelContext_210)->g_sw_sides_0 = &g_sw_sides_74;
-    threadgroup array<float4, int(896)> g_sw_pool_74;
-    (&kernelContext_210)->g_sw_pool_0 = &g_sw_pool_74;
+    threadgroup array<float4, int(368)> g_sw_place_74;
+    (&kernelContext_210)->g_sw_place_0 = &g_sw_place_74;
+    threadgroup array<float4, int(224)> g_sw_turn_74;
+    (&kernelContext_210)->g_sw_turn_0 = &g_sw_turn_74;
+    threadgroup array<float4, int(224)> g_sw_going_74;
+    (&kernelContext_210)->g_sw_going_0 = &g_sw_going_74;
+    threadgroup array<float2, int(224)> g_sw_spin_74;
+    (&kernelContext_210)->g_sw_spin_0 = &g_sw_spin_74;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_74;
     (&kernelContext_210)->g_sw_pulled_0 = &g_sw_pulled_74;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_74;
@@ -13144,6 +14631,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_210)->g_sw_work_0 = &g_sw_work_74;
     threadgroup array<uint4, int(128)> g_sw_open_74;
     (&kernelContext_210)->g_sw_open_0 = &g_sw_open_74;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_74;
+    (&kernelContext_210)->g_sw_marks_0 = &g_sw_marks_74;
+    threadgroup array<uint, int(96)> g_sw_from_74;
+    (&kernelContext_210)->g_sw_from_0 = &g_sw_from_74;
     threadgroup uint g_sw_tied_74;
     (&kernelContext_210)->g_sw_tied_0 = &g_sw_tied_74;
     threadgroup atomic<uint> g_sw_placed_74;
@@ -13198,10 +14689,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_211)->g_gi_lo_0 = &g_gi_lo_75;
     threadgroup array<uint, int(1280)> g_gi_hi_75;
     (&kernelContext_211)->g_gi_hi_0 = &g_gi_hi_75;
+    threadgroup atomic<uint> g_sw_met_75;
+    (&kernelContext_211)->g_sw_met_0 = &g_sw_met_75;
+    threadgroup array<uint2, int(1024)> g_sw_key_75;
+    (&kernelContext_211)->g_sw_key_0 = &g_sw_key_75;
+    threadgroup array<uint, int(1024)> g_sw_next_75;
+    (&kernelContext_211)->g_sw_next_0 = &g_sw_next_75;
+    threadgroup array<uint, int(256)> g_sw_share_75;
+    (&kernelContext_211)->g_sw_share_0 = &g_sw_share_75;
+    threadgroup array<uint, int(353)> g_sw_first_75;
+    (&kernelContext_211)->g_sw_first_0 = &g_sw_first_75;
     threadgroup array<uint, int(352)> g_sw_sides_75;
     (&kernelContext_211)->g_sw_sides_0 = &g_sw_sides_75;
-    threadgroup array<float4, int(896)> g_sw_pool_75;
-    (&kernelContext_211)->g_sw_pool_0 = &g_sw_pool_75;
+    threadgroup array<float4, int(368)> g_sw_place_75;
+    (&kernelContext_211)->g_sw_place_0 = &g_sw_place_75;
+    threadgroup array<float4, int(224)> g_sw_turn_75;
+    (&kernelContext_211)->g_sw_turn_0 = &g_sw_turn_75;
+    threadgroup array<float4, int(224)> g_sw_going_75;
+    (&kernelContext_211)->g_sw_going_0 = &g_sw_going_75;
+    threadgroup array<float2, int(224)> g_sw_spin_75;
+    (&kernelContext_211)->g_sw_spin_0 = &g_sw_spin_75;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_75;
     (&kernelContext_211)->g_sw_pulled_0 = &g_sw_pulled_75;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_75;
@@ -13216,6 +14723,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_211)->g_sw_work_0 = &g_sw_work_75;
     threadgroup array<uint4, int(128)> g_sw_open_75;
     (&kernelContext_211)->g_sw_open_0 = &g_sw_open_75;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_75;
+    (&kernelContext_211)->g_sw_marks_0 = &g_sw_marks_75;
+    threadgroup array<uint, int(96)> g_sw_from_75;
+    (&kernelContext_211)->g_sw_from_0 = &g_sw_from_75;
     threadgroup uint g_sw_tied_75;
     (&kernelContext_211)->g_sw_tied_0 = &g_sw_tied_75;
     threadgroup atomic<uint> g_sw_placed_75;
@@ -13270,10 +14781,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_212)->g_gi_lo_0 = &g_gi_lo_76;
     threadgroup array<uint, int(1280)> g_gi_hi_76;
     (&kernelContext_212)->g_gi_hi_0 = &g_gi_hi_76;
+    threadgroup atomic<uint> g_sw_met_76;
+    (&kernelContext_212)->g_sw_met_0 = &g_sw_met_76;
+    threadgroup array<uint2, int(1024)> g_sw_key_76;
+    (&kernelContext_212)->g_sw_key_0 = &g_sw_key_76;
+    threadgroup array<uint, int(1024)> g_sw_next_76;
+    (&kernelContext_212)->g_sw_next_0 = &g_sw_next_76;
+    threadgroup array<uint, int(256)> g_sw_share_76;
+    (&kernelContext_212)->g_sw_share_0 = &g_sw_share_76;
+    threadgroup array<uint, int(353)> g_sw_first_76;
+    (&kernelContext_212)->g_sw_first_0 = &g_sw_first_76;
     threadgroup array<uint, int(352)> g_sw_sides_76;
     (&kernelContext_212)->g_sw_sides_0 = &g_sw_sides_76;
-    threadgroup array<float4, int(896)> g_sw_pool_76;
-    (&kernelContext_212)->g_sw_pool_0 = &g_sw_pool_76;
+    threadgroup array<float4, int(368)> g_sw_place_76;
+    (&kernelContext_212)->g_sw_place_0 = &g_sw_place_76;
+    threadgroup array<float4, int(224)> g_sw_turn_76;
+    (&kernelContext_212)->g_sw_turn_0 = &g_sw_turn_76;
+    threadgroup array<float4, int(224)> g_sw_going_76;
+    (&kernelContext_212)->g_sw_going_0 = &g_sw_going_76;
+    threadgroup array<float2, int(224)> g_sw_spin_76;
+    (&kernelContext_212)->g_sw_spin_0 = &g_sw_spin_76;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_76;
     (&kernelContext_212)->g_sw_pulled_0 = &g_sw_pulled_76;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_76;
@@ -13288,6 +14815,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_212)->g_sw_work_0 = &g_sw_work_76;
     threadgroup array<uint4, int(128)> g_sw_open_76;
     (&kernelContext_212)->g_sw_open_0 = &g_sw_open_76;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_76;
+    (&kernelContext_212)->g_sw_marks_0 = &g_sw_marks_76;
+    threadgroup array<uint, int(96)> g_sw_from_76;
+    (&kernelContext_212)->g_sw_from_0 = &g_sw_from_76;
     threadgroup uint g_sw_tied_76;
     (&kernelContext_212)->g_sw_tied_0 = &g_sw_tied_76;
     threadgroup atomic<uint> g_sw_placed_76;
@@ -13381,10 +14912,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_213)->g_gi_lo_0 = &g_gi_lo_77;
     threadgroup array<uint, int(1280)> g_gi_hi_77;
     (&kernelContext_213)->g_gi_hi_0 = &g_gi_hi_77;
+    threadgroup atomic<uint> g_sw_met_77;
+    (&kernelContext_213)->g_sw_met_0 = &g_sw_met_77;
+    threadgroup array<uint2, int(1024)> g_sw_key_77;
+    (&kernelContext_213)->g_sw_key_0 = &g_sw_key_77;
+    threadgroup array<uint, int(1024)> g_sw_next_77;
+    (&kernelContext_213)->g_sw_next_0 = &g_sw_next_77;
+    threadgroup array<uint, int(256)> g_sw_share_77;
+    (&kernelContext_213)->g_sw_share_0 = &g_sw_share_77;
+    threadgroup array<uint, int(353)> g_sw_first_77;
+    (&kernelContext_213)->g_sw_first_0 = &g_sw_first_77;
     threadgroup array<uint, int(352)> g_sw_sides_77;
     (&kernelContext_213)->g_sw_sides_0 = &g_sw_sides_77;
-    threadgroup array<float4, int(896)> g_sw_pool_77;
-    (&kernelContext_213)->g_sw_pool_0 = &g_sw_pool_77;
+    threadgroup array<float4, int(368)> g_sw_place_77;
+    (&kernelContext_213)->g_sw_place_0 = &g_sw_place_77;
+    threadgroup array<float4, int(224)> g_sw_turn_77;
+    (&kernelContext_213)->g_sw_turn_0 = &g_sw_turn_77;
+    threadgroup array<float4, int(224)> g_sw_going_77;
+    (&kernelContext_213)->g_sw_going_0 = &g_sw_going_77;
+    threadgroup array<float2, int(224)> g_sw_spin_77;
+    (&kernelContext_213)->g_sw_spin_0 = &g_sw_spin_77;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_77;
     (&kernelContext_213)->g_sw_pulled_0 = &g_sw_pulled_77;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_77;
@@ -13399,6 +14946,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_213)->g_sw_work_0 = &g_sw_work_77;
     threadgroup array<uint4, int(128)> g_sw_open_77;
     (&kernelContext_213)->g_sw_open_0 = &g_sw_open_77;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_77;
+    (&kernelContext_213)->g_sw_marks_0 = &g_sw_marks_77;
+    threadgroup array<uint, int(96)> g_sw_from_77;
+    (&kernelContext_213)->g_sw_from_0 = &g_sw_from_77;
     threadgroup uint g_sw_tied_77;
     (&kernelContext_213)->g_sw_tied_0 = &g_sw_tied_77;
     threadgroup atomic<uint> g_sw_placed_77;
@@ -13488,10 +15039,26 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_214)->g_gi_lo_0 = &g_gi_lo_78;
     threadgroup array<uint, int(1280)> g_gi_hi_78;
     (&kernelContext_214)->g_gi_hi_0 = &g_gi_hi_78;
+    threadgroup atomic<uint> g_sw_met_78;
+    (&kernelContext_214)->g_sw_met_0 = &g_sw_met_78;
+    threadgroup array<uint2, int(1024)> g_sw_key_78;
+    (&kernelContext_214)->g_sw_key_0 = &g_sw_key_78;
+    threadgroup array<uint, int(1024)> g_sw_next_78;
+    (&kernelContext_214)->g_sw_next_0 = &g_sw_next_78;
+    threadgroup array<uint, int(256)> g_sw_share_78;
+    (&kernelContext_214)->g_sw_share_0 = &g_sw_share_78;
+    threadgroup array<uint, int(353)> g_sw_first_78;
+    (&kernelContext_214)->g_sw_first_0 = &g_sw_first_78;
     threadgroup array<uint, int(352)> g_sw_sides_78;
     (&kernelContext_214)->g_sw_sides_0 = &g_sw_sides_78;
-    threadgroup array<float4, int(896)> g_sw_pool_78;
-    (&kernelContext_214)->g_sw_pool_0 = &g_sw_pool_78;
+    threadgroup array<float4, int(368)> g_sw_place_78;
+    (&kernelContext_214)->g_sw_place_0 = &g_sw_place_78;
+    threadgroup array<float4, int(224)> g_sw_turn_78;
+    (&kernelContext_214)->g_sw_turn_0 = &g_sw_turn_78;
+    threadgroup array<float4, int(224)> g_sw_going_78;
+    (&kernelContext_214)->g_sw_going_0 = &g_sw_going_78;
+    threadgroup array<float2, int(224)> g_sw_spin_78;
+    (&kernelContext_214)->g_sw_spin_0 = &g_sw_spin_78;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_78;
     (&kernelContext_214)->g_sw_pulled_0 = &g_sw_pulled_78;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_78;
@@ -13506,6 +15073,10 @@ bool cs_struck_1(uint b_54, KernelContext_0 thread* kernelContext_186)
     (&kernelContext_214)->g_sw_work_0 = &g_sw_work_78;
     threadgroup array<uint4, int(128)> g_sw_open_78;
     (&kernelContext_214)->g_sw_open_0 = &g_sw_open_78;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_78;
+    (&kernelContext_214)->g_sw_marks_0 = &g_sw_marks_78;
+    threadgroup array<uint, int(96)> g_sw_from_78;
+    (&kernelContext_214)->g_sw_from_0 = &g_sw_from_78;
     threadgroup uint g_sw_tied_78;
     (&kernelContext_214)->g_sw_tied_0 = &g_sw_tied_78;
     threadgroup atomic<uint> g_sw_placed_78;
@@ -13578,10 +15149,26 @@ uint lp_anchor_0(uint r_28, uint side_7, KernelContext_0 thread* kernelContext_2
     (&kernelContext_216)->g_gi_lo_0 = &g_gi_lo_79;
     threadgroup array<uint, int(1280)> g_gi_hi_79;
     (&kernelContext_216)->g_gi_hi_0 = &g_gi_hi_79;
+    threadgroup atomic<uint> g_sw_met_79;
+    (&kernelContext_216)->g_sw_met_0 = &g_sw_met_79;
+    threadgroup array<uint2, int(1024)> g_sw_key_79;
+    (&kernelContext_216)->g_sw_key_0 = &g_sw_key_79;
+    threadgroup array<uint, int(1024)> g_sw_next_79;
+    (&kernelContext_216)->g_sw_next_0 = &g_sw_next_79;
+    threadgroup array<uint, int(256)> g_sw_share_79;
+    (&kernelContext_216)->g_sw_share_0 = &g_sw_share_79;
+    threadgroup array<uint, int(353)> g_sw_first_79;
+    (&kernelContext_216)->g_sw_first_0 = &g_sw_first_79;
     threadgroup array<uint, int(352)> g_sw_sides_79;
     (&kernelContext_216)->g_sw_sides_0 = &g_sw_sides_79;
-    threadgroup array<float4, int(896)> g_sw_pool_79;
-    (&kernelContext_216)->g_sw_pool_0 = &g_sw_pool_79;
+    threadgroup array<float4, int(368)> g_sw_place_79;
+    (&kernelContext_216)->g_sw_place_0 = &g_sw_place_79;
+    threadgroup array<float4, int(224)> g_sw_turn_79;
+    (&kernelContext_216)->g_sw_turn_0 = &g_sw_turn_79;
+    threadgroup array<float4, int(224)> g_sw_going_79;
+    (&kernelContext_216)->g_sw_going_0 = &g_sw_going_79;
+    threadgroup array<float2, int(224)> g_sw_spin_79;
+    (&kernelContext_216)->g_sw_spin_0 = &g_sw_spin_79;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_79;
     (&kernelContext_216)->g_sw_pulled_0 = &g_sw_pulled_79;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_79;
@@ -13596,6 +15183,10 @@ uint lp_anchor_0(uint r_28, uint side_7, KernelContext_0 thread* kernelContext_2
     (&kernelContext_216)->g_sw_work_0 = &g_sw_work_79;
     threadgroup array<uint4, int(128)> g_sw_open_79;
     (&kernelContext_216)->g_sw_open_0 = &g_sw_open_79;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_79;
+    (&kernelContext_216)->g_sw_marks_0 = &g_sw_marks_79;
+    threadgroup array<uint, int(96)> g_sw_from_79;
+    (&kernelContext_216)->g_sw_from_0 = &g_sw_from_79;
     threadgroup uint g_sw_tied_79;
     (&kernelContext_216)->g_sw_tied_0 = &g_sw_tied_79;
     threadgroup atomic<uint> g_sw_placed_79;
@@ -13734,10 +15325,26 @@ uint lp_anchor_0(uint r_28, uint side_7, KernelContext_0 thread* kernelContext_2
     (&kernelContext_217)->g_gi_lo_0 = &g_gi_lo_80;
     threadgroup array<uint, int(1280)> g_gi_hi_80;
     (&kernelContext_217)->g_gi_hi_0 = &g_gi_hi_80;
+    threadgroup atomic<uint> g_sw_met_80;
+    (&kernelContext_217)->g_sw_met_0 = &g_sw_met_80;
+    threadgroup array<uint2, int(1024)> g_sw_key_80;
+    (&kernelContext_217)->g_sw_key_0 = &g_sw_key_80;
+    threadgroup array<uint, int(1024)> g_sw_next_80;
+    (&kernelContext_217)->g_sw_next_0 = &g_sw_next_80;
+    threadgroup array<uint, int(256)> g_sw_share_80;
+    (&kernelContext_217)->g_sw_share_0 = &g_sw_share_80;
+    threadgroup array<uint, int(353)> g_sw_first_80;
+    (&kernelContext_217)->g_sw_first_0 = &g_sw_first_80;
     threadgroup array<uint, int(352)> g_sw_sides_80;
     (&kernelContext_217)->g_sw_sides_0 = &g_sw_sides_80;
-    threadgroup array<float4, int(896)> g_sw_pool_80;
-    (&kernelContext_217)->g_sw_pool_0 = &g_sw_pool_80;
+    threadgroup array<float4, int(368)> g_sw_place_80;
+    (&kernelContext_217)->g_sw_place_0 = &g_sw_place_80;
+    threadgroup array<float4, int(224)> g_sw_turn_80;
+    (&kernelContext_217)->g_sw_turn_0 = &g_sw_turn_80;
+    threadgroup array<float4, int(224)> g_sw_going_80;
+    (&kernelContext_217)->g_sw_going_0 = &g_sw_going_80;
+    threadgroup array<float2, int(224)> g_sw_spin_80;
+    (&kernelContext_217)->g_sw_spin_0 = &g_sw_spin_80;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_80;
     (&kernelContext_217)->g_sw_pulled_0 = &g_sw_pulled_80;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_80;
@@ -13752,6 +15359,10 @@ uint lp_anchor_0(uint r_28, uint side_7, KernelContext_0 thread* kernelContext_2
     (&kernelContext_217)->g_sw_work_0 = &g_sw_work_80;
     threadgroup array<uint4, int(128)> g_sw_open_80;
     (&kernelContext_217)->g_sw_open_0 = &g_sw_open_80;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_80;
+    (&kernelContext_217)->g_sw_marks_0 = &g_sw_marks_80;
+    threadgroup array<uint, int(96)> g_sw_from_80;
+    (&kernelContext_217)->g_sw_from_0 = &g_sw_from_80;
     threadgroup uint g_sw_tied_80;
     (&kernelContext_217)->g_sw_tied_0 = &g_sw_tied_80;
     threadgroup atomic<uint> g_sw_placed_80;
@@ -13827,10 +15438,26 @@ uint lp_anchor_0(uint r_28, uint side_7, KernelContext_0 thread* kernelContext_2
     (&kernelContext_218)->g_gi_lo_0 = &g_gi_lo_81;
     threadgroup array<uint, int(1280)> g_gi_hi_81;
     (&kernelContext_218)->g_gi_hi_0 = &g_gi_hi_81;
+    threadgroup atomic<uint> g_sw_met_81;
+    (&kernelContext_218)->g_sw_met_0 = &g_sw_met_81;
+    threadgroup array<uint2, int(1024)> g_sw_key_81;
+    (&kernelContext_218)->g_sw_key_0 = &g_sw_key_81;
+    threadgroup array<uint, int(1024)> g_sw_next_81;
+    (&kernelContext_218)->g_sw_next_0 = &g_sw_next_81;
+    threadgroup array<uint, int(256)> g_sw_share_81;
+    (&kernelContext_218)->g_sw_share_0 = &g_sw_share_81;
+    threadgroup array<uint, int(353)> g_sw_first_81;
+    (&kernelContext_218)->g_sw_first_0 = &g_sw_first_81;
     threadgroup array<uint, int(352)> g_sw_sides_81;
     (&kernelContext_218)->g_sw_sides_0 = &g_sw_sides_81;
-    threadgroup array<float4, int(896)> g_sw_pool_81;
-    (&kernelContext_218)->g_sw_pool_0 = &g_sw_pool_81;
+    threadgroup array<float4, int(368)> g_sw_place_81;
+    (&kernelContext_218)->g_sw_place_0 = &g_sw_place_81;
+    threadgroup array<float4, int(224)> g_sw_turn_81;
+    (&kernelContext_218)->g_sw_turn_0 = &g_sw_turn_81;
+    threadgroup array<float4, int(224)> g_sw_going_81;
+    (&kernelContext_218)->g_sw_going_0 = &g_sw_going_81;
+    threadgroup array<float2, int(224)> g_sw_spin_81;
+    (&kernelContext_218)->g_sw_spin_0 = &g_sw_spin_81;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_81;
     (&kernelContext_218)->g_sw_pulled_0 = &g_sw_pulled_81;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_81;
@@ -13845,6 +15472,10 @@ uint lp_anchor_0(uint r_28, uint side_7, KernelContext_0 thread* kernelContext_2
     (&kernelContext_218)->g_sw_work_0 = &g_sw_work_81;
     threadgroup array<uint4, int(128)> g_sw_open_81;
     (&kernelContext_218)->g_sw_open_0 = &g_sw_open_81;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_81;
+    (&kernelContext_218)->g_sw_marks_0 = &g_sw_marks_81;
+    threadgroup array<uint, int(96)> g_sw_from_81;
+    (&kernelContext_218)->g_sw_from_0 = &g_sw_from_81;
     threadgroup uint g_sw_tied_81;
     (&kernelContext_218)->g_sw_tied_0 = &g_sw_tied_81;
     threadgroup atomic<uint> g_sw_placed_81;
@@ -13951,10 +15582,26 @@ uint lp_anchor_0(uint r_28, uint side_7, KernelContext_0 thread* kernelContext_2
     (&kernelContext_219)->g_gi_lo_0 = &g_gi_lo_82;
     threadgroup array<uint, int(1280)> g_gi_hi_82;
     (&kernelContext_219)->g_gi_hi_0 = &g_gi_hi_82;
+    threadgroup atomic<uint> g_sw_met_82;
+    (&kernelContext_219)->g_sw_met_0 = &g_sw_met_82;
+    threadgroup array<uint2, int(1024)> g_sw_key_82;
+    (&kernelContext_219)->g_sw_key_0 = &g_sw_key_82;
+    threadgroup array<uint, int(1024)> g_sw_next_82;
+    (&kernelContext_219)->g_sw_next_0 = &g_sw_next_82;
+    threadgroup array<uint, int(256)> g_sw_share_82;
+    (&kernelContext_219)->g_sw_share_0 = &g_sw_share_82;
+    threadgroup array<uint, int(353)> g_sw_first_82;
+    (&kernelContext_219)->g_sw_first_0 = &g_sw_first_82;
     threadgroup array<uint, int(352)> g_sw_sides_82;
     (&kernelContext_219)->g_sw_sides_0 = &g_sw_sides_82;
-    threadgroup array<float4, int(896)> g_sw_pool_82;
-    (&kernelContext_219)->g_sw_pool_0 = &g_sw_pool_82;
+    threadgroup array<float4, int(368)> g_sw_place_82;
+    (&kernelContext_219)->g_sw_place_0 = &g_sw_place_82;
+    threadgroup array<float4, int(224)> g_sw_turn_82;
+    (&kernelContext_219)->g_sw_turn_0 = &g_sw_turn_82;
+    threadgroup array<float4, int(224)> g_sw_going_82;
+    (&kernelContext_219)->g_sw_going_0 = &g_sw_going_82;
+    threadgroup array<float2, int(224)> g_sw_spin_82;
+    (&kernelContext_219)->g_sw_spin_0 = &g_sw_spin_82;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_82;
     (&kernelContext_219)->g_sw_pulled_0 = &g_sw_pulled_82;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_82;
@@ -13969,6 +15616,10 @@ uint lp_anchor_0(uint r_28, uint side_7, KernelContext_0 thread* kernelContext_2
     (&kernelContext_219)->g_sw_work_0 = &g_sw_work_82;
     threadgroup array<uint4, int(128)> g_sw_open_82;
     (&kernelContext_219)->g_sw_open_0 = &g_sw_open_82;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_82;
+    (&kernelContext_219)->g_sw_marks_0 = &g_sw_marks_82;
+    threadgroup array<uint, int(96)> g_sw_from_82;
+    (&kernelContext_219)->g_sw_from_0 = &g_sw_from_82;
     threadgroup uint g_sw_tied_82;
     (&kernelContext_219)->g_sw_tied_0 = &g_sw_tied_82;
     threadgroup atomic<uint> g_sw_placed_82;
@@ -14040,10 +15691,26 @@ uint lp_anchor_0(uint r_28, uint side_7, KernelContext_0 thread* kernelContext_2
     (&kernelContext_220)->g_gi_lo_0 = &g_gi_lo_83;
     threadgroup array<uint, int(1280)> g_gi_hi_83;
     (&kernelContext_220)->g_gi_hi_0 = &g_gi_hi_83;
+    threadgroup atomic<uint> g_sw_met_83;
+    (&kernelContext_220)->g_sw_met_0 = &g_sw_met_83;
+    threadgroup array<uint2, int(1024)> g_sw_key_83;
+    (&kernelContext_220)->g_sw_key_0 = &g_sw_key_83;
+    threadgroup array<uint, int(1024)> g_sw_next_83;
+    (&kernelContext_220)->g_sw_next_0 = &g_sw_next_83;
+    threadgroup array<uint, int(256)> g_sw_share_83;
+    (&kernelContext_220)->g_sw_share_0 = &g_sw_share_83;
+    threadgroup array<uint, int(353)> g_sw_first_83;
+    (&kernelContext_220)->g_sw_first_0 = &g_sw_first_83;
     threadgroup array<uint, int(352)> g_sw_sides_83;
     (&kernelContext_220)->g_sw_sides_0 = &g_sw_sides_83;
-    threadgroup array<float4, int(896)> g_sw_pool_83;
-    (&kernelContext_220)->g_sw_pool_0 = &g_sw_pool_83;
+    threadgroup array<float4, int(368)> g_sw_place_83;
+    (&kernelContext_220)->g_sw_place_0 = &g_sw_place_83;
+    threadgroup array<float4, int(224)> g_sw_turn_83;
+    (&kernelContext_220)->g_sw_turn_0 = &g_sw_turn_83;
+    threadgroup array<float4, int(224)> g_sw_going_83;
+    (&kernelContext_220)->g_sw_going_0 = &g_sw_going_83;
+    threadgroup array<float2, int(224)> g_sw_spin_83;
+    (&kernelContext_220)->g_sw_spin_0 = &g_sw_spin_83;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_83;
     (&kernelContext_220)->g_sw_pulled_0 = &g_sw_pulled_83;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_83;
@@ -14058,6 +15725,10 @@ uint lp_anchor_0(uint r_28, uint side_7, KernelContext_0 thread* kernelContext_2
     (&kernelContext_220)->g_sw_work_0 = &g_sw_work_83;
     threadgroup array<uint4, int(128)> g_sw_open_83;
     (&kernelContext_220)->g_sw_open_0 = &g_sw_open_83;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_83;
+    (&kernelContext_220)->g_sw_marks_0 = &g_sw_marks_83;
+    threadgroup array<uint, int(96)> g_sw_from_83;
+    (&kernelContext_220)->g_sw_from_0 = &g_sw_from_83;
     threadgroup uint g_sw_tied_83;
     (&kernelContext_220)->g_sw_tied_0 = &g_sw_tied_83;
     threadgroup atomic<uint> g_sw_placed_83;
@@ -14125,10 +15796,26 @@ uint lp_anchor_0(uint r_28, uint side_7, KernelContext_0 thread* kernelContext_2
     (&kernelContext_221)->g_gi_lo_0 = &g_gi_lo_84;
     threadgroup array<uint, int(1280)> g_gi_hi_84;
     (&kernelContext_221)->g_gi_hi_0 = &g_gi_hi_84;
+    threadgroup atomic<uint> g_sw_met_84;
+    (&kernelContext_221)->g_sw_met_0 = &g_sw_met_84;
+    threadgroup array<uint2, int(1024)> g_sw_key_84;
+    (&kernelContext_221)->g_sw_key_0 = &g_sw_key_84;
+    threadgroup array<uint, int(1024)> g_sw_next_84;
+    (&kernelContext_221)->g_sw_next_0 = &g_sw_next_84;
+    threadgroup array<uint, int(256)> g_sw_share_84;
+    (&kernelContext_221)->g_sw_share_0 = &g_sw_share_84;
+    threadgroup array<uint, int(353)> g_sw_first_84;
+    (&kernelContext_221)->g_sw_first_0 = &g_sw_first_84;
     threadgroup array<uint, int(352)> g_sw_sides_84;
     (&kernelContext_221)->g_sw_sides_0 = &g_sw_sides_84;
-    threadgroup array<float4, int(896)> g_sw_pool_84;
-    (&kernelContext_221)->g_sw_pool_0 = &g_sw_pool_84;
+    threadgroup array<float4, int(368)> g_sw_place_84;
+    (&kernelContext_221)->g_sw_place_0 = &g_sw_place_84;
+    threadgroup array<float4, int(224)> g_sw_turn_84;
+    (&kernelContext_221)->g_sw_turn_0 = &g_sw_turn_84;
+    threadgroup array<float4, int(224)> g_sw_going_84;
+    (&kernelContext_221)->g_sw_going_0 = &g_sw_going_84;
+    threadgroup array<float2, int(224)> g_sw_spin_84;
+    (&kernelContext_221)->g_sw_spin_0 = &g_sw_spin_84;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_84;
     (&kernelContext_221)->g_sw_pulled_0 = &g_sw_pulled_84;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_84;
@@ -14143,6 +15830,10 @@ uint lp_anchor_0(uint r_28, uint side_7, KernelContext_0 thread* kernelContext_2
     (&kernelContext_221)->g_sw_work_0 = &g_sw_work_84;
     threadgroup array<uint4, int(128)> g_sw_open_84;
     (&kernelContext_221)->g_sw_open_0 = &g_sw_open_84;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_84;
+    (&kernelContext_221)->g_sw_marks_0 = &g_sw_marks_84;
+    threadgroup array<uint, int(96)> g_sw_from_84;
+    (&kernelContext_221)->g_sw_from_0 = &g_sw_from_84;
     threadgroup uint g_sw_tied_84;
     (&kernelContext_221)->g_sw_tied_0 = &g_sw_tied_84;
     threadgroup atomic<uint> g_sw_placed_84;
@@ -14383,10 +16074,26 @@ void cs_break_0(uint i_27, uint s_23, KernelContext_0 thread* kernelContext_223)
     (&kernelContext_224)->g_gi_lo_0 = &g_gi_lo_85;
     threadgroup array<uint, int(1280)> g_gi_hi_85;
     (&kernelContext_224)->g_gi_hi_0 = &g_gi_hi_85;
+    threadgroup atomic<uint> g_sw_met_85;
+    (&kernelContext_224)->g_sw_met_0 = &g_sw_met_85;
+    threadgroup array<uint2, int(1024)> g_sw_key_85;
+    (&kernelContext_224)->g_sw_key_0 = &g_sw_key_85;
+    threadgroup array<uint, int(1024)> g_sw_next_85;
+    (&kernelContext_224)->g_sw_next_0 = &g_sw_next_85;
+    threadgroup array<uint, int(256)> g_sw_share_85;
+    (&kernelContext_224)->g_sw_share_0 = &g_sw_share_85;
+    threadgroup array<uint, int(353)> g_sw_first_85;
+    (&kernelContext_224)->g_sw_first_0 = &g_sw_first_85;
     threadgroup array<uint, int(352)> g_sw_sides_85;
     (&kernelContext_224)->g_sw_sides_0 = &g_sw_sides_85;
-    threadgroup array<float4, int(896)> g_sw_pool_85;
-    (&kernelContext_224)->g_sw_pool_0 = &g_sw_pool_85;
+    threadgroup array<float4, int(368)> g_sw_place_85;
+    (&kernelContext_224)->g_sw_place_0 = &g_sw_place_85;
+    threadgroup array<float4, int(224)> g_sw_turn_85;
+    (&kernelContext_224)->g_sw_turn_0 = &g_sw_turn_85;
+    threadgroup array<float4, int(224)> g_sw_going_85;
+    (&kernelContext_224)->g_sw_going_0 = &g_sw_going_85;
+    threadgroup array<float2, int(224)> g_sw_spin_85;
+    (&kernelContext_224)->g_sw_spin_0 = &g_sw_spin_85;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_85;
     (&kernelContext_224)->g_sw_pulled_0 = &g_sw_pulled_85;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_85;
@@ -14401,6 +16108,10 @@ void cs_break_0(uint i_27, uint s_23, KernelContext_0 thread* kernelContext_223)
     (&kernelContext_224)->g_sw_work_0 = &g_sw_work_85;
     threadgroup array<uint4, int(128)> g_sw_open_85;
     (&kernelContext_224)->g_sw_open_0 = &g_sw_open_85;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_85;
+    (&kernelContext_224)->g_sw_marks_0 = &g_sw_marks_85;
+    threadgroup array<uint, int(96)> g_sw_from_85;
+    (&kernelContext_224)->g_sw_from_0 = &g_sw_from_85;
     threadgroup uint g_sw_tied_85;
     (&kernelContext_224)->g_sw_tied_0 = &g_sw_tied_85;
     threadgroup atomic<uint> g_sw_placed_85;
@@ -14579,10 +16290,26 @@ void cs_break_0(uint i_27, uint s_23, KernelContext_0 thread* kernelContext_223)
     (&kernelContext_225)->g_gi_lo_0 = &g_gi_lo_86;
     threadgroup array<uint, int(1280)> g_gi_hi_86;
     (&kernelContext_225)->g_gi_hi_0 = &g_gi_hi_86;
+    threadgroup atomic<uint> g_sw_met_86;
+    (&kernelContext_225)->g_sw_met_0 = &g_sw_met_86;
+    threadgroup array<uint2, int(1024)> g_sw_key_86;
+    (&kernelContext_225)->g_sw_key_0 = &g_sw_key_86;
+    threadgroup array<uint, int(1024)> g_sw_next_86;
+    (&kernelContext_225)->g_sw_next_0 = &g_sw_next_86;
+    threadgroup array<uint, int(256)> g_sw_share_86;
+    (&kernelContext_225)->g_sw_share_0 = &g_sw_share_86;
+    threadgroup array<uint, int(353)> g_sw_first_86;
+    (&kernelContext_225)->g_sw_first_0 = &g_sw_first_86;
     threadgroup array<uint, int(352)> g_sw_sides_86;
     (&kernelContext_225)->g_sw_sides_0 = &g_sw_sides_86;
-    threadgroup array<float4, int(896)> g_sw_pool_86;
-    (&kernelContext_225)->g_sw_pool_0 = &g_sw_pool_86;
+    threadgroup array<float4, int(368)> g_sw_place_86;
+    (&kernelContext_225)->g_sw_place_0 = &g_sw_place_86;
+    threadgroup array<float4, int(224)> g_sw_turn_86;
+    (&kernelContext_225)->g_sw_turn_0 = &g_sw_turn_86;
+    threadgroup array<float4, int(224)> g_sw_going_86;
+    (&kernelContext_225)->g_sw_going_0 = &g_sw_going_86;
+    threadgroup array<float2, int(224)> g_sw_spin_86;
+    (&kernelContext_225)->g_sw_spin_0 = &g_sw_spin_86;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_86;
     (&kernelContext_225)->g_sw_pulled_0 = &g_sw_pulled_86;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_86;
@@ -14597,6 +16324,10 @@ void cs_break_0(uint i_27, uint s_23, KernelContext_0 thread* kernelContext_223)
     (&kernelContext_225)->g_sw_work_0 = &g_sw_work_86;
     threadgroup array<uint4, int(128)> g_sw_open_86;
     (&kernelContext_225)->g_sw_open_0 = &g_sw_open_86;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_86;
+    (&kernelContext_225)->g_sw_marks_0 = &g_sw_marks_86;
+    threadgroup array<uint, int(96)> g_sw_from_86;
+    (&kernelContext_225)->g_sw_from_0 = &g_sw_from_86;
     threadgroup uint g_sw_tied_86;
     (&kernelContext_225)->g_sw_tied_0 = &g_sw_tied_86;
     threadgroup atomic<uint> g_sw_placed_86;
@@ -14698,10 +16429,26 @@ bool gp_plug_chunk_0(uint k_68, uint mark_1, KernelContext_0 thread* kernelConte
     (&kernelContext_227)->g_gi_lo_0 = &g_gi_lo_87;
     threadgroup array<uint, int(1280)> g_gi_hi_87;
     (&kernelContext_227)->g_gi_hi_0 = &g_gi_hi_87;
+    threadgroup atomic<uint> g_sw_met_87;
+    (&kernelContext_227)->g_sw_met_0 = &g_sw_met_87;
+    threadgroup array<uint2, int(1024)> g_sw_key_87;
+    (&kernelContext_227)->g_sw_key_0 = &g_sw_key_87;
+    threadgroup array<uint, int(1024)> g_sw_next_87;
+    (&kernelContext_227)->g_sw_next_0 = &g_sw_next_87;
+    threadgroup array<uint, int(256)> g_sw_share_87;
+    (&kernelContext_227)->g_sw_share_0 = &g_sw_share_87;
+    threadgroup array<uint, int(353)> g_sw_first_87;
+    (&kernelContext_227)->g_sw_first_0 = &g_sw_first_87;
     threadgroup array<uint, int(352)> g_sw_sides_87;
     (&kernelContext_227)->g_sw_sides_0 = &g_sw_sides_87;
-    threadgroup array<float4, int(896)> g_sw_pool_87;
-    (&kernelContext_227)->g_sw_pool_0 = &g_sw_pool_87;
+    threadgroup array<float4, int(368)> g_sw_place_87;
+    (&kernelContext_227)->g_sw_place_0 = &g_sw_place_87;
+    threadgroup array<float4, int(224)> g_sw_turn_87;
+    (&kernelContext_227)->g_sw_turn_0 = &g_sw_turn_87;
+    threadgroup array<float4, int(224)> g_sw_going_87;
+    (&kernelContext_227)->g_sw_going_0 = &g_sw_going_87;
+    threadgroup array<float2, int(224)> g_sw_spin_87;
+    (&kernelContext_227)->g_sw_spin_0 = &g_sw_spin_87;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_87;
     (&kernelContext_227)->g_sw_pulled_0 = &g_sw_pulled_87;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_87;
@@ -14716,6 +16463,10 @@ bool gp_plug_chunk_0(uint k_68, uint mark_1, KernelContext_0 thread* kernelConte
     (&kernelContext_227)->g_sw_work_0 = &g_sw_work_87;
     threadgroup array<uint4, int(128)> g_sw_open_87;
     (&kernelContext_227)->g_sw_open_0 = &g_sw_open_87;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_87;
+    (&kernelContext_227)->g_sw_marks_0 = &g_sw_marks_87;
+    threadgroup array<uint, int(96)> g_sw_from_87;
+    (&kernelContext_227)->g_sw_from_0 = &g_sw_from_87;
     threadgroup uint g_sw_tied_87;
     (&kernelContext_227)->g_sw_tied_0 = &g_sw_tied_87;
     threadgroup atomic<uint> g_sw_placed_87;
@@ -14842,10 +16593,26 @@ bool gp_exchange_0(uint s_26, float3 thread* d_26, float3 thread* v_wall_2, floa
     (&kernelContext_229)->g_gi_lo_0 = &g_gi_lo_88;
     threadgroup array<uint, int(1280)> g_gi_hi_88;
     (&kernelContext_229)->g_gi_hi_0 = &g_gi_hi_88;
+    threadgroup atomic<uint> g_sw_met_88;
+    (&kernelContext_229)->g_sw_met_0 = &g_sw_met_88;
+    threadgroup array<uint2, int(1024)> g_sw_key_88;
+    (&kernelContext_229)->g_sw_key_0 = &g_sw_key_88;
+    threadgroup array<uint, int(1024)> g_sw_next_88;
+    (&kernelContext_229)->g_sw_next_0 = &g_sw_next_88;
+    threadgroup array<uint, int(256)> g_sw_share_88;
+    (&kernelContext_229)->g_sw_share_0 = &g_sw_share_88;
+    threadgroup array<uint, int(353)> g_sw_first_88;
+    (&kernelContext_229)->g_sw_first_0 = &g_sw_first_88;
     threadgroup array<uint, int(352)> g_sw_sides_88;
     (&kernelContext_229)->g_sw_sides_0 = &g_sw_sides_88;
-    threadgroup array<float4, int(896)> g_sw_pool_88;
-    (&kernelContext_229)->g_sw_pool_0 = &g_sw_pool_88;
+    threadgroup array<float4, int(368)> g_sw_place_88;
+    (&kernelContext_229)->g_sw_place_0 = &g_sw_place_88;
+    threadgroup array<float4, int(224)> g_sw_turn_88;
+    (&kernelContext_229)->g_sw_turn_0 = &g_sw_turn_88;
+    threadgroup array<float4, int(224)> g_sw_going_88;
+    (&kernelContext_229)->g_sw_going_0 = &g_sw_going_88;
+    threadgroup array<float2, int(224)> g_sw_spin_88;
+    (&kernelContext_229)->g_sw_spin_0 = &g_sw_spin_88;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_88;
     (&kernelContext_229)->g_sw_pulled_0 = &g_sw_pulled_88;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_88;
@@ -14860,6 +16627,10 @@ bool gp_exchange_0(uint s_26, float3 thread* d_26, float3 thread* v_wall_2, floa
     (&kernelContext_229)->g_sw_work_0 = &g_sw_work_88;
     threadgroup array<uint4, int(128)> g_sw_open_88;
     (&kernelContext_229)->g_sw_open_0 = &g_sw_open_88;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_88;
+    (&kernelContext_229)->g_sw_marks_0 = &g_sw_marks_88;
+    threadgroup array<uint, int(96)> g_sw_from_88;
+    (&kernelContext_229)->g_sw_from_0 = &g_sw_from_88;
     threadgroup uint g_sw_tied_88;
     (&kernelContext_229)->g_sw_tied_0 = &g_sw_tied_88;
     threadgroup atomic<uint> g_sw_placed_88;
@@ -14958,10 +16729,26 @@ bool gp_exchange_0(uint s_26, float3 thread* d_26, float3 thread* v_wall_2, floa
     (&kernelContext_230)->g_gi_lo_0 = &g_gi_lo_89;
     threadgroup array<uint, int(1280)> g_gi_hi_89;
     (&kernelContext_230)->g_gi_hi_0 = &g_gi_hi_89;
+    threadgroup atomic<uint> g_sw_met_89;
+    (&kernelContext_230)->g_sw_met_0 = &g_sw_met_89;
+    threadgroup array<uint2, int(1024)> g_sw_key_89;
+    (&kernelContext_230)->g_sw_key_0 = &g_sw_key_89;
+    threadgroup array<uint, int(1024)> g_sw_next_89;
+    (&kernelContext_230)->g_sw_next_0 = &g_sw_next_89;
+    threadgroup array<uint, int(256)> g_sw_share_89;
+    (&kernelContext_230)->g_sw_share_0 = &g_sw_share_89;
+    threadgroup array<uint, int(353)> g_sw_first_89;
+    (&kernelContext_230)->g_sw_first_0 = &g_sw_first_89;
     threadgroup array<uint, int(352)> g_sw_sides_89;
     (&kernelContext_230)->g_sw_sides_0 = &g_sw_sides_89;
-    threadgroup array<float4, int(896)> g_sw_pool_89;
-    (&kernelContext_230)->g_sw_pool_0 = &g_sw_pool_89;
+    threadgroup array<float4, int(368)> g_sw_place_89;
+    (&kernelContext_230)->g_sw_place_0 = &g_sw_place_89;
+    threadgroup array<float4, int(224)> g_sw_turn_89;
+    (&kernelContext_230)->g_sw_turn_0 = &g_sw_turn_89;
+    threadgroup array<float4, int(224)> g_sw_going_89;
+    (&kernelContext_230)->g_sw_going_0 = &g_sw_going_89;
+    threadgroup array<float2, int(224)> g_sw_spin_89;
+    (&kernelContext_230)->g_sw_spin_0 = &g_sw_spin_89;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_89;
     (&kernelContext_230)->g_sw_pulled_0 = &g_sw_pulled_89;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_89;
@@ -14976,6 +16763,10 @@ bool gp_exchange_0(uint s_26, float3 thread* d_26, float3 thread* v_wall_2, floa
     (&kernelContext_230)->g_sw_work_0 = &g_sw_work_89;
     threadgroup array<uint4, int(128)> g_sw_open_89;
     (&kernelContext_230)->g_sw_open_0 = &g_sw_open_89;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_89;
+    (&kernelContext_230)->g_sw_marks_0 = &g_sw_marks_89;
+    threadgroup array<uint, int(96)> g_sw_from_89;
+    (&kernelContext_230)->g_sw_from_0 = &g_sw_from_89;
     threadgroup uint g_sw_tied_89;
     (&kernelContext_230)->g_sw_tied_0 = &g_sw_tied_89;
     threadgroup atomic<uint> g_sw_placed_89;
@@ -15068,10 +16859,26 @@ bool gp_exchange_0(uint s_26, float3 thread* d_26, float3 thread* v_wall_2, floa
     (&kernelContext_231)->g_gi_lo_0 = &g_gi_lo_90;
     threadgroup array<uint, int(1280)> g_gi_hi_90;
     (&kernelContext_231)->g_gi_hi_0 = &g_gi_hi_90;
+    threadgroup atomic<uint> g_sw_met_90;
+    (&kernelContext_231)->g_sw_met_0 = &g_sw_met_90;
+    threadgroup array<uint2, int(1024)> g_sw_key_90;
+    (&kernelContext_231)->g_sw_key_0 = &g_sw_key_90;
+    threadgroup array<uint, int(1024)> g_sw_next_90;
+    (&kernelContext_231)->g_sw_next_0 = &g_sw_next_90;
+    threadgroup array<uint, int(256)> g_sw_share_90;
+    (&kernelContext_231)->g_sw_share_0 = &g_sw_share_90;
+    threadgroup array<uint, int(353)> g_sw_first_90;
+    (&kernelContext_231)->g_sw_first_0 = &g_sw_first_90;
     threadgroup array<uint, int(352)> g_sw_sides_90;
     (&kernelContext_231)->g_sw_sides_0 = &g_sw_sides_90;
-    threadgroup array<float4, int(896)> g_sw_pool_90;
-    (&kernelContext_231)->g_sw_pool_0 = &g_sw_pool_90;
+    threadgroup array<float4, int(368)> g_sw_place_90;
+    (&kernelContext_231)->g_sw_place_0 = &g_sw_place_90;
+    threadgroup array<float4, int(224)> g_sw_turn_90;
+    (&kernelContext_231)->g_sw_turn_0 = &g_sw_turn_90;
+    threadgroup array<float4, int(224)> g_sw_going_90;
+    (&kernelContext_231)->g_sw_going_0 = &g_sw_going_90;
+    threadgroup array<float2, int(224)> g_sw_spin_90;
+    (&kernelContext_231)->g_sw_spin_0 = &g_sw_spin_90;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_90;
     (&kernelContext_231)->g_sw_pulled_0 = &g_sw_pulled_90;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_90;
@@ -15086,6 +16893,10 @@ bool gp_exchange_0(uint s_26, float3 thread* d_26, float3 thread* v_wall_2, floa
     (&kernelContext_231)->g_sw_work_0 = &g_sw_work_90;
     threadgroup array<uint4, int(128)> g_sw_open_90;
     (&kernelContext_231)->g_sw_open_0 = &g_sw_open_90;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_90;
+    (&kernelContext_231)->g_sw_marks_0 = &g_sw_marks_90;
+    threadgroup array<uint, int(96)> g_sw_from_90;
+    (&kernelContext_231)->g_sw_from_0 = &g_sw_from_90;
     threadgroup uint g_sw_tied_90;
     (&kernelContext_231)->g_sw_tied_0 = &g_sw_tied_90;
     threadgroup atomic<uint> g_sw_placed_90;
@@ -15173,10 +16984,26 @@ bool gp_exchange_0(uint s_26, float3 thread* d_26, float3 thread* v_wall_2, floa
     (&kernelContext_232)->g_gi_lo_0 = &g_gi_lo_91;
     threadgroup array<uint, int(1280)> g_gi_hi_91;
     (&kernelContext_232)->g_gi_hi_0 = &g_gi_hi_91;
+    threadgroup atomic<uint> g_sw_met_91;
+    (&kernelContext_232)->g_sw_met_0 = &g_sw_met_91;
+    threadgroup array<uint2, int(1024)> g_sw_key_91;
+    (&kernelContext_232)->g_sw_key_0 = &g_sw_key_91;
+    threadgroup array<uint, int(1024)> g_sw_next_91;
+    (&kernelContext_232)->g_sw_next_0 = &g_sw_next_91;
+    threadgroup array<uint, int(256)> g_sw_share_91;
+    (&kernelContext_232)->g_sw_share_0 = &g_sw_share_91;
+    threadgroup array<uint, int(353)> g_sw_first_91;
+    (&kernelContext_232)->g_sw_first_0 = &g_sw_first_91;
     threadgroup array<uint, int(352)> g_sw_sides_91;
     (&kernelContext_232)->g_sw_sides_0 = &g_sw_sides_91;
-    threadgroup array<float4, int(896)> g_sw_pool_91;
-    (&kernelContext_232)->g_sw_pool_0 = &g_sw_pool_91;
+    threadgroup array<float4, int(368)> g_sw_place_91;
+    (&kernelContext_232)->g_sw_place_0 = &g_sw_place_91;
+    threadgroup array<float4, int(224)> g_sw_turn_91;
+    (&kernelContext_232)->g_sw_turn_0 = &g_sw_turn_91;
+    threadgroup array<float4, int(224)> g_sw_going_91;
+    (&kernelContext_232)->g_sw_going_0 = &g_sw_going_91;
+    threadgroup array<float2, int(224)> g_sw_spin_91;
+    (&kernelContext_232)->g_sw_spin_0 = &g_sw_spin_91;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_91;
     (&kernelContext_232)->g_sw_pulled_0 = &g_sw_pulled_91;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_91;
@@ -15191,6 +17018,10 @@ bool gp_exchange_0(uint s_26, float3 thread* d_26, float3 thread* v_wall_2, floa
     (&kernelContext_232)->g_sw_work_0 = &g_sw_work_91;
     threadgroup array<uint4, int(128)> g_sw_open_91;
     (&kernelContext_232)->g_sw_open_0 = &g_sw_open_91;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_91;
+    (&kernelContext_232)->g_sw_marks_0 = &g_sw_marks_91;
+    threadgroup array<uint, int(96)> g_sw_from_91;
+    (&kernelContext_232)->g_sw_from_0 = &g_sw_from_91;
     threadgroup uint g_sw_tied_91;
     (&kernelContext_232)->g_sw_tied_0 = &g_sw_tied_91;
     threadgroup atomic<uint> g_sw_placed_91;
@@ -16619,10 +18450,26 @@ void gi_break_0(uint i_31, uint s_34, float scale_11, float3 contact_24, float l
     (&kernelContext_240)->g_gi_lo_0 = &g_gi_lo_92;
     threadgroup array<uint, int(1280)> g_gi_hi_92;
     (&kernelContext_240)->g_gi_hi_0 = &g_gi_hi_92;
+    threadgroup atomic<uint> g_sw_met_92;
+    (&kernelContext_240)->g_sw_met_0 = &g_sw_met_92;
+    threadgroup array<uint2, int(1024)> g_sw_key_92;
+    (&kernelContext_240)->g_sw_key_0 = &g_sw_key_92;
+    threadgroup array<uint, int(1024)> g_sw_next_92;
+    (&kernelContext_240)->g_sw_next_0 = &g_sw_next_92;
+    threadgroup array<uint, int(256)> g_sw_share_92;
+    (&kernelContext_240)->g_sw_share_0 = &g_sw_share_92;
+    threadgroup array<uint, int(353)> g_sw_first_92;
+    (&kernelContext_240)->g_sw_first_0 = &g_sw_first_92;
     threadgroup array<uint, int(352)> g_sw_sides_92;
     (&kernelContext_240)->g_sw_sides_0 = &g_sw_sides_92;
-    threadgroup array<float4, int(896)> g_sw_pool_92;
-    (&kernelContext_240)->g_sw_pool_0 = &g_sw_pool_92;
+    threadgroup array<float4, int(368)> g_sw_place_92;
+    (&kernelContext_240)->g_sw_place_0 = &g_sw_place_92;
+    threadgroup array<float4, int(224)> g_sw_turn_92;
+    (&kernelContext_240)->g_sw_turn_0 = &g_sw_turn_92;
+    threadgroup array<float4, int(224)> g_sw_going_92;
+    (&kernelContext_240)->g_sw_going_0 = &g_sw_going_92;
+    threadgroup array<float2, int(224)> g_sw_spin_92;
+    (&kernelContext_240)->g_sw_spin_0 = &g_sw_spin_92;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_92;
     (&kernelContext_240)->g_sw_pulled_0 = &g_sw_pulled_92;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_92;
@@ -16637,6 +18484,10 @@ void gi_break_0(uint i_31, uint s_34, float scale_11, float3 contact_24, float l
     (&kernelContext_240)->g_sw_work_0 = &g_sw_work_92;
     threadgroup array<uint4, int(128)> g_sw_open_92;
     (&kernelContext_240)->g_sw_open_0 = &g_sw_open_92;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_92;
+    (&kernelContext_240)->g_sw_marks_0 = &g_sw_marks_92;
+    threadgroup array<uint, int(96)> g_sw_from_92;
+    (&kernelContext_240)->g_sw_from_0 = &g_sw_from_92;
     threadgroup uint g_sw_tied_92;
     (&kernelContext_240)->g_sw_tied_0 = &g_sw_tied_92;
     threadgroup atomic<uint> g_sw_placed_92;
@@ -16903,10 +18754,26 @@ void crush_record_0(uint k_79, float4 step_7, uint cause_0, KernelContext_0 thre
     (&kernelContext_244)->g_gi_lo_0 = &g_gi_lo_93;
     threadgroup array<uint, int(1280)> g_gi_hi_93;
     (&kernelContext_244)->g_gi_hi_0 = &g_gi_hi_93;
+    threadgroup atomic<uint> g_sw_met_93;
+    (&kernelContext_244)->g_sw_met_0 = &g_sw_met_93;
+    threadgroup array<uint2, int(1024)> g_sw_key_93;
+    (&kernelContext_244)->g_sw_key_0 = &g_sw_key_93;
+    threadgroup array<uint, int(1024)> g_sw_next_93;
+    (&kernelContext_244)->g_sw_next_0 = &g_sw_next_93;
+    threadgroup array<uint, int(256)> g_sw_share_93;
+    (&kernelContext_244)->g_sw_share_0 = &g_sw_share_93;
+    threadgroup array<uint, int(353)> g_sw_first_93;
+    (&kernelContext_244)->g_sw_first_0 = &g_sw_first_93;
     threadgroup array<uint, int(352)> g_sw_sides_93;
     (&kernelContext_244)->g_sw_sides_0 = &g_sw_sides_93;
-    threadgroup array<float4, int(896)> g_sw_pool_93;
-    (&kernelContext_244)->g_sw_pool_0 = &g_sw_pool_93;
+    threadgroup array<float4, int(368)> g_sw_place_93;
+    (&kernelContext_244)->g_sw_place_0 = &g_sw_place_93;
+    threadgroup array<float4, int(224)> g_sw_turn_93;
+    (&kernelContext_244)->g_sw_turn_0 = &g_sw_turn_93;
+    threadgroup array<float4, int(224)> g_sw_going_93;
+    (&kernelContext_244)->g_sw_going_0 = &g_sw_going_93;
+    threadgroup array<float2, int(224)> g_sw_spin_93;
+    (&kernelContext_244)->g_sw_spin_0 = &g_sw_spin_93;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_93;
     (&kernelContext_244)->g_sw_pulled_0 = &g_sw_pulled_93;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_93;
@@ -16921,6 +18788,10 @@ void crush_record_0(uint k_79, float4 step_7, uint cause_0, KernelContext_0 thre
     (&kernelContext_244)->g_sw_work_0 = &g_sw_work_93;
     threadgroup array<uint4, int(128)> g_sw_open_93;
     (&kernelContext_244)->g_sw_open_0 = &g_sw_open_93;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_93;
+    (&kernelContext_244)->g_sw_marks_0 = &g_sw_marks_93;
+    threadgroup array<uint, int(96)> g_sw_from_93;
+    (&kernelContext_244)->g_sw_from_0 = &g_sw_from_93;
     threadgroup uint g_sw_tied_93;
     (&kernelContext_244)->g_sw_tied_0 = &g_sw_tied_93;
     threadgroup atomic<uint> g_sw_placed_93;
@@ -17515,10 +19386,26 @@ Sym_0 sym_rotated_0(const Quat_0 thread* q_36, float3 d_34, float3 o_13)
     (&kernelContext_249)->g_gi_lo_0 = &g_gi_lo_94;
     threadgroup array<uint, int(1280)> g_gi_hi_94;
     (&kernelContext_249)->g_gi_hi_0 = &g_gi_hi_94;
+    threadgroup atomic<uint> g_sw_met_94;
+    (&kernelContext_249)->g_sw_met_0 = &g_sw_met_94;
+    threadgroup array<uint2, int(1024)> g_sw_key_94;
+    (&kernelContext_249)->g_sw_key_0 = &g_sw_key_94;
+    threadgroup array<uint, int(1024)> g_sw_next_94;
+    (&kernelContext_249)->g_sw_next_0 = &g_sw_next_94;
+    threadgroup array<uint, int(256)> g_sw_share_94;
+    (&kernelContext_249)->g_sw_share_0 = &g_sw_share_94;
+    threadgroup array<uint, int(353)> g_sw_first_94;
+    (&kernelContext_249)->g_sw_first_0 = &g_sw_first_94;
     threadgroup array<uint, int(352)> g_sw_sides_94;
     (&kernelContext_249)->g_sw_sides_0 = &g_sw_sides_94;
-    threadgroup array<float4, int(896)> g_sw_pool_94;
-    (&kernelContext_249)->g_sw_pool_0 = &g_sw_pool_94;
+    threadgroup array<float4, int(368)> g_sw_place_94;
+    (&kernelContext_249)->g_sw_place_0 = &g_sw_place_94;
+    threadgroup array<float4, int(224)> g_sw_turn_94;
+    (&kernelContext_249)->g_sw_turn_0 = &g_sw_turn_94;
+    threadgroup array<float4, int(224)> g_sw_going_94;
+    (&kernelContext_249)->g_sw_going_0 = &g_sw_going_94;
+    threadgroup array<float2, int(224)> g_sw_spin_94;
+    (&kernelContext_249)->g_sw_spin_0 = &g_sw_spin_94;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_94;
     (&kernelContext_249)->g_sw_pulled_0 = &g_sw_pulled_94;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_94;
@@ -17533,6 +19420,10 @@ Sym_0 sym_rotated_0(const Quat_0 thread* q_36, float3 d_34, float3 o_13)
     (&kernelContext_249)->g_sw_work_0 = &g_sw_work_94;
     threadgroup array<uint4, int(128)> g_sw_open_94;
     (&kernelContext_249)->g_sw_open_0 = &g_sw_open_94;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_94;
+    (&kernelContext_249)->g_sw_marks_0 = &g_sw_marks_94;
+    threadgroup array<uint, int(96)> g_sw_from_94;
+    (&kernelContext_249)->g_sw_from_0 = &g_sw_from_94;
     threadgroup uint g_sw_tied_94;
     (&kernelContext_249)->g_sw_tied_0 = &g_sw_tied_94;
     threadgroup atomic<uint> g_sw_placed_94;
@@ -17832,10 +19723,26 @@ uint a_cover_0(KernelContext_0 thread* kernelContext_250)
     (&kernelContext_251)->g_gi_lo_0 = &g_gi_lo_95;
     threadgroup array<uint, int(1280)> g_gi_hi_95;
     (&kernelContext_251)->g_gi_hi_0 = &g_gi_hi_95;
+    threadgroup atomic<uint> g_sw_met_95;
+    (&kernelContext_251)->g_sw_met_0 = &g_sw_met_95;
+    threadgroup array<uint2, int(1024)> g_sw_key_95;
+    (&kernelContext_251)->g_sw_key_0 = &g_sw_key_95;
+    threadgroup array<uint, int(1024)> g_sw_next_95;
+    (&kernelContext_251)->g_sw_next_0 = &g_sw_next_95;
+    threadgroup array<uint, int(256)> g_sw_share_95;
+    (&kernelContext_251)->g_sw_share_0 = &g_sw_share_95;
+    threadgroup array<uint, int(353)> g_sw_first_95;
+    (&kernelContext_251)->g_sw_first_0 = &g_sw_first_95;
     threadgroup array<uint, int(352)> g_sw_sides_95;
     (&kernelContext_251)->g_sw_sides_0 = &g_sw_sides_95;
-    threadgroup array<float4, int(896)> g_sw_pool_95;
-    (&kernelContext_251)->g_sw_pool_0 = &g_sw_pool_95;
+    threadgroup array<float4, int(368)> g_sw_place_95;
+    (&kernelContext_251)->g_sw_place_0 = &g_sw_place_95;
+    threadgroup array<float4, int(224)> g_sw_turn_95;
+    (&kernelContext_251)->g_sw_turn_0 = &g_sw_turn_95;
+    threadgroup array<float4, int(224)> g_sw_going_95;
+    (&kernelContext_251)->g_sw_going_0 = &g_sw_going_95;
+    threadgroup array<float2, int(224)> g_sw_spin_95;
+    (&kernelContext_251)->g_sw_spin_0 = &g_sw_spin_95;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_95;
     (&kernelContext_251)->g_sw_pulled_0 = &g_sw_pulled_95;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_95;
@@ -17850,6 +19757,10 @@ uint a_cover_0(KernelContext_0 thread* kernelContext_250)
     (&kernelContext_251)->g_sw_work_0 = &g_sw_work_95;
     threadgroup array<uint4, int(128)> g_sw_open_95;
     (&kernelContext_251)->g_sw_open_0 = &g_sw_open_95;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_95;
+    (&kernelContext_251)->g_sw_marks_0 = &g_sw_marks_95;
+    threadgroup array<uint, int(96)> g_sw_from_95;
+    (&kernelContext_251)->g_sw_from_0 = &g_sw_from_95;
     threadgroup uint g_sw_tied_95;
     (&kernelContext_251)->g_sw_tied_0 = &g_sw_tied_95;
     threadgroup atomic<uint> g_sw_placed_95;
@@ -18154,10 +20065,26 @@ float cover_depth_0(uint k_88, uint s_43, float3 contact_27, float3 d_37, float 
     (&kernelContext_254)->g_gi_lo_0 = &g_gi_lo_96;
     threadgroup array<uint, int(1280)> g_gi_hi_96;
     (&kernelContext_254)->g_gi_hi_0 = &g_gi_hi_96;
+    threadgroup atomic<uint> g_sw_met_96;
+    (&kernelContext_254)->g_sw_met_0 = &g_sw_met_96;
+    threadgroup array<uint2, int(1024)> g_sw_key_96;
+    (&kernelContext_254)->g_sw_key_0 = &g_sw_key_96;
+    threadgroup array<uint, int(1024)> g_sw_next_96;
+    (&kernelContext_254)->g_sw_next_0 = &g_sw_next_96;
+    threadgroup array<uint, int(256)> g_sw_share_96;
+    (&kernelContext_254)->g_sw_share_0 = &g_sw_share_96;
+    threadgroup array<uint, int(353)> g_sw_first_96;
+    (&kernelContext_254)->g_sw_first_0 = &g_sw_first_96;
     threadgroup array<uint, int(352)> g_sw_sides_96;
     (&kernelContext_254)->g_sw_sides_0 = &g_sw_sides_96;
-    threadgroup array<float4, int(896)> g_sw_pool_96;
-    (&kernelContext_254)->g_sw_pool_0 = &g_sw_pool_96;
+    threadgroup array<float4, int(368)> g_sw_place_96;
+    (&kernelContext_254)->g_sw_place_0 = &g_sw_place_96;
+    threadgroup array<float4, int(224)> g_sw_turn_96;
+    (&kernelContext_254)->g_sw_turn_0 = &g_sw_turn_96;
+    threadgroup array<float4, int(224)> g_sw_going_96;
+    (&kernelContext_254)->g_sw_going_0 = &g_sw_going_96;
+    threadgroup array<float2, int(224)> g_sw_spin_96;
+    (&kernelContext_254)->g_sw_spin_0 = &g_sw_spin_96;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_96;
     (&kernelContext_254)->g_sw_pulled_0 = &g_sw_pulled_96;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_96;
@@ -18172,6 +20099,10 @@ float cover_depth_0(uint k_88, uint s_43, float3 contact_27, float3 d_37, float 
     (&kernelContext_254)->g_sw_work_0 = &g_sw_work_96;
     threadgroup array<uint4, int(128)> g_sw_open_96;
     (&kernelContext_254)->g_sw_open_0 = &g_sw_open_96;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_96;
+    (&kernelContext_254)->g_sw_marks_0 = &g_sw_marks_96;
+    threadgroup array<uint, int(96)> g_sw_from_96;
+    (&kernelContext_254)->g_sw_from_0 = &g_sw_from_96;
     threadgroup uint g_sw_tied_96;
     (&kernelContext_254)->g_sw_tied_0 = &g_sw_tied_96;
     threadgroup atomic<uint> g_sw_placed_96;
@@ -18274,10 +20205,26 @@ float cover_depth_0(uint k_88, uint s_43, float3 contact_27, float3 d_37, float 
     (&kernelContext_255)->g_gi_lo_0 = &g_gi_lo_97;
     threadgroup array<uint, int(1280)> g_gi_hi_97;
     (&kernelContext_255)->g_gi_hi_0 = &g_gi_hi_97;
+    threadgroup atomic<uint> g_sw_met_97;
+    (&kernelContext_255)->g_sw_met_0 = &g_sw_met_97;
+    threadgroup array<uint2, int(1024)> g_sw_key_97;
+    (&kernelContext_255)->g_sw_key_0 = &g_sw_key_97;
+    threadgroup array<uint, int(1024)> g_sw_next_97;
+    (&kernelContext_255)->g_sw_next_0 = &g_sw_next_97;
+    threadgroup array<uint, int(256)> g_sw_share_97;
+    (&kernelContext_255)->g_sw_share_0 = &g_sw_share_97;
+    threadgroup array<uint, int(353)> g_sw_first_97;
+    (&kernelContext_255)->g_sw_first_0 = &g_sw_first_97;
     threadgroup array<uint, int(352)> g_sw_sides_97;
     (&kernelContext_255)->g_sw_sides_0 = &g_sw_sides_97;
-    threadgroup array<float4, int(896)> g_sw_pool_97;
-    (&kernelContext_255)->g_sw_pool_0 = &g_sw_pool_97;
+    threadgroup array<float4, int(368)> g_sw_place_97;
+    (&kernelContext_255)->g_sw_place_0 = &g_sw_place_97;
+    threadgroup array<float4, int(224)> g_sw_turn_97;
+    (&kernelContext_255)->g_sw_turn_0 = &g_sw_turn_97;
+    threadgroup array<float4, int(224)> g_sw_going_97;
+    (&kernelContext_255)->g_sw_going_0 = &g_sw_going_97;
+    threadgroup array<float2, int(224)> g_sw_spin_97;
+    (&kernelContext_255)->g_sw_spin_0 = &g_sw_spin_97;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_97;
     (&kernelContext_255)->g_sw_pulled_0 = &g_sw_pulled_97;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_97;
@@ -18292,6 +20239,10 @@ float cover_depth_0(uint k_88, uint s_43, float3 contact_27, float3 d_37, float 
     (&kernelContext_255)->g_sw_work_0 = &g_sw_work_97;
     threadgroup array<uint4, int(128)> g_sw_open_97;
     (&kernelContext_255)->g_sw_open_0 = &g_sw_open_97;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_97;
+    (&kernelContext_255)->g_sw_marks_0 = &g_sw_marks_97;
+    threadgroup array<uint, int(96)> g_sw_from_97;
+    (&kernelContext_255)->g_sw_from_0 = &g_sw_from_97;
     threadgroup uint g_sw_tied_97;
     (&kernelContext_255)->g_sw_tied_0 = &g_sw_tied_97;
     threadgroup atomic<uint> g_sw_placed_97;
@@ -18741,10 +20692,26 @@ float strike_crush_body_0(uint b_64, uint s_46, float budget_1, KernelContext_0 
     (&kernelContext_263)->g_gi_lo_0 = &g_gi_lo_98;
     threadgroup array<uint, int(1280)> g_gi_hi_98;
     (&kernelContext_263)->g_gi_hi_0 = &g_gi_hi_98;
+    threadgroup atomic<uint> g_sw_met_98;
+    (&kernelContext_263)->g_sw_met_0 = &g_sw_met_98;
+    threadgroup array<uint2, int(1024)> g_sw_key_98;
+    (&kernelContext_263)->g_sw_key_0 = &g_sw_key_98;
+    threadgroup array<uint, int(1024)> g_sw_next_98;
+    (&kernelContext_263)->g_sw_next_0 = &g_sw_next_98;
+    threadgroup array<uint, int(256)> g_sw_share_98;
+    (&kernelContext_263)->g_sw_share_0 = &g_sw_share_98;
+    threadgroup array<uint, int(353)> g_sw_first_98;
+    (&kernelContext_263)->g_sw_first_0 = &g_sw_first_98;
     threadgroup array<uint, int(352)> g_sw_sides_98;
     (&kernelContext_263)->g_sw_sides_0 = &g_sw_sides_98;
-    threadgroup array<float4, int(896)> g_sw_pool_98;
-    (&kernelContext_263)->g_sw_pool_0 = &g_sw_pool_98;
+    threadgroup array<float4, int(368)> g_sw_place_98;
+    (&kernelContext_263)->g_sw_place_0 = &g_sw_place_98;
+    threadgroup array<float4, int(224)> g_sw_turn_98;
+    (&kernelContext_263)->g_sw_turn_0 = &g_sw_turn_98;
+    threadgroup array<float4, int(224)> g_sw_going_98;
+    (&kernelContext_263)->g_sw_going_0 = &g_sw_going_98;
+    threadgroup array<float2, int(224)> g_sw_spin_98;
+    (&kernelContext_263)->g_sw_spin_0 = &g_sw_spin_98;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_98;
     (&kernelContext_263)->g_sw_pulled_0 = &g_sw_pulled_98;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_98;
@@ -18759,6 +20726,10 @@ float strike_crush_body_0(uint b_64, uint s_46, float budget_1, KernelContext_0 
     (&kernelContext_263)->g_sw_work_0 = &g_sw_work_98;
     threadgroup array<uint4, int(128)> g_sw_open_98;
     (&kernelContext_263)->g_sw_open_0 = &g_sw_open_98;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_98;
+    (&kernelContext_263)->g_sw_marks_0 = &g_sw_marks_98;
+    threadgroup array<uint, int(96)> g_sw_from_98;
+    (&kernelContext_263)->g_sw_from_0 = &g_sw_from_98;
     threadgroup uint g_sw_tied_98;
     (&kernelContext_263)->g_sw_tied_0 = &g_sw_tied_98;
     threadgroup atomic<uint> g_sw_placed_98;
@@ -18886,10 +20857,26 @@ float strike_crush_body_0(uint b_64, uint s_46, float budget_1, KernelContext_0 
     (&kernelContext_264)->g_gi_lo_0 = &g_gi_lo_99;
     threadgroup array<uint, int(1280)> g_gi_hi_99;
     (&kernelContext_264)->g_gi_hi_0 = &g_gi_hi_99;
+    threadgroup atomic<uint> g_sw_met_99;
+    (&kernelContext_264)->g_sw_met_0 = &g_sw_met_99;
+    threadgroup array<uint2, int(1024)> g_sw_key_99;
+    (&kernelContext_264)->g_sw_key_0 = &g_sw_key_99;
+    threadgroup array<uint, int(1024)> g_sw_next_99;
+    (&kernelContext_264)->g_sw_next_0 = &g_sw_next_99;
+    threadgroup array<uint, int(256)> g_sw_share_99;
+    (&kernelContext_264)->g_sw_share_0 = &g_sw_share_99;
+    threadgroup array<uint, int(353)> g_sw_first_99;
+    (&kernelContext_264)->g_sw_first_0 = &g_sw_first_99;
     threadgroup array<uint, int(352)> g_sw_sides_99;
     (&kernelContext_264)->g_sw_sides_0 = &g_sw_sides_99;
-    threadgroup array<float4, int(896)> g_sw_pool_99;
-    (&kernelContext_264)->g_sw_pool_0 = &g_sw_pool_99;
+    threadgroup array<float4, int(368)> g_sw_place_99;
+    (&kernelContext_264)->g_sw_place_0 = &g_sw_place_99;
+    threadgroup array<float4, int(224)> g_sw_turn_99;
+    (&kernelContext_264)->g_sw_turn_0 = &g_sw_turn_99;
+    threadgroup array<float4, int(224)> g_sw_going_99;
+    (&kernelContext_264)->g_sw_going_0 = &g_sw_going_99;
+    threadgroup array<float2, int(224)> g_sw_spin_99;
+    (&kernelContext_264)->g_sw_spin_0 = &g_sw_spin_99;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_99;
     (&kernelContext_264)->g_sw_pulled_0 = &g_sw_pulled_99;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_99;
@@ -18904,6 +20891,10 @@ float strike_crush_body_0(uint b_64, uint s_46, float budget_1, KernelContext_0 
     (&kernelContext_264)->g_sw_work_0 = &g_sw_work_99;
     threadgroup array<uint4, int(128)> g_sw_open_99;
     (&kernelContext_264)->g_sw_open_0 = &g_sw_open_99;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_99;
+    (&kernelContext_264)->g_sw_marks_0 = &g_sw_marks_99;
+    threadgroup array<uint, int(96)> g_sw_from_99;
+    (&kernelContext_264)->g_sw_from_0 = &g_sw_from_99;
     threadgroup uint g_sw_tied_99;
     (&kernelContext_264)->g_sw_tied_0 = &g_sw_tied_99;
     threadgroup atomic<uint> g_sw_placed_99;
@@ -19065,10 +21056,26 @@ float3 inverse_rotate_0(const Quat_0 thread* q_40, float3 v_22)
     (&kernelContext_265)->g_gi_lo_0 = &g_gi_lo_100;
     threadgroup array<uint, int(1280)> g_gi_hi_100;
     (&kernelContext_265)->g_gi_hi_0 = &g_gi_hi_100;
+    threadgroup atomic<uint> g_sw_met_100;
+    (&kernelContext_265)->g_sw_met_0 = &g_sw_met_100;
+    threadgroup array<uint2, int(1024)> g_sw_key_100;
+    (&kernelContext_265)->g_sw_key_0 = &g_sw_key_100;
+    threadgroup array<uint, int(1024)> g_sw_next_100;
+    (&kernelContext_265)->g_sw_next_0 = &g_sw_next_100;
+    threadgroup array<uint, int(256)> g_sw_share_100;
+    (&kernelContext_265)->g_sw_share_0 = &g_sw_share_100;
+    threadgroup array<uint, int(353)> g_sw_first_100;
+    (&kernelContext_265)->g_sw_first_0 = &g_sw_first_100;
     threadgroup array<uint, int(352)> g_sw_sides_100;
     (&kernelContext_265)->g_sw_sides_0 = &g_sw_sides_100;
-    threadgroup array<float4, int(896)> g_sw_pool_100;
-    (&kernelContext_265)->g_sw_pool_0 = &g_sw_pool_100;
+    threadgroup array<float4, int(368)> g_sw_place_100;
+    (&kernelContext_265)->g_sw_place_0 = &g_sw_place_100;
+    threadgroup array<float4, int(224)> g_sw_turn_100;
+    (&kernelContext_265)->g_sw_turn_0 = &g_sw_turn_100;
+    threadgroup array<float4, int(224)> g_sw_going_100;
+    (&kernelContext_265)->g_sw_going_0 = &g_sw_going_100;
+    threadgroup array<float2, int(224)> g_sw_spin_100;
+    (&kernelContext_265)->g_sw_spin_0 = &g_sw_spin_100;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_100;
     (&kernelContext_265)->g_sw_pulled_0 = &g_sw_pulled_100;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_100;
@@ -19083,6 +21090,10 @@ float3 inverse_rotate_0(const Quat_0 thread* q_40, float3 v_22)
     (&kernelContext_265)->g_sw_work_0 = &g_sw_work_100;
     threadgroup array<uint4, int(128)> g_sw_open_100;
     (&kernelContext_265)->g_sw_open_0 = &g_sw_open_100;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_100;
+    (&kernelContext_265)->g_sw_marks_0 = &g_sw_marks_100;
+    threadgroup array<uint, int(96)> g_sw_from_100;
+    (&kernelContext_265)->g_sw_from_0 = &g_sw_from_100;
     threadgroup uint g_sw_tied_100;
     (&kernelContext_265)->g_sw_tied_0 = &g_sw_tied_100;
     threadgroup atomic<uint> g_sw_placed_100;
@@ -19208,10 +21219,26 @@ float3 inverse_rotate_0(const Quat_0 thread* q_40, float3 v_22)
     (&kernelContext_266)->g_gi_lo_0 = &g_gi_lo_101;
     threadgroup array<uint, int(1280)> g_gi_hi_101;
     (&kernelContext_266)->g_gi_hi_0 = &g_gi_hi_101;
+    threadgroup atomic<uint> g_sw_met_101;
+    (&kernelContext_266)->g_sw_met_0 = &g_sw_met_101;
+    threadgroup array<uint2, int(1024)> g_sw_key_101;
+    (&kernelContext_266)->g_sw_key_0 = &g_sw_key_101;
+    threadgroup array<uint, int(1024)> g_sw_next_101;
+    (&kernelContext_266)->g_sw_next_0 = &g_sw_next_101;
+    threadgroup array<uint, int(256)> g_sw_share_101;
+    (&kernelContext_266)->g_sw_share_0 = &g_sw_share_101;
+    threadgroup array<uint, int(353)> g_sw_first_101;
+    (&kernelContext_266)->g_sw_first_0 = &g_sw_first_101;
     threadgroup array<uint, int(352)> g_sw_sides_101;
     (&kernelContext_266)->g_sw_sides_0 = &g_sw_sides_101;
-    threadgroup array<float4, int(896)> g_sw_pool_101;
-    (&kernelContext_266)->g_sw_pool_0 = &g_sw_pool_101;
+    threadgroup array<float4, int(368)> g_sw_place_101;
+    (&kernelContext_266)->g_sw_place_0 = &g_sw_place_101;
+    threadgroup array<float4, int(224)> g_sw_turn_101;
+    (&kernelContext_266)->g_sw_turn_0 = &g_sw_turn_101;
+    threadgroup array<float4, int(224)> g_sw_going_101;
+    (&kernelContext_266)->g_sw_going_0 = &g_sw_going_101;
+    threadgroup array<float2, int(224)> g_sw_spin_101;
+    (&kernelContext_266)->g_sw_spin_0 = &g_sw_spin_101;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_101;
     (&kernelContext_266)->g_sw_pulled_0 = &g_sw_pulled_101;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_101;
@@ -19226,6 +21253,10 @@ float3 inverse_rotate_0(const Quat_0 thread* q_40, float3 v_22)
     (&kernelContext_266)->g_sw_work_0 = &g_sw_work_101;
     threadgroup array<uint4, int(128)> g_sw_open_101;
     (&kernelContext_266)->g_sw_open_0 = &g_sw_open_101;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_101;
+    (&kernelContext_266)->g_sw_marks_0 = &g_sw_marks_101;
+    threadgroup array<uint, int(96)> g_sw_from_101;
+    (&kernelContext_266)->g_sw_from_0 = &g_sw_from_101;
     threadgroup uint g_sw_tied_101;
     (&kernelContext_266)->g_sw_tied_0 = &g_sw_tied_101;
     threadgroup atomic<uint> g_sw_placed_101;
@@ -19313,10 +21344,26 @@ float3 inverse_rotate_0(const Quat_0 thread* q_40, float3 v_22)
     (&kernelContext_267)->g_gi_lo_0 = &g_gi_lo_102;
     threadgroup array<uint, int(1280)> g_gi_hi_102;
     (&kernelContext_267)->g_gi_hi_0 = &g_gi_hi_102;
+    threadgroup atomic<uint> g_sw_met_102;
+    (&kernelContext_267)->g_sw_met_0 = &g_sw_met_102;
+    threadgroup array<uint2, int(1024)> g_sw_key_102;
+    (&kernelContext_267)->g_sw_key_0 = &g_sw_key_102;
+    threadgroup array<uint, int(1024)> g_sw_next_102;
+    (&kernelContext_267)->g_sw_next_0 = &g_sw_next_102;
+    threadgroup array<uint, int(256)> g_sw_share_102;
+    (&kernelContext_267)->g_sw_share_0 = &g_sw_share_102;
+    threadgroup array<uint, int(353)> g_sw_first_102;
+    (&kernelContext_267)->g_sw_first_0 = &g_sw_first_102;
     threadgroup array<uint, int(352)> g_sw_sides_102;
     (&kernelContext_267)->g_sw_sides_0 = &g_sw_sides_102;
-    threadgroup array<float4, int(896)> g_sw_pool_102;
-    (&kernelContext_267)->g_sw_pool_0 = &g_sw_pool_102;
+    threadgroup array<float4, int(368)> g_sw_place_102;
+    (&kernelContext_267)->g_sw_place_0 = &g_sw_place_102;
+    threadgroup array<float4, int(224)> g_sw_turn_102;
+    (&kernelContext_267)->g_sw_turn_0 = &g_sw_turn_102;
+    threadgroup array<float4, int(224)> g_sw_going_102;
+    (&kernelContext_267)->g_sw_going_0 = &g_sw_going_102;
+    threadgroup array<float2, int(224)> g_sw_spin_102;
+    (&kernelContext_267)->g_sw_spin_0 = &g_sw_spin_102;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_102;
     (&kernelContext_267)->g_sw_pulled_0 = &g_sw_pulled_102;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_102;
@@ -19331,6 +21378,10 @@ float3 inverse_rotate_0(const Quat_0 thread* q_40, float3 v_22)
     (&kernelContext_267)->g_sw_work_0 = &g_sw_work_102;
     threadgroup array<uint4, int(128)> g_sw_open_102;
     (&kernelContext_267)->g_sw_open_0 = &g_sw_open_102;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_102;
+    (&kernelContext_267)->g_sw_marks_0 = &g_sw_marks_102;
+    threadgroup array<uint, int(96)> g_sw_from_102;
+    (&kernelContext_267)->g_sw_from_0 = &g_sw_from_102;
     threadgroup uint g_sw_tied_102;
     (&kernelContext_267)->g_sw_tied_0 = &g_sw_tied_102;
     threadgroup atomic<uint> g_sw_placed_102;
@@ -19435,10 +21486,26 @@ uint crush_pieces_0(uint k_98, KernelContext_0 thread* kernelContext_268)
     (&kernelContext_269)->g_gi_lo_0 = &g_gi_lo_103;
     threadgroup array<uint, int(1280)> g_gi_hi_103;
     (&kernelContext_269)->g_gi_hi_0 = &g_gi_hi_103;
+    threadgroup atomic<uint> g_sw_met_103;
+    (&kernelContext_269)->g_sw_met_0 = &g_sw_met_103;
+    threadgroup array<uint2, int(1024)> g_sw_key_103;
+    (&kernelContext_269)->g_sw_key_0 = &g_sw_key_103;
+    threadgroup array<uint, int(1024)> g_sw_next_103;
+    (&kernelContext_269)->g_sw_next_0 = &g_sw_next_103;
+    threadgroup array<uint, int(256)> g_sw_share_103;
+    (&kernelContext_269)->g_sw_share_0 = &g_sw_share_103;
+    threadgroup array<uint, int(353)> g_sw_first_103;
+    (&kernelContext_269)->g_sw_first_0 = &g_sw_first_103;
     threadgroup array<uint, int(352)> g_sw_sides_103;
     (&kernelContext_269)->g_sw_sides_0 = &g_sw_sides_103;
-    threadgroup array<float4, int(896)> g_sw_pool_103;
-    (&kernelContext_269)->g_sw_pool_0 = &g_sw_pool_103;
+    threadgroup array<float4, int(368)> g_sw_place_103;
+    (&kernelContext_269)->g_sw_place_0 = &g_sw_place_103;
+    threadgroup array<float4, int(224)> g_sw_turn_103;
+    (&kernelContext_269)->g_sw_turn_0 = &g_sw_turn_103;
+    threadgroup array<float4, int(224)> g_sw_going_103;
+    (&kernelContext_269)->g_sw_going_0 = &g_sw_going_103;
+    threadgroup array<float2, int(224)> g_sw_spin_103;
+    (&kernelContext_269)->g_sw_spin_0 = &g_sw_spin_103;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_103;
     (&kernelContext_269)->g_sw_pulled_0 = &g_sw_pulled_103;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_103;
@@ -19453,6 +21520,10 @@ uint crush_pieces_0(uint k_98, KernelContext_0 thread* kernelContext_268)
     (&kernelContext_269)->g_sw_work_0 = &g_sw_work_103;
     threadgroup array<uint4, int(128)> g_sw_open_103;
     (&kernelContext_269)->g_sw_open_0 = &g_sw_open_103;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_103;
+    (&kernelContext_269)->g_sw_marks_0 = &g_sw_marks_103;
+    threadgroup array<uint, int(96)> g_sw_from_103;
+    (&kernelContext_269)->g_sw_from_0 = &g_sw_from_103;
     threadgroup uint g_sw_tied_103;
     (&kernelContext_269)->g_sw_tied_0 = &g_sw_tied_103;
     threadgroup atomic<uint> g_sw_placed_103;
@@ -19548,10 +21619,26 @@ uint crush_pieces_0(uint k_98, KernelContext_0 thread* kernelContext_268)
     (&kernelContext_270)->g_gi_lo_0 = &g_gi_lo_104;
     threadgroup array<uint, int(1280)> g_gi_hi_104;
     (&kernelContext_270)->g_gi_hi_0 = &g_gi_hi_104;
+    threadgroup atomic<uint> g_sw_met_104;
+    (&kernelContext_270)->g_sw_met_0 = &g_sw_met_104;
+    threadgroup array<uint2, int(1024)> g_sw_key_104;
+    (&kernelContext_270)->g_sw_key_0 = &g_sw_key_104;
+    threadgroup array<uint, int(1024)> g_sw_next_104;
+    (&kernelContext_270)->g_sw_next_0 = &g_sw_next_104;
+    threadgroup array<uint, int(256)> g_sw_share_104;
+    (&kernelContext_270)->g_sw_share_0 = &g_sw_share_104;
+    threadgroup array<uint, int(353)> g_sw_first_104;
+    (&kernelContext_270)->g_sw_first_0 = &g_sw_first_104;
     threadgroup array<uint, int(352)> g_sw_sides_104;
     (&kernelContext_270)->g_sw_sides_0 = &g_sw_sides_104;
-    threadgroup array<float4, int(896)> g_sw_pool_104;
-    (&kernelContext_270)->g_sw_pool_0 = &g_sw_pool_104;
+    threadgroup array<float4, int(368)> g_sw_place_104;
+    (&kernelContext_270)->g_sw_place_0 = &g_sw_place_104;
+    threadgroup array<float4, int(224)> g_sw_turn_104;
+    (&kernelContext_270)->g_sw_turn_0 = &g_sw_turn_104;
+    threadgroup array<float4, int(224)> g_sw_going_104;
+    (&kernelContext_270)->g_sw_going_0 = &g_sw_going_104;
+    threadgroup array<float2, int(224)> g_sw_spin_104;
+    (&kernelContext_270)->g_sw_spin_0 = &g_sw_spin_104;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_104;
     (&kernelContext_270)->g_sw_pulled_0 = &g_sw_pulled_104;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_104;
@@ -19566,6 +21653,10 @@ uint crush_pieces_0(uint k_98, KernelContext_0 thread* kernelContext_268)
     (&kernelContext_270)->g_sw_work_0 = &g_sw_work_104;
     threadgroup array<uint4, int(128)> g_sw_open_104;
     (&kernelContext_270)->g_sw_open_0 = &g_sw_open_104;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_104;
+    (&kernelContext_270)->g_sw_marks_0 = &g_sw_marks_104;
+    threadgroup array<uint, int(96)> g_sw_from_104;
+    (&kernelContext_270)->g_sw_from_0 = &g_sw_from_104;
     threadgroup uint g_sw_tied_104;
     (&kernelContext_270)->g_sw_tied_0 = &g_sw_tied_104;
     threadgroup atomic<uint> g_sw_placed_104;
@@ -19702,10 +21793,26 @@ float3 crush_particle_spot_0(uint k_99, uint i_35)
     (&kernelContext_272)->g_gi_lo_0 = &g_gi_lo_105;
     threadgroup array<uint, int(1280)> g_gi_hi_105;
     (&kernelContext_272)->g_gi_hi_0 = &g_gi_hi_105;
+    threadgroup atomic<uint> g_sw_met_105;
+    (&kernelContext_272)->g_sw_met_0 = &g_sw_met_105;
+    threadgroup array<uint2, int(1024)> g_sw_key_105;
+    (&kernelContext_272)->g_sw_key_0 = &g_sw_key_105;
+    threadgroup array<uint, int(1024)> g_sw_next_105;
+    (&kernelContext_272)->g_sw_next_0 = &g_sw_next_105;
+    threadgroup array<uint, int(256)> g_sw_share_105;
+    (&kernelContext_272)->g_sw_share_0 = &g_sw_share_105;
+    threadgroup array<uint, int(353)> g_sw_first_105;
+    (&kernelContext_272)->g_sw_first_0 = &g_sw_first_105;
     threadgroup array<uint, int(352)> g_sw_sides_105;
     (&kernelContext_272)->g_sw_sides_0 = &g_sw_sides_105;
-    threadgroup array<float4, int(896)> g_sw_pool_105;
-    (&kernelContext_272)->g_sw_pool_0 = &g_sw_pool_105;
+    threadgroup array<float4, int(368)> g_sw_place_105;
+    (&kernelContext_272)->g_sw_place_0 = &g_sw_place_105;
+    threadgroup array<float4, int(224)> g_sw_turn_105;
+    (&kernelContext_272)->g_sw_turn_0 = &g_sw_turn_105;
+    threadgroup array<float4, int(224)> g_sw_going_105;
+    (&kernelContext_272)->g_sw_going_0 = &g_sw_going_105;
+    threadgroup array<float2, int(224)> g_sw_spin_105;
+    (&kernelContext_272)->g_sw_spin_0 = &g_sw_spin_105;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_105;
     (&kernelContext_272)->g_sw_pulled_0 = &g_sw_pulled_105;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_105;
@@ -19720,6 +21827,10 @@ float3 crush_particle_spot_0(uint k_99, uint i_35)
     (&kernelContext_272)->g_sw_work_0 = &g_sw_work_105;
     threadgroup array<uint4, int(128)> g_sw_open_105;
     (&kernelContext_272)->g_sw_open_0 = &g_sw_open_105;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_105;
+    (&kernelContext_272)->g_sw_marks_0 = &g_sw_marks_105;
+    threadgroup array<uint, int(96)> g_sw_from_105;
+    (&kernelContext_272)->g_sw_from_0 = &g_sw_from_105;
     threadgroup uint g_sw_tied_105;
     (&kernelContext_272)->g_sw_tied_0 = &g_sw_tied_105;
     threadgroup atomic<uint> g_sw_placed_105;
@@ -20094,10 +22205,26 @@ float3 crush_particle_spot_0(uint k_99, uint i_35)
     (&kernelContext_273)->g_gi_lo_0 = &g_gi_lo_106;
     threadgroup array<uint, int(1280)> g_gi_hi_106;
     (&kernelContext_273)->g_gi_hi_0 = &g_gi_hi_106;
+    threadgroup atomic<uint> g_sw_met_106;
+    (&kernelContext_273)->g_sw_met_0 = &g_sw_met_106;
+    threadgroup array<uint2, int(1024)> g_sw_key_106;
+    (&kernelContext_273)->g_sw_key_0 = &g_sw_key_106;
+    threadgroup array<uint, int(1024)> g_sw_next_106;
+    (&kernelContext_273)->g_sw_next_0 = &g_sw_next_106;
+    threadgroup array<uint, int(256)> g_sw_share_106;
+    (&kernelContext_273)->g_sw_share_0 = &g_sw_share_106;
+    threadgroup array<uint, int(353)> g_sw_first_106;
+    (&kernelContext_273)->g_sw_first_0 = &g_sw_first_106;
     threadgroup array<uint, int(352)> g_sw_sides_106;
     (&kernelContext_273)->g_sw_sides_0 = &g_sw_sides_106;
-    threadgroup array<float4, int(896)> g_sw_pool_106;
-    (&kernelContext_273)->g_sw_pool_0 = &g_sw_pool_106;
+    threadgroup array<float4, int(368)> g_sw_place_106;
+    (&kernelContext_273)->g_sw_place_0 = &g_sw_place_106;
+    threadgroup array<float4, int(224)> g_sw_turn_106;
+    (&kernelContext_273)->g_sw_turn_0 = &g_sw_turn_106;
+    threadgroup array<float4, int(224)> g_sw_going_106;
+    (&kernelContext_273)->g_sw_going_0 = &g_sw_going_106;
+    threadgroup array<float2, int(224)> g_sw_spin_106;
+    (&kernelContext_273)->g_sw_spin_0 = &g_sw_spin_106;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_106;
     (&kernelContext_273)->g_sw_pulled_0 = &g_sw_pulled_106;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_106;
@@ -20112,6 +22239,10 @@ float3 crush_particle_spot_0(uint k_99, uint i_35)
     (&kernelContext_273)->g_sw_work_0 = &g_sw_work_106;
     threadgroup array<uint4, int(128)> g_sw_open_106;
     (&kernelContext_273)->g_sw_open_0 = &g_sw_open_106;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_106;
+    (&kernelContext_273)->g_sw_marks_0 = &g_sw_marks_106;
+    threadgroup array<uint, int(96)> g_sw_from_106;
+    (&kernelContext_273)->g_sw_from_0 = &g_sw_from_106;
     threadgroup uint g_sw_tied_106;
     (&kernelContext_273)->g_sw_tied_0 = &g_sw_tied_106;
     threadgroup atomic<uint> g_sw_placed_106;
@@ -20198,10 +22329,26 @@ uint h_dirty_0(KernelContext_0 thread* kernelContext_277)
     (&kernelContext_278)->g_gi_lo_0 = &g_gi_lo_107;
     threadgroup array<uint, int(1280)> g_gi_hi_107;
     (&kernelContext_278)->g_gi_hi_0 = &g_gi_hi_107;
+    threadgroup atomic<uint> g_sw_met_107;
+    (&kernelContext_278)->g_sw_met_0 = &g_sw_met_107;
+    threadgroup array<uint2, int(1024)> g_sw_key_107;
+    (&kernelContext_278)->g_sw_key_0 = &g_sw_key_107;
+    threadgroup array<uint, int(1024)> g_sw_next_107;
+    (&kernelContext_278)->g_sw_next_0 = &g_sw_next_107;
+    threadgroup array<uint, int(256)> g_sw_share_107;
+    (&kernelContext_278)->g_sw_share_0 = &g_sw_share_107;
+    threadgroup array<uint, int(353)> g_sw_first_107;
+    (&kernelContext_278)->g_sw_first_0 = &g_sw_first_107;
     threadgroup array<uint, int(352)> g_sw_sides_107;
     (&kernelContext_278)->g_sw_sides_0 = &g_sw_sides_107;
-    threadgroup array<float4, int(896)> g_sw_pool_107;
-    (&kernelContext_278)->g_sw_pool_0 = &g_sw_pool_107;
+    threadgroup array<float4, int(368)> g_sw_place_107;
+    (&kernelContext_278)->g_sw_place_0 = &g_sw_place_107;
+    threadgroup array<float4, int(224)> g_sw_turn_107;
+    (&kernelContext_278)->g_sw_turn_0 = &g_sw_turn_107;
+    threadgroup array<float4, int(224)> g_sw_going_107;
+    (&kernelContext_278)->g_sw_going_0 = &g_sw_going_107;
+    threadgroup array<float2, int(224)> g_sw_spin_107;
+    (&kernelContext_278)->g_sw_spin_0 = &g_sw_spin_107;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_107;
     (&kernelContext_278)->g_sw_pulled_0 = &g_sw_pulled_107;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_107;
@@ -20216,6 +22363,10 @@ uint h_dirty_0(KernelContext_0 thread* kernelContext_277)
     (&kernelContext_278)->g_sw_work_0 = &g_sw_work_107;
     threadgroup array<uint4, int(128)> g_sw_open_107;
     (&kernelContext_278)->g_sw_open_0 = &g_sw_open_107;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_107;
+    (&kernelContext_278)->g_sw_marks_0 = &g_sw_marks_107;
+    threadgroup array<uint, int(96)> g_sw_from_107;
+    (&kernelContext_278)->g_sw_from_0 = &g_sw_from_107;
     threadgroup uint g_sw_tied_107;
     (&kernelContext_278)->g_sw_tied_0 = &g_sw_tied_107;
     threadgroup atomic<uint> g_sw_placed_107;
@@ -20314,10 +22465,26 @@ float3 h_load_0(uint at_32, KernelContext_0 thread* kernelContext_282)
     (&kernelContext_283)->g_gi_lo_0 = &g_gi_lo_108;
     threadgroup array<uint, int(1280)> g_gi_hi_108;
     (&kernelContext_283)->g_gi_hi_0 = &g_gi_hi_108;
+    threadgroup atomic<uint> g_sw_met_108;
+    (&kernelContext_283)->g_sw_met_0 = &g_sw_met_108;
+    threadgroup array<uint2, int(1024)> g_sw_key_108;
+    (&kernelContext_283)->g_sw_key_0 = &g_sw_key_108;
+    threadgroup array<uint, int(1024)> g_sw_next_108;
+    (&kernelContext_283)->g_sw_next_0 = &g_sw_next_108;
+    threadgroup array<uint, int(256)> g_sw_share_108;
+    (&kernelContext_283)->g_sw_share_0 = &g_sw_share_108;
+    threadgroup array<uint, int(353)> g_sw_first_108;
+    (&kernelContext_283)->g_sw_first_0 = &g_sw_first_108;
     threadgroup array<uint, int(352)> g_sw_sides_108;
     (&kernelContext_283)->g_sw_sides_0 = &g_sw_sides_108;
-    threadgroup array<float4, int(896)> g_sw_pool_108;
-    (&kernelContext_283)->g_sw_pool_0 = &g_sw_pool_108;
+    threadgroup array<float4, int(368)> g_sw_place_108;
+    (&kernelContext_283)->g_sw_place_0 = &g_sw_place_108;
+    threadgroup array<float4, int(224)> g_sw_turn_108;
+    (&kernelContext_283)->g_sw_turn_0 = &g_sw_turn_108;
+    threadgroup array<float4, int(224)> g_sw_going_108;
+    (&kernelContext_283)->g_sw_going_0 = &g_sw_going_108;
+    threadgroup array<float2, int(224)> g_sw_spin_108;
+    (&kernelContext_283)->g_sw_spin_0 = &g_sw_spin_108;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_108;
     (&kernelContext_283)->g_sw_pulled_0 = &g_sw_pulled_108;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_108;
@@ -20332,6 +22499,10 @@ float3 h_load_0(uint at_32, KernelContext_0 thread* kernelContext_282)
     (&kernelContext_283)->g_sw_work_0 = &g_sw_work_108;
     threadgroup array<uint4, int(128)> g_sw_open_108;
     (&kernelContext_283)->g_sw_open_0 = &g_sw_open_108;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_108;
+    (&kernelContext_283)->g_sw_marks_0 = &g_sw_marks_108;
+    threadgroup array<uint, int(96)> g_sw_from_108;
+    (&kernelContext_283)->g_sw_from_0 = &g_sw_from_108;
     threadgroup uint g_sw_tied_108;
     (&kernelContext_283)->g_sw_tied_0 = &g_sw_tied_108;
     threadgroup atomic<uint> g_sw_placed_108;
@@ -20451,10 +22622,26 @@ uint h_cut_0(KernelContext_0 thread* kernelContext_285)
     (&kernelContext_286)->g_gi_lo_0 = &g_gi_lo_109;
     threadgroup array<uint, int(1280)> g_gi_hi_109;
     (&kernelContext_286)->g_gi_hi_0 = &g_gi_hi_109;
+    threadgroup atomic<uint> g_sw_met_109;
+    (&kernelContext_286)->g_sw_met_0 = &g_sw_met_109;
+    threadgroup array<uint2, int(1024)> g_sw_key_109;
+    (&kernelContext_286)->g_sw_key_0 = &g_sw_key_109;
+    threadgroup array<uint, int(1024)> g_sw_next_109;
+    (&kernelContext_286)->g_sw_next_0 = &g_sw_next_109;
+    threadgroup array<uint, int(256)> g_sw_share_109;
+    (&kernelContext_286)->g_sw_share_0 = &g_sw_share_109;
+    threadgroup array<uint, int(353)> g_sw_first_109;
+    (&kernelContext_286)->g_sw_first_0 = &g_sw_first_109;
     threadgroup array<uint, int(352)> g_sw_sides_109;
     (&kernelContext_286)->g_sw_sides_0 = &g_sw_sides_109;
-    threadgroup array<float4, int(896)> g_sw_pool_109;
-    (&kernelContext_286)->g_sw_pool_0 = &g_sw_pool_109;
+    threadgroup array<float4, int(368)> g_sw_place_109;
+    (&kernelContext_286)->g_sw_place_0 = &g_sw_place_109;
+    threadgroup array<float4, int(224)> g_sw_turn_109;
+    (&kernelContext_286)->g_sw_turn_0 = &g_sw_turn_109;
+    threadgroup array<float4, int(224)> g_sw_going_109;
+    (&kernelContext_286)->g_sw_going_0 = &g_sw_going_109;
+    threadgroup array<float2, int(224)> g_sw_spin_109;
+    (&kernelContext_286)->g_sw_spin_0 = &g_sw_spin_109;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_109;
     (&kernelContext_286)->g_sw_pulled_0 = &g_sw_pulled_109;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_109;
@@ -20469,6 +22656,10 @@ uint h_cut_0(KernelContext_0 thread* kernelContext_285)
     (&kernelContext_286)->g_sw_work_0 = &g_sw_work_109;
     threadgroup array<uint4, int(128)> g_sw_open_109;
     (&kernelContext_286)->g_sw_open_0 = &g_sw_open_109;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_109;
+    (&kernelContext_286)->g_sw_marks_0 = &g_sw_marks_109;
+    threadgroup array<uint, int(96)> g_sw_from_109;
+    (&kernelContext_286)->g_sw_from_0 = &g_sw_from_109;
     threadgroup uint g_sw_tied_109;
     (&kernelContext_286)->g_sw_tied_0 = &g_sw_tied_109;
     threadgroup atomic<uint> g_sw_placed_109;
@@ -20555,10 +22746,26 @@ uint h_cut_0(KernelContext_0 thread* kernelContext_285)
     (&kernelContext_287)->g_gi_lo_0 = &g_gi_lo_110;
     threadgroup array<uint, int(1280)> g_gi_hi_110;
     (&kernelContext_287)->g_gi_hi_0 = &g_gi_hi_110;
+    threadgroup atomic<uint> g_sw_met_110;
+    (&kernelContext_287)->g_sw_met_0 = &g_sw_met_110;
+    threadgroup array<uint2, int(1024)> g_sw_key_110;
+    (&kernelContext_287)->g_sw_key_0 = &g_sw_key_110;
+    threadgroup array<uint, int(1024)> g_sw_next_110;
+    (&kernelContext_287)->g_sw_next_0 = &g_sw_next_110;
+    threadgroup array<uint, int(256)> g_sw_share_110;
+    (&kernelContext_287)->g_sw_share_0 = &g_sw_share_110;
+    threadgroup array<uint, int(353)> g_sw_first_110;
+    (&kernelContext_287)->g_sw_first_0 = &g_sw_first_110;
     threadgroup array<uint, int(352)> g_sw_sides_110;
     (&kernelContext_287)->g_sw_sides_0 = &g_sw_sides_110;
-    threadgroup array<float4, int(896)> g_sw_pool_110;
-    (&kernelContext_287)->g_sw_pool_0 = &g_sw_pool_110;
+    threadgroup array<float4, int(368)> g_sw_place_110;
+    (&kernelContext_287)->g_sw_place_0 = &g_sw_place_110;
+    threadgroup array<float4, int(224)> g_sw_turn_110;
+    (&kernelContext_287)->g_sw_turn_0 = &g_sw_turn_110;
+    threadgroup array<float4, int(224)> g_sw_going_110;
+    (&kernelContext_287)->g_sw_going_0 = &g_sw_going_110;
+    threadgroup array<float2, int(224)> g_sw_spin_110;
+    (&kernelContext_287)->g_sw_spin_0 = &g_sw_spin_110;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_110;
     (&kernelContext_287)->g_sw_pulled_0 = &g_sw_pulled_110;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_110;
@@ -20573,6 +22780,10 @@ uint h_cut_0(KernelContext_0 thread* kernelContext_285)
     (&kernelContext_287)->g_sw_work_0 = &g_sw_work_110;
     threadgroup array<uint4, int(128)> g_sw_open_110;
     (&kernelContext_287)->g_sw_open_0 = &g_sw_open_110;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_110;
+    (&kernelContext_287)->g_sw_marks_0 = &g_sw_marks_110;
+    threadgroup array<uint, int(96)> g_sw_from_110;
+    (&kernelContext_287)->g_sw_from_0 = &g_sw_from_110;
     threadgroup uint g_sw_tied_110;
     (&kernelContext_287)->g_sw_tied_0 = &g_sw_tied_110;
     threadgroup atomic<uint> g_sw_placed_110;
@@ -20688,10 +22899,26 @@ void h_add64_0(uint at_34, float value_7, float scale_15, KernelContext_0 thread
     (&kernelContext_289)->g_gi_lo_0 = &g_gi_lo_111;
     threadgroup array<uint, int(1280)> g_gi_hi_111;
     (&kernelContext_289)->g_gi_hi_0 = &g_gi_hi_111;
+    threadgroup atomic<uint> g_sw_met_111;
+    (&kernelContext_289)->g_sw_met_0 = &g_sw_met_111;
+    threadgroup array<uint2, int(1024)> g_sw_key_111;
+    (&kernelContext_289)->g_sw_key_0 = &g_sw_key_111;
+    threadgroup array<uint, int(1024)> g_sw_next_111;
+    (&kernelContext_289)->g_sw_next_0 = &g_sw_next_111;
+    threadgroup array<uint, int(256)> g_sw_share_111;
+    (&kernelContext_289)->g_sw_share_0 = &g_sw_share_111;
+    threadgroup array<uint, int(353)> g_sw_first_111;
+    (&kernelContext_289)->g_sw_first_0 = &g_sw_first_111;
     threadgroup array<uint, int(352)> g_sw_sides_111;
     (&kernelContext_289)->g_sw_sides_0 = &g_sw_sides_111;
-    threadgroup array<float4, int(896)> g_sw_pool_111;
-    (&kernelContext_289)->g_sw_pool_0 = &g_sw_pool_111;
+    threadgroup array<float4, int(368)> g_sw_place_111;
+    (&kernelContext_289)->g_sw_place_0 = &g_sw_place_111;
+    threadgroup array<float4, int(224)> g_sw_turn_111;
+    (&kernelContext_289)->g_sw_turn_0 = &g_sw_turn_111;
+    threadgroup array<float4, int(224)> g_sw_going_111;
+    (&kernelContext_289)->g_sw_going_0 = &g_sw_going_111;
+    threadgroup array<float2, int(224)> g_sw_spin_111;
+    (&kernelContext_289)->g_sw_spin_0 = &g_sw_spin_111;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_111;
     (&kernelContext_289)->g_sw_pulled_0 = &g_sw_pulled_111;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_111;
@@ -20706,6 +22933,10 @@ void h_add64_0(uint at_34, float value_7, float scale_15, KernelContext_0 thread
     (&kernelContext_289)->g_sw_work_0 = &g_sw_work_111;
     threadgroup array<uint4, int(128)> g_sw_open_111;
     (&kernelContext_289)->g_sw_open_0 = &g_sw_open_111;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_111;
+    (&kernelContext_289)->g_sw_marks_0 = &g_sw_marks_111;
+    threadgroup array<uint, int(96)> g_sw_from_111;
+    (&kernelContext_289)->g_sw_from_0 = &g_sw_from_111;
     threadgroup uint g_sw_tied_111;
     (&kernelContext_289)->g_sw_tied_0 = &g_sw_tied_111;
     threadgroup atomic<uint> g_sw_placed_111;
@@ -20823,10 +23054,26 @@ float h_read64_0(uint at_36, float scale_16, KernelContext_0 thread* kernelConte
     (&kernelContext_291)->g_gi_lo_0 = &g_gi_lo_112;
     threadgroup array<uint, int(1280)> g_gi_hi_112;
     (&kernelContext_291)->g_gi_hi_0 = &g_gi_hi_112;
+    threadgroup atomic<uint> g_sw_met_112;
+    (&kernelContext_291)->g_sw_met_0 = &g_sw_met_112;
+    threadgroup array<uint2, int(1024)> g_sw_key_112;
+    (&kernelContext_291)->g_sw_key_0 = &g_sw_key_112;
+    threadgroup array<uint, int(1024)> g_sw_next_112;
+    (&kernelContext_291)->g_sw_next_0 = &g_sw_next_112;
+    threadgroup array<uint, int(256)> g_sw_share_112;
+    (&kernelContext_291)->g_sw_share_0 = &g_sw_share_112;
+    threadgroup array<uint, int(353)> g_sw_first_112;
+    (&kernelContext_291)->g_sw_first_0 = &g_sw_first_112;
     threadgroup array<uint, int(352)> g_sw_sides_112;
     (&kernelContext_291)->g_sw_sides_0 = &g_sw_sides_112;
-    threadgroup array<float4, int(896)> g_sw_pool_112;
-    (&kernelContext_291)->g_sw_pool_0 = &g_sw_pool_112;
+    threadgroup array<float4, int(368)> g_sw_place_112;
+    (&kernelContext_291)->g_sw_place_0 = &g_sw_place_112;
+    threadgroup array<float4, int(224)> g_sw_turn_112;
+    (&kernelContext_291)->g_sw_turn_0 = &g_sw_turn_112;
+    threadgroup array<float4, int(224)> g_sw_going_112;
+    (&kernelContext_291)->g_sw_going_0 = &g_sw_going_112;
+    threadgroup array<float2, int(224)> g_sw_spin_112;
+    (&kernelContext_291)->g_sw_spin_0 = &g_sw_spin_112;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_112;
     (&kernelContext_291)->g_sw_pulled_0 = &g_sw_pulled_112;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_112;
@@ -20841,6 +23088,10 @@ float h_read64_0(uint at_36, float scale_16, KernelContext_0 thread* kernelConte
     (&kernelContext_291)->g_sw_work_0 = &g_sw_work_112;
     threadgroup array<uint4, int(128)> g_sw_open_112;
     (&kernelContext_291)->g_sw_open_0 = &g_sw_open_112;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_112;
+    (&kernelContext_291)->g_sw_marks_0 = &g_sw_marks_112;
+    threadgroup array<uint, int(96)> g_sw_from_112;
+    (&kernelContext_291)->g_sw_from_0 = &g_sw_from_112;
     threadgroup uint g_sw_tied_112;
     (&kernelContext_291)->g_sw_tied_0 = &g_sw_tied_112;
     threadgroup atomic<uint> g_sw_placed_112;
@@ -21027,10 +23278,26 @@ uint a_sw_still_0(uint i_40, KernelContext_0 thread* kernelContext_300)
     (&kernelContext_301)->g_gi_lo_0 = &g_gi_lo_113;
     threadgroup array<uint, int(1280)> g_gi_hi_113;
     (&kernelContext_301)->g_gi_hi_0 = &g_gi_hi_113;
+    threadgroup atomic<uint> g_sw_met_113;
+    (&kernelContext_301)->g_sw_met_0 = &g_sw_met_113;
+    threadgroup array<uint2, int(1024)> g_sw_key_113;
+    (&kernelContext_301)->g_sw_key_0 = &g_sw_key_113;
+    threadgroup array<uint, int(1024)> g_sw_next_113;
+    (&kernelContext_301)->g_sw_next_0 = &g_sw_next_113;
+    threadgroup array<uint, int(256)> g_sw_share_113;
+    (&kernelContext_301)->g_sw_share_0 = &g_sw_share_113;
+    threadgroup array<uint, int(353)> g_sw_first_113;
+    (&kernelContext_301)->g_sw_first_0 = &g_sw_first_113;
     threadgroup array<uint, int(352)> g_sw_sides_113;
     (&kernelContext_301)->g_sw_sides_0 = &g_sw_sides_113;
-    threadgroup array<float4, int(896)> g_sw_pool_113;
-    (&kernelContext_301)->g_sw_pool_0 = &g_sw_pool_113;
+    threadgroup array<float4, int(368)> g_sw_place_113;
+    (&kernelContext_301)->g_sw_place_0 = &g_sw_place_113;
+    threadgroup array<float4, int(224)> g_sw_turn_113;
+    (&kernelContext_301)->g_sw_turn_0 = &g_sw_turn_113;
+    threadgroup array<float4, int(224)> g_sw_going_113;
+    (&kernelContext_301)->g_sw_going_0 = &g_sw_going_113;
+    threadgroup array<float2, int(224)> g_sw_spin_113;
+    (&kernelContext_301)->g_sw_spin_0 = &g_sw_spin_113;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_113;
     (&kernelContext_301)->g_sw_pulled_0 = &g_sw_pulled_113;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_113;
@@ -21045,6 +23312,10 @@ uint a_sw_still_0(uint i_40, KernelContext_0 thread* kernelContext_300)
     (&kernelContext_301)->g_sw_work_0 = &g_sw_work_113;
     threadgroup array<uint4, int(128)> g_sw_open_113;
     (&kernelContext_301)->g_sw_open_0 = &g_sw_open_113;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_113;
+    (&kernelContext_301)->g_sw_marks_0 = &g_sw_marks_113;
+    threadgroup array<uint, int(96)> g_sw_from_113;
+    (&kernelContext_301)->g_sw_from_0 = &g_sw_from_113;
     threadgroup uint g_sw_tied_113;
     (&kernelContext_301)->g_sw_tied_0 = &g_sw_tied_113;
     threadgroup atomic<uint> g_sw_placed_113;
@@ -21192,10 +23463,26 @@ uint a_sw_slot_0(uint s_50, KernelContext_0 thread* kernelContext_303)
     (&kernelContext_304)->g_gi_lo_0 = &g_gi_lo_114;
     threadgroup array<uint, int(1280)> g_gi_hi_114;
     (&kernelContext_304)->g_gi_hi_0 = &g_gi_hi_114;
+    threadgroup atomic<uint> g_sw_met_114;
+    (&kernelContext_304)->g_sw_met_0 = &g_sw_met_114;
+    threadgroup array<uint2, int(1024)> g_sw_key_114;
+    (&kernelContext_304)->g_sw_key_0 = &g_sw_key_114;
+    threadgroup array<uint, int(1024)> g_sw_next_114;
+    (&kernelContext_304)->g_sw_next_0 = &g_sw_next_114;
+    threadgroup array<uint, int(256)> g_sw_share_114;
+    (&kernelContext_304)->g_sw_share_0 = &g_sw_share_114;
+    threadgroup array<uint, int(353)> g_sw_first_114;
+    (&kernelContext_304)->g_sw_first_0 = &g_sw_first_114;
     threadgroup array<uint, int(352)> g_sw_sides_114;
     (&kernelContext_304)->g_sw_sides_0 = &g_sw_sides_114;
-    threadgroup array<float4, int(896)> g_sw_pool_114;
-    (&kernelContext_304)->g_sw_pool_0 = &g_sw_pool_114;
+    threadgroup array<float4, int(368)> g_sw_place_114;
+    (&kernelContext_304)->g_sw_place_0 = &g_sw_place_114;
+    threadgroup array<float4, int(224)> g_sw_turn_114;
+    (&kernelContext_304)->g_sw_turn_0 = &g_sw_turn_114;
+    threadgroup array<float4, int(224)> g_sw_going_114;
+    (&kernelContext_304)->g_sw_going_0 = &g_sw_going_114;
+    threadgroup array<float2, int(224)> g_sw_spin_114;
+    (&kernelContext_304)->g_sw_spin_0 = &g_sw_spin_114;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_114;
     (&kernelContext_304)->g_sw_pulled_0 = &g_sw_pulled_114;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_114;
@@ -21210,6 +23497,10 @@ uint a_sw_slot_0(uint s_50, KernelContext_0 thread* kernelContext_303)
     (&kernelContext_304)->g_sw_work_0 = &g_sw_work_114;
     threadgroup array<uint4, int(128)> g_sw_open_114;
     (&kernelContext_304)->g_sw_open_0 = &g_sw_open_114;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_114;
+    (&kernelContext_304)->g_sw_marks_0 = &g_sw_marks_114;
+    threadgroup array<uint, int(96)> g_sw_from_114;
+    (&kernelContext_304)->g_sw_from_0 = &g_sw_from_114;
     threadgroup uint g_sw_tied_114;
     (&kernelContext_304)->g_sw_tied_0 = &g_sw_tied_114;
     threadgroup atomic<uint> g_sw_placed_114;
@@ -21389,10 +23680,26 @@ void sw_store_0(uint at_37, const SwMotion_0 thread* m_12, KernelContext_0 threa
     (&kernelContext_308)->g_gi_lo_0 = &g_gi_lo_115;
     threadgroup array<uint, int(1280)> g_gi_hi_115;
     (&kernelContext_308)->g_gi_hi_0 = &g_gi_hi_115;
+    threadgroup atomic<uint> g_sw_met_115;
+    (&kernelContext_308)->g_sw_met_0 = &g_sw_met_115;
+    threadgroup array<uint2, int(1024)> g_sw_key_115;
+    (&kernelContext_308)->g_sw_key_0 = &g_sw_key_115;
+    threadgroup array<uint, int(1024)> g_sw_next_115;
+    (&kernelContext_308)->g_sw_next_0 = &g_sw_next_115;
+    threadgroup array<uint, int(256)> g_sw_share_115;
+    (&kernelContext_308)->g_sw_share_0 = &g_sw_share_115;
+    threadgroup array<uint, int(353)> g_sw_first_115;
+    (&kernelContext_308)->g_sw_first_0 = &g_sw_first_115;
     threadgroup array<uint, int(352)> g_sw_sides_115;
     (&kernelContext_308)->g_sw_sides_0 = &g_sw_sides_115;
-    threadgroup array<float4, int(896)> g_sw_pool_115;
-    (&kernelContext_308)->g_sw_pool_0 = &g_sw_pool_115;
+    threadgroup array<float4, int(368)> g_sw_place_115;
+    (&kernelContext_308)->g_sw_place_0 = &g_sw_place_115;
+    threadgroup array<float4, int(224)> g_sw_turn_115;
+    (&kernelContext_308)->g_sw_turn_0 = &g_sw_turn_115;
+    threadgroup array<float4, int(224)> g_sw_going_115;
+    (&kernelContext_308)->g_sw_going_0 = &g_sw_going_115;
+    threadgroup array<float2, int(224)> g_sw_spin_115;
+    (&kernelContext_308)->g_sw_spin_0 = &g_sw_spin_115;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_115;
     (&kernelContext_308)->g_sw_pulled_0 = &g_sw_pulled_115;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_115;
@@ -21407,6 +23714,10 @@ void sw_store_0(uint at_37, const SwMotion_0 thread* m_12, KernelContext_0 threa
     (&kernelContext_308)->g_sw_work_0 = &g_sw_work_115;
     threadgroup array<uint4, int(128)> g_sw_open_115;
     (&kernelContext_308)->g_sw_open_0 = &g_sw_open_115;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_115;
+    (&kernelContext_308)->g_sw_marks_0 = &g_sw_marks_115;
+    threadgroup array<uint, int(96)> g_sw_from_115;
+    (&kernelContext_308)->g_sw_from_0 = &g_sw_from_115;
     threadgroup uint g_sw_tied_115;
     (&kernelContext_308)->g_sw_tied_0 = &g_sw_tied_115;
     threadgroup atomic<uint> g_sw_placed_115;
@@ -21579,10 +23890,26 @@ uint a_sw_mu_1(KernelContext_0 thread* kernelContext_311)
     (&kernelContext_312)->g_gi_lo_0 = &g_gi_lo_116;
     threadgroup array<uint, int(1280)> g_gi_hi_116;
     (&kernelContext_312)->g_gi_hi_0 = &g_gi_hi_116;
+    threadgroup atomic<uint> g_sw_met_116;
+    (&kernelContext_312)->g_sw_met_0 = &g_sw_met_116;
+    threadgroup array<uint2, int(1024)> g_sw_key_116;
+    (&kernelContext_312)->g_sw_key_0 = &g_sw_key_116;
+    threadgroup array<uint, int(1024)> g_sw_next_116;
+    (&kernelContext_312)->g_sw_next_0 = &g_sw_next_116;
+    threadgroup array<uint, int(256)> g_sw_share_116;
+    (&kernelContext_312)->g_sw_share_0 = &g_sw_share_116;
+    threadgroup array<uint, int(353)> g_sw_first_116;
+    (&kernelContext_312)->g_sw_first_0 = &g_sw_first_116;
     threadgroup array<uint, int(352)> g_sw_sides_116;
     (&kernelContext_312)->g_sw_sides_0 = &g_sw_sides_116;
-    threadgroup array<float4, int(896)> g_sw_pool_116;
-    (&kernelContext_312)->g_sw_pool_0 = &g_sw_pool_116;
+    threadgroup array<float4, int(368)> g_sw_place_116;
+    (&kernelContext_312)->g_sw_place_0 = &g_sw_place_116;
+    threadgroup array<float4, int(224)> g_sw_turn_116;
+    (&kernelContext_312)->g_sw_turn_0 = &g_sw_turn_116;
+    threadgroup array<float4, int(224)> g_sw_going_116;
+    (&kernelContext_312)->g_sw_going_0 = &g_sw_going_116;
+    threadgroup array<float2, int(224)> g_sw_spin_116;
+    (&kernelContext_312)->g_sw_spin_0 = &g_sw_spin_116;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_116;
     (&kernelContext_312)->g_sw_pulled_0 = &g_sw_pulled_116;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_116;
@@ -21597,6 +23924,10 @@ uint a_sw_mu_1(KernelContext_0 thread* kernelContext_311)
     (&kernelContext_312)->g_sw_work_0 = &g_sw_work_116;
     threadgroup array<uint4, int(128)> g_sw_open_116;
     (&kernelContext_312)->g_sw_open_0 = &g_sw_open_116;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_116;
+    (&kernelContext_312)->g_sw_marks_0 = &g_sw_marks_116;
+    threadgroup array<uint, int(96)> g_sw_from_116;
+    (&kernelContext_312)->g_sw_from_0 = &g_sw_from_116;
     threadgroup uint g_sw_tied_116;
     (&kernelContext_312)->g_sw_tied_0 = &g_sw_tied_116;
     threadgroup atomic<uint> g_sw_placed_116;
@@ -21747,10 +24078,26 @@ bool sw_take_0(uint s_53, uint k_105, KernelContext_0 thread* kernelContext_314)
     (&kernelContext_315)->g_gi_lo_0 = &g_gi_lo_117;
     threadgroup array<uint, int(1280)> g_gi_hi_117;
     (&kernelContext_315)->g_gi_hi_0 = &g_gi_hi_117;
+    threadgroup atomic<uint> g_sw_met_117;
+    (&kernelContext_315)->g_sw_met_0 = &g_sw_met_117;
+    threadgroup array<uint2, int(1024)> g_sw_key_117;
+    (&kernelContext_315)->g_sw_key_0 = &g_sw_key_117;
+    threadgroup array<uint, int(1024)> g_sw_next_117;
+    (&kernelContext_315)->g_sw_next_0 = &g_sw_next_117;
+    threadgroup array<uint, int(256)> g_sw_share_117;
+    (&kernelContext_315)->g_sw_share_0 = &g_sw_share_117;
+    threadgroup array<uint, int(353)> g_sw_first_117;
+    (&kernelContext_315)->g_sw_first_0 = &g_sw_first_117;
     threadgroup array<uint, int(352)> g_sw_sides_117;
     (&kernelContext_315)->g_sw_sides_0 = &g_sw_sides_117;
-    threadgroup array<float4, int(896)> g_sw_pool_117;
-    (&kernelContext_315)->g_sw_pool_0 = &g_sw_pool_117;
+    threadgroup array<float4, int(368)> g_sw_place_117;
+    (&kernelContext_315)->g_sw_place_0 = &g_sw_place_117;
+    threadgroup array<float4, int(224)> g_sw_turn_117;
+    (&kernelContext_315)->g_sw_turn_0 = &g_sw_turn_117;
+    threadgroup array<float4, int(224)> g_sw_going_117;
+    (&kernelContext_315)->g_sw_going_0 = &g_sw_going_117;
+    threadgroup array<float2, int(224)> g_sw_spin_117;
+    (&kernelContext_315)->g_sw_spin_0 = &g_sw_spin_117;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_117;
     (&kernelContext_315)->g_sw_pulled_0 = &g_sw_pulled_117;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_117;
@@ -21765,6 +24112,10 @@ bool sw_take_0(uint s_53, uint k_105, KernelContext_0 thread* kernelContext_314)
     (&kernelContext_315)->g_sw_work_0 = &g_sw_work_117;
     threadgroup array<uint4, int(128)> g_sw_open_117;
     (&kernelContext_315)->g_sw_open_0 = &g_sw_open_117;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_117;
+    (&kernelContext_315)->g_sw_marks_0 = &g_sw_marks_117;
+    threadgroup array<uint, int(96)> g_sw_from_117;
+    (&kernelContext_315)->g_sw_from_0 = &g_sw_from_117;
     threadgroup uint g_sw_tied_117;
     (&kernelContext_315)->g_sw_tied_0 = &g_sw_tied_117;
     threadgroup atomic<uint> g_sw_placed_117;
@@ -21946,10 +24297,26 @@ bool sw_between_0(uint r_43, uint thread* row_1, uint2 thread* k_107, KernelCont
     (&kernelContext_317)->g_gi_lo_0 = &g_gi_lo_118;
     threadgroup array<uint, int(1280)> g_gi_hi_118;
     (&kernelContext_317)->g_gi_hi_0 = &g_gi_hi_118;
+    threadgroup atomic<uint> g_sw_met_118;
+    (&kernelContext_317)->g_sw_met_0 = &g_sw_met_118;
+    threadgroup array<uint2, int(1024)> g_sw_key_118;
+    (&kernelContext_317)->g_sw_key_0 = &g_sw_key_118;
+    threadgroup array<uint, int(1024)> g_sw_next_118;
+    (&kernelContext_317)->g_sw_next_0 = &g_sw_next_118;
+    threadgroup array<uint, int(256)> g_sw_share_118;
+    (&kernelContext_317)->g_sw_share_0 = &g_sw_share_118;
+    threadgroup array<uint, int(353)> g_sw_first_118;
+    (&kernelContext_317)->g_sw_first_0 = &g_sw_first_118;
     threadgroup array<uint, int(352)> g_sw_sides_118;
     (&kernelContext_317)->g_sw_sides_0 = &g_sw_sides_118;
-    threadgroup array<float4, int(896)> g_sw_pool_118;
-    (&kernelContext_317)->g_sw_pool_0 = &g_sw_pool_118;
+    threadgroup array<float4, int(368)> g_sw_place_118;
+    (&kernelContext_317)->g_sw_place_0 = &g_sw_place_118;
+    threadgroup array<float4, int(224)> g_sw_turn_118;
+    (&kernelContext_317)->g_sw_turn_0 = &g_sw_turn_118;
+    threadgroup array<float4, int(224)> g_sw_going_118;
+    (&kernelContext_317)->g_sw_going_0 = &g_sw_going_118;
+    threadgroup array<float2, int(224)> g_sw_spin_118;
+    (&kernelContext_317)->g_sw_spin_0 = &g_sw_spin_118;
     threadgroup array<atomic<uint>, int(96)> g_sw_pulled_118;
     (&kernelContext_317)->g_sw_pulled_0 = &g_sw_pulled_118;
     threadgroup array<atomic<uint>, int(768)> g_sw_acc_118;
@@ -21964,6 +24331,10 @@ bool sw_between_0(uint r_43, uint thread* row_1, uint2 thread* k_107, KernelCont
     (&kernelContext_317)->g_sw_work_0 = &g_sw_work_118;
     threadgroup array<uint4, int(128)> g_sw_open_118;
     (&kernelContext_317)->g_sw_open_0 = &g_sw_open_118;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_118;
+    (&kernelContext_317)->g_sw_marks_0 = &g_sw_marks_118;
+    threadgroup array<uint, int(96)> g_sw_from_118;
+    (&kernelContext_317)->g_sw_from_0 = &g_sw_from_118;
     threadgroup uint g_sw_tied_118;
     (&kernelContext_317)->g_sw_tied_0 = &g_sw_tied_118;
     threadgroup atomic<uint> g_sw_placed_118;
@@ -21998,205 +24369,623 @@ bool sw_between_0(uint r_43, uint thread* row_1, uint2 thread* k_107, KernelCont
     return;
 }
 
-[[kernel]] void fr_sw_index(uint3 id_114 [[thread_position_in_grid]], FractureParams_0 constant* params_119 [[buffer(0)]], atomic<uint> device* atom_119 [[buffer(5)]], uint device* work_119 [[buffer(4)]], uint device* sort_119 [[buffer(11)]], packed_float4 device* loads_119 [[buffer(12)]], packed_float4 device* frames_119 [[buffer(6)]], packed_float4 device* bodies_119 [[buffer(7)]], packed_float4 device* chunks_119 [[buffer(1)]], Record_natural_0 device* manifolds_119 [[buffer(10)]], packed_uint4 device* bonds_120 [[buffer(2)]], uint device* args_119 [[buffer(13)]], uint device* info_119 [[buffer(15)]], ScanParams_0 constant* scan_119 [[buffer(14)]], packed_float4 device* parts_119 [[buffer(3)]], packed_float4 device* colliders_119 [[buffer(8)]], packed_uint4 device* collider_info_119 [[buffer(9)]], packed_float4 device* view_chunks_119 [[buffer(17)]], ViewParams_0 constant* view_119 [[buffer(16)]], packed_float4 device* objects_119 [[buffer(18)]], uint device* shot_bodies_119 [[buffer(20)]], float device* lines_119 [[buffer(19)]], packed_float4 device* geometry_119 [[buffer(21)]], packed_float4 device* shots_119 [[buffer(22)]], packed_float4 device* lp_119 [[buffer(24)]], packed_float4 device* ext_122 [[buffer(23)]], packed_float4 device* sw_119 [[buffer(29)]], packed_float4 device* engine_contacts_119 [[buffer(25)]], CrushParams_0 constant* crush_119 [[buffer(28)]], packed_float4 device* crush_rw_119 [[buffer(27)]], packed_float4 device* crush_tab_119 [[buffer(26)]], uint device* engine_scratch_119 [[buffer(30)]])
+struct SwBox_0
 {
-    thread KernelContext_0 kernelContext_318;
-    (&kernelContext_318)->params_0 = params_119;
-    (&kernelContext_318)->atom_0 = atom_119;
-    (&kernelContext_318)->work_0 = work_119;
-    (&kernelContext_318)->sort_0 = sort_119;
-    (&kernelContext_318)->loads_0 = loads_119;
-    (&kernelContext_318)->frames_0 = frames_119;
-    (&kernelContext_318)->bodies_0 = bodies_119;
-    (&kernelContext_318)->chunks_0 = chunks_119;
-    (&kernelContext_318)->manifolds_0 = manifolds_119;
-    (&kernelContext_318)->bonds_0 = bonds_120;
-    (&kernelContext_318)->args_0 = args_119;
-    (&kernelContext_318)->info_0 = info_119;
-    (&kernelContext_318)->scan_0 = scan_119;
-    (&kernelContext_318)->parts_0 = parts_119;
-    (&kernelContext_318)->colliders_0 = colliders_119;
-    (&kernelContext_318)->collider_info_0 = collider_info_119;
-    (&kernelContext_318)->view_chunks_0 = view_chunks_119;
-    (&kernelContext_318)->view_0 = view_119;
-    (&kernelContext_318)->objects_0 = objects_119;
-    (&kernelContext_318)->shot_bodies_0 = shot_bodies_119;
-    (&kernelContext_318)->lines_0 = lines_119;
-    (&kernelContext_318)->geometry_0 = geometry_119;
-    (&kernelContext_318)->shots_0 = shots_119;
-    (&kernelContext_318)->lp_0 = lp_119;
-    (&kernelContext_318)->ext_0 = ext_122;
-    (&kernelContext_318)->sw_0 = sw_119;
-    (&kernelContext_318)->engine_contacts_0 = engine_contacts_119;
-    (&kernelContext_318)->crush_0 = crush_119;
-    (&kernelContext_318)->crush_rw_0 = crush_rw_119;
-    (&kernelContext_318)->crush_tab_0 = crush_tab_119;
-    (&kernelContext_318)->engine_scratch_0 = engine_scratch_119;
-    threadgroup array<uint, int(1024)> g_scan_119;
-    (&kernelContext_318)->g_scan_0 = &g_scan_119;
-    threadgroup array<float, int(64)> g_il_best_119;
-    (&kernelContext_318)->g_il_best_0 = &g_il_best_119;
-    threadgroup array<float, int(256)> g_gi_x_119;
-    (&kernelContext_318)->g_gi_x_0 = &g_gi_x_119;
-    threadgroup array<float, int(256)> g_gi_m_119;
-    (&kernelContext_318)->g_gi_m_0 = &g_gi_m_119;
-    threadgroup array<uint, int(1280)> g_gi_lo_119;
-    (&kernelContext_318)->g_gi_lo_0 = &g_gi_lo_119;
-    threadgroup array<uint, int(1280)> g_gi_hi_119;
-    (&kernelContext_318)->g_gi_hi_0 = &g_gi_hi_119;
-    threadgroup array<uint, int(352)> g_sw_sides_119;
-    (&kernelContext_318)->g_sw_sides_0 = &g_sw_sides_119;
-    threadgroup array<float4, int(896)> g_sw_pool_119;
-    (&kernelContext_318)->g_sw_pool_0 = &g_sw_pool_119;
-    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_119;
-    (&kernelContext_318)->g_sw_pulled_0 = &g_sw_pulled_119;
-    threadgroup array<atomic<uint>, int(768)> g_sw_acc_119;
-    (&kernelContext_318)->g_sw_acc_0 = &g_sw_acc_119;
-    threadgroup atomic<uint> g_sw_stuck_119;
-    (&kernelContext_318)->g_sw_stuck_0 = &g_sw_stuck_119;
-    threadgroup atomic<uint> g_sw_asked_119;
-    (&kernelContext_318)->g_sw_asked_0 = &g_sw_asked_119;
-    threadgroup array<uint2, int(1152)> g_sw_pull_119;
-    (&kernelContext_318)->g_sw_pull_0 = &g_sw_pull_119;
-    threadgroup array<uint, int(384)> g_sw_work_119;
-    (&kernelContext_318)->g_sw_work_0 = &g_sw_work_119;
-    threadgroup array<uint4, int(128)> g_sw_open_119;
-    (&kernelContext_318)->g_sw_open_0 = &g_sw_open_119;
-    threadgroup uint g_sw_tied_119;
-    (&kernelContext_318)->g_sw_tied_0 = &g_sw_tied_119;
-    threadgroup atomic<uint> g_sw_placed_119;
-    (&kernelContext_318)->g_sw_placed_0 = &g_sw_placed_119;
-    uint _S2632 = id_114.x;
-    uint _S2633 = a_counters_1(&kernelContext_318);
-    uint _S2634 = atomic_load_explicit((&kernelContext_318)->atom_0+(_S2633 + 19U), memory_order_relaxed);
-    if(_S2632 < _S2634)
+    float3 c_34;
+    float3 half_5;
+    Quat_0 q_46;
+    float3 v_31;
+};
+
+SwBox_0 sw_box_0(uint k_109, KernelContext_0 thread* kernelContext_318)
+{
+    uint _S2632 = body_of_0(k_109, kernelContext_318);
+    uint b_75 = 7U * _S2632;
+    thread Quat_0 q_47;
+    thread float3 origin_17;
+    structure_pose_0(_S2632, b_75, &q_47, &origin_17, kernelContext_318);
+    thread SwBox_0 x_16;
+    uint _S2633 = 3U * k_109;
+    float3 _S2634 = (float4(*(kernelContext_318->geometry_0+_S2633)) ).xyz;
+    thread Quat_0 _S2635 = q_47;
+    float3 _S2636 = rotate_0(&_S2635, _S2634);
+    (&x_16)->c_34 = origin_17 + _S2636;
+    (&x_16)->half_5 = (float4(*(kernelContext_318->geometry_0+(_S2633 + 1U))) ).xyz;
+    Quat_0 _S2637 = quat_of_0(float4(*(kernelContext_318->geometry_0+(_S2633 + 2U))) );
+    thread Quat_0 _S2638 = q_47;
+    thread Quat_0 _S2639 = _S2637;
+    Quat_0 _S2640 = quat_mul_0(&_S2638, &_S2639);
+    (&x_16)->q_46 = _S2640;
+    float3 _S2641;
+    if(((float4(*(kernelContext_318->bodies_0+b_75)) ).w) > 0.0f)
     {
-        uint _S2635 = w_carry_0(&kernelContext_318);
-        uint _S2636 = w_cs_list_0(&kernelContext_318);
-        *((&kernelContext_318)->work_0+(_S2635 + *((&kernelContext_318)->work_0+(_S2636 + _S2632)))) = _S2632 + 1U;
+        _S2641 = from_rubble_0((float4(*(kernelContext_318->bodies_0+(b_75 + 3U))) ).xyz);
+    }
+    else
+    {
+        _S2641 = float3(0.0f) ;
+    }
+    (&x_16)->v_31 = _S2641;
+    return x_16;
+}
+
+uint sw_tile_room_0(KernelContext_0 thread* kernelContext_319)
+{
+    return max(64U, (kernelContext_319->params_0->sw_pieces_0 + 96U - 1U) / 96U);
+}
+
+uint sw_side_0(uint e_17, KernelContext_0 thread* kernelContext_320)
+{
+    return sw_piece_0(kernelContext_320->params_0->sw_pieces_0) + 13U * e_17;
+}
+
+uint sw_tile_mover_0(uint t_23, uint m_14, KernelContext_0 thread* kernelContext_321)
+{
+    uint _S2642;
+    if(t_23 == 0U)
+    {
+        _S2642 = sw_mover_0(m_14) + 8U;
+    }
+    else
+    {
+        uint _S2643 = sw_side_0(kernelContext_321->params_0->sw_sides_0, kernelContext_321);
+        _S2642 = _S2643 + 4U * (128U * t_23 + m_14);
+    }
+    return _S2642;
+}
+
+uint sw_tile_mover_1(uint t_24, uint m_15, KernelContext_0 thread* kernelContext_322)
+{
+    uint _S2644;
+    if(t_24 == 0U)
+    {
+        _S2644 = sw_mover_0(m_15) + 8U;
+    }
+    else
+    {
+        uint _S2645 = sw_side_0(kernelContext_322->params_0->sw_sides_0, kernelContext_322);
+        _S2644 = _S2645 + 4U * (128U * t_24 + m_15);
+    }
+    return _S2644;
+}
+
+uint sw_known_0(uint n_12, KernelContext_0 thread* kernelContext_323)
+{
+    uint _S2646 = sw_tile_room_0(kernelContext_323);
+    uint _S2647 = sw_tile_mover_1(_S2646, 0U, kernelContext_323);
+    return _S2647 + 2U * n_12;
+}
+
+uint sw_beyond_0(uint n_13, KernelContext_0 thread* kernelContext_324)
+{
+    uint _S2648 = sw_known_0(kernelContext_324->params_0->sw_sides_0, kernelContext_324);
+    return _S2648 + 4U * n_13;
+}
+
+uint sw_beyond_1(uint n_14, KernelContext_0 thread* kernelContext_325)
+{
+    uint _S2649 = sw_known_0(kernelContext_325->params_0->sw_sides_0, kernelContext_325);
+    return _S2649 + 4U * n_14;
+}
+
+uint sw_key_at_0(uint i_48, KernelContext_0 thread* kernelContext_326)
+{
+    uint _S2650 = sw_beyond_1(0U, kernelContext_326);
+    return _S2650 + i_48 / 4U;
+}
+
+uint sw_spread_0(uint x_17)
+{
+    uint _S2651 = x_17 & 1023U;
+    uint _S2652 = (_S2651 | (_S2651 << 16U)) & 50331903U;
+    uint _S2653 = (_S2652 | (_S2652 << 8U)) & 50393103U;
+    uint _S2654 = (_S2653 | (_S2653 << 4U)) & 51130563U;
+    return (_S2654 | (_S2654 << 2U)) & 153391689U;
+}
+
+[[kernel]] void fr_sw_key(uint3 id_114 [[thread_position_in_grid]], FractureParams_0 constant* params_119 [[buffer(0)]], atomic<uint> device* atom_119 [[buffer(5)]], uint device* work_119 [[buffer(4)]], uint device* sort_119 [[buffer(11)]], packed_float4 device* loads_119 [[buffer(12)]], packed_float4 device* frames_119 [[buffer(6)]], packed_float4 device* bodies_119 [[buffer(7)]], packed_float4 device* chunks_119 [[buffer(1)]], Record_natural_0 device* manifolds_119 [[buffer(10)]], packed_uint4 device* bonds_120 [[buffer(2)]], uint device* args_119 [[buffer(13)]], uint device* info_119 [[buffer(15)]], ScanParams_0 constant* scan_119 [[buffer(14)]], packed_float4 device* parts_119 [[buffer(3)]], packed_float4 device* colliders_119 [[buffer(8)]], packed_uint4 device* collider_info_119 [[buffer(9)]], packed_float4 device* view_chunks_119 [[buffer(17)]], ViewParams_0 constant* view_119 [[buffer(16)]], packed_float4 device* objects_119 [[buffer(18)]], uint device* shot_bodies_119 [[buffer(20)]], float device* lines_119 [[buffer(19)]], packed_float4 device* geometry_119 [[buffer(21)]], packed_float4 device* shots_119 [[buffer(22)]], packed_float4 device* lp_119 [[buffer(24)]], packed_float4 device* ext_122 [[buffer(23)]], packed_float4 device* sw_119 [[buffer(29)]], packed_float4 device* engine_contacts_119 [[buffer(25)]], CrushParams_0 constant* crush_119 [[buffer(28)]], packed_float4 device* crush_rw_119 [[buffer(27)]], packed_float4 device* crush_tab_119 [[buffer(26)]], uint device* engine_scratch_119 [[buffer(30)]])
+{
+    thread KernelContext_0 kernelContext_327;
+    (&kernelContext_327)->params_0 = params_119;
+    (&kernelContext_327)->atom_0 = atom_119;
+    (&kernelContext_327)->work_0 = work_119;
+    (&kernelContext_327)->sort_0 = sort_119;
+    (&kernelContext_327)->loads_0 = loads_119;
+    (&kernelContext_327)->frames_0 = frames_119;
+    (&kernelContext_327)->bodies_0 = bodies_119;
+    (&kernelContext_327)->chunks_0 = chunks_119;
+    (&kernelContext_327)->manifolds_0 = manifolds_119;
+    (&kernelContext_327)->bonds_0 = bonds_120;
+    (&kernelContext_327)->args_0 = args_119;
+    (&kernelContext_327)->info_0 = info_119;
+    (&kernelContext_327)->scan_0 = scan_119;
+    (&kernelContext_327)->parts_0 = parts_119;
+    (&kernelContext_327)->colliders_0 = colliders_119;
+    (&kernelContext_327)->collider_info_0 = collider_info_119;
+    (&kernelContext_327)->view_chunks_0 = view_chunks_119;
+    (&kernelContext_327)->view_0 = view_119;
+    (&kernelContext_327)->objects_0 = objects_119;
+    (&kernelContext_327)->shot_bodies_0 = shot_bodies_119;
+    (&kernelContext_327)->lines_0 = lines_119;
+    (&kernelContext_327)->geometry_0 = geometry_119;
+    (&kernelContext_327)->shots_0 = shots_119;
+    (&kernelContext_327)->lp_0 = lp_119;
+    (&kernelContext_327)->ext_0 = ext_122;
+    (&kernelContext_327)->sw_0 = sw_119;
+    (&kernelContext_327)->engine_contacts_0 = engine_contacts_119;
+    (&kernelContext_327)->crush_0 = crush_119;
+    (&kernelContext_327)->crush_rw_0 = crush_rw_119;
+    (&kernelContext_327)->crush_tab_0 = crush_tab_119;
+    (&kernelContext_327)->engine_scratch_0 = engine_scratch_119;
+    threadgroup array<uint, int(1024)> g_scan_119;
+    (&kernelContext_327)->g_scan_0 = &g_scan_119;
+    threadgroup array<float, int(64)> g_il_best_119;
+    (&kernelContext_327)->g_il_best_0 = &g_il_best_119;
+    threadgroup array<float, int(256)> g_gi_x_119;
+    (&kernelContext_327)->g_gi_x_0 = &g_gi_x_119;
+    threadgroup array<float, int(256)> g_gi_m_119;
+    (&kernelContext_327)->g_gi_m_0 = &g_gi_m_119;
+    threadgroup array<uint, int(1280)> g_gi_lo_119;
+    (&kernelContext_327)->g_gi_lo_0 = &g_gi_lo_119;
+    threadgroup array<uint, int(1280)> g_gi_hi_119;
+    (&kernelContext_327)->g_gi_hi_0 = &g_gi_hi_119;
+    threadgroup atomic<uint> g_sw_met_119;
+    (&kernelContext_327)->g_sw_met_0 = &g_sw_met_119;
+    threadgroup array<uint2, int(1024)> g_sw_key_119;
+    (&kernelContext_327)->g_sw_key_0 = &g_sw_key_119;
+    threadgroup array<uint, int(1024)> g_sw_next_119;
+    (&kernelContext_327)->g_sw_next_0 = &g_sw_next_119;
+    threadgroup array<uint, int(256)> g_sw_share_119;
+    (&kernelContext_327)->g_sw_share_0 = &g_sw_share_119;
+    threadgroup array<uint, int(353)> g_sw_first_119;
+    (&kernelContext_327)->g_sw_first_0 = &g_sw_first_119;
+    threadgroup array<uint, int(352)> g_sw_sides_119;
+    (&kernelContext_327)->g_sw_sides_0 = &g_sw_sides_119;
+    threadgroup array<float4, int(368)> g_sw_place_119;
+    (&kernelContext_327)->g_sw_place_0 = &g_sw_place_119;
+    threadgroup array<float4, int(224)> g_sw_turn_119;
+    (&kernelContext_327)->g_sw_turn_0 = &g_sw_turn_119;
+    threadgroup array<float4, int(224)> g_sw_going_119;
+    (&kernelContext_327)->g_sw_going_0 = &g_sw_going_119;
+    threadgroup array<float2, int(224)> g_sw_spin_119;
+    (&kernelContext_327)->g_sw_spin_0 = &g_sw_spin_119;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_119;
+    (&kernelContext_327)->g_sw_pulled_0 = &g_sw_pulled_119;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_119;
+    (&kernelContext_327)->g_sw_acc_0 = &g_sw_acc_119;
+    threadgroup atomic<uint> g_sw_stuck_119;
+    (&kernelContext_327)->g_sw_stuck_0 = &g_sw_stuck_119;
+    threadgroup atomic<uint> g_sw_asked_119;
+    (&kernelContext_327)->g_sw_asked_0 = &g_sw_asked_119;
+    threadgroup array<uint2, int(1152)> g_sw_pull_119;
+    (&kernelContext_327)->g_sw_pull_0 = &g_sw_pull_119;
+    threadgroup array<uint, int(384)> g_sw_work_119;
+    (&kernelContext_327)->g_sw_work_0 = &g_sw_work_119;
+    threadgroup array<uint4, int(128)> g_sw_open_119;
+    (&kernelContext_327)->g_sw_open_0 = &g_sw_open_119;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_119;
+    (&kernelContext_327)->g_sw_marks_0 = &g_sw_marks_119;
+    threadgroup array<uint, int(96)> g_sw_from_119;
+    (&kernelContext_327)->g_sw_from_0 = &g_sw_from_119;
+    threadgroup uint g_sw_tied_119;
+    (&kernelContext_327)->g_sw_tied_0 = &g_sw_tied_119;
+    threadgroup atomic<uint> g_sw_placed_119;
+    (&kernelContext_327)->g_sw_placed_0 = &g_sw_placed_119;
+    uint i_49 = id_114.x;
+    uint _S2655 = a_counters_1(&kernelContext_327);
+    uint _S2656 = atomic_load_explicit((&kernelContext_327)->atom_0+(_S2655 + 19U), memory_order_relaxed);
+    bool _S2657;
+    if(i_49 >= _S2656)
+    {
+        _S2657 = true;
+    }
+    else
+    {
+        _S2657 = i_49 >= ((&kernelContext_327)->params_0->sw_pieces_0);
+    }
+    if(_S2657)
+    {
+        return;
+    }
+    uint _S2658 = w_cs_list_0(&kernelContext_327);
+    SwBox_0 _S2659 = sw_box_0(*((&kernelContext_327)->work_0+(_S2658 + i_49)), &kernelContext_327);
+    int3 _S2660 = int3(floor(_S2659.c_34 / float3(0.05000000074505806f) ));
+    uint _S2661 = sw_key_at_0(i_49, &kernelContext_327);
+    (*((&kernelContext_327)->sw_0+_S2661))[i_49 % 4U] = (as_type<float>((((sw_spread_0(uint(_S2660.x))) | ((sw_spread_0(uint(_S2660.y))) << 1U)) | ((sw_spread_0(uint(_S2660.z))) << 2U))));
+    return;
+}
+
+float4 load_fixed_0(packed_float4 device* from_6, uint i_50)
+{
+    return float4(*(from_6+i_50)) ;
+}
+
+uint a_sw_rep_0(uint s_54, KernelContext_0 thread* kernelContext_328)
+{
+    uint _S2662 = a_sw_slot_0(kernelContext_328->params_0->body_count_0, kernelContext_328);
+    return _S2662 + s_54;
+}
+
+uint a_sw_sum_0(uint j_29, KernelContext_0 thread* kernelContext_329)
+{
+    uint _S2663 = a_sw_rep_0(kernelContext_329->params_0->body_count_0, kernelContext_329);
+    return _S2663 + 36U * j_29;
+}
+
+uint a_sw_list_0(uint n_15, KernelContext_0 thread* kernelContext_330)
+{
+    uint _S2664 = a_sw_sum_0(kernelContext_330->params_0->sw_pieces_0, kernelContext_330);
+    return _S2664 + n_15;
+}
+
+uint a_sw_pulls_0(uint e_18, KernelContext_0 thread* kernelContext_331)
+{
+    uint _S2665 = a_sw_list_0(kernelContext_331->params_0->sw_sides_0, kernelContext_331);
+    return _S2665 + (e_18 >> 5U);
+}
+
+uint a_sw_tile_0(uint t_25, KernelContext_0 thread* kernelContext_332)
+{
+    uint _S2666 = a_sw_pulls_0(kernelContext_332->params_0->sw_sides_0, kernelContext_332);
+    return _S2666 + 1U + 8U * t_25;
+}
+
+uint a_sw_tile_1(uint t_26, KernelContext_0 thread* kernelContext_333)
+{
+    uint _S2667 = a_sw_pulls_0(kernelContext_333->params_0->sw_sides_0, kernelContext_333);
+    return _S2667 + 1U + 8U * t_26;
+}
+
+uint a_sw_other_0(uint i_51, KernelContext_0 thread* kernelContext_334)
+{
+    uint _S2668 = sw_tile_room_0(kernelContext_334);
+    uint _S2669 = a_sw_tile_1(_S2668, kernelContext_334);
+    return _S2669 + i_51;
+}
+
+uint sw_seen_words_0(KernelContext_0 thread* kernelContext_335)
+{
+    return kernelContext_335->params_0->sw_pieces_0 / 32U + 1U;
+}
+
+uint a_sw_seen_0(uint t_27, uint j_30, KernelContext_0 thread* kernelContext_336)
+{
+    uint _S2670 = a_sw_other_0(kernelContext_336->params_0->sw_sides_0, kernelContext_336);
+    uint _S2671 = sw_seen_words_0(kernelContext_336);
+    return _S2670 + t_27 * _S2671 + (j_30 >> 5U);
+}
+
+uint a_sw_seen_1(uint t_28, uint j_31, KernelContext_0 thread* kernelContext_337)
+{
+    uint _S2672 = a_sw_other_0(kernelContext_337->params_0->sw_sides_0, kernelContext_337);
+    uint _S2673 = sw_seen_words_0(kernelContext_337);
+    return _S2672 + t_28 * _S2673 + (j_31 >> 5U);
+}
+
+uint a_sw_out_0(uint j_32, uint copy_1, KernelContext_0 thread* kernelContext_338)
+{
+    uint _S2674 = sw_tile_room_0(kernelContext_338);
+    uint _S2675 = a_sw_seen_1(_S2674, 0U, kernelContext_338);
+    return _S2675 + 16U * (2U * j_32 + copy_1);
+}
+
+uint a_sw_out_1(uint j_33, uint copy_2, KernelContext_0 thread* kernelContext_339)
+{
+    uint _S2676 = sw_tile_room_0(kernelContext_339);
+    uint _S2677 = a_sw_seen_1(_S2676, 0U, kernelContext_339);
+    return _S2677 + 16U * (2U * j_33 + copy_2);
+}
+
+uint a_sw_chunk_0(uint j_34, KernelContext_0 thread* kernelContext_340)
+{
+    uint _S2678 = a_sw_out_1(j_34, 1U, kernelContext_340);
+    return _S2678 + 15U;
+}
+
+[[kernel]] void fr_sw_index(uint3 id_115 [[thread_position_in_grid]], FractureParams_0 constant* params_120 [[buffer(0)]], atomic<uint> device* atom_120 [[buffer(5)]], uint device* work_120 [[buffer(4)]], uint device* sort_120 [[buffer(11)]], packed_float4 device* loads_120 [[buffer(12)]], packed_float4 device* frames_120 [[buffer(6)]], packed_float4 device* bodies_120 [[buffer(7)]], packed_float4 device* chunks_120 [[buffer(1)]], Record_natural_0 device* manifolds_120 [[buffer(10)]], packed_uint4 device* bonds_121 [[buffer(2)]], uint device* args_120 [[buffer(13)]], uint device* info_120 [[buffer(15)]], ScanParams_0 constant* scan_120 [[buffer(14)]], packed_float4 device* parts_120 [[buffer(3)]], packed_float4 device* colliders_120 [[buffer(8)]], packed_uint4 device* collider_info_120 [[buffer(9)]], packed_float4 device* view_chunks_120 [[buffer(17)]], ViewParams_0 constant* view_120 [[buffer(16)]], packed_float4 device* objects_120 [[buffer(18)]], uint device* shot_bodies_120 [[buffer(20)]], float device* lines_120 [[buffer(19)]], packed_float4 device* geometry_120 [[buffer(21)]], packed_float4 device* shots_120 [[buffer(22)]], packed_float4 device* lp_120 [[buffer(24)]], packed_float4 device* ext_123 [[buffer(23)]], packed_float4 device* sw_120 [[buffer(29)]], packed_float4 device* engine_contacts_120 [[buffer(25)]], CrushParams_0 constant* crush_120 [[buffer(28)]], packed_float4 device* crush_rw_120 [[buffer(27)]], packed_float4 device* crush_tab_120 [[buffer(26)]], uint device* engine_scratch_120 [[buffer(30)]])
+{
+    thread KernelContext_0 kernelContext_341;
+    (&kernelContext_341)->params_0 = params_120;
+    (&kernelContext_341)->atom_0 = atom_120;
+    (&kernelContext_341)->work_0 = work_120;
+    (&kernelContext_341)->sort_0 = sort_120;
+    (&kernelContext_341)->loads_0 = loads_120;
+    (&kernelContext_341)->frames_0 = frames_120;
+    (&kernelContext_341)->bodies_0 = bodies_120;
+    (&kernelContext_341)->chunks_0 = chunks_120;
+    (&kernelContext_341)->manifolds_0 = manifolds_120;
+    (&kernelContext_341)->bonds_0 = bonds_121;
+    (&kernelContext_341)->args_0 = args_120;
+    (&kernelContext_341)->info_0 = info_120;
+    (&kernelContext_341)->scan_0 = scan_120;
+    (&kernelContext_341)->parts_0 = parts_120;
+    (&kernelContext_341)->colliders_0 = colliders_120;
+    (&kernelContext_341)->collider_info_0 = collider_info_120;
+    (&kernelContext_341)->view_chunks_0 = view_chunks_120;
+    (&kernelContext_341)->view_0 = view_120;
+    (&kernelContext_341)->objects_0 = objects_120;
+    (&kernelContext_341)->shot_bodies_0 = shot_bodies_120;
+    (&kernelContext_341)->lines_0 = lines_120;
+    (&kernelContext_341)->geometry_0 = geometry_120;
+    (&kernelContext_341)->shots_0 = shots_120;
+    (&kernelContext_341)->lp_0 = lp_120;
+    (&kernelContext_341)->ext_0 = ext_123;
+    (&kernelContext_341)->sw_0 = sw_120;
+    (&kernelContext_341)->engine_contacts_0 = engine_contacts_120;
+    (&kernelContext_341)->crush_0 = crush_120;
+    (&kernelContext_341)->crush_rw_0 = crush_rw_120;
+    (&kernelContext_341)->crush_tab_0 = crush_tab_120;
+    (&kernelContext_341)->engine_scratch_0 = engine_scratch_120;
+    threadgroup array<uint, int(1024)> g_scan_120;
+    (&kernelContext_341)->g_scan_0 = &g_scan_120;
+    threadgroup array<float, int(64)> g_il_best_120;
+    (&kernelContext_341)->g_il_best_0 = &g_il_best_120;
+    threadgroup array<float, int(256)> g_gi_x_120;
+    (&kernelContext_341)->g_gi_x_0 = &g_gi_x_120;
+    threadgroup array<float, int(256)> g_gi_m_120;
+    (&kernelContext_341)->g_gi_m_0 = &g_gi_m_120;
+    threadgroup array<uint, int(1280)> g_gi_lo_120;
+    (&kernelContext_341)->g_gi_lo_0 = &g_gi_lo_120;
+    threadgroup array<uint, int(1280)> g_gi_hi_120;
+    (&kernelContext_341)->g_gi_hi_0 = &g_gi_hi_120;
+    threadgroup atomic<uint> g_sw_met_120;
+    (&kernelContext_341)->g_sw_met_0 = &g_sw_met_120;
+    threadgroup array<uint2, int(1024)> g_sw_key_120;
+    (&kernelContext_341)->g_sw_key_0 = &g_sw_key_120;
+    threadgroup array<uint, int(1024)> g_sw_next_120;
+    (&kernelContext_341)->g_sw_next_0 = &g_sw_next_120;
+    threadgroup array<uint, int(256)> g_sw_share_120;
+    (&kernelContext_341)->g_sw_share_0 = &g_sw_share_120;
+    threadgroup array<uint, int(353)> g_sw_first_120;
+    (&kernelContext_341)->g_sw_first_0 = &g_sw_first_120;
+    threadgroup array<uint, int(352)> g_sw_sides_120;
+    (&kernelContext_341)->g_sw_sides_0 = &g_sw_sides_120;
+    threadgroup array<float4, int(368)> g_sw_place_120;
+    (&kernelContext_341)->g_sw_place_0 = &g_sw_place_120;
+    threadgroup array<float4, int(224)> g_sw_turn_120;
+    (&kernelContext_341)->g_sw_turn_0 = &g_sw_turn_120;
+    threadgroup array<float4, int(224)> g_sw_going_120;
+    (&kernelContext_341)->g_sw_going_0 = &g_sw_going_120;
+    threadgroup array<float2, int(224)> g_sw_spin_120;
+    (&kernelContext_341)->g_sw_spin_0 = &g_sw_spin_120;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_120;
+    (&kernelContext_341)->g_sw_pulled_0 = &g_sw_pulled_120;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_120;
+    (&kernelContext_341)->g_sw_acc_0 = &g_sw_acc_120;
+    threadgroup atomic<uint> g_sw_stuck_120;
+    (&kernelContext_341)->g_sw_stuck_0 = &g_sw_stuck_120;
+    threadgroup atomic<uint> g_sw_asked_120;
+    (&kernelContext_341)->g_sw_asked_0 = &g_sw_asked_120;
+    threadgroup array<uint2, int(1152)> g_sw_pull_120;
+    (&kernelContext_341)->g_sw_pull_0 = &g_sw_pull_120;
+    threadgroup array<uint, int(384)> g_sw_work_120;
+    (&kernelContext_341)->g_sw_work_0 = &g_sw_work_120;
+    threadgroup array<uint4, int(128)> g_sw_open_120;
+    (&kernelContext_341)->g_sw_open_0 = &g_sw_open_120;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_120;
+    (&kernelContext_341)->g_sw_marks_0 = &g_sw_marks_120;
+    threadgroup array<uint, int(96)> g_sw_from_120;
+    (&kernelContext_341)->g_sw_from_0 = &g_sw_from_120;
+    threadgroup uint g_sw_tied_120;
+    (&kernelContext_341)->g_sw_tied_0 = &g_sw_tied_120;
+    threadgroup atomic<uint> g_sw_placed_120;
+    (&kernelContext_341)->g_sw_placed_0 = &g_sw_placed_120;
+    uint i_52 = id_115.x;
+    uint _S2679 = a_counters_1(&kernelContext_341);
+    uint n_16 = atomic_load_explicit((&kernelContext_341)->atom_0+(_S2679 + 19U), memory_order_relaxed);
+    if(i_52 == 0U)
+    {
+        set_args_0(36U, min(n_16, (&kernelContext_341)->params_0->sw_pieces_0), &kernelContext_341);
+    }
+    if(i_52 >= n_16)
+    {
+        return;
+    }
+    uint _S2680 = w_cs_list_0(&kernelContext_341);
+    uint k_110 = *((&kernelContext_341)->work_0+(_S2680 + i_52));
+    uint j_35;
+    if(n_16 <= ((&kernelContext_341)->params_0->sw_pieces_0))
+    {
+        uint _S2681 = sw_key_at_0(i_52, &kernelContext_341);
+        uint _S2682 = (as_type<uint>(((*((&kernelContext_341)->sw_0+_S2681))[i_52 % 4U])));
+        uint x_18 = 0U;
+        j_35 = 0U;
+        for(;;)
+        {
+            if(x_18 < n_16)
+            {
+            }
+            else
+            {
+                break;
+            }
+            uint _S2683 = sw_key_at_0(x_18, &kernelContext_341);
+            float4 _S2684 = load_fixed_0((&kernelContext_341)->sw_0, _S2683);
+            uint4 _S2685 = (as_type<uint4>((_S2684)));
+            uint y_3 = 0U;
+            for(;;)
+            {
+                if(y_3 < (min(n_16 - x_18, 4U)))
+                {
+                }
+                else
+                {
+                    break;
+                }
+                uint _S2686 = y_3;
+                bool _S2687;
+                if((_S2685[y_3]) < _S2682)
+                {
+                    _S2687 = true;
+                }
+                else
+                {
+                    if((_S2685[_S2686]) == _S2682)
+                    {
+                        _S2687 = (x_18 + y_3) < i_52;
+                    }
+                    else
+                    {
+                        _S2687 = false;
+                    }
+                }
+                uint _S2688;
+                if(_S2687)
+                {
+                    _S2688 = 1U;
+                }
+                else
+                {
+                    _S2688 = 0U;
+                }
+                uint j_36 = j_35 + _S2688;
+                y_3 = y_3 + 1U;
+                j_35 = j_36;
+            }
+            x_18 = x_18 + 4U;
+        }
+    }
+    else
+    {
+        j_35 = i_52;
+    }
+    uint _S2689 = w_carry_0(&kernelContext_341);
+    *((&kernelContext_341)->work_0+(_S2689 + k_110)) = j_35 + 1U;
+    if(j_35 < ((&kernelContext_341)->params_0->sw_pieces_0))
+    {
+        uint _S2690 = a_sw_chunk_0(j_35, &kernelContext_341);
+        atomic_store_explicit((&kernelContext_341)->atom_0+_S2690, k_110, memory_order_relaxed);
     }
     return;
 }
 
-uint a_sw_rep_0(uint s_54, KernelContext_0 thread* kernelContext_319)
+[[kernel]] void fr_sw_touches(uint3 id_116 [[thread_position_in_grid]], FractureParams_0 constant* params_121 [[buffer(0)]], atomic<uint> device* atom_121 [[buffer(5)]], uint device* work_121 [[buffer(4)]], uint device* sort_121 [[buffer(11)]], packed_float4 device* loads_121 [[buffer(12)]], packed_float4 device* frames_121 [[buffer(6)]], packed_float4 device* bodies_121 [[buffer(7)]], packed_float4 device* chunks_121 [[buffer(1)]], Record_natural_0 device* manifolds_121 [[buffer(10)]], packed_uint4 device* bonds_122 [[buffer(2)]], uint device* args_121 [[buffer(13)]], uint device* info_121 [[buffer(15)]], ScanParams_0 constant* scan_121 [[buffer(14)]], packed_float4 device* parts_121 [[buffer(3)]], packed_float4 device* colliders_121 [[buffer(8)]], packed_uint4 device* collider_info_121 [[buffer(9)]], packed_float4 device* view_chunks_121 [[buffer(17)]], ViewParams_0 constant* view_121 [[buffer(16)]], packed_float4 device* objects_121 [[buffer(18)]], uint device* shot_bodies_121 [[buffer(20)]], float device* lines_121 [[buffer(19)]], packed_float4 device* geometry_121 [[buffer(21)]], packed_float4 device* shots_121 [[buffer(22)]], packed_float4 device* lp_121 [[buffer(24)]], packed_float4 device* ext_124 [[buffer(23)]], packed_float4 device* sw_121 [[buffer(29)]], packed_float4 device* engine_contacts_121 [[buffer(25)]], CrushParams_0 constant* crush_121 [[buffer(28)]], packed_float4 device* crush_rw_121 [[buffer(27)]], packed_float4 device* crush_tab_121 [[buffer(26)]], uint device* engine_scratch_121 [[buffer(30)]])
 {
-    uint _S2637 = a_sw_slot_0(kernelContext_319->params_0->body_count_0, kernelContext_319);
-    return _S2637 + s_54;
-}
-
-uint a_sw_sum_0(uint j_29, KernelContext_0 thread* kernelContext_320)
-{
-    uint _S2638 = a_sw_rep_0(kernelContext_320->params_0->body_count_0, kernelContext_320);
-    return _S2638 + 36U * j_29;
-}
-
-[[kernel]] void fr_sw_touches(uint3 id_115 [[thread_position_in_grid]], FractureParams_0 constant* params_120 [[buffer(0)]], atomic<uint> device* atom_120 [[buffer(5)]], uint device* work_120 [[buffer(4)]], uint device* sort_120 [[buffer(11)]], packed_float4 device* loads_120 [[buffer(12)]], packed_float4 device* frames_120 [[buffer(6)]], packed_float4 device* bodies_120 [[buffer(7)]], packed_float4 device* chunks_120 [[buffer(1)]], Record_natural_0 device* manifolds_120 [[buffer(10)]], packed_uint4 device* bonds_121 [[buffer(2)]], uint device* args_120 [[buffer(13)]], uint device* info_120 [[buffer(15)]], ScanParams_0 constant* scan_120 [[buffer(14)]], packed_float4 device* parts_120 [[buffer(3)]], packed_float4 device* colliders_120 [[buffer(8)]], packed_uint4 device* collider_info_120 [[buffer(9)]], packed_float4 device* view_chunks_120 [[buffer(17)]], ViewParams_0 constant* view_120 [[buffer(16)]], packed_float4 device* objects_120 [[buffer(18)]], uint device* shot_bodies_120 [[buffer(20)]], float device* lines_120 [[buffer(19)]], packed_float4 device* geometry_120 [[buffer(21)]], packed_float4 device* shots_120 [[buffer(22)]], packed_float4 device* lp_120 [[buffer(24)]], packed_float4 device* ext_123 [[buffer(23)]], packed_float4 device* sw_120 [[buffer(29)]], packed_float4 device* engine_contacts_120 [[buffer(25)]], CrushParams_0 constant* crush_120 [[buffer(28)]], packed_float4 device* crush_rw_120 [[buffer(27)]], packed_float4 device* crush_tab_120 [[buffer(26)]], uint device* engine_scratch_120 [[buffer(30)]])
-{
-    thread KernelContext_0 kernelContext_321;
-    (&kernelContext_321)->params_0 = params_120;
-    (&kernelContext_321)->atom_0 = atom_120;
-    (&kernelContext_321)->work_0 = work_120;
-    (&kernelContext_321)->sort_0 = sort_120;
-    (&kernelContext_321)->loads_0 = loads_120;
-    (&kernelContext_321)->frames_0 = frames_120;
-    (&kernelContext_321)->bodies_0 = bodies_120;
-    (&kernelContext_321)->chunks_0 = chunks_120;
-    (&kernelContext_321)->manifolds_0 = manifolds_120;
-    (&kernelContext_321)->bonds_0 = bonds_121;
-    (&kernelContext_321)->args_0 = args_120;
-    (&kernelContext_321)->info_0 = info_120;
-    (&kernelContext_321)->scan_0 = scan_120;
-    (&kernelContext_321)->parts_0 = parts_120;
-    (&kernelContext_321)->colliders_0 = colliders_120;
-    (&kernelContext_321)->collider_info_0 = collider_info_120;
-    (&kernelContext_321)->view_chunks_0 = view_chunks_120;
-    (&kernelContext_321)->view_0 = view_120;
-    (&kernelContext_321)->objects_0 = objects_120;
-    (&kernelContext_321)->shot_bodies_0 = shot_bodies_120;
-    (&kernelContext_321)->lines_0 = lines_120;
-    (&kernelContext_321)->geometry_0 = geometry_120;
-    (&kernelContext_321)->shots_0 = shots_120;
-    (&kernelContext_321)->lp_0 = lp_120;
-    (&kernelContext_321)->ext_0 = ext_123;
-    (&kernelContext_321)->sw_0 = sw_120;
-    (&kernelContext_321)->engine_contacts_0 = engine_contacts_120;
-    (&kernelContext_321)->crush_0 = crush_120;
-    (&kernelContext_321)->crush_rw_0 = crush_rw_120;
-    (&kernelContext_321)->crush_tab_0 = crush_tab_120;
-    (&kernelContext_321)->engine_scratch_0 = engine_scratch_120;
-    threadgroup array<uint, int(1024)> g_scan_120;
-    (&kernelContext_321)->g_scan_0 = &g_scan_120;
-    threadgroup array<float, int(64)> g_il_best_120;
-    (&kernelContext_321)->g_il_best_0 = &g_il_best_120;
-    threadgroup array<float, int(256)> g_gi_x_120;
-    (&kernelContext_321)->g_gi_x_0 = &g_gi_x_120;
-    threadgroup array<float, int(256)> g_gi_m_120;
-    (&kernelContext_321)->g_gi_m_0 = &g_gi_m_120;
-    threadgroup array<uint, int(1280)> g_gi_lo_120;
-    (&kernelContext_321)->g_gi_lo_0 = &g_gi_lo_120;
-    threadgroup array<uint, int(1280)> g_gi_hi_120;
-    (&kernelContext_321)->g_gi_hi_0 = &g_gi_hi_120;
-    threadgroup array<uint, int(352)> g_sw_sides_120;
-    (&kernelContext_321)->g_sw_sides_0 = &g_sw_sides_120;
-    threadgroup array<float4, int(896)> g_sw_pool_120;
-    (&kernelContext_321)->g_sw_pool_0 = &g_sw_pool_120;
-    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_120;
-    (&kernelContext_321)->g_sw_pulled_0 = &g_sw_pulled_120;
-    threadgroup array<atomic<uint>, int(768)> g_sw_acc_120;
-    (&kernelContext_321)->g_sw_acc_0 = &g_sw_acc_120;
-    threadgroup atomic<uint> g_sw_stuck_120;
-    (&kernelContext_321)->g_sw_stuck_0 = &g_sw_stuck_120;
-    threadgroup atomic<uint> g_sw_asked_120;
-    (&kernelContext_321)->g_sw_asked_0 = &g_sw_asked_120;
-    threadgroup array<uint2, int(1152)> g_sw_pull_120;
-    (&kernelContext_321)->g_sw_pull_0 = &g_sw_pull_120;
-    threadgroup array<uint, int(384)> g_sw_work_120;
-    (&kernelContext_321)->g_sw_work_0 = &g_sw_work_120;
-    threadgroup array<uint4, int(128)> g_sw_open_120;
-    (&kernelContext_321)->g_sw_open_0 = &g_sw_open_120;
-    threadgroup uint g_sw_tied_120;
-    (&kernelContext_321)->g_sw_tied_0 = &g_sw_tied_120;
-    threadgroup atomic<uint> g_sw_placed_120;
-    (&kernelContext_321)->g_sw_placed_0 = &g_sw_placed_120;
-    uint _S2639 = id_115.x;
+    thread KernelContext_0 kernelContext_342;
+    (&kernelContext_342)->params_0 = params_121;
+    (&kernelContext_342)->atom_0 = atom_121;
+    (&kernelContext_342)->work_0 = work_121;
+    (&kernelContext_342)->sort_0 = sort_121;
+    (&kernelContext_342)->loads_0 = loads_121;
+    (&kernelContext_342)->frames_0 = frames_121;
+    (&kernelContext_342)->bodies_0 = bodies_121;
+    (&kernelContext_342)->chunks_0 = chunks_121;
+    (&kernelContext_342)->manifolds_0 = manifolds_121;
+    (&kernelContext_342)->bonds_0 = bonds_122;
+    (&kernelContext_342)->args_0 = args_121;
+    (&kernelContext_342)->info_0 = info_121;
+    (&kernelContext_342)->scan_0 = scan_121;
+    (&kernelContext_342)->parts_0 = parts_121;
+    (&kernelContext_342)->colliders_0 = colliders_121;
+    (&kernelContext_342)->collider_info_0 = collider_info_121;
+    (&kernelContext_342)->view_chunks_0 = view_chunks_121;
+    (&kernelContext_342)->view_0 = view_121;
+    (&kernelContext_342)->objects_0 = objects_121;
+    (&kernelContext_342)->shot_bodies_0 = shot_bodies_121;
+    (&kernelContext_342)->lines_0 = lines_121;
+    (&kernelContext_342)->geometry_0 = geometry_121;
+    (&kernelContext_342)->shots_0 = shots_121;
+    (&kernelContext_342)->lp_0 = lp_121;
+    (&kernelContext_342)->ext_0 = ext_124;
+    (&kernelContext_342)->sw_0 = sw_121;
+    (&kernelContext_342)->engine_contacts_0 = engine_contacts_121;
+    (&kernelContext_342)->crush_0 = crush_121;
+    (&kernelContext_342)->crush_rw_0 = crush_rw_121;
+    (&kernelContext_342)->crush_tab_0 = crush_tab_121;
+    (&kernelContext_342)->engine_scratch_0 = engine_scratch_121;
+    threadgroup array<uint, int(1024)> g_scan_121;
+    (&kernelContext_342)->g_scan_0 = &g_scan_121;
+    threadgroup array<float, int(64)> g_il_best_121;
+    (&kernelContext_342)->g_il_best_0 = &g_il_best_121;
+    threadgroup array<float, int(256)> g_gi_x_121;
+    (&kernelContext_342)->g_gi_x_0 = &g_gi_x_121;
+    threadgroup array<float, int(256)> g_gi_m_121;
+    (&kernelContext_342)->g_gi_m_0 = &g_gi_m_121;
+    threadgroup array<uint, int(1280)> g_gi_lo_121;
+    (&kernelContext_342)->g_gi_lo_0 = &g_gi_lo_121;
+    threadgroup array<uint, int(1280)> g_gi_hi_121;
+    (&kernelContext_342)->g_gi_hi_0 = &g_gi_hi_121;
+    threadgroup atomic<uint> g_sw_met_121;
+    (&kernelContext_342)->g_sw_met_0 = &g_sw_met_121;
+    threadgroup array<uint2, int(1024)> g_sw_key_121;
+    (&kernelContext_342)->g_sw_key_0 = &g_sw_key_121;
+    threadgroup array<uint, int(1024)> g_sw_next_121;
+    (&kernelContext_342)->g_sw_next_0 = &g_sw_next_121;
+    threadgroup array<uint, int(256)> g_sw_share_121;
+    (&kernelContext_342)->g_sw_share_0 = &g_sw_share_121;
+    threadgroup array<uint, int(353)> g_sw_first_121;
+    (&kernelContext_342)->g_sw_first_0 = &g_sw_first_121;
+    threadgroup array<uint, int(352)> g_sw_sides_121;
+    (&kernelContext_342)->g_sw_sides_0 = &g_sw_sides_121;
+    threadgroup array<float4, int(368)> g_sw_place_121;
+    (&kernelContext_342)->g_sw_place_0 = &g_sw_place_121;
+    threadgroup array<float4, int(224)> g_sw_turn_121;
+    (&kernelContext_342)->g_sw_turn_0 = &g_sw_turn_121;
+    threadgroup array<float4, int(224)> g_sw_going_121;
+    (&kernelContext_342)->g_sw_going_0 = &g_sw_going_121;
+    threadgroup array<float2, int(224)> g_sw_spin_121;
+    (&kernelContext_342)->g_sw_spin_0 = &g_sw_spin_121;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_121;
+    (&kernelContext_342)->g_sw_pulled_0 = &g_sw_pulled_121;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_121;
+    (&kernelContext_342)->g_sw_acc_0 = &g_sw_acc_121;
+    threadgroup atomic<uint> g_sw_stuck_121;
+    (&kernelContext_342)->g_sw_stuck_0 = &g_sw_stuck_121;
+    threadgroup atomic<uint> g_sw_asked_121;
+    (&kernelContext_342)->g_sw_asked_0 = &g_sw_asked_121;
+    threadgroup array<uint2, int(1152)> g_sw_pull_121;
+    (&kernelContext_342)->g_sw_pull_0 = &g_sw_pull_121;
+    threadgroup array<uint, int(384)> g_sw_work_121;
+    (&kernelContext_342)->g_sw_work_0 = &g_sw_work_121;
+    threadgroup array<uint4, int(128)> g_sw_open_121;
+    (&kernelContext_342)->g_sw_open_0 = &g_sw_open_121;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_121;
+    (&kernelContext_342)->g_sw_marks_0 = &g_sw_marks_121;
+    threadgroup array<uint, int(96)> g_sw_from_121;
+    (&kernelContext_342)->g_sw_from_0 = &g_sw_from_121;
+    threadgroup uint g_sw_tied_121;
+    (&kernelContext_342)->g_sw_tied_0 = &g_sw_tied_121;
+    threadgroup atomic<uint> g_sw_placed_121;
+    (&kernelContext_342)->g_sw_placed_0 = &g_sw_placed_121;
+    uint _S2691 = id_116.x;
     thread uint row_3;
-    thread uint2 k_109;
-    bool _S2640 = sw_between_0(_S2639, &row_3, &k_109, &kernelContext_321);
-    if(!_S2640)
+    thread uint2 k_111;
+    bool _S2692 = sw_between_0(_S2691, &row_3, &k_111, &kernelContext_342);
+    if(!_S2692)
     {
         return;
     }
-    uint _S2641 = w_carry_0(&kernelContext_321);
-    uint device* _S2642 = (&kernelContext_321)->work_0+(_S2641 + k_109.x);
-    uint _S2643 = *_S2642;
-    uint device* _S2644 = (&kernelContext_321)->work_0+(_S2641 + k_109.y);
-    uint _S2645 = *_S2644;
-    uint2 j_30 = uint2(*_S2642, *_S2644);
-    bool _S2646;
-    if((*_S2642) == 0U)
+    uint _S2693 = w_carry_0(&kernelContext_342);
+    uint device* _S2694 = (&kernelContext_342)->work_0+(_S2693 + k_111.x);
+    uint _S2695 = *_S2694;
+    uint device* _S2696 = (&kernelContext_342)->work_0+(_S2693 + k_111.y);
+    uint _S2697 = *_S2696;
+    uint2 j_37 = uint2(*_S2694, *_S2696);
+    bool _S2698;
+    if((*_S2694) == 0U)
     {
-        _S2646 = true;
+        _S2698 = true;
     }
     else
     {
-        _S2646 = _S2645 == 0U;
+        _S2698 = _S2697 == 0U;
     }
-    if(_S2646)
+    if(_S2698)
     {
-        _S2646 = true;
+        _S2698 = true;
     }
     else
     {
-        _S2646 = (max(_S2643, _S2645)) > ((&kernelContext_321)->params_0->sw_pieces_0);
+        _S2698 = (max(_S2695, _S2697)) > ((&kernelContext_342)->params_0->sw_pieces_0);
     }
-    if(_S2646)
+    if(_S2698)
     {
         return;
     }
-    uint _S2647 = a_sw_sum_0(_S2643 - 1U, &kernelContext_321);
-    uint _S2648 = atomic_fetch_add_explicit((&kernelContext_321)->atom_0+(_S2647 + 36U - 2U), 1U, memory_order_relaxed);
-    uint _S2649 = a_sw_sum_0(_S2645 - 1U, &kernelContext_321);
-    uint _S2650 = atomic_fetch_add_explicit((&kernelContext_321)->atom_0+(_S2649 + 36U - 2U), 1U, memory_order_relaxed);
+    uint _S2699 = a_sw_sum_0(_S2695 - 1U, &kernelContext_342);
+    uint _S2700 = atomic_fetch_add_explicit((&kernelContext_342)->atom_0+(_S2699 + 36U - 2U), 1U, memory_order_relaxed);
+    uint _S2701 = a_sw_sum_0(_S2697 - 1U, &kernelContext_342);
+    uint _S2702 = atomic_fetch_add_explicit((&kernelContext_342)->atom_0+(_S2701 + 36U - 2U), 1U, memory_order_relaxed);
     uint side_14 = 0U;
     for(;;)
     {
@@ -22213,275 +25002,299 @@ uint a_sw_sum_0(uint j_29, KernelContext_0 thread* kernelContext_320)
         thread uint co_12;
         thread float3 p_30;
         thread float3 u_21;
-        thread float v_31;
+        thread float v_32;
         thread float m_eff_12;
         thread float t_in_13;
-        bool _S2651 = cs_side_0(_S2639, side_14, &chunk_0, &s_55, &ob_12, &co_12, &p_30, &u_21, &v_31, &m_eff_12, &t_in_13, &kernelContext_321);
-        if(!_S2651)
+        bool _S2703 = cs_side_0(_S2691, side_14, &chunk_0, &s_55, &ob_12, &co_12, &p_30, &u_21, &v_32, &m_eff_12, &t_in_13, &kernelContext_342);
+        if(!_S2703)
         {
-            _S2646 = true;
+            _S2698 = true;
         }
         else
         {
-            _S2646 = (length((float4(*((&kernelContext_321)->bodies_0+(7U * ob_12 + 3U))) ).xyz)) < (0.49000000953674316f * v_31);
+            _S2698 = (length((float4(*((&kernelContext_342)->bodies_0+(7U * ob_12 + 3U))) ).xyz)) < (0.49000000953674316f * v_32);
         }
-        if(_S2646)
+        if(_S2698)
         {
             side_14 = side_14 + 1U;
             continue;
         }
-        uint i_48 = j_30[1U - side_14] - 1U;
-        uint _S2652 = a_sw_sum_0(i_48, &kernelContext_321);
-        uint _S2653 = atomic_exchange_explicit((&kernelContext_321)->atom_0+(_S2652 + 36U - 5U), 1U, memory_order_relaxed);
-        if(_S2653 == 0U)
+        uint i_53 = j_37[1U - side_14] - 1U;
+        uint _S2704 = a_sw_sum_0(i_53, &kernelContext_342);
+        uint _S2705 = atomic_exchange_explicit((&kernelContext_342)->atom_0+(_S2704 + 36U - 5U), 1U, memory_order_relaxed);
+        if(_S2705 == 0U)
         {
-            uint _S2654 = a_sw_0(7U, &kernelContext_321);
-            uint _S2655 = atomic_fetch_add_explicit((&kernelContext_321)->atom_0+_S2654, 1U, memory_order_relaxed);
-            uint _S2656 = a_sw_sum_0(_S2655, &kernelContext_321);
-            atomic_store_explicit((&kernelContext_321)->atom_0+(_S2656 + 36U - 6U), i_48, memory_order_relaxed);
+            uint _S2706 = a_sw_0(7U, &kernelContext_342);
+            uint _S2707 = atomic_fetch_add_explicit((&kernelContext_342)->atom_0+_S2706, 1U, memory_order_relaxed);
+            uint _S2708 = a_sw_sum_0(_S2707, &kernelContext_342);
+            atomic_store_explicit((&kernelContext_342)->atom_0+(_S2708 + 36U - 6U), i_53, memory_order_relaxed);
         }
         side_14 = side_14 + 1U;
     }
     return;
 }
 
-struct SwBox_0
+uint sw_chunk_0(uint j_38, KernelContext_0 thread* kernelContext_343)
 {
-    float3 c_34;
-    float3 half_5;
-    Quat_0 q_46;
-    float3 v_32;
-};
-
-SwBox_0 sw_box_0(uint k_110, KernelContext_0 thread* kernelContext_322)
-{
-    uint _S2657 = body_of_0(k_110, kernelContext_322);
-    uint b_75 = 7U * _S2657;
-    thread Quat_0 q_47;
-    thread float3 origin_17;
-    structure_pose_0(_S2657, b_75, &q_47, &origin_17, kernelContext_322);
-    thread SwBox_0 x_16;
-    uint _S2658 = 3U * k_110;
-    float3 _S2659 = (float4(*(kernelContext_322->geometry_0+_S2658)) ).xyz;
-    thread Quat_0 _S2660 = q_47;
-    float3 _S2661 = rotate_0(&_S2660, _S2659);
-    (&x_16)->c_34 = origin_17 + _S2661;
-    (&x_16)->half_5 = (float4(*(kernelContext_322->geometry_0+(_S2658 + 1U))) ).xyz;
-    Quat_0 _S2662 = quat_of_0(float4(*(kernelContext_322->geometry_0+(_S2658 + 2U))) );
-    thread Quat_0 _S2663 = q_47;
-    thread Quat_0 _S2664 = _S2662;
-    Quat_0 _S2665 = quat_mul_0(&_S2663, &_S2664);
-    (&x_16)->q_46 = _S2665;
-    float3 _S2666;
-    if(((float4(*(kernelContext_322->bodies_0+b_75)) ).w) > 0.0f)
-    {
-        _S2666 = from_rubble_0((float4(*(kernelContext_322->bodies_0+(b_75 + 3U))) ).xyz);
-    }
-    else
-    {
-        _S2666 = float3(0.0f) ;
-    }
-    (&x_16)->v_32 = _S2666;
-    return x_16;
+    uint _S2709 = a_sw_chunk_0(j_38, kernelContext_343);
+    uint _S2710 = atomic_load_explicit(kernelContext_343->atom_0+_S2709, memory_order_relaxed);
+    return _S2710;
 }
 
-uint sw_strikers_0(KernelContext_0 thread* kernelContext_323)
+uint sw_strikers_0(KernelContext_0 thread* kernelContext_344)
 {
-    uint _S2667 = a_sw_0(0U, kernelContext_323);
-    uint _S2668 = atomic_load_explicit(kernelContext_323->atom_0+_S2667, memory_order_relaxed);
-    return min(_S2668, 128U);
+    uint _S2711 = a_sw_0(0U, kernelContext_344);
+    uint _S2712 = atomic_load_explicit(kernelContext_344->atom_0+_S2711, memory_order_relaxed);
+    return min(_S2712, 128U);
 }
 
 struct SwWay_0
 {
-    float3 from_6;
+    float3 from_7;
     float extent_0;
     float3 v_33;
 };
 
-SwWay_0 sw_way_0(uint i_49, uint thread* k_111, KernelContext_0 thread* kernelContext_324)
+SwWay_0 sw_way_0(uint i_54, uint thread* k_112, KernelContext_0 thread* kernelContext_345)
 {
     thread SwWay_0 way_0;
-    uint _S2669 = sw_strikers_0(kernelContext_324);
-    if(i_49 < _S2669)
+    uint _S2713 = sw_strikers_0(kernelContext_345);
+    if(i_54 < _S2713)
     {
-        uint at_42 = sw_shape_0(i_49);
-        uint mover_1 = sw_mover_0((as_type<uint>(((float4(*(kernelContext_324->sw_0+(at_42 + 3U))) ).x))));
-        *k_111 = 4294967295U;
-        float3 _S2670 = (float4(*(kernelContext_324->sw_0+mover_1)) ).xyz;
-        float3 _S2671 = (float4(*(kernelContext_324->sw_0+at_42)) ).xyz;
-        thread Quat_0 _S2672 = quat_of_0(float4(*(kernelContext_324->sw_0+(mover_1 + 2U))) );
-        float3 _S2673 = rotate_0(&_S2672, _S2671);
-        (&way_0)->from_6 = _S2670 + _S2673;
-        float _S2674 = sw_extent_0(at_42, kernelContext_324);
-        (&way_0)->extent_0 = _S2674;
-        (&way_0)->v_33 = (float4(*(kernelContext_324->sw_0+(mover_1 + 3U))) ).xyz;
+        uint at_42 = sw_shape_0(i_54);
+        uint mover_1 = sw_mover_0((as_type<uint>(((float4(*(kernelContext_345->sw_0+(at_42 + 3U))) ).x))));
+        *k_112 = 4294967295U;
+        float3 _S2714 = (float4(*(kernelContext_345->sw_0+mover_1)) ).xyz;
+        float3 _S2715 = (float4(*(kernelContext_345->sw_0+at_42)) ).xyz;
+        thread Quat_0 _S2716 = quat_of_0(float4(*(kernelContext_345->sw_0+(mover_1 + 2U))) );
+        float3 _S2717 = rotate_0(&_S2716, _S2715);
+        (&way_0)->from_7 = _S2714 + _S2717;
+        float _S2718 = sw_extent_0(at_42, kernelContext_345);
+        (&way_0)->extent_0 = _S2718;
+        (&way_0)->v_33 = (float4(*(kernelContext_345->sw_0+(mover_1 + 3U))) ).xyz;
         return way_0;
     }
-    uint _S2675 = w_cs_list_0(kernelContext_324);
-    uint _S2676 = a_sw_sum_0(i_49 - _S2669, kernelContext_324);
-    uint _S2677 = atomic_load_explicit(kernelContext_324->atom_0+(_S2676 + 36U - 6U), memory_order_relaxed);
-    uint device* _S2678 = kernelContext_324->work_0+(_S2675 + _S2677);
-    uint _S2679 = *_S2678;
-    *k_111 = *_S2678;
-    SwBox_0 _S2680 = sw_box_0(_S2679, kernelContext_324);
-    (&way_0)->from_6 = _S2680.c_34;
-    (&way_0)->extent_0 = length(_S2680.half_5);
-    (&way_0)->v_33 = _S2680.v_32;
+    uint _S2719 = a_sw_sum_0(i_54 - _S2713, kernelContext_345);
+    uint _S2720 = atomic_load_explicit(kernelContext_345->atom_0+(_S2719 + 36U - 6U), memory_order_relaxed);
+    uint _S2721 = sw_chunk_0(_S2720, kernelContext_345);
+    *k_112 = _S2721;
+    SwBox_0 _S2722 = sw_box_0(_S2721, kernelContext_345);
+    (&way_0)->from_7 = _S2722.c_34;
+    (&way_0)->extent_0 = length(_S2722.half_5);
+    (&way_0)->v_33 = _S2722.v_31;
     return way_0;
 }
 
-[[kernel]] void fr_sw_near(uint3 id_116 [[thread_position_in_grid]], FractureParams_0 constant* params_121 [[buffer(0)]], atomic<uint> device* atom_121 [[buffer(5)]], uint device* work_121 [[buffer(4)]], uint device* sort_121 [[buffer(11)]], packed_float4 device* loads_121 [[buffer(12)]], packed_float4 device* frames_121 [[buffer(6)]], packed_float4 device* bodies_121 [[buffer(7)]], packed_float4 device* chunks_121 [[buffer(1)]], Record_natural_0 device* manifolds_121 [[buffer(10)]], packed_uint4 device* bonds_122 [[buffer(2)]], uint device* args_121 [[buffer(13)]], uint device* info_121 [[buffer(15)]], ScanParams_0 constant* scan_121 [[buffer(14)]], packed_float4 device* parts_121 [[buffer(3)]], packed_float4 device* colliders_121 [[buffer(8)]], packed_uint4 device* collider_info_121 [[buffer(9)]], packed_float4 device* view_chunks_121 [[buffer(17)]], ViewParams_0 constant* view_121 [[buffer(16)]], packed_float4 device* objects_121 [[buffer(18)]], uint device* shot_bodies_121 [[buffer(20)]], float device* lines_121 [[buffer(19)]], packed_float4 device* geometry_121 [[buffer(21)]], packed_float4 device* shots_121 [[buffer(22)]], packed_float4 device* lp_121 [[buffer(24)]], packed_float4 device* ext_124 [[buffer(23)]], packed_float4 device* sw_121 [[buffer(29)]], packed_float4 device* engine_contacts_121 [[buffer(25)]], CrushParams_0 constant* crush_121 [[buffer(28)]], packed_float4 device* crush_rw_121 [[buffer(27)]], packed_float4 device* crush_tab_121 [[buffer(26)]], uint device* engine_scratch_121 [[buffer(30)]])
+struct SwListed_0
 {
-    thread KernelContext_0 kernelContext_325;
-    (&kernelContext_325)->params_0 = params_121;
-    (&kernelContext_325)->atom_0 = atom_121;
-    (&kernelContext_325)->work_0 = work_121;
-    (&kernelContext_325)->sort_0 = sort_121;
-    (&kernelContext_325)->loads_0 = loads_121;
-    (&kernelContext_325)->frames_0 = frames_121;
-    (&kernelContext_325)->bodies_0 = bodies_121;
-    (&kernelContext_325)->chunks_0 = chunks_121;
-    (&kernelContext_325)->manifolds_0 = manifolds_121;
-    (&kernelContext_325)->bonds_0 = bonds_122;
-    (&kernelContext_325)->args_0 = args_121;
-    (&kernelContext_325)->info_0 = info_121;
-    (&kernelContext_325)->scan_0 = scan_121;
-    (&kernelContext_325)->parts_0 = parts_121;
-    (&kernelContext_325)->colliders_0 = colliders_121;
-    (&kernelContext_325)->collider_info_0 = collider_info_121;
-    (&kernelContext_325)->view_chunks_0 = view_chunks_121;
-    (&kernelContext_325)->view_0 = view_121;
-    (&kernelContext_325)->objects_0 = objects_121;
-    (&kernelContext_325)->shot_bodies_0 = shot_bodies_121;
-    (&kernelContext_325)->lines_0 = lines_121;
-    (&kernelContext_325)->geometry_0 = geometry_121;
-    (&kernelContext_325)->shots_0 = shots_121;
-    (&kernelContext_325)->lp_0 = lp_121;
-    (&kernelContext_325)->ext_0 = ext_124;
-    (&kernelContext_325)->sw_0 = sw_121;
-    (&kernelContext_325)->engine_contacts_0 = engine_contacts_121;
-    (&kernelContext_325)->crush_0 = crush_121;
-    (&kernelContext_325)->crush_rw_0 = crush_rw_121;
-    (&kernelContext_325)->crush_tab_0 = crush_tab_121;
-    (&kernelContext_325)->engine_scratch_0 = engine_scratch_121;
-    threadgroup array<uint, int(1024)> g_scan_121;
-    (&kernelContext_325)->g_scan_0 = &g_scan_121;
-    threadgroup array<float, int(64)> g_il_best_121;
-    (&kernelContext_325)->g_il_best_0 = &g_il_best_121;
-    threadgroup array<float, int(256)> g_gi_x_121;
-    (&kernelContext_325)->g_gi_x_0 = &g_gi_x_121;
-    threadgroup array<float, int(256)> g_gi_m_121;
-    (&kernelContext_325)->g_gi_m_0 = &g_gi_m_121;
-    threadgroup array<uint, int(1280)> g_gi_lo_121;
-    (&kernelContext_325)->g_gi_lo_0 = &g_gi_lo_121;
-    threadgroup array<uint, int(1280)> g_gi_hi_121;
-    (&kernelContext_325)->g_gi_hi_0 = &g_gi_hi_121;
-    threadgroup array<uint, int(352)> g_sw_sides_121;
-    (&kernelContext_325)->g_sw_sides_0 = &g_sw_sides_121;
-    threadgroup array<float4, int(896)> g_sw_pool_121;
-    (&kernelContext_325)->g_sw_pool_0 = &g_sw_pool_121;
-    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_121;
-    (&kernelContext_325)->g_sw_pulled_0 = &g_sw_pulled_121;
-    threadgroup array<atomic<uint>, int(768)> g_sw_acc_121;
-    (&kernelContext_325)->g_sw_acc_0 = &g_sw_acc_121;
-    threadgroup atomic<uint> g_sw_stuck_121;
-    (&kernelContext_325)->g_sw_stuck_0 = &g_sw_stuck_121;
-    threadgroup atomic<uint> g_sw_asked_121;
-    (&kernelContext_325)->g_sw_asked_0 = &g_sw_asked_121;
-    threadgroup array<uint2, int(1152)> g_sw_pull_121;
-    (&kernelContext_325)->g_sw_pull_0 = &g_sw_pull_121;
-    threadgroup array<uint, int(384)> g_sw_work_121;
-    (&kernelContext_325)->g_sw_work_0 = &g_sw_work_121;
-    threadgroup array<uint4, int(128)> g_sw_open_121;
-    (&kernelContext_325)->g_sw_open_0 = &g_sw_open_121;
-    threadgroup uint g_sw_tied_121;
-    (&kernelContext_325)->g_sw_tied_0 = &g_sw_tied_121;
-    threadgroup atomic<uint> g_sw_placed_121;
-    (&kernelContext_325)->g_sw_placed_0 = &g_sw_placed_121;
-    uint j_31 = id_116.x;
-    uint _S2681 = a_counters_1(&kernelContext_325);
-    uint _S2682 = atomic_load_explicit((&kernelContext_325)->atom_0+(_S2681 + 19U), memory_order_relaxed);
-    bool _S2683;
-    if(j_31 >= _S2682)
+    float3 c_35;
+    float round_0;
+    float3 v_34;
+    uint body_2;
+    float3 way_1;
+    uint on_0;
+    uint j_39;
+    uint k_113;
+};
+
+SwListed_0 sw_listed_of_0(uint j_40, uint on_1, KernelContext_0 thread* kernelContext_346)
+{
+    thread SwListed_0 x_19;
+    (&x_19)->j_39 = j_40;
+    uint _S2723 = sw_chunk_0(j_40, kernelContext_346);
+    (&x_19)->k_113 = _S2723;
+    (&x_19)->on_0 = on_1;
+    SwBox_0 _S2724 = sw_box_0(_S2723, kernelContext_346);
+    (&x_19)->c_35 = _S2724.c_34;
+    (&x_19)->round_0 = length(_S2724.half_5);
+    (&x_19)->v_34 = _S2724.v_31;
+    uint _S2725 = body_of_0(_S2723, kernelContext_346);
+    (&x_19)->body_2 = _S2725;
+    thread uint none_0;
+    SwWay_0 _S2726 = sw_way_0(on_1, &none_0, kernelContext_346);
+    (&x_19)->way_1 = _S2726.v_33;
+    return x_19;
+}
+
+void sw_listed_keep_0(uint n_17, const SwListed_0 thread* x_20, KernelContext_0 thread* kernelContext_347)
+{
+    uint _S2727 = sw_beyond_0(n_17, kernelContext_347);
+    *(kernelContext_347->sw_0+_S2727) = packed_float4(float4(x_20->c_35, x_20->round_0)) ;
+    *(kernelContext_347->sw_0+(_S2727 + 1U)) = packed_float4(float4(x_20->v_34, (as_type<float>((x_20->body_2))))) ;
+    *(kernelContext_347->sw_0+(_S2727 + 2U)) = packed_float4(float4(x_20->way_1, (as_type<float>((x_20->on_0))))) ;
+    *(kernelContext_347->sw_0+(_S2727 + 3U)) = packed_float4((as_type<float4>((uint4(x_20->j_39, x_20->k_113, 0U, 0U))))) ;
+    return;
+}
+
+[[kernel]] void fr_sw_near(uint3 id_117 [[thread_position_in_grid]], FractureParams_0 constant* params_122 [[buffer(0)]], atomic<uint> device* atom_122 [[buffer(5)]], uint device* work_122 [[buffer(4)]], uint device* sort_122 [[buffer(11)]], packed_float4 device* loads_122 [[buffer(12)]], packed_float4 device* frames_122 [[buffer(6)]], packed_float4 device* bodies_122 [[buffer(7)]], packed_float4 device* chunks_122 [[buffer(1)]], Record_natural_0 device* manifolds_122 [[buffer(10)]], packed_uint4 device* bonds_123 [[buffer(2)]], uint device* args_122 [[buffer(13)]], uint device* info_122 [[buffer(15)]], ScanParams_0 constant* scan_122 [[buffer(14)]], packed_float4 device* parts_122 [[buffer(3)]], packed_float4 device* colliders_122 [[buffer(8)]], packed_uint4 device* collider_info_122 [[buffer(9)]], packed_float4 device* view_chunks_122 [[buffer(17)]], ViewParams_0 constant* view_122 [[buffer(16)]], packed_float4 device* objects_122 [[buffer(18)]], uint device* shot_bodies_122 [[buffer(20)]], float device* lines_122 [[buffer(19)]], packed_float4 device* geometry_122 [[buffer(21)]], packed_float4 device* shots_122 [[buffer(22)]], packed_float4 device* lp_122 [[buffer(24)]], packed_float4 device* ext_125 [[buffer(23)]], packed_float4 device* sw_122 [[buffer(29)]], packed_float4 device* engine_contacts_122 [[buffer(25)]], CrushParams_0 constant* crush_122 [[buffer(28)]], packed_float4 device* crush_rw_122 [[buffer(27)]], packed_float4 device* crush_tab_122 [[buffer(26)]], uint device* engine_scratch_122 [[buffer(30)]])
+{
+    thread KernelContext_0 kernelContext_348;
+    (&kernelContext_348)->params_0 = params_122;
+    (&kernelContext_348)->atom_0 = atom_122;
+    (&kernelContext_348)->work_0 = work_122;
+    (&kernelContext_348)->sort_0 = sort_122;
+    (&kernelContext_348)->loads_0 = loads_122;
+    (&kernelContext_348)->frames_0 = frames_122;
+    (&kernelContext_348)->bodies_0 = bodies_122;
+    (&kernelContext_348)->chunks_0 = chunks_122;
+    (&kernelContext_348)->manifolds_0 = manifolds_122;
+    (&kernelContext_348)->bonds_0 = bonds_123;
+    (&kernelContext_348)->args_0 = args_122;
+    (&kernelContext_348)->info_0 = info_122;
+    (&kernelContext_348)->scan_0 = scan_122;
+    (&kernelContext_348)->parts_0 = parts_122;
+    (&kernelContext_348)->colliders_0 = colliders_122;
+    (&kernelContext_348)->collider_info_0 = collider_info_122;
+    (&kernelContext_348)->view_chunks_0 = view_chunks_122;
+    (&kernelContext_348)->view_0 = view_122;
+    (&kernelContext_348)->objects_0 = objects_122;
+    (&kernelContext_348)->shot_bodies_0 = shot_bodies_122;
+    (&kernelContext_348)->lines_0 = lines_122;
+    (&kernelContext_348)->geometry_0 = geometry_122;
+    (&kernelContext_348)->shots_0 = shots_122;
+    (&kernelContext_348)->lp_0 = lp_122;
+    (&kernelContext_348)->ext_0 = ext_125;
+    (&kernelContext_348)->sw_0 = sw_122;
+    (&kernelContext_348)->engine_contacts_0 = engine_contacts_122;
+    (&kernelContext_348)->crush_0 = crush_122;
+    (&kernelContext_348)->crush_rw_0 = crush_rw_122;
+    (&kernelContext_348)->crush_tab_0 = crush_tab_122;
+    (&kernelContext_348)->engine_scratch_0 = engine_scratch_122;
+    threadgroup array<uint, int(1024)> g_scan_122;
+    (&kernelContext_348)->g_scan_0 = &g_scan_122;
+    threadgroup array<float, int(64)> g_il_best_122;
+    (&kernelContext_348)->g_il_best_0 = &g_il_best_122;
+    threadgroup array<float, int(256)> g_gi_x_122;
+    (&kernelContext_348)->g_gi_x_0 = &g_gi_x_122;
+    threadgroup array<float, int(256)> g_gi_m_122;
+    (&kernelContext_348)->g_gi_m_0 = &g_gi_m_122;
+    threadgroup array<uint, int(1280)> g_gi_lo_122;
+    (&kernelContext_348)->g_gi_lo_0 = &g_gi_lo_122;
+    threadgroup array<uint, int(1280)> g_gi_hi_122;
+    (&kernelContext_348)->g_gi_hi_0 = &g_gi_hi_122;
+    threadgroup atomic<uint> g_sw_met_122;
+    (&kernelContext_348)->g_sw_met_0 = &g_sw_met_122;
+    threadgroup array<uint2, int(1024)> g_sw_key_122;
+    (&kernelContext_348)->g_sw_key_0 = &g_sw_key_122;
+    threadgroup array<uint, int(1024)> g_sw_next_122;
+    (&kernelContext_348)->g_sw_next_0 = &g_sw_next_122;
+    threadgroup array<uint, int(256)> g_sw_share_122;
+    (&kernelContext_348)->g_sw_share_0 = &g_sw_share_122;
+    threadgroup array<uint, int(353)> g_sw_first_122;
+    (&kernelContext_348)->g_sw_first_0 = &g_sw_first_122;
+    threadgroup array<uint, int(352)> g_sw_sides_122;
+    (&kernelContext_348)->g_sw_sides_0 = &g_sw_sides_122;
+    threadgroup array<float4, int(368)> g_sw_place_122;
+    (&kernelContext_348)->g_sw_place_0 = &g_sw_place_122;
+    threadgroup array<float4, int(224)> g_sw_turn_122;
+    (&kernelContext_348)->g_sw_turn_0 = &g_sw_turn_122;
+    threadgroup array<float4, int(224)> g_sw_going_122;
+    (&kernelContext_348)->g_sw_going_0 = &g_sw_going_122;
+    threadgroup array<float2, int(224)> g_sw_spin_122;
+    (&kernelContext_348)->g_sw_spin_0 = &g_sw_spin_122;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_122;
+    (&kernelContext_348)->g_sw_pulled_0 = &g_sw_pulled_122;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_122;
+    (&kernelContext_348)->g_sw_acc_0 = &g_sw_acc_122;
+    threadgroup atomic<uint> g_sw_stuck_122;
+    (&kernelContext_348)->g_sw_stuck_0 = &g_sw_stuck_122;
+    threadgroup atomic<uint> g_sw_asked_122;
+    (&kernelContext_348)->g_sw_asked_0 = &g_sw_asked_122;
+    threadgroup array<uint2, int(1152)> g_sw_pull_122;
+    (&kernelContext_348)->g_sw_pull_0 = &g_sw_pull_122;
+    threadgroup array<uint, int(384)> g_sw_work_122;
+    (&kernelContext_348)->g_sw_work_0 = &g_sw_work_122;
+    threadgroup array<uint4, int(128)> g_sw_open_122;
+    (&kernelContext_348)->g_sw_open_0 = &g_sw_open_122;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_122;
+    (&kernelContext_348)->g_sw_marks_0 = &g_sw_marks_122;
+    threadgroup array<uint, int(96)> g_sw_from_122;
+    (&kernelContext_348)->g_sw_from_0 = &g_sw_from_122;
+    threadgroup uint g_sw_tied_122;
+    (&kernelContext_348)->g_sw_tied_0 = &g_sw_tied_122;
+    threadgroup atomic<uint> g_sw_placed_122;
+    (&kernelContext_348)->g_sw_placed_0 = &g_sw_placed_122;
+    uint j_41 = id_117.x;
+    uint _S2728 = a_counters_1(&kernelContext_348);
+    uint _S2729 = atomic_load_explicit((&kernelContext_348)->atom_0+(_S2728 + 19U), memory_order_relaxed);
+    bool _S2730;
+    if(j_41 >= _S2729)
     {
-        _S2683 = true;
+        _S2730 = true;
     }
     else
     {
-        _S2683 = j_31 >= ((&kernelContext_325)->params_0->sw_pieces_0);
+        _S2730 = j_41 >= ((&kernelContext_348)->params_0->sw_pieces_0);
     }
-    if(_S2683)
+    if(_S2730)
     {
-        _S2683 = true;
+        _S2730 = true;
     }
     else
     {
-        uint _S2684 = atomic_load_explicit((&kernelContext_325)->atom_0+(_S2681 + 18U), memory_order_relaxed);
-        _S2683 = _S2684 < 2U;
+        uint _S2731 = atomic_load_explicit((&kernelContext_348)->atom_0+(_S2728 + 18U), memory_order_relaxed);
+        _S2730 = _S2731 < 2U;
     }
-    if(_S2683)
+    if(_S2730)
     {
         return;
     }
-    uint _S2685 = w_cs_list_0(&kernelContext_325);
-    uint device* _S2686 = (&kernelContext_325)->work_0+(_S2685 + j_31);
-    uint own_1 = *_S2686;
-    SwBox_0 _S2687 = sw_box_0(*_S2686, &kernelContext_325);
-    uint _S2688 = sw_strikers_0(&kernelContext_325);
-    uint _S2689 = a_sw_0(7U, &kernelContext_325);
-    uint _S2690 = atomic_load_explicit((&kernelContext_325)->atom_0+_S2689, memory_order_relaxed);
-    uint _S2691 = _S2688 + _S2690;
+    uint _S2732 = sw_chunk_0(j_41, &kernelContext_348);
+    SwBox_0 _S2733 = sw_box_0(_S2732, &kernelContext_348);
+    uint _S2734 = sw_strikers_0(&kernelContext_348);
+    uint _S2735 = a_sw_0(7U, &kernelContext_348);
+    uint _S2736 = atomic_load_explicit((&kernelContext_348)->atom_0+_S2735, memory_order_relaxed);
+    uint _S2737 = _S2734 + _S2736;
     uint first_7 = 4294967295U;
     uint best_5 = 4294967295U;
-    uint i_50 = 0U;
+    uint i_55 = 0U;
     for(;;)
     {
-        if(i_50 < _S2691)
+        if(i_55 < _S2737)
         {
         }
         else
         {
             break;
         }
-        thread uint k_112;
-        SwWay_0 _S2692 = sw_way_0(i_50, &k_112, &kernelContext_325);
-        float3 path_3 = (_S2692.v_33 - _S2687.v_32) * float3((float4(*((&kernelContext_325)->sw_0+int(0))) ).z) ;
-        float3 to_4 = _S2687.c_34 - _S2692.from_6;
+        thread uint k_114;
+        SwWay_0 _S2738 = sw_way_0(i_55, &k_114, &kernelContext_348);
+        float3 path_3 = (_S2738.v_33 - _S2733.v_31) * float3((float4(*((&kernelContext_348)->sw_0+int(0))) ).z) ;
+        float3 to_4 = _S2733.c_34 - _S2738.from_7;
         float along_5 = clamp(dot(to_4, path_3) / max(dot(path_3, path_3), 9.99999968265522539e-21f), 0.0f, 1.0f);
-        if(!((length(to_4 - path_3 * float3(along_5) )) <= (_S2692.extent_0 + length(_S2687.half_5) + along_5 * length(path_3))))
+        if(!((length(to_4 - path_3 * float3(along_5) )) <= (_S2738.extent_0 + length(_S2733.half_5) + along_5 * length(path_3))))
         {
-            if(k_112 == 4294967295U)
+            if(k_114 == 4294967295U)
             {
-                _S2683 = true;
+                _S2730 = true;
             }
             else
             {
-                uint _S2693 = body_of_0(k_112, &kernelContext_325);
-                uint _S2694 = body_of_0(own_1, &kernelContext_325);
-                _S2683 = _S2693 != _S2694;
+                uint _S2739 = body_of_0(k_114, &kernelContext_348);
+                uint _S2740 = body_of_0(_S2732, &kernelContext_348);
+                _S2730 = _S2739 != _S2740;
             }
         }
         else
         {
-            _S2683 = false;
+            _S2730 = false;
         }
-        if(_S2683)
+        if(_S2730)
         {
-            i_50 = i_50 + 1U;
+            i_55 = i_55 + 1U;
             continue;
         }
-        if(k_112 == 4294967295U)
+        if(k_114 == 4294967295U)
         {
-            best_5 = i_50;
+            best_5 = i_55;
             break;
         }
         uint first_8;
         uint best_6;
-        if(k_112 < first_7)
+        if(k_114 < first_7)
         {
-            first_8 = k_112;
-            best_6 = i_50;
+            first_8 = k_114;
+            best_6 = i_55;
         }
         else
         {
@@ -22490,46 +25303,60 @@ SwWay_0 sw_way_0(uint i_49, uint thread* k_111, KernelContext_0 thread* kernelCo
         }
         first_7 = first_8;
         best_5 = best_6;
-        i_50 = i_50 + 1U;
+        i_55 = i_55 + 1U;
     }
     if(best_5 == 4294967295U)
     {
         return;
     }
-    uint _S2695 = a_sw_0(6U, &kernelContext_325);
-    uint n_12 = atomic_fetch_add_explicit((&kernelContext_325)->atom_0+_S2695, 1U, memory_order_relaxed);
-    uint _S2696 = a_sw_sum_0(n_12, &kernelContext_325);
-    atomic_store_explicit((&kernelContext_325)->atom_0+(_S2696 + 36U - 4U), j_31, memory_order_relaxed);
-    uint _S2697 = a_sw_sum_0(j_31, &kernelContext_325);
-    atomic_store_explicit((&kernelContext_325)->atom_0+(_S2697 + 36U - 3U), best_5 + 1U, memory_order_relaxed);
+    uint _S2741 = a_sw_0(6U, &kernelContext_348);
+    uint _S2742 = atomic_fetch_add_explicit((&kernelContext_348)->atom_0+_S2741, 1U, memory_order_relaxed);
+    SwListed_0 _S2743 = sw_listed_of_0(j_41, best_5, &kernelContext_348);
+    thread SwListed_0 _S2744 = _S2743;
+    sw_listed_keep_0(_S2742, &_S2744, &kernelContext_348);
+    uint _S2745 = a_sw_sum_0(j_41, &kernelContext_348);
+    atomic_store_explicit((&kernelContext_348)->atom_0+(_S2745 + 36U - 3U), best_5 + 1U, memory_order_relaxed);
     return;
 }
 
-uint sw_near_0(uint i_51, KernelContext_0 thread* kernelContext_326)
+SwListed_0 sw_listed_0(uint n_18, KernelContext_0 thread* kernelContext_349)
 {
-    uint _S2698 = a_sw_sum_0(i_51, kernelContext_326);
-    uint _S2699 = atomic_load_explicit(kernelContext_326->atom_0+(_S2698 + 36U - 4U), memory_order_relaxed);
-    return _S2699;
+    uint _S2746 = sw_beyond_0(n_18, kernelContext_349);
+    float4 _S2747 = load_fixed_0(kernelContext_349->sw_0, _S2746);
+    float4 _S2748 = load_fixed_0(kernelContext_349->sw_0, _S2746 + 1U);
+    float4 _S2749 = load_fixed_0(kernelContext_349->sw_0, _S2746 + 2U);
+    float4 _S2750 = load_fixed_0(kernelContext_349->sw_0, _S2746 + 3U);
+    uint4 x3_0 = (as_type<uint4>((_S2750)));
+    thread SwListed_0 x_21;
+    (&x_21)->c_35 = _S2747.xyz;
+    (&x_21)->round_0 = _S2747.w;
+    (&x_21)->v_34 = _S2748.xyz;
+    (&x_21)->body_2 = (as_type<uint>((_S2748.w)));
+    (&x_21)->way_1 = _S2749.xyz;
+    (&x_21)->on_0 = (as_type<uint>((_S2749.w)));
+    (&x_21)->j_39 = x3_0.x;
+    (&x_21)->k_113 = x3_0.y;
+    return x_21;
 }
 
-bool sw_ahead_at_0(const SwBox_0 thread* a_19, const SwBox_0 thread* b_76, float3 v_34, KernelContext_0 thread* kernelContext_327)
+bool sw_ahead_at_0(const SwListed_0 thread* a_19, const SwListed_0 thread* b_76, float3 v_35, KernelContext_0 thread* kernelContext_350)
 {
-    float3 _S2700 = b_76->c_34;
-    float3 _S2701 = a_19->c_34;
-    float3 _S2702 = b_76->c_34 - a_19->c_34;
-    float3 _S2703 = a_19->v_32;
-    float3 _S2704 = b_76->v_32;
-    bool a_behind_0 = (dot(_S2702, v_34 - float3(0.5f)  * (a_19->v_32 + b_76->v_32))) > 0.0f;
+    float3 _S2751 = b_76->c_35;
+    float3 _S2752 = a_19->c_35;
+    float3 _S2753 = b_76->c_35 - a_19->c_35;
+    float3 _S2754 = a_19->v_34;
+    float3 _S2755 = b_76->v_34;
+    bool a_behind_0 = (dot(_S2753, v_35 - float3(0.5f)  * (a_19->v_34 + b_76->v_34))) > 0.0f;
     float3 r_44;
     if(a_behind_0)
     {
-        r_44 = _S2704;
+        r_44 = _S2755;
     }
     else
     {
-        r_44 = _S2703;
+        r_44 = _S2754;
     }
-    float3 d_40 = v_34 - r_44;
+    float3 d_40 = v_35 - r_44;
     float speed_17 = length(d_40);
     if(speed_17 <= 0.0f)
     {
@@ -22538,381 +25365,330 @@ bool sw_ahead_at_0(const SwBox_0 thread* a_19, const SwBox_0 thread* b_76, float
     float3 d_41 = d_40 / float3(speed_17) ;
     if(a_behind_0)
     {
-        r_44 = _S2702;
+        r_44 = _S2753;
     }
     else
     {
-        r_44 = _S2701 - _S2700;
+        r_44 = _S2752 - _S2751;
     }
     float ahead_0 = dot(r_44, d_41);
-    float reach_0 = length(a_19->half_5) + length(b_76->half_5);
-    float _S2705 = ahead_0 - reach_0;
-    bool _S2706;
-    if(_S2705 <= (2.0f * speed_17 * ((float4(*(kernelContext_327->sw_0+int(0))) ).z - (float4(*(kernelContext_327->sw_0+int(0))) ).y)))
+    float reach_0 = a_19->round_0 + b_76->round_0;
+    float _S2756 = ahead_0 - reach_0;
+    bool _S2757;
+    if(_S2756 <= (2.0f * speed_17 * ((float4(*(kernelContext_350->sw_0+int(0))) ).z - (float4(*(kernelContext_350->sw_0+int(0))) ).y)))
     {
-        _S2706 = (length(r_44 - d_41 * float3(ahead_0) )) <= (reach_0 + max(_S2705, 0.0f));
+        _S2757 = (length(r_44 - d_41 * float3(ahead_0) )) <= (reach_0 + max(_S2756, 0.0f));
     }
     else
     {
-        _S2706 = false;
+        _S2757 = false;
     }
-    return _S2706;
+    return _S2757;
 }
 
-bool sw_ahead_0(uint i_52, uint k_113, uint j_32, uint l_8, KernelContext_0 thread* kernelContext_328)
+bool sw_ahead_0(const SwListed_0 thread* x_22, const SwListed_0 thread* y_4, KernelContext_0 thread* kernelContext_351)
 {
-    uint _S2707 = a_sw_sum_0(i_52, kernelContext_328);
-    uint si_0 = atomic_load_explicit(kernelContext_328->atom_0+(_S2707 + 36U - 3U), memory_order_relaxed);
-    uint _S2708 = a_sw_sum_0(j_32, kernelContext_328);
-    uint sj_0 = atomic_load_explicit(kernelContext_328->atom_0+(_S2708 + 36U - 3U), memory_order_relaxed);
-    bool _S2709;
-    if(si_0 == 0U)
-    {
-        _S2709 = true;
-    }
-    else
-    {
-        _S2709 = sj_0 == 0U;
-    }
-    if(_S2709)
-    {
-        _S2709 = true;
-    }
-    else
-    {
-        uint _S2710 = body_of_0(k_113, kernelContext_328);
-        uint _S2711 = body_of_0(l_8, kernelContext_328);
-        _S2709 = _S2710 == _S2711;
-    }
-    if(_S2709)
+    if((x_22->body_2) == (y_4->body_2))
     {
         return false;
     }
-    SwBox_0 _S2712 = sw_box_0(min(k_113, l_8), kernelContext_328);
-    SwBox_0 _S2713 = sw_box_0(max(k_113, l_8), kernelContext_328);
-    thread uint none_0;
-    SwWay_0 _S2714 = sw_way_0(si_0 - 1U, &none_0, kernelContext_328);
-    thread SwBox_0 _S2715 = _S2712;
-    thread SwBox_0 _S2716 = _S2713;
-    bool _S2717 = sw_ahead_at_0(&_S2715, &_S2716, _S2714.v_33, kernelContext_328);
-    if(_S2717)
+    SwListed_0 a_20;
+    SwListed_0 b_77;
+    if((y_4->k_113) < (x_22->k_113))
     {
-        _S2709 = true;
+        a_20 = *y_4;
+        b_77 = *x_22;
     }
     else
     {
-        if(sj_0 != si_0)
+        a_20 = *x_22;
+        b_77 = *y_4;
+    }
+    thread SwListed_0 _S2758 = a_20;
+    thread SwListed_0 _S2759 = b_77;
+    bool _S2760 = sw_ahead_at_0(&_S2758, &_S2759, x_22->way_1, kernelContext_351);
+    bool _S2761;
+    if(_S2760)
+    {
+        _S2761 = true;
+    }
+    else
+    {
+        if((x_22->on_0) != (y_4->on_0))
         {
-            SwWay_0 _S2718 = sw_way_0(sj_0 - 1U, &none_0, kernelContext_328);
-            thread SwBox_0 _S2719 = _S2712;
-            thread SwBox_0 _S2720 = _S2713;
-            bool _S2721 = sw_ahead_at_0(&_S2719, &_S2720, _S2718.v_33, kernelContext_328);
-            _S2709 = _S2721;
+            thread SwListed_0 _S2762 = a_20;
+            thread SwListed_0 _S2763 = b_77;
+            bool _S2764 = sw_ahead_at_0(&_S2762, &_S2763, y_4->way_1, kernelContext_351);
+            _S2761 = _S2764;
         }
         else
         {
-            _S2709 = false;
+            _S2761 = false;
         }
     }
-    return _S2709;
+    return _S2761;
 }
 
-uint sw_beside_first_0(uint k_114, KernelContext_0 thread* kernelContext_329)
+uint sw_beside_first_0(uint k_115, KernelContext_0 thread* kernelContext_352)
 {
-    return (as_type<uint>(((float4(*(kernelContext_329->ext_0+(kernelContext_329->params_0->ext_chunks_0 + 4U * k_114 + 3U))) ).w)));
+    return (as_type<uint>(((float4(*(kernelContext_352->ext_0+(kernelContext_352->params_0->ext_chunks_0 + 4U * k_115 + 3U))) ).w)));
 }
 
-uint sw_beside_0(uint at_43, KernelContext_0 thread* kernelContext_330)
+uint sw_beside_0(uint at_43, KernelContext_0 thread* kernelContext_353)
 {
-    return (as_type<uint>(((float4(*(kernelContext_330->ext_0+(kernelContext_330->params_0->ext_near_0 + at_43 / 4U))) )[at_43 % 4U])));
+    return (as_type<uint>(((float4(*(kernelContext_353->ext_0+(kernelContext_353->params_0->ext_near_0 + at_43 / 4U))) )[at_43 % 4U])));
 }
 
-bool sw_joined_0(uint k_115, uint i_53, KernelContext_0 thread* kernelContext_331)
+bool sw_joined_0(uint k_116, uint i_56, KernelContext_0 thread* kernelContext_354)
 {
-    uint _S2722 = w_alive_0(kernelContext_331);
-    bool _S2723;
-    if((*(kernelContext_331->work_0+(_S2722 + i_53))) != 0U)
+    uint _S2765 = w_alive_0(kernelContext_354);
+    bool _S2766;
+    if((*(kernelContext_354->work_0+(_S2765 + i_56))) != 0U)
     {
-        _S2723 = true;
+        _S2766 = true;
     }
     else
     {
-        uint _S2724;
-        if(((uint4(*(kernelContext_331->bonds_0+i_53)) ).x) == k_115)
+        uint _S2767;
+        if(((uint4(*(kernelContext_354->bonds_0+i_56)) ).x) == k_116)
         {
-            _S2724 = (uint4(*(kernelContext_331->bonds_0+i_53)) ).y;
+            _S2767 = (uint4(*(kernelContext_354->bonds_0+i_56)) ).y;
         }
         else
         {
-            _S2724 = (uint4(*(kernelContext_331->bonds_0+i_53)) ).x;
+            _S2767 = (uint4(*(kernelContext_354->bonds_0+i_56)) ).x;
         }
-        uint _S2725 = body_of_0(_S2724, kernelContext_331);
-        uint _S2726 = body_of_0(k_115, kernelContext_331);
-        _S2723 = _S2725 == _S2726;
+        uint _S2768 = body_of_0(_S2767, kernelContext_354);
+        uint _S2769 = body_of_0(k_116, kernelContext_354);
+        _S2766 = _S2768 == _S2769;
     }
-    return _S2723;
+    return _S2766;
 }
 
-[[kernel]] void fr_sw_count(uint3 id_117 [[thread_position_in_grid]], FractureParams_0 constant* params_122 [[buffer(0)]], atomic<uint> device* atom_122 [[buffer(5)]], uint device* work_122 [[buffer(4)]], uint device* sort_122 [[buffer(11)]], packed_float4 device* loads_122 [[buffer(12)]], packed_float4 device* frames_122 [[buffer(6)]], packed_float4 device* bodies_122 [[buffer(7)]], packed_float4 device* chunks_122 [[buffer(1)]], Record_natural_0 device* manifolds_122 [[buffer(10)]], packed_uint4 device* bonds_123 [[buffer(2)]], uint device* args_122 [[buffer(13)]], uint device* info_122 [[buffer(15)]], ScanParams_0 constant* scan_122 [[buffer(14)]], packed_float4 device* parts_122 [[buffer(3)]], packed_float4 device* colliders_122 [[buffer(8)]], packed_uint4 device* collider_info_122 [[buffer(9)]], packed_float4 device* view_chunks_122 [[buffer(17)]], ViewParams_0 constant* view_122 [[buffer(16)]], packed_float4 device* objects_122 [[buffer(18)]], uint device* shot_bodies_122 [[buffer(20)]], float device* lines_122 [[buffer(19)]], packed_float4 device* geometry_122 [[buffer(21)]], packed_float4 device* shots_122 [[buffer(22)]], packed_float4 device* lp_122 [[buffer(24)]], packed_float4 device* ext_125 [[buffer(23)]], packed_float4 device* sw_122 [[buffer(29)]], packed_float4 device* engine_contacts_122 [[buffer(25)]], CrushParams_0 constant* crush_122 [[buffer(28)]], packed_float4 device* crush_rw_122 [[buffer(27)]], packed_float4 device* crush_tab_122 [[buffer(26)]], uint device* engine_scratch_122 [[buffer(30)]])
+[[kernel]] void fr_sw_count(uint3 sv_groupthreadid_0 [[thread_position_in_threadgroup]], uint3 group_5 [[threadgroup_position_in_grid]], FractureParams_0 constant* params_123 [[buffer(0)]], atomic<uint> device* atom_123 [[buffer(5)]], uint device* work_123 [[buffer(4)]], uint device* sort_123 [[buffer(11)]], packed_float4 device* loads_123 [[buffer(12)]], packed_float4 device* frames_123 [[buffer(6)]], packed_float4 device* bodies_123 [[buffer(7)]], packed_float4 device* chunks_123 [[buffer(1)]], Record_natural_0 device* manifolds_123 [[buffer(10)]], packed_uint4 device* bonds_124 [[buffer(2)]], uint device* args_123 [[buffer(13)]], uint device* info_123 [[buffer(15)]], ScanParams_0 constant* scan_123 [[buffer(14)]], packed_float4 device* parts_123 [[buffer(3)]], packed_float4 device* colliders_123 [[buffer(8)]], packed_uint4 device* collider_info_123 [[buffer(9)]], packed_float4 device* view_chunks_123 [[buffer(17)]], ViewParams_0 constant* view_123 [[buffer(16)]], packed_float4 device* objects_123 [[buffer(18)]], uint device* shot_bodies_123 [[buffer(20)]], float device* lines_123 [[buffer(19)]], packed_float4 device* geometry_123 [[buffer(21)]], packed_float4 device* shots_123 [[buffer(22)]], packed_float4 device* lp_123 [[buffer(24)]], packed_float4 device* ext_126 [[buffer(23)]], packed_float4 device* sw_123 [[buffer(29)]], packed_float4 device* engine_contacts_123 [[buffer(25)]], CrushParams_0 constant* crush_123 [[buffer(28)]], packed_float4 device* crush_rw_123 [[buffer(27)]], packed_float4 device* crush_tab_123 [[buffer(26)]], uint device* engine_scratch_123 [[buffer(30)]])
 {
-    uint e_17;
-    thread KernelContext_0 kernelContext_332;
-    (&kernelContext_332)->params_0 = params_122;
-    (&kernelContext_332)->atom_0 = atom_122;
-    (&kernelContext_332)->work_0 = work_122;
-    (&kernelContext_332)->sort_0 = sort_122;
-    (&kernelContext_332)->loads_0 = loads_122;
-    (&kernelContext_332)->frames_0 = frames_122;
-    (&kernelContext_332)->bodies_0 = bodies_122;
-    (&kernelContext_332)->chunks_0 = chunks_122;
-    (&kernelContext_332)->manifolds_0 = manifolds_122;
-    (&kernelContext_332)->bonds_0 = bonds_123;
-    (&kernelContext_332)->args_0 = args_122;
-    (&kernelContext_332)->info_0 = info_122;
-    (&kernelContext_332)->scan_0 = scan_122;
-    (&kernelContext_332)->parts_0 = parts_122;
-    (&kernelContext_332)->colliders_0 = colliders_122;
-    (&kernelContext_332)->collider_info_0 = collider_info_122;
-    (&kernelContext_332)->view_chunks_0 = view_chunks_122;
-    (&kernelContext_332)->view_0 = view_122;
-    (&kernelContext_332)->objects_0 = objects_122;
-    (&kernelContext_332)->shot_bodies_0 = shot_bodies_122;
-    (&kernelContext_332)->lines_0 = lines_122;
-    (&kernelContext_332)->geometry_0 = geometry_122;
-    (&kernelContext_332)->shots_0 = shots_122;
-    (&kernelContext_332)->lp_0 = lp_122;
-    (&kernelContext_332)->ext_0 = ext_125;
-    (&kernelContext_332)->sw_0 = sw_122;
-    (&kernelContext_332)->engine_contacts_0 = engine_contacts_122;
-    (&kernelContext_332)->crush_0 = crush_122;
-    (&kernelContext_332)->crush_rw_0 = crush_rw_122;
-    (&kernelContext_332)->crush_tab_0 = crush_tab_122;
-    (&kernelContext_332)->engine_scratch_0 = engine_scratch_122;
-    threadgroup array<uint, int(1024)> g_scan_122;
-    (&kernelContext_332)->g_scan_0 = &g_scan_122;
-    threadgroup array<float, int(64)> g_il_best_122;
-    (&kernelContext_332)->g_il_best_0 = &g_il_best_122;
-    threadgroup array<float, int(256)> g_gi_x_122;
-    (&kernelContext_332)->g_gi_x_0 = &g_gi_x_122;
-    threadgroup array<float, int(256)> g_gi_m_122;
-    (&kernelContext_332)->g_gi_m_0 = &g_gi_m_122;
-    threadgroup array<uint, int(1280)> g_gi_lo_122;
-    (&kernelContext_332)->g_gi_lo_0 = &g_gi_lo_122;
-    threadgroup array<uint, int(1280)> g_gi_hi_122;
-    (&kernelContext_332)->g_gi_hi_0 = &g_gi_hi_122;
-    threadgroup array<uint, int(352)> g_sw_sides_122;
-    (&kernelContext_332)->g_sw_sides_0 = &g_sw_sides_122;
-    threadgroup array<float4, int(896)> g_sw_pool_122;
-    (&kernelContext_332)->g_sw_pool_0 = &g_sw_pool_122;
-    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_122;
-    (&kernelContext_332)->g_sw_pulled_0 = &g_sw_pulled_122;
-    threadgroup array<atomic<uint>, int(768)> g_sw_acc_122;
-    (&kernelContext_332)->g_sw_acc_0 = &g_sw_acc_122;
-    threadgroup atomic<uint> g_sw_stuck_122;
-    (&kernelContext_332)->g_sw_stuck_0 = &g_sw_stuck_122;
-    threadgroup atomic<uint> g_sw_asked_122;
-    (&kernelContext_332)->g_sw_asked_0 = &g_sw_asked_122;
-    threadgroup array<uint2, int(1152)> g_sw_pull_122;
-    (&kernelContext_332)->g_sw_pull_0 = &g_sw_pull_122;
-    threadgroup array<uint, int(384)> g_sw_work_122;
-    (&kernelContext_332)->g_sw_work_0 = &g_sw_work_122;
-    threadgroup array<uint4, int(128)> g_sw_open_122;
-    (&kernelContext_332)->g_sw_open_0 = &g_sw_open_122;
-    threadgroup uint g_sw_tied_122;
-    (&kernelContext_332)->g_sw_tied_0 = &g_sw_tied_122;
-    threadgroup atomic<uint> g_sw_placed_122;
-    (&kernelContext_332)->g_sw_placed_0 = &g_sw_placed_122;
-    uint j_33 = id_117.x;
-    uint _S2727 = a_counters_1(&kernelContext_332);
-    uint _S2728 = atomic_load_explicit((&kernelContext_332)->atom_0+(_S2727 + 19U), memory_order_relaxed);
-    bool _S2729;
-    if(j_33 >= _S2728)
+    thread KernelContext_0 kernelContext_355;
+    (&kernelContext_355)->params_0 = params_123;
+    (&kernelContext_355)->atom_0 = atom_123;
+    (&kernelContext_355)->work_0 = work_123;
+    (&kernelContext_355)->sort_0 = sort_123;
+    (&kernelContext_355)->loads_0 = loads_123;
+    (&kernelContext_355)->frames_0 = frames_123;
+    (&kernelContext_355)->bodies_0 = bodies_123;
+    (&kernelContext_355)->chunks_0 = chunks_123;
+    (&kernelContext_355)->manifolds_0 = manifolds_123;
+    (&kernelContext_355)->bonds_0 = bonds_124;
+    (&kernelContext_355)->args_0 = args_123;
+    (&kernelContext_355)->info_0 = info_123;
+    (&kernelContext_355)->scan_0 = scan_123;
+    (&kernelContext_355)->parts_0 = parts_123;
+    (&kernelContext_355)->colliders_0 = colliders_123;
+    (&kernelContext_355)->collider_info_0 = collider_info_123;
+    (&kernelContext_355)->view_chunks_0 = view_chunks_123;
+    (&kernelContext_355)->view_0 = view_123;
+    (&kernelContext_355)->objects_0 = objects_123;
+    (&kernelContext_355)->shot_bodies_0 = shot_bodies_123;
+    (&kernelContext_355)->lines_0 = lines_123;
+    (&kernelContext_355)->geometry_0 = geometry_123;
+    (&kernelContext_355)->shots_0 = shots_123;
+    (&kernelContext_355)->lp_0 = lp_123;
+    (&kernelContext_355)->ext_0 = ext_126;
+    (&kernelContext_355)->sw_0 = sw_123;
+    (&kernelContext_355)->engine_contacts_0 = engine_contacts_123;
+    (&kernelContext_355)->crush_0 = crush_123;
+    (&kernelContext_355)->crush_rw_0 = crush_rw_123;
+    (&kernelContext_355)->crush_tab_0 = crush_tab_123;
+    (&kernelContext_355)->engine_scratch_0 = engine_scratch_123;
+    threadgroup array<uint, int(1024)> g_scan_123;
+    (&kernelContext_355)->g_scan_0 = &g_scan_123;
+    threadgroup array<float, int(64)> g_il_best_123;
+    (&kernelContext_355)->g_il_best_0 = &g_il_best_123;
+    threadgroup array<float, int(256)> g_gi_x_123;
+    (&kernelContext_355)->g_gi_x_0 = &g_gi_x_123;
+    threadgroup array<float, int(256)> g_gi_m_123;
+    (&kernelContext_355)->g_gi_m_0 = &g_gi_m_123;
+    threadgroup array<uint, int(1280)> g_gi_lo_123;
+    (&kernelContext_355)->g_gi_lo_0 = &g_gi_lo_123;
+    threadgroup array<uint, int(1280)> g_gi_hi_123;
+    (&kernelContext_355)->g_gi_hi_0 = &g_gi_hi_123;
+    threadgroup atomic<uint> g_sw_met_123;
+    (&kernelContext_355)->g_sw_met_0 = &g_sw_met_123;
+    threadgroup array<uint2, int(1024)> g_sw_key_123;
+    (&kernelContext_355)->g_sw_key_0 = &g_sw_key_123;
+    threadgroup array<uint, int(1024)> g_sw_next_123;
+    (&kernelContext_355)->g_sw_next_0 = &g_sw_next_123;
+    threadgroup array<uint, int(256)> g_sw_share_123;
+    (&kernelContext_355)->g_sw_share_0 = &g_sw_share_123;
+    threadgroup array<uint, int(353)> g_sw_first_123;
+    (&kernelContext_355)->g_sw_first_0 = &g_sw_first_123;
+    threadgroup array<uint, int(352)> g_sw_sides_123;
+    (&kernelContext_355)->g_sw_sides_0 = &g_sw_sides_123;
+    threadgroup array<float4, int(368)> g_sw_place_123;
+    (&kernelContext_355)->g_sw_place_0 = &g_sw_place_123;
+    threadgroup array<float4, int(224)> g_sw_turn_123;
+    (&kernelContext_355)->g_sw_turn_0 = &g_sw_turn_123;
+    threadgroup array<float4, int(224)> g_sw_going_123;
+    (&kernelContext_355)->g_sw_going_0 = &g_sw_going_123;
+    threadgroup array<float2, int(224)> g_sw_spin_123;
+    (&kernelContext_355)->g_sw_spin_0 = &g_sw_spin_123;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_123;
+    (&kernelContext_355)->g_sw_pulled_0 = &g_sw_pulled_123;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_123;
+    (&kernelContext_355)->g_sw_acc_0 = &g_sw_acc_123;
+    threadgroup atomic<uint> g_sw_stuck_123;
+    (&kernelContext_355)->g_sw_stuck_0 = &g_sw_stuck_123;
+    threadgroup atomic<uint> g_sw_asked_123;
+    (&kernelContext_355)->g_sw_asked_0 = &g_sw_asked_123;
+    threadgroup array<uint2, int(1152)> g_sw_pull_123;
+    (&kernelContext_355)->g_sw_pull_0 = &g_sw_pull_123;
+    threadgroup array<uint, int(384)> g_sw_work_123;
+    (&kernelContext_355)->g_sw_work_0 = &g_sw_work_123;
+    threadgroup array<uint4, int(128)> g_sw_open_123;
+    (&kernelContext_355)->g_sw_open_0 = &g_sw_open_123;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_123;
+    (&kernelContext_355)->g_sw_marks_0 = &g_sw_marks_123;
+    threadgroup array<uint, int(96)> g_sw_from_123;
+    (&kernelContext_355)->g_sw_from_0 = &g_sw_from_123;
+    threadgroup uint g_sw_tied_123;
+    (&kernelContext_355)->g_sw_tied_0 = &g_sw_tied_123;
+    threadgroup atomic<uint> g_sw_placed_123;
+    (&kernelContext_355)->g_sw_placed_0 = &g_sw_placed_123;
+    uint sv_groupindex_0 = (sv_groupthreadid_0[int(2)] + sv_groupthreadid_0[int(1)]) * 64U + sv_groupthreadid_0[int(0)];
+    uint j_42 = group_5.x;
+    uint _S2770 = sw_chunk_0(j_42, &kernelContext_355);
+    uint _S2771 = a_sw_sum_0(j_42, &kernelContext_355);
+    uint _S2772 = _S2771 + 36U;
+    uint _S2773 = _S2772 - 2U;
+    uint rows_0 = atomic_load_explicit((&kernelContext_355)->atom_0+_S2773, memory_order_relaxed);
+    uint on_2 = atomic_load_explicit((&kernelContext_355)->atom_0+(_S2772 - 3U), memory_order_relaxed);
+    bool _S2774 = sv_groupindex_0 == 0U;
+    if(_S2774)
     {
-        _S2729 = true;
+        atomic_store_explicit((&kernelContext_355)->g_sw_met_0, rows_0, memory_order_relaxed);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    uint next_4;
+    uint met_0;
+    uint e_19;
+    if(on_2 != 0U)
+    {
+        SwListed_0 _S2775 = sw_listed_of_0(j_42, on_2 - 1U, &kernelContext_355);
+        uint _S2776 = a_sw_0(6U, &kernelContext_355);
+        uint _S2777 = atomic_load_explicit((&kernelContext_355)->atom_0+_S2776, memory_order_relaxed);
+        next_4 = sv_groupindex_0;
+        met_0 = 0U;
+        for(;;)
+        {
+            if(next_4 < _S2777)
+            {
+            }
+            else
+            {
+                break;
+            }
+            SwListed_0 _S2778 = sw_listed_0(next_4, &kernelContext_355);
+            thread SwListed_0 _S2779 = _S2775;
+            thread SwListed_0 _S2780 = _S2778;
+            bool _S2781 = sw_ahead_0(&_S2779, &_S2780, &kernelContext_355);
+            if(_S2781)
+            {
+                e_19 = 1U;
+            }
+            else
+            {
+                e_19 = 0U;
+            }
+            uint met_1 = met_0 + e_19;
+            next_4 = next_4 + 64U;
+            met_0 = met_1;
+        }
     }
     else
     {
-        _S2729 = j_33 >= ((&kernelContext_332)->params_0->sw_pieces_0);
+        met_0 = 0U;
     }
-    if(_S2729)
+    uint intact_3;
+    if(_S2774)
+    {
+        uint _S2782 = sw_beside_first_0(_S2770, &kernelContext_355);
+        next_4 = _S2782;
+        for(;;)
+        {
+            if(next_4 != 0U)
+            {
+            }
+            else
+            {
+                break;
+            }
+            uint _S2783 = sw_beside_0(next_4 - 1U, &kernelContext_355);
+            uint _S2784 = body_of_0(_S2783 & 2147483647U, &kernelContext_355);
+            uint _S2785 = body_of_0(_S2770, &kernelContext_355);
+            if(_S2784 == _S2785)
+            {
+                e_19 = 1U;
+            }
+            else
+            {
+                e_19 = 0U;
+            }
+            uint met_2 = met_0 + e_19;
+            if((_S2783 >> 31U) != 0U)
+            {
+                next_4 = 0U;
+            }
+            else
+            {
+                next_4 = next_4 + 1U;
+            }
+            met_0 = met_2;
+        }
+        float4 _S2786 = float4(*((&kernelContext_355)->ext_0+((&kernelContext_355)->params_0->ext_chunks_0 + 4U * _S2770))) ;
+        uint _S2787 = (as_type<uint>((_S2786.x)));
+        e_19 = 0U;
+        intact_3 = 0U;
+        for(;;)
+        {
+            if(e_19 < (as_type<uint>((_S2786.y))))
+            {
+            }
+            else
+            {
+                break;
+            }
+            uint _S2788 = adj_bond_0(_S2787 + e_19, &kernelContext_355);
+            bool _S2789 = sw_joined_0(_S2770, _S2788, &kernelContext_355);
+            if(_S2789)
+            {
+                next_4 = 1U;
+            }
+            else
+            {
+                next_4 = 0U;
+            }
+            uint intact_4 = intact_3 + next_4;
+            e_19 = e_19 + 1U;
+            intact_3 = intact_4;
+        }
+    }
+    else
+    {
+        intact_3 = 0U;
+    }
+    if(met_0 != 0U)
+    {
+        uint _S2790 = atomic_fetch_add_explicit((&kernelContext_355)->g_sw_met_0, met_0, memory_order_relaxed);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if(sv_groupindex_0 != 0U)
     {
         return;
     }
-    uint _S2730 = w_cs_list_0(&kernelContext_332);
-    uint k_116 = *((&kernelContext_332)->work_0+(_S2730 + j_33));
-    uint _S2731 = a_sw_sum_0(j_33, &kernelContext_332);
-    uint _S2732 = _S2731 + 36U;
-    uint _S2733 = _S2732 - 2U;
-    uint rows_0 = atomic_load_explicit((&kernelContext_332)->atom_0+_S2733, memory_order_relaxed);
-    uint _S2734 = atomic_load_explicit((&kernelContext_332)->atom_0+(_S2732 - 3U), memory_order_relaxed);
-    uint next_4;
-    if(_S2734 != 0U)
-    {
-        uint _S2735 = a_sw_0(6U, &kernelContext_332);
-        uint _S2736 = atomic_load_explicit((&kernelContext_332)->atom_0+_S2735, memory_order_relaxed);
-        next_4 = _S2736;
-    }
-    else
-    {
-        next_4 = 0U;
-    }
-    uint i_54 = 0U;
-    uint all_0 = rows_0;
-    for(;;)
-    {
-        if(i_54 < next_4)
-        {
-        }
-        else
-        {
-            break;
-        }
-        uint _S2737 = sw_near_0(i_54, &kernelContext_332);
-        bool _S2738 = sw_ahead_0(j_33, k_116, _S2737, *((&kernelContext_332)->work_0+(_S2730 + _S2737)), &kernelContext_332);
-        if(_S2738)
-        {
-            e_17 = 1U;
-        }
-        else
-        {
-            e_17 = 0U;
-        }
-        uint all_1 = all_0 + e_17;
-        i_54 = i_54 + 1U;
-        all_0 = all_1;
-    }
-    uint _S2739 = sw_beside_first_0(k_116, &kernelContext_332);
-    next_4 = _S2739;
-    for(;;)
-    {
-        if(next_4 != 0U)
-        {
-        }
-        else
-        {
-            break;
-        }
-        uint _S2740 = sw_beside_0(next_4 - 1U, &kernelContext_332);
-        uint _S2741 = body_of_0(_S2740 & 2147483647U, &kernelContext_332);
-        uint _S2742 = body_of_0(k_116, &kernelContext_332);
-        if(_S2741 == _S2742)
-        {
-            i_54 = 1U;
-        }
-        else
-        {
-            i_54 = 0U;
-        }
-        uint all_2 = all_0 + i_54;
-        if((_S2740 >> 31U) != 0U)
-        {
-            next_4 = 0U;
-        }
-        else
-        {
-            next_4 = next_4 + 1U;
-        }
-        all_0 = all_2;
-    }
-    atomic_store_explicit((&kernelContext_332)->atom_0+_S2733, all_0, memory_order_relaxed);
-    float4 _S2743 = float4(*((&kernelContext_332)->ext_0+((&kernelContext_332)->params_0->ext_chunks_0 + 4U * k_116))) ;
-    uint _S2744 = (as_type<uint>((_S2743.x)));
-    e_17 = 0U;
-    uint intact_3 = 0U;
-    for(;;)
-    {
-        if(e_17 < (as_type<uint>((_S2743.y))))
-        {
-        }
-        else
-        {
-            break;
-        }
-        uint _S2745 = adj_bond_0(_S2744 + e_17, &kernelContext_332);
-        bool _S2746 = sw_joined_0(k_116, _S2745, &kernelContext_332);
-        if(_S2746)
-        {
-            next_4 = 1U;
-        }
-        else
-        {
-            next_4 = 0U;
-        }
-        uint intact_4 = intact_3 + next_4;
-        e_17 = e_17 + 1U;
-        intact_3 = intact_4;
-    }
-    atomic_store_explicit((&kernelContext_332)->atom_0+(_S2732 - 1U), intact_3 | (rows_0 << 16U), memory_order_relaxed);
+    atomic<uint> device* _S2791 = (&kernelContext_355)->atom_0+_S2773;
+    uint _S2792 = atomic_load_explicit((&kernelContext_355)->g_sw_met_0, memory_order_relaxed);
+    atomic_store_explicit(_S2791, _S2792, memory_order_relaxed);
+    atomic_store_explicit((&kernelContext_355)->atom_0+(_S2772 - 1U), intact_3 | (rows_0 << 16U), memory_order_relaxed);
     return;
-}
-
-uint sw_tile_room_0(KernelContext_0 thread* kernelContext_333)
-{
-    return max(64U, (kernelContext_333->params_0->sw_pieces_0 + 96U - 1U) / 96U);
-}
-
-uint a_sw_list_0(uint n_13, KernelContext_0 thread* kernelContext_334)
-{
-    uint _S2747 = a_sw_sum_0(kernelContext_334->params_0->sw_pieces_0, kernelContext_334);
-    return _S2747 + n_13;
-}
-
-uint a_sw_pulls_0(uint e_18, KernelContext_0 thread* kernelContext_335)
-{
-    uint _S2748 = a_sw_list_0(kernelContext_335->params_0->sw_sides_0, kernelContext_335);
-    return _S2748 + (e_18 >> 5U);
-}
-
-uint a_sw_tile_0(uint t_23, KernelContext_0 thread* kernelContext_336)
-{
-    uint _S2749 = a_sw_pulls_0(kernelContext_336->params_0->sw_sides_0, kernelContext_336);
-    return _S2749 + 1U + 8U * t_23;
-}
-
-uint a_sw_tile_1(uint t_24, KernelContext_0 thread* kernelContext_337)
-{
-    uint _S2750 = a_sw_pulls_0(kernelContext_337->params_0->sw_sides_0, kernelContext_337);
-    return _S2750 + 1U + 8U * t_24;
-}
-
-uint a_sw_other_0(uint i_55, KernelContext_0 thread* kernelContext_338)
-{
-    uint _S2751 = sw_tile_room_0(kernelContext_338);
-    uint _S2752 = a_sw_tile_1(_S2751, kernelContext_338);
-    return _S2752 + i_55;
-}
-
-uint sw_seen_words_0(KernelContext_0 thread* kernelContext_339)
-{
-    return kernelContext_339->params_0->sw_pieces_0 / 32U + 1U;
-}
-
-uint a_sw_seen_0(uint t_25, uint j_34, KernelContext_0 thread* kernelContext_340)
-{
-    uint _S2753 = a_sw_other_0(kernelContext_340->params_0->sw_sides_0, kernelContext_340);
-    uint _S2754 = sw_seen_words_0(kernelContext_340);
-    return _S2753 + t_25 * _S2754 + (j_34 >> 5U);
-}
-
-uint a_sw_seen_1(uint t_26, uint j_35, KernelContext_0 thread* kernelContext_341)
-{
-    uint _S2755 = a_sw_other_0(kernelContext_341->params_0->sw_sides_0, kernelContext_341);
-    uint _S2756 = sw_seen_words_0(kernelContext_341);
-    return _S2755 + t_26 * _S2756 + (j_35 >> 5U);
-}
-
-uint a_sw_out_0(uint j_36, uint copy_1, KernelContext_0 thread* kernelContext_342)
-{
-    uint _S2757 = sw_tile_room_0(kernelContext_342);
-    uint _S2758 = a_sw_seen_1(_S2757, 0U, kernelContext_342);
-    return _S2758 + 16U * (2U * j_36 + copy_1);
-}
-
-uint a_sw_out_1(uint j_37, uint copy_2, KernelContext_0 thread* kernelContext_343)
-{
-    uint _S2759 = sw_tile_room_0(kernelContext_343);
-    uint _S2760 = a_sw_seen_1(_S2759, 0U, kernelContext_343);
-    return _S2760 + 16U * (2U * j_37 + copy_2);
 }
 
 uint sw_parity_0(uint s_56)
@@ -22920,197 +25696,215 @@ uint sw_parity_0(uint s_56)
     return (s_56 & 2U) << 30U;
 }
 
-void sw_give_0(uint at_44, uint mark_7, const SwMotion_0 thread* m_14, KernelContext_0 thread* kernelContext_344)
+void sw_give_0(uint at_44, uint mark_7, const SwMotion_0 thread* m_16, KernelContext_0 thread* kernelContext_356)
 {
-    array<uint, int(14)> _S2761 = { { (as_type<uint>((m_14->u_19.x))), (as_type<uint>((m_14->u_19.y))), (as_type<uint>((m_14->u_19.z))), (as_type<uint>((m_14->far_0))), (as_type<uint>(((&m_14->q_45)->x_0))), (as_type<uint>(((&m_14->q_45)->y_0))), (as_type<uint>(((&m_14->q_45)->z_0))), (as_type<uint>(((&m_14->q_45)->w_0))), (as_type<uint>((m_14->v_27.x))), (as_type<uint>((m_14->v_27.y))), (as_type<uint>((m_14->v_27.z))), (as_type<uint>((m_14->w_22.x))), (as_type<uint>((m_14->w_22.y))), (as_type<uint>((m_14->w_22.z))) } };
-    uint i_56 = 0U;
+    array<uint, int(14)> _S2793 = { { (as_type<uint>((m_16->u_19.x))), (as_type<uint>((m_16->u_19.y))), (as_type<uint>((m_16->u_19.z))), (as_type<uint>((m_16->far_0))), (as_type<uint>(((&m_16->q_45)->x_0))), (as_type<uint>(((&m_16->q_45)->y_0))), (as_type<uint>(((&m_16->q_45)->z_0))), (as_type<uint>(((&m_16->q_45)->w_0))), (as_type<uint>((m_16->v_27.x))), (as_type<uint>((m_16->v_27.y))), (as_type<uint>((m_16->v_27.z))), (as_type<uint>((m_16->w_22.x))), (as_type<uint>((m_16->w_22.y))), (as_type<uint>((m_16->w_22.z))) } };
+    uint i_57 = 0U;
     uint tops_0 = 0U;
     for(;;)
     {
-        if(i_56 < 14U)
+        if(i_57 < 14U)
         {
         }
         else
         {
             break;
         }
-        uint _S2762 = i_56;
-        uint _S2763 = atomic_exchange_explicit(kernelContext_344->atom_0+(at_44 + i_56), ((_S2761[i_56]) & 2147483647U) | mark_7, memory_order_relaxed);
-        uint tops_1 = tops_0 | (((_S2761[_S2762]) >> 31U) << i_56);
-        i_56 = i_56 + 1U;
+        uint _S2794 = i_57;
+        uint _S2795 = atomic_exchange_explicit(kernelContext_356->atom_0+(at_44 + i_57), ((_S2793[i_57]) & 2147483647U) | mark_7, memory_order_relaxed);
+        uint tops_1 = tops_0 | (((_S2793[_S2794]) >> 31U) << i_57);
+        i_57 = i_57 + 1U;
         tops_0 = tops_1;
     }
-    uint _S2764 = atomic_exchange_explicit(kernelContext_344->atom_0+(at_44 + 14U), tops_0 | mark_7, memory_order_relaxed);
+    uint _S2796 = atomic_exchange_explicit(kernelContext_356->atom_0+(at_44 + 14U), tops_0 | mark_7, memory_order_relaxed);
     return;
 }
 
-void sw_give_first_0(uint j_38, const SwMotion_0 thread* m_15, KernelContext_0 thread* kernelContext_345)
+void sw_give_first_0(uint j_43, const SwMotion_0 thread* m_17, KernelContext_0 thread* kernelContext_357)
 {
-    uint _S2765 = a_sw_out_0(j_38, 0U, kernelContext_345);
-    sw_give_0(_S2765, sw_parity_0(0U), m_15, kernelContext_345);
-    uint i_57 = 0U;
+    uint _S2797 = a_sw_out_0(j_43, 0U, kernelContext_357);
+    sw_give_0(_S2797, sw_parity_0(0U), m_17, kernelContext_357);
+    uint i_58 = 0U;
     for(;;)
     {
-        if(i_57 <= 14U)
+        if(i_58 <= 14U)
         {
         }
         else
         {
             break;
         }
-        uint _S2766 = a_sw_out_0(j_38, 1U, kernelContext_345);
-        atomic_store_explicit(kernelContext_345->atom_0+(_S2766 + i_57), 2147483648U, memory_order_relaxed);
-        i_57 = i_57 + 1U;
+        uint _S2798 = a_sw_out_0(j_43, 1U, kernelContext_357);
+        atomic_store_explicit(kernelContext_357->atom_0+(_S2798 + i_58), 2147483648U, memory_order_relaxed);
+        i_58 = i_58 + 1U;
     }
     return;
 }
 
-[[kernel]] void fr_sw_pack(uint3 id_118 [[thread_position_in_grid]], FractureParams_0 constant* params_123 [[buffer(0)]], atomic<uint> device* atom_123 [[buffer(5)]], uint device* work_123 [[buffer(4)]], uint device* sort_123 [[buffer(11)]], packed_float4 device* loads_123 [[buffer(12)]], packed_float4 device* frames_123 [[buffer(6)]], packed_float4 device* bodies_123 [[buffer(7)]], packed_float4 device* chunks_123 [[buffer(1)]], Record_natural_0 device* manifolds_123 [[buffer(10)]], packed_uint4 device* bonds_124 [[buffer(2)]], uint device* args_123 [[buffer(13)]], uint device* info_123 [[buffer(15)]], ScanParams_0 constant* scan_123 [[buffer(14)]], packed_float4 device* parts_123 [[buffer(3)]], packed_float4 device* colliders_123 [[buffer(8)]], packed_uint4 device* collider_info_123 [[buffer(9)]], packed_float4 device* view_chunks_123 [[buffer(17)]], ViewParams_0 constant* view_123 [[buffer(16)]], packed_float4 device* objects_123 [[buffer(18)]], uint device* shot_bodies_123 [[buffer(20)]], float device* lines_123 [[buffer(19)]], packed_float4 device* geometry_123 [[buffer(21)]], packed_float4 device* shots_123 [[buffer(22)]], packed_float4 device* lp_123 [[buffer(24)]], packed_float4 device* ext_126 [[buffer(23)]], packed_float4 device* sw_123 [[buffer(29)]], packed_float4 device* engine_contacts_123 [[buffer(25)]], CrushParams_0 constant* crush_123 [[buffer(28)]], packed_float4 device* crush_rw_123 [[buffer(27)]], packed_float4 device* crush_tab_123 [[buffer(26)]], uint device* engine_scratch_123 [[buffer(30)]])
+[[kernel]] void fr_sw_pack(uint3 id_118 [[thread_position_in_grid]], FractureParams_0 constant* params_124 [[buffer(0)]], atomic<uint> device* atom_124 [[buffer(5)]], uint device* work_124 [[buffer(4)]], uint device* sort_124 [[buffer(11)]], packed_float4 device* loads_124 [[buffer(12)]], packed_float4 device* frames_124 [[buffer(6)]], packed_float4 device* bodies_124 [[buffer(7)]], packed_float4 device* chunks_124 [[buffer(1)]], Record_natural_0 device* manifolds_124 [[buffer(10)]], packed_uint4 device* bonds_125 [[buffer(2)]], uint device* args_124 [[buffer(13)]], uint device* info_124 [[buffer(15)]], ScanParams_0 constant* scan_124 [[buffer(14)]], packed_float4 device* parts_124 [[buffer(3)]], packed_float4 device* colliders_124 [[buffer(8)]], packed_uint4 device* collider_info_124 [[buffer(9)]], packed_float4 device* view_chunks_124 [[buffer(17)]], ViewParams_0 constant* view_124 [[buffer(16)]], packed_float4 device* objects_124 [[buffer(18)]], uint device* shot_bodies_124 [[buffer(20)]], float device* lines_124 [[buffer(19)]], packed_float4 device* geometry_124 [[buffer(21)]], packed_float4 device* shots_124 [[buffer(22)]], packed_float4 device* lp_124 [[buffer(24)]], packed_float4 device* ext_127 [[buffer(23)]], packed_float4 device* sw_124 [[buffer(29)]], packed_float4 device* engine_contacts_124 [[buffer(25)]], CrushParams_0 constant* crush_124 [[buffer(28)]], packed_float4 device* crush_rw_124 [[buffer(27)]], packed_float4 device* crush_tab_124 [[buffer(26)]], uint device* engine_scratch_124 [[buffer(30)]])
 {
-    thread KernelContext_0 kernelContext_346;
-    (&kernelContext_346)->params_0 = params_123;
-    (&kernelContext_346)->atom_0 = atom_123;
-    (&kernelContext_346)->work_0 = work_123;
-    (&kernelContext_346)->sort_0 = sort_123;
-    (&kernelContext_346)->loads_0 = loads_123;
-    (&kernelContext_346)->frames_0 = frames_123;
-    (&kernelContext_346)->bodies_0 = bodies_123;
-    (&kernelContext_346)->chunks_0 = chunks_123;
-    (&kernelContext_346)->manifolds_0 = manifolds_123;
-    (&kernelContext_346)->bonds_0 = bonds_124;
-    (&kernelContext_346)->args_0 = args_123;
-    (&kernelContext_346)->info_0 = info_123;
-    (&kernelContext_346)->scan_0 = scan_123;
-    (&kernelContext_346)->parts_0 = parts_123;
-    (&kernelContext_346)->colliders_0 = colliders_123;
-    (&kernelContext_346)->collider_info_0 = collider_info_123;
-    (&kernelContext_346)->view_chunks_0 = view_chunks_123;
-    (&kernelContext_346)->view_0 = view_123;
-    (&kernelContext_346)->objects_0 = objects_123;
-    (&kernelContext_346)->shot_bodies_0 = shot_bodies_123;
-    (&kernelContext_346)->lines_0 = lines_123;
-    (&kernelContext_346)->geometry_0 = geometry_123;
-    (&kernelContext_346)->shots_0 = shots_123;
-    (&kernelContext_346)->lp_0 = lp_123;
-    (&kernelContext_346)->ext_0 = ext_126;
-    (&kernelContext_346)->sw_0 = sw_123;
-    (&kernelContext_346)->engine_contacts_0 = engine_contacts_123;
-    (&kernelContext_346)->crush_0 = crush_123;
-    (&kernelContext_346)->crush_rw_0 = crush_rw_123;
-    (&kernelContext_346)->crush_tab_0 = crush_tab_123;
-    (&kernelContext_346)->engine_scratch_0 = engine_scratch_123;
-    threadgroup array<uint, int(1024)> g_scan_123;
-    (&kernelContext_346)->g_scan_0 = &g_scan_123;
-    threadgroup array<float, int(64)> g_il_best_123;
-    (&kernelContext_346)->g_il_best_0 = &g_il_best_123;
-    threadgroup array<float, int(256)> g_gi_x_123;
-    (&kernelContext_346)->g_gi_x_0 = &g_gi_x_123;
-    threadgroup array<float, int(256)> g_gi_m_123;
-    (&kernelContext_346)->g_gi_m_0 = &g_gi_m_123;
-    threadgroup array<uint, int(1280)> g_gi_lo_123;
-    (&kernelContext_346)->g_gi_lo_0 = &g_gi_lo_123;
-    threadgroup array<uint, int(1280)> g_gi_hi_123;
-    (&kernelContext_346)->g_gi_hi_0 = &g_gi_hi_123;
-    threadgroup array<uint, int(352)> g_sw_sides_123;
-    (&kernelContext_346)->g_sw_sides_0 = &g_sw_sides_123;
-    threadgroup array<float4, int(896)> g_sw_pool_123;
-    (&kernelContext_346)->g_sw_pool_0 = &g_sw_pool_123;
-    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_123;
-    (&kernelContext_346)->g_sw_pulled_0 = &g_sw_pulled_123;
-    threadgroup array<atomic<uint>, int(768)> g_sw_acc_123;
-    (&kernelContext_346)->g_sw_acc_0 = &g_sw_acc_123;
-    threadgroup atomic<uint> g_sw_stuck_123;
-    (&kernelContext_346)->g_sw_stuck_0 = &g_sw_stuck_123;
-    threadgroup atomic<uint> g_sw_asked_123;
-    (&kernelContext_346)->g_sw_asked_0 = &g_sw_asked_123;
-    threadgroup array<uint2, int(1152)> g_sw_pull_123;
-    (&kernelContext_346)->g_sw_pull_0 = &g_sw_pull_123;
-    threadgroup array<uint, int(384)> g_sw_work_123;
-    (&kernelContext_346)->g_sw_work_0 = &g_sw_work_123;
-    threadgroup array<uint4, int(128)> g_sw_open_123;
-    (&kernelContext_346)->g_sw_open_0 = &g_sw_open_123;
-    threadgroup uint g_sw_tied_123;
-    (&kernelContext_346)->g_sw_tied_0 = &g_sw_tied_123;
-    threadgroup atomic<uint> g_sw_placed_123;
-    (&kernelContext_346)->g_sw_placed_0 = &g_sw_placed_123;
-    uint j_39 = id_118.x;
-    uint _S2767 = a_counters_1(&kernelContext_346);
-    uint _S2768 = atomic_load_explicit((&kernelContext_346)->atom_0+(_S2767 + 19U), memory_order_relaxed);
-    bool _S2769;
-    if(j_39 >= _S2768)
+    thread KernelContext_0 kernelContext_358;
+    (&kernelContext_358)->params_0 = params_124;
+    (&kernelContext_358)->atom_0 = atom_124;
+    (&kernelContext_358)->work_0 = work_124;
+    (&kernelContext_358)->sort_0 = sort_124;
+    (&kernelContext_358)->loads_0 = loads_124;
+    (&kernelContext_358)->frames_0 = frames_124;
+    (&kernelContext_358)->bodies_0 = bodies_124;
+    (&kernelContext_358)->chunks_0 = chunks_124;
+    (&kernelContext_358)->manifolds_0 = manifolds_124;
+    (&kernelContext_358)->bonds_0 = bonds_125;
+    (&kernelContext_358)->args_0 = args_124;
+    (&kernelContext_358)->info_0 = info_124;
+    (&kernelContext_358)->scan_0 = scan_124;
+    (&kernelContext_358)->parts_0 = parts_124;
+    (&kernelContext_358)->colliders_0 = colliders_124;
+    (&kernelContext_358)->collider_info_0 = collider_info_124;
+    (&kernelContext_358)->view_chunks_0 = view_chunks_124;
+    (&kernelContext_358)->view_0 = view_124;
+    (&kernelContext_358)->objects_0 = objects_124;
+    (&kernelContext_358)->shot_bodies_0 = shot_bodies_124;
+    (&kernelContext_358)->lines_0 = lines_124;
+    (&kernelContext_358)->geometry_0 = geometry_124;
+    (&kernelContext_358)->shots_0 = shots_124;
+    (&kernelContext_358)->lp_0 = lp_124;
+    (&kernelContext_358)->ext_0 = ext_127;
+    (&kernelContext_358)->sw_0 = sw_124;
+    (&kernelContext_358)->engine_contacts_0 = engine_contacts_124;
+    (&kernelContext_358)->crush_0 = crush_124;
+    (&kernelContext_358)->crush_rw_0 = crush_rw_124;
+    (&kernelContext_358)->crush_tab_0 = crush_tab_124;
+    (&kernelContext_358)->engine_scratch_0 = engine_scratch_124;
+    threadgroup array<uint, int(1024)> g_scan_124;
+    (&kernelContext_358)->g_scan_0 = &g_scan_124;
+    threadgroup array<float, int(64)> g_il_best_124;
+    (&kernelContext_358)->g_il_best_0 = &g_il_best_124;
+    threadgroup array<float, int(256)> g_gi_x_124;
+    (&kernelContext_358)->g_gi_x_0 = &g_gi_x_124;
+    threadgroup array<float, int(256)> g_gi_m_124;
+    (&kernelContext_358)->g_gi_m_0 = &g_gi_m_124;
+    threadgroup array<uint, int(1280)> g_gi_lo_124;
+    (&kernelContext_358)->g_gi_lo_0 = &g_gi_lo_124;
+    threadgroup array<uint, int(1280)> g_gi_hi_124;
+    (&kernelContext_358)->g_gi_hi_0 = &g_gi_hi_124;
+    threadgroup atomic<uint> g_sw_met_124;
+    (&kernelContext_358)->g_sw_met_0 = &g_sw_met_124;
+    threadgroup array<uint2, int(1024)> g_sw_key_124;
+    (&kernelContext_358)->g_sw_key_0 = &g_sw_key_124;
+    threadgroup array<uint, int(1024)> g_sw_next_124;
+    (&kernelContext_358)->g_sw_next_0 = &g_sw_next_124;
+    threadgroup array<uint, int(256)> g_sw_share_124;
+    (&kernelContext_358)->g_sw_share_0 = &g_sw_share_124;
+    threadgroup array<uint, int(353)> g_sw_first_124;
+    (&kernelContext_358)->g_sw_first_0 = &g_sw_first_124;
+    threadgroup array<uint, int(352)> g_sw_sides_124;
+    (&kernelContext_358)->g_sw_sides_0 = &g_sw_sides_124;
+    threadgroup array<float4, int(368)> g_sw_place_124;
+    (&kernelContext_358)->g_sw_place_0 = &g_sw_place_124;
+    threadgroup array<float4, int(224)> g_sw_turn_124;
+    (&kernelContext_358)->g_sw_turn_0 = &g_sw_turn_124;
+    threadgroup array<float4, int(224)> g_sw_going_124;
+    (&kernelContext_358)->g_sw_going_0 = &g_sw_going_124;
+    threadgroup array<float2, int(224)> g_sw_spin_124;
+    (&kernelContext_358)->g_sw_spin_0 = &g_sw_spin_124;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_124;
+    (&kernelContext_358)->g_sw_pulled_0 = &g_sw_pulled_124;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_124;
+    (&kernelContext_358)->g_sw_acc_0 = &g_sw_acc_124;
+    threadgroup atomic<uint> g_sw_stuck_124;
+    (&kernelContext_358)->g_sw_stuck_0 = &g_sw_stuck_124;
+    threadgroup atomic<uint> g_sw_asked_124;
+    (&kernelContext_358)->g_sw_asked_0 = &g_sw_asked_124;
+    threadgroup array<uint2, int(1152)> g_sw_pull_124;
+    (&kernelContext_358)->g_sw_pull_0 = &g_sw_pull_124;
+    threadgroup array<uint, int(384)> g_sw_work_124;
+    (&kernelContext_358)->g_sw_work_0 = &g_sw_work_124;
+    threadgroup array<uint4, int(128)> g_sw_open_124;
+    (&kernelContext_358)->g_sw_open_0 = &g_sw_open_124;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_124;
+    (&kernelContext_358)->g_sw_marks_0 = &g_sw_marks_124;
+    threadgroup array<uint, int(96)> g_sw_from_124;
+    (&kernelContext_358)->g_sw_from_0 = &g_sw_from_124;
+    threadgroup uint g_sw_tied_124;
+    (&kernelContext_358)->g_sw_tied_0 = &g_sw_tied_124;
+    threadgroup atomic<uint> g_sw_placed_124;
+    (&kernelContext_358)->g_sw_placed_0 = &g_sw_placed_124;
+    uint j_44 = id_118.x;
+    uint _S2799 = a_counters_1(&kernelContext_358);
+    uint _S2800 = atomic_load_explicit((&kernelContext_358)->atom_0+(_S2799 + 19U), memory_order_relaxed);
+    bool _S2801;
+    if(j_44 >= _S2800)
     {
-        _S2769 = true;
+        _S2801 = true;
     }
     else
     {
-        _S2769 = j_39 >= ((&kernelContext_346)->params_0->sw_pieces_0);
+        _S2801 = j_44 >= ((&kernelContext_358)->params_0->sw_pieces_0);
     }
-    if(_S2769)
+    if(_S2801)
     {
         return;
     }
-    uint _S2770 = w_cs_list_0(&kernelContext_346);
-    uint device* _S2771 = (&kernelContext_346)->work_0+(_S2770 + j_39);
-    uint k_117 = *_S2771;
-    uint _S2772 = body_of_0(*_S2771, &kernelContext_346);
-    uint b_77 = 7U * _S2772;
+    uint _S2802 = sw_chunk_0(j_44, &kernelContext_358);
+    uint _S2803 = body_of_0(_S2802, &kernelContext_358);
+    uint b_78 = 7U * _S2803;
     thread Quat_0 q_48;
     thread float3 origin_18;
-    structure_pose_0(_S2772, b_77, &q_48, &origin_18, &kernelContext_346);
-    uint _S2773 = 4U * *_S2771;
-    float4 _S2774 = float4(*((&kernelContext_346)->chunks_0+_S2773)) ;
-    float4 _S2775 = float4(*((&kernelContext_346)->chunks_0+(_S2773 + 1U))) ;
-    float4 _S2776 = float4(*((&kernelContext_346)->chunks_0+(_S2773 + 2U))) ;
-    float _S2777 = max((float4(*((&kernelContext_346)->ext_0+((&kernelContext_346)->params_0->ext_chunks_0 + _S2773))) ).z, 1.0f);
-    bool fixed_3 = ((&kernelContext_346)->info_0[*_S2771] & 1U) != 0U;
-    bool held_2 = ((float4(*((&kernelContext_346)->bodies_0+b_77)) ).w) == 0.0f;
-    uint _S2778 = 3U * *_S2771;
-    Quat_0 box_0 = quat_of_0(float4(*((&kernelContext_346)->geometry_0+(_S2778 + 2U))) );
-    float3 _S2779 = float3(1.0f, 0.0f, 0.0f);
-    thread Quat_0 _S2780 = box_0;
-    float3 _S2781 = rotate_0(&_S2780, _S2779);
-    float3 _S2782 = float3(0.0f, 1.0f, 0.0f);
-    thread Quat_0 _S2783 = box_0;
-    float3 _S2784 = rotate_0(&_S2783, _S2782);
-    float3 _S2785 = float3(0.0f, 0.0f, 1.0f);
-    thread Quat_0 _S2786 = box_0;
-    float3 _S2787 = rotate_0(&_S2786, _S2785);
-    float _S2788 = _S2775.w;
-    float _S2789 = _S2776.x;
-    float3 i0_0 = float3(_S2775.x, _S2788, _S2789);
-    float _S2790 = _S2776.y;
-    float3 i1_0 = float3(_S2788, _S2775.y, _S2790);
-    float3 i2_3 = float3(_S2789, _S2790, _S2775.z);
-    float3 inertia_3 = float3(dot(_S2781, float3(dot(i0_0, _S2781), dot(i1_0, _S2781), dot(i2_3, _S2781))), dot(_S2784, float3(dot(i0_0, _S2784), dot(i1_0, _S2784), dot(i2_3, _S2784))), dot(_S2787, float3(dot(i0_0, _S2787), dot(i1_0, _S2787), dot(i2_3, _S2787))));
-    float3 _S2791 = _S2774.xyz;
-    thread Quat_0 _S2792 = q_48;
-    float3 _S2793 = rotate_0(&_S2792, _S2791);
-    float3 rest_0 = origin_18 + _S2793;
-    uint _S2794 = a_sw_sum_0(j_39, &kernelContext_346);
-    uint _S2795 = _S2794 + 36U;
-    uint _S2796 = _S2795 - 1U;
-    uint counted_1 = atomic_load_explicit((&kernelContext_346)->atom_0+_S2796, memory_order_relaxed);
+    structure_pose_0(_S2803, b_78, &q_48, &origin_18, &kernelContext_358);
+    uint _S2804 = 4U * _S2802;
+    float4 _S2805 = float4(*((&kernelContext_358)->chunks_0+_S2804)) ;
+    float4 _S2806 = float4(*((&kernelContext_358)->chunks_0+(_S2804 + 1U))) ;
+    float4 _S2807 = float4(*((&kernelContext_358)->chunks_0+(_S2804 + 2U))) ;
+    float _S2808 = max((float4(*((&kernelContext_358)->ext_0+((&kernelContext_358)->params_0->ext_chunks_0 + _S2804))) ).z, 1.0f);
+    bool fixed_3 = ((&kernelContext_358)->info_0[_S2802] & 1U) != 0U;
+    bool held_2 = ((float4(*((&kernelContext_358)->bodies_0+b_78)) ).w) == 0.0f;
+    uint _S2809 = 3U * _S2802;
+    Quat_0 box_0 = quat_of_0(float4(*((&kernelContext_358)->geometry_0+(_S2809 + 2U))) );
+    float3 _S2810 = float3(1.0f, 0.0f, 0.0f);
+    thread Quat_0 _S2811 = box_0;
+    float3 _S2812 = rotate_0(&_S2811, _S2810);
+    float3 _S2813 = float3(0.0f, 1.0f, 0.0f);
+    thread Quat_0 _S2814 = box_0;
+    float3 _S2815 = rotate_0(&_S2814, _S2813);
+    float3 _S2816 = float3(0.0f, 0.0f, 1.0f);
+    thread Quat_0 _S2817 = box_0;
+    float3 _S2818 = rotate_0(&_S2817, _S2816);
+    float _S2819 = _S2806.w;
+    float _S2820 = _S2807.x;
+    float3 i0_0 = float3(_S2806.x, _S2819, _S2820);
+    float _S2821 = _S2807.y;
+    float3 i1_0 = float3(_S2819, _S2806.y, _S2821);
+    float3 i2_3 = float3(_S2820, _S2821, _S2806.z);
+    float3 inertia_3 = float3(dot(_S2812, float3(dot(i0_0, _S2812), dot(i1_0, _S2812), dot(i2_3, _S2812))), dot(_S2815, float3(dot(i0_0, _S2815), dot(i1_0, _S2815), dot(i2_3, _S2815))), dot(_S2818, float3(dot(i0_0, _S2818), dot(i1_0, _S2818), dot(i2_3, _S2818))));
+    float3 _S2822 = _S2805.xyz;
+    thread Quat_0 _S2823 = q_48;
+    float3 _S2824 = rotate_0(&_S2823, _S2822);
+    float3 rest_0 = origin_18 + _S2824;
+    uint _S2825 = a_sw_sum_0(j_44, &kernelContext_358);
+    uint _S2826 = _S2825 + 36U;
+    uint _S2827 = _S2826 - 1U;
+    uint counted_1 = atomic_load_explicit((&kernelContext_358)->atom_0+_S2827, memory_order_relaxed);
     uint intact_5 = counted_1 & 65535U;
     uint rows_1 = counted_1 >> 16U;
-    uint touches_0 = atomic_load_explicit((&kernelContext_346)->atom_0+(_S2795 - 2U), memory_order_relaxed);
-    uint _S2797 = a_sw_0(3U, &kernelContext_346);
-    uint _S2798 = intact_5 + touches_0;
-    uint base_10 = atomic_fetch_add_explicit((&kernelContext_346)->atom_0+_S2797, _S2798, memory_order_relaxed);
-    atomic_store_explicit((&kernelContext_346)->atom_0+_S2796, base_10 + intact_5, memory_order_relaxed);
-    uint at_45 = sw_piece_0(j_39);
-    packed_float4 device* _S2799 = (&kernelContext_346)->sw_0+at_45;
-    float _S2800;
+    uint touches_0 = atomic_load_explicit((&kernelContext_358)->atom_0+(_S2826 - 2U), memory_order_relaxed);
+    uint _S2828 = a_sw_0(3U, &kernelContext_358);
+    uint _S2829 = intact_5 + touches_0;
+    uint base_10 = atomic_fetch_add_explicit((&kernelContext_358)->atom_0+_S2828, _S2829, memory_order_relaxed);
+    atomic_store_explicit((&kernelContext_358)->atom_0+_S2827, base_10 + intact_5, memory_order_relaxed);
+    uint at_45 = sw_piece_0(j_44);
+    packed_float4 device* _S2830 = (&kernelContext_358)->sw_0+at_45;
+    float _S2831;
     if(fixed_3)
     {
-        _S2800 = 0.0f;
+        _S2831 = 0.0f;
     }
     else
     {
-        _S2800 = 1.0f / (_S2774.w * _S2777);
+        _S2831 = 1.0f / (_S2805.w * _S2808);
     }
-    *_S2799 = packed_float4(float4(rest_0, _S2800)) ;
-    *((&kernelContext_346)->sw_0+(at_45 + 1U)) = packed_float4(float4(*((&kernelContext_346)->geometry_0+(_S2778 + 1U))) ) ;
-    packed_float4 device* _S2801 = (&kernelContext_346)->sw_0+(at_45 + 2U);
+    *_S2830 = packed_float4(float4(rest_0, _S2831)) ;
+    *((&kernelContext_358)->sw_0+(at_45 + 1U)) = packed_float4(float4(*((&kernelContext_358)->geometry_0+(_S2809 + 1U))) ) ;
+    packed_float4 device* _S2832 = (&kernelContext_358)->sw_0+(at_45 + 2U);
     float3 v_b_0;
     if(fixed_3)
     {
@@ -23118,52 +25912,52 @@ void sw_give_first_0(uint j_38, const SwMotion_0 thread* m_15, KernelContext_0 t
     }
     else
     {
-        v_b_0 = float3(1.0f)  / (inertia_3 * float3(_S2777) );
+        v_b_0 = float3(1.0f)  / (inertia_3 * float3(_S2808) );
     }
-    *_S2801 = packed_float4(float4(v_b_0, (as_type<float>((base_10))))) ;
-    packed_float4 device* _S2802 = (&kernelContext_346)->sw_0+(at_45 + 3U);
-    thread Quat_0 _S2803 = q_48;
-    thread Quat_0 _S2804 = box_0;
-    Quat_0 _S2805 = quat_mul_0(&_S2803, &_S2804);
-    thread Quat_0 _S2806 = _S2805;
-    Quat_0 _S2807 = normalized_0(&_S2806);
-    thread Quat_0 _S2808 = _S2807;
-    float4 _S2809 = quat_vec_0(&_S2808);
-    *_S2802 = packed_float4(_S2809) ;
-    packed_float4 device* _S2810 = (&kernelContext_346)->sw_0+(at_45 + 4U);
-    float3 _S2811 = (float4(*((&kernelContext_346)->geometry_0+_S2778)) ).xyz - _S2791;
-    thread Quat_0 _S2812 = q_48;
-    float3 _S2813 = rotate_0(&_S2812, _S2811);
-    *_S2810 = packed_float4(float4(_S2813, (as_type<float>((_S2798 | (rows_1 << 16U)))))) ;
-    uint _S2814 = a_sw_slot_0(_S2772, &kernelContext_346);
-    uint slot_12 = atomic_load_explicit((&kernelContext_346)->atom_0+_S2814, memory_order_relaxed);
-    packed_float4 device* _S2815 = (&kernelContext_346)->sw_0+(at_45 + 5U);
+    *_S2832 = packed_float4(float4(v_b_0, (as_type<float>((base_10))))) ;
+    packed_float4 device* _S2833 = (&kernelContext_358)->sw_0+(at_45 + 3U);
+    thread Quat_0 _S2834 = q_48;
+    thread Quat_0 _S2835 = box_0;
+    Quat_0 _S2836 = quat_mul_0(&_S2834, &_S2835);
+    thread Quat_0 _S2837 = _S2836;
+    Quat_0 _S2838 = normalized_0(&_S2837);
+    thread Quat_0 _S2839 = _S2838;
+    float4 _S2840 = quat_vec_0(&_S2839);
+    *_S2833 = packed_float4(_S2840) ;
+    packed_float4 device* _S2841 = (&kernelContext_358)->sw_0+(at_45 + 4U);
+    float3 _S2842 = (float4(*((&kernelContext_358)->geometry_0+_S2809)) ).xyz - _S2822;
+    thread Quat_0 _S2843 = q_48;
+    float3 _S2844 = rotate_0(&_S2843, _S2842);
+    *_S2841 = packed_float4(float4(_S2844, (as_type<float>((_S2829 | (rows_1 << 16U)))))) ;
+    uint _S2845 = a_sw_slot_0(_S2803, &kernelContext_358);
+    uint slot_12 = atomic_load_explicit((&kernelContext_358)->atom_0+_S2845, memory_order_relaxed);
+    packed_float4 device* _S2846 = (&kernelContext_358)->sw_0+(at_45 + 5U);
     if(held_2)
     {
-        _S2800 = 1.0f;
+        _S2831 = 1.0f;
     }
     else
     {
-        _S2800 = 0.0f;
+        _S2831 = 0.0f;
     }
-    uint _S2816;
+    uint _S2847;
     if((slot_12 & 1073741824U) != 0U)
     {
-        _S2816 = 4096U;
+        _S2847 = 4096U;
     }
     else
     {
-        _S2816 = slot_12 - 1U;
+        _S2847 = slot_12 - 1U;
     }
-    *_S2815 = packed_float4(float4(_S2800, (as_type<float>((_S2816))), (as_type<float>((_S2772))), (as_type<float>((k_117))))) ;
-    float t0_5 = (float4(*((&kernelContext_346)->sw_0+int(0))) ).y;
+    *_S2846 = packed_float4(float4(_S2831, (as_type<float>((_S2847))), (as_type<float>((_S2803))), (as_type<float>((_S2802))))) ;
+    float t0_5 = (float4(*((&kernelContext_358)->sw_0+int(0))) ).y;
     if(held_2)
     {
         v_b_0 = float3(0.0f) ;
     }
     else
     {
-        v_b_0 = from_rubble_0((float4(*((&kernelContext_346)->bodies_0+(b_77 + 3U))) ).xyz);
+        v_b_0 = from_rubble_0((float4(*((&kernelContext_358)->bodies_0+(b_78 + 3U))) ).xyz);
     }
     float3 w_b_0;
     if(held_2)
@@ -23172,19 +25966,19 @@ void sw_give_first_0(uint j_38, const SwMotion_0 thread* m_15, KernelContext_0 t
     }
     else
     {
-        w_b_0 = from_rubble_0((float4(*((&kernelContext_346)->bodies_0+(b_77 + 4U))) ).xyz);
+        w_b_0 = from_rubble_0((float4(*((&kernelContext_358)->bodies_0+(b_78 + 4U))) ).xyz);
     }
-    thread SwMotion_0 m_16;
-    (&m_16)->v_27 = v_b_0 + cross(w_b_0, rest_0 - from_rubble_0((float4(*((&kernelContext_346)->bodies_0+b_77)) ).xyz));
-    (&m_16)->w_22 = w_b_0;
+    thread SwMotion_0 m_18;
+    (&m_18)->v_27 = v_b_0 + cross(w_b_0, rest_0 - from_rubble_0((float4(*((&kernelContext_358)->bodies_0+b_78)) ).xyz));
+    (&m_18)->w_22 = w_b_0;
     float3 u_s_0;
     if(held_2)
     {
-        uint _S2817 = lp_settled_0(k_117, &kernelContext_346);
-        float3 _S2818 = (float4(*((&kernelContext_346)->lp_0+st_x_0(k_117, 0U, _S2817))) ).xyz;
-        thread Quat_0 _S2819 = q_48;
-        float3 _S2820 = rotate_0(&_S2819, _S2818);
-        u_s_0 = _S2820;
+        uint _S2848 = lp_settled_0(_S2802, &kernelContext_358);
+        float3 _S2849 = (float4(*((&kernelContext_358)->lp_0+st_x_0(_S2802, 0U, _S2848))) ).xyz;
+        thread Quat_0 _S2850 = q_48;
+        float3 _S2851 = rotate_0(&_S2850, _S2849);
+        u_s_0 = _S2851;
     }
     else
     {
@@ -23193,450 +25987,478 @@ void sw_give_first_0(uint j_38, const SwMotion_0 thread* m_15, KernelContext_0 t
     float3 r_s_0;
     if(held_2)
     {
-        uint _S2821 = lp_settled_0(k_117, &kernelContext_346);
-        float3 _S2822 = (float4(*((&kernelContext_346)->lp_0+(st_x_0(k_117, 0U, _S2821) + 1U))) ).xyz;
-        thread Quat_0 _S2823 = q_48;
-        float3 _S2824 = rotate_0(&_S2823, _S2822);
-        r_s_0 = _S2824;
+        uint _S2852 = lp_settled_0(_S2802, &kernelContext_358);
+        float3 _S2853 = (float4(*((&kernelContext_358)->lp_0+(st_x_0(_S2802, 0U, _S2852) + 1U))) ).xyz;
+        thread Quat_0 _S2854 = q_48;
+        float3 _S2855 = rotate_0(&_S2854, _S2853);
+        r_s_0 = _S2855;
     }
     else
     {
         r_s_0 = float3(0.0f) ;
     }
-    float3 _S2825 = float3(t0_5) ;
-    float3 _S2826 = u_s_0 + (&m_16)->v_27 * _S2825;
-    (&m_16)->u_19 = _S2826;
-    Quat_0 _S2827 = sw_small_turn_0(r_s_0 + w_b_0 * _S2825);
-    (&m_16)->q_45 = _S2827;
-    (&m_16)->t_22 = t0_5;
-    (&m_16)->far_0 = 0.0f;
-    uint _S2828 = at_45 + 6U;
-    thread SwMotion_0 _S2829 = m_16;
-    sw_store_0(_S2828, &_S2829, &kernelContext_346);
-    uint _S2830 = at_45 + 10U;
-    thread SwMotion_0 _S2831 = m_16;
-    sw_store_0(_S2830, &_S2831, &kernelContext_346);
-    thread SwMotion_0 _S2832 = m_16;
-    sw_give_first_0(j_39, &_S2832, &kernelContext_346);
-    *((&kernelContext_346)->sw_0+(at_45 + 14U)) = packed_float4(float4(_S2826, 0.0f)) ;
-    packed_float4 device* _S2833 = (&kernelContext_346)->sw_0+(at_45 + 15U);
-    thread Quat_0 _S2834 = _S2827;
-    float4 _S2835 = quat_vec_0(&_S2834);
-    *_S2833 = packed_float4(_S2835) ;
+    float3 _S2856 = float3(t0_5) ;
+    float3 _S2857 = u_s_0 + (&m_18)->v_27 * _S2856;
+    (&m_18)->u_19 = _S2857;
+    Quat_0 _S2858 = sw_small_turn_0(r_s_0 + w_b_0 * _S2856);
+    (&m_18)->q_45 = _S2858;
+    (&m_18)->t_22 = t0_5;
+    (&m_18)->far_0 = 0.0f;
+    uint _S2859 = at_45 + 6U;
+    thread SwMotion_0 _S2860 = m_18;
+    sw_store_0(_S2859, &_S2860, &kernelContext_358);
+    uint _S2861 = at_45 + 10U;
+    thread SwMotion_0 _S2862 = m_18;
+    sw_store_0(_S2861, &_S2862, &kernelContext_358);
+    thread SwMotion_0 _S2863 = m_18;
+    sw_give_first_0(j_44, &_S2863, &kernelContext_358);
+    *((&kernelContext_358)->sw_0+(at_45 + 14U)) = packed_float4(float4(_S2857, 0.0f)) ;
+    packed_float4 device* _S2864 = (&kernelContext_358)->sw_0+(at_45 + 15U);
+    thread Quat_0 _S2865 = _S2858;
+    float4 _S2866 = quat_vec_0(&_S2865);
+    *_S2864 = packed_float4(_S2866) ;
     return;
 }
 
-uint sw_sides_1(uint at_46, KernelContext_0 thread* kernelContext_347)
+uint sw_sides_1(uint at_46, KernelContext_0 thread* kernelContext_359)
 {
-    return (as_type<uint>(((float4(*(kernelContext_347->sw_0+(at_46 + 4U))) ).w))) & 65535U;
+    return (as_type<uint>(((float4(*(kernelContext_359->sw_0+(at_46 + 4U))) ).w))) & 65535U;
 }
 
-uint sw_side_0(uint e_19, KernelContext_0 thread* kernelContext_348)
+uint sw_held_0(uint j_45, KernelContext_0 thread* kernelContext_360)
 {
-    return sw_piece_0(kernelContext_348->params_0->sw_pieces_0) + 13U * e_19;
-}
-
-uint sw_side_1(uint e_20, KernelContext_0 thread* kernelContext_349)
-{
-    return sw_piece_0(kernelContext_349->params_0->sw_pieces_0) + 13U * e_20;
-}
-
-uint sw_held_0(uint j_40, KernelContext_0 thread* kernelContext_350)
-{
-    uint _S2836;
-    if(((float4(*(kernelContext_350->sw_0+sw_piece_0(j_40))) ).w) == 0.0f)
+    uint _S2867;
+    if(((float4(*(kernelContext_360->sw_0+sw_piece_0(j_45))) ).w) == 0.0f)
     {
-        _S2836 = 268435456U;
+        _S2867 = 268435456U;
     }
     else
     {
-        _S2836 = 0U;
+        _S2867 = 0U;
     }
-    return _S2836;
+    return _S2867;
 }
 
-[[kernel]] void fr_sw_tie(uint3 id_119 [[thread_position_in_grid]], FractureParams_0 constant* params_124 [[buffer(0)]], atomic<uint> device* atom_124 [[buffer(5)]], uint device* work_124 [[buffer(4)]], uint device* sort_124 [[buffer(11)]], packed_float4 device* loads_124 [[buffer(12)]], packed_float4 device* frames_124 [[buffer(6)]], packed_float4 device* bodies_124 [[buffer(7)]], packed_float4 device* chunks_124 [[buffer(1)]], Record_natural_0 device* manifolds_124 [[buffer(10)]], packed_uint4 device* bonds_125 [[buffer(2)]], uint device* args_124 [[buffer(13)]], uint device* info_124 [[buffer(15)]], ScanParams_0 constant* scan_124 [[buffer(14)]], packed_float4 device* parts_124 [[buffer(3)]], packed_float4 device* colliders_124 [[buffer(8)]], packed_uint4 device* collider_info_124 [[buffer(9)]], packed_float4 device* view_chunks_124 [[buffer(17)]], ViewParams_0 constant* view_124 [[buffer(16)]], packed_float4 device* objects_124 [[buffer(18)]], uint device* shot_bodies_124 [[buffer(20)]], float device* lines_124 [[buffer(19)]], packed_float4 device* geometry_124 [[buffer(21)]], packed_float4 device* shots_124 [[buffer(22)]], packed_float4 device* lp_124 [[buffer(24)]], packed_float4 device* ext_127 [[buffer(23)]], packed_float4 device* sw_124 [[buffer(29)]], packed_float4 device* engine_contacts_124 [[buffer(25)]], CrushParams_0 constant* crush_124 [[buffer(28)]], packed_float4 device* crush_rw_124 [[buffer(27)]], packed_float4 device* crush_tab_124 [[buffer(26)]], uint device* engine_scratch_124 [[buffer(30)]])
+[[kernel]] void fr_sw_tie(uint3 id_119 [[thread_position_in_grid]], FractureParams_0 constant* params_125 [[buffer(0)]], atomic<uint> device* atom_125 [[buffer(5)]], uint device* work_125 [[buffer(4)]], uint device* sort_125 [[buffer(11)]], packed_float4 device* loads_125 [[buffer(12)]], packed_float4 device* frames_125 [[buffer(6)]], packed_float4 device* bodies_125 [[buffer(7)]], packed_float4 device* chunks_125 [[buffer(1)]], Record_natural_0 device* manifolds_125 [[buffer(10)]], packed_uint4 device* bonds_126 [[buffer(2)]], uint device* args_125 [[buffer(13)]], uint device* info_125 [[buffer(15)]], ScanParams_0 constant* scan_125 [[buffer(14)]], packed_float4 device* parts_125 [[buffer(3)]], packed_float4 device* colliders_125 [[buffer(8)]], packed_uint4 device* collider_info_125 [[buffer(9)]], packed_float4 device* view_chunks_125 [[buffer(17)]], ViewParams_0 constant* view_125 [[buffer(16)]], packed_float4 device* objects_125 [[buffer(18)]], uint device* shot_bodies_125 [[buffer(20)]], float device* lines_125 [[buffer(19)]], packed_float4 device* geometry_125 [[buffer(21)]], packed_float4 device* shots_125 [[buffer(22)]], packed_float4 device* lp_125 [[buffer(24)]], packed_float4 device* ext_128 [[buffer(23)]], packed_float4 device* sw_125 [[buffer(29)]], packed_float4 device* engine_contacts_125 [[buffer(25)]], CrushParams_0 constant* crush_125 [[buffer(28)]], packed_float4 device* crush_rw_125 [[buffer(27)]], packed_float4 device* crush_tab_125 [[buffer(26)]], uint device* engine_scratch_125 [[buffer(30)]])
 {
-    thread KernelContext_0 kernelContext_351;
-    (&kernelContext_351)->params_0 = params_124;
-    (&kernelContext_351)->atom_0 = atom_124;
-    (&kernelContext_351)->work_0 = work_124;
-    (&kernelContext_351)->sort_0 = sort_124;
-    (&kernelContext_351)->loads_0 = loads_124;
-    (&kernelContext_351)->frames_0 = frames_124;
-    (&kernelContext_351)->bodies_0 = bodies_124;
-    (&kernelContext_351)->chunks_0 = chunks_124;
-    (&kernelContext_351)->manifolds_0 = manifolds_124;
-    (&kernelContext_351)->bonds_0 = bonds_125;
-    (&kernelContext_351)->args_0 = args_124;
-    (&kernelContext_351)->info_0 = info_124;
-    (&kernelContext_351)->scan_0 = scan_124;
-    (&kernelContext_351)->parts_0 = parts_124;
-    (&kernelContext_351)->colliders_0 = colliders_124;
-    (&kernelContext_351)->collider_info_0 = collider_info_124;
-    (&kernelContext_351)->view_chunks_0 = view_chunks_124;
-    (&kernelContext_351)->view_0 = view_124;
-    (&kernelContext_351)->objects_0 = objects_124;
-    (&kernelContext_351)->shot_bodies_0 = shot_bodies_124;
-    (&kernelContext_351)->lines_0 = lines_124;
-    (&kernelContext_351)->geometry_0 = geometry_124;
-    (&kernelContext_351)->shots_0 = shots_124;
-    (&kernelContext_351)->lp_0 = lp_124;
-    (&kernelContext_351)->ext_0 = ext_127;
-    (&kernelContext_351)->sw_0 = sw_124;
-    (&kernelContext_351)->engine_contacts_0 = engine_contacts_124;
-    (&kernelContext_351)->crush_0 = crush_124;
-    (&kernelContext_351)->crush_rw_0 = crush_rw_124;
-    (&kernelContext_351)->crush_tab_0 = crush_tab_124;
-    (&kernelContext_351)->engine_scratch_0 = engine_scratch_124;
-    threadgroup array<uint, int(1024)> g_scan_124;
-    (&kernelContext_351)->g_scan_0 = &g_scan_124;
-    threadgroup array<float, int(64)> g_il_best_124;
-    (&kernelContext_351)->g_il_best_0 = &g_il_best_124;
-    threadgroup array<float, int(256)> g_gi_x_124;
-    (&kernelContext_351)->g_gi_x_0 = &g_gi_x_124;
-    threadgroup array<float, int(256)> g_gi_m_124;
-    (&kernelContext_351)->g_gi_m_0 = &g_gi_m_124;
-    threadgroup array<uint, int(1280)> g_gi_lo_124;
-    (&kernelContext_351)->g_gi_lo_0 = &g_gi_lo_124;
-    threadgroup array<uint, int(1280)> g_gi_hi_124;
-    (&kernelContext_351)->g_gi_hi_0 = &g_gi_hi_124;
-    threadgroup array<uint, int(352)> g_sw_sides_124;
-    (&kernelContext_351)->g_sw_sides_0 = &g_sw_sides_124;
-    threadgroup array<float4, int(896)> g_sw_pool_124;
-    (&kernelContext_351)->g_sw_pool_0 = &g_sw_pool_124;
-    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_124;
-    (&kernelContext_351)->g_sw_pulled_0 = &g_sw_pulled_124;
-    threadgroup array<atomic<uint>, int(768)> g_sw_acc_124;
-    (&kernelContext_351)->g_sw_acc_0 = &g_sw_acc_124;
-    threadgroup atomic<uint> g_sw_stuck_124;
-    (&kernelContext_351)->g_sw_stuck_0 = &g_sw_stuck_124;
-    threadgroup atomic<uint> g_sw_asked_124;
-    (&kernelContext_351)->g_sw_asked_0 = &g_sw_asked_124;
-    threadgroup array<uint2, int(1152)> g_sw_pull_124;
-    (&kernelContext_351)->g_sw_pull_0 = &g_sw_pull_124;
-    threadgroup array<uint, int(384)> g_sw_work_124;
-    (&kernelContext_351)->g_sw_work_0 = &g_sw_work_124;
-    threadgroup array<uint4, int(128)> g_sw_open_124;
-    (&kernelContext_351)->g_sw_open_0 = &g_sw_open_124;
-    threadgroup uint g_sw_tied_124;
-    (&kernelContext_351)->g_sw_tied_0 = &g_sw_tied_124;
-    threadgroup atomic<uint> g_sw_placed_124;
-    (&kernelContext_351)->g_sw_placed_0 = &g_sw_placed_124;
-    uint j_41 = id_119.x;
-    uint _S2837 = a_counters_1(&kernelContext_351);
-    uint _S2838 = atomic_load_explicit((&kernelContext_351)->atom_0+(_S2837 + 19U), memory_order_relaxed);
-    bool _S2839;
-    if(j_41 >= _S2838)
+    thread KernelContext_0 kernelContext_361;
+    (&kernelContext_361)->params_0 = params_125;
+    (&kernelContext_361)->atom_0 = atom_125;
+    (&kernelContext_361)->work_0 = work_125;
+    (&kernelContext_361)->sort_0 = sort_125;
+    (&kernelContext_361)->loads_0 = loads_125;
+    (&kernelContext_361)->frames_0 = frames_125;
+    (&kernelContext_361)->bodies_0 = bodies_125;
+    (&kernelContext_361)->chunks_0 = chunks_125;
+    (&kernelContext_361)->manifolds_0 = manifolds_125;
+    (&kernelContext_361)->bonds_0 = bonds_126;
+    (&kernelContext_361)->args_0 = args_125;
+    (&kernelContext_361)->info_0 = info_125;
+    (&kernelContext_361)->scan_0 = scan_125;
+    (&kernelContext_361)->parts_0 = parts_125;
+    (&kernelContext_361)->colliders_0 = colliders_125;
+    (&kernelContext_361)->collider_info_0 = collider_info_125;
+    (&kernelContext_361)->view_chunks_0 = view_chunks_125;
+    (&kernelContext_361)->view_0 = view_125;
+    (&kernelContext_361)->objects_0 = objects_125;
+    (&kernelContext_361)->shot_bodies_0 = shot_bodies_125;
+    (&kernelContext_361)->lines_0 = lines_125;
+    (&kernelContext_361)->geometry_0 = geometry_125;
+    (&kernelContext_361)->shots_0 = shots_125;
+    (&kernelContext_361)->lp_0 = lp_125;
+    (&kernelContext_361)->ext_0 = ext_128;
+    (&kernelContext_361)->sw_0 = sw_125;
+    (&kernelContext_361)->engine_contacts_0 = engine_contacts_125;
+    (&kernelContext_361)->crush_0 = crush_125;
+    (&kernelContext_361)->crush_rw_0 = crush_rw_125;
+    (&kernelContext_361)->crush_tab_0 = crush_tab_125;
+    (&kernelContext_361)->engine_scratch_0 = engine_scratch_125;
+    threadgroup array<uint, int(1024)> g_scan_125;
+    (&kernelContext_361)->g_scan_0 = &g_scan_125;
+    threadgroup array<float, int(64)> g_il_best_125;
+    (&kernelContext_361)->g_il_best_0 = &g_il_best_125;
+    threadgroup array<float, int(256)> g_gi_x_125;
+    (&kernelContext_361)->g_gi_x_0 = &g_gi_x_125;
+    threadgroup array<float, int(256)> g_gi_m_125;
+    (&kernelContext_361)->g_gi_m_0 = &g_gi_m_125;
+    threadgroup array<uint, int(1280)> g_gi_lo_125;
+    (&kernelContext_361)->g_gi_lo_0 = &g_gi_lo_125;
+    threadgroup array<uint, int(1280)> g_gi_hi_125;
+    (&kernelContext_361)->g_gi_hi_0 = &g_gi_hi_125;
+    threadgroup atomic<uint> g_sw_met_125;
+    (&kernelContext_361)->g_sw_met_0 = &g_sw_met_125;
+    threadgroup array<uint2, int(1024)> g_sw_key_125;
+    (&kernelContext_361)->g_sw_key_0 = &g_sw_key_125;
+    threadgroup array<uint, int(1024)> g_sw_next_125;
+    (&kernelContext_361)->g_sw_next_0 = &g_sw_next_125;
+    threadgroup array<uint, int(256)> g_sw_share_125;
+    (&kernelContext_361)->g_sw_share_0 = &g_sw_share_125;
+    threadgroup array<uint, int(353)> g_sw_first_125;
+    (&kernelContext_361)->g_sw_first_0 = &g_sw_first_125;
+    threadgroup array<uint, int(352)> g_sw_sides_125;
+    (&kernelContext_361)->g_sw_sides_0 = &g_sw_sides_125;
+    threadgroup array<float4, int(368)> g_sw_place_125;
+    (&kernelContext_361)->g_sw_place_0 = &g_sw_place_125;
+    threadgroup array<float4, int(224)> g_sw_turn_125;
+    (&kernelContext_361)->g_sw_turn_0 = &g_sw_turn_125;
+    threadgroup array<float4, int(224)> g_sw_going_125;
+    (&kernelContext_361)->g_sw_going_0 = &g_sw_going_125;
+    threadgroup array<float2, int(224)> g_sw_spin_125;
+    (&kernelContext_361)->g_sw_spin_0 = &g_sw_spin_125;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_125;
+    (&kernelContext_361)->g_sw_pulled_0 = &g_sw_pulled_125;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_125;
+    (&kernelContext_361)->g_sw_acc_0 = &g_sw_acc_125;
+    threadgroup atomic<uint> g_sw_stuck_125;
+    (&kernelContext_361)->g_sw_stuck_0 = &g_sw_stuck_125;
+    threadgroup atomic<uint> g_sw_asked_125;
+    (&kernelContext_361)->g_sw_asked_0 = &g_sw_asked_125;
+    threadgroup array<uint2, int(1152)> g_sw_pull_125;
+    (&kernelContext_361)->g_sw_pull_0 = &g_sw_pull_125;
+    threadgroup array<uint, int(384)> g_sw_work_125;
+    (&kernelContext_361)->g_sw_work_0 = &g_sw_work_125;
+    threadgroup array<uint4, int(128)> g_sw_open_125;
+    (&kernelContext_361)->g_sw_open_0 = &g_sw_open_125;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_125;
+    (&kernelContext_361)->g_sw_marks_0 = &g_sw_marks_125;
+    threadgroup array<uint, int(96)> g_sw_from_125;
+    (&kernelContext_361)->g_sw_from_0 = &g_sw_from_125;
+    threadgroup uint g_sw_tied_125;
+    (&kernelContext_361)->g_sw_tied_0 = &g_sw_tied_125;
+    threadgroup atomic<uint> g_sw_placed_125;
+    (&kernelContext_361)->g_sw_placed_0 = &g_sw_placed_125;
+    uint j_46 = id_119.x;
+    uint _S2868 = a_counters_1(&kernelContext_361);
+    uint _S2869 = atomic_load_explicit((&kernelContext_361)->atom_0+(_S2868 + 19U), memory_order_relaxed);
+    bool _S2870;
+    if(j_46 >= _S2869)
     {
-        _S2839 = true;
+        _S2870 = true;
     }
     else
     {
-        _S2839 = j_41 >= ((&kernelContext_351)->params_0->sw_pieces_0);
+        _S2870 = j_46 >= ((&kernelContext_361)->params_0->sw_pieces_0);
     }
-    if(_S2839)
+    if(_S2870)
     {
         return;
     }
-    uint _S2840 = w_cs_list_0(&kernelContext_351);
-    uint device* _S2841 = (&kernelContext_351)->work_0+(_S2840 + j_41);
-    uint k_118 = *_S2841;
-    uint _S2842 = body_of_0(*_S2841, &kernelContext_351);
-    uint _S2843 = body_of_0(*_S2841, &kernelContext_351);
+    uint _S2871 = sw_chunk_0(j_46, &kernelContext_361);
+    uint _S2872 = body_of_0(_S2871, &kernelContext_361);
+    uint _S2873 = body_of_0(_S2871, &kernelContext_361);
     thread Quat_0 q_49;
     thread float3 origin_19;
-    structure_pose_0(_S2842, 7U * _S2843, &q_49, &origin_19, &kernelContext_351);
-    float4 _S2844 = float4(*((&kernelContext_351)->ext_0+((&kernelContext_351)->params_0->ext_chunks_0 + 4U * *_S2841))) ;
-    uint _S2845 = (as_type<uint>((_S2844.x)));
-    uint _S2846 = (as_type<uint>((_S2844.y)));
-    uint _S2847 = sw_piece_0(j_41);
-    uint base_11 = (as_type<uint>(((float4(*((&kernelContext_351)->sw_0+(_S2847 + 2U))) ).w)));
-    uint _S2848 = sw_sides_1(_S2847, &kernelContext_351);
-    if((base_11 + _S2848) > ((&kernelContext_351)->params_0->sw_sides_0))
+    structure_pose_0(_S2872, 7U * _S2873, &q_49, &origin_19, &kernelContext_361);
+    float4 _S2874 = float4(*((&kernelContext_361)->ext_0+((&kernelContext_361)->params_0->ext_chunks_0 + 4U * _S2871))) ;
+    uint _S2875 = (as_type<uint>((_S2874.x)));
+    uint _S2876 = (as_type<uint>((_S2874.y)));
+    uint _S2877 = sw_piece_0(j_46);
+    uint base_11 = (as_type<uint>(((float4(*((&kernelContext_361)->sw_0+(_S2877 + 2U))) ).w)));
+    uint _S2878 = sw_sides_1(_S2877, &kernelContext_361);
+    if((base_11 + _S2878) > ((&kernelContext_361)->params_0->sw_sides_0))
     {
         return;
     }
-    uint _S2849 = sw_side_0(base_11, &kernelContext_351);
+    uint _S2879 = sw_side_0(base_11, &kernelContext_361);
     uint f_22 = 0U;
-    uint o_16 = _S2849;
+    uint o_16 = _S2879;
     for(;;)
     {
-        if(f_22 < _S2846)
+        if(f_22 < _S2876)
         {
         }
         else
         {
             break;
         }
-        uint _S2850 = adj_bond_0(_S2845 + f_22, &kernelContext_351);
-        bool _S2851 = sw_joined_0(k_118, _S2850, &kernelContext_351);
-        if(!_S2851)
+        uint _S2880 = adj_bond_0(_S2875 + f_22, &kernelContext_361);
+        bool _S2881 = sw_joined_0(_S2871, _S2880, &kernelContext_361);
+        if(!_S2881)
         {
             f_22 = f_22 + 1U;
             continue;
         }
-        LpBond_0 _S2852 = lp_bond_0(_S2850, &kernelContext_351);
-        JointMaterial_0 _S2853 = lp_material_0(_S2852.law_0.ids_3.x, &kernelContext_351);
-        uint4 _S2854 = uint4(*((&kernelContext_351)->bonds_0+_S2850)) ;
-        uint _S2855 = _S2854.x;
-        bool is_a_0 = _S2855 == k_118;
-        uint _S2856 = w_carry_0(&kernelContext_351);
-        uint _S2857;
+        LpBond_0 _S2882 = lp_bond_0(_S2880, &kernelContext_361);
+        JointMaterial_0 _S2883 = lp_material_0(_S2882.law_0.ids_3.x, &kernelContext_361);
+        uint4 _S2884 = uint4(*((&kernelContext_361)->bonds_0+_S2880)) ;
+        uint _S2885 = _S2884.x;
+        bool is_a_0 = _S2885 == _S2871;
+        uint _S2886 = w_carry_0(&kernelContext_361);
+        uint _S2887;
         if(is_a_0)
         {
-            _S2857 = _S2854.y;
+            _S2887 = _S2884.y;
         }
         else
         {
-            _S2857 = _S2855;
+            _S2887 = _S2885;
         }
-        uint other_1 = *((&kernelContext_351)->work_0+(_S2856 + _S2857)) - 1U;
-        uint _S2858 = 4U * _S2855;
-        float ma_0 = (float4(*((&kernelContext_351)->chunks_0+_S2858)) ).w;
-        uint _S2859 = 4U * _S2854.y;
-        float mb_1 = (float4(*((&kernelContext_351)->chunks_0+_S2859)) ).w;
-        uint _S2860 = 10U * _S2850;
-        float weibull_0 = (float4(*((&kernelContext_351)->ext_0+(_S2860 + 1U))) ).w;
-        float buckling_0 = (float4(*((&kernelContext_351)->ext_0+(_S2860 + 2U))) ).w;
-        packed_float4 device* _S2861 = (&kernelContext_351)->sw_0+o_16;
-        float3 _S2862 = _S2852.centroid_0 - (float4(*((&kernelContext_351)->chunks_0+_S2858)) ).xyz;
-        thread Quat_0 _S2863 = q_49;
-        float3 _S2864 = rotate_0(&_S2863, _S2862);
-        uint _S2865 = sw_held_0(other_1, &kernelContext_351);
-        uint _S2866 = other_1 | _S2865;
-        uint _S2867;
+        uint other_1 = *((&kernelContext_361)->work_0+(_S2886 + _S2887)) - 1U;
+        uint _S2888 = 4U * _S2885;
+        float ma_0 = (float4(*((&kernelContext_361)->chunks_0+_S2888)) ).w;
+        uint _S2889 = 4U * _S2884.y;
+        float mb_1 = (float4(*((&kernelContext_361)->chunks_0+_S2889)) ).w;
+        uint _S2890 = 10U * _S2880;
+        float weibull_0 = (float4(*((&kernelContext_361)->ext_0+(_S2890 + 1U))) ).w;
+        float buckling_0 = (float4(*((&kernelContext_361)->ext_0+(_S2890 + 2U))) ).w;
+        packed_float4 device* _S2891 = (&kernelContext_361)->sw_0+o_16;
+        float3 _S2892 = _S2882.centroid_0 - (float4(*((&kernelContext_361)->chunks_0+_S2888)) ).xyz;
+        thread Quat_0 _S2893 = q_49;
+        float3 _S2894 = rotate_0(&_S2893, _S2892);
+        uint _S2895 = sw_held_0(other_1, &kernelContext_361);
+        uint _S2896 = other_1 | _S2895;
+        uint _S2897;
         if(is_a_0)
         {
-            _S2867 = 2147483648U;
+            _S2897 = 2147483648U;
         }
         else
         {
-            _S2867 = 0U;
+            _S2897 = 0U;
         }
-        uint _S2868 = _S2866 | _S2867;
-        uint _S2869;
-        if((_S2853.kind_flags_0.x) == 1U)
+        uint _S2898 = _S2896 | _S2897;
+        uint _S2899;
+        if((_S2883.kind_flags_0.x) == 1U)
         {
-            _S2869 = 1073741824U;
+            _S2899 = 1073741824U;
         }
         else
         {
-            _S2869 = 0U;
+            _S2899 = 0U;
         }
-        *_S2861 = packed_float4(float4(_S2864, (as_type<float>((_S2868 | _S2869))))) ;
-        packed_float4 device* _S2870 = (&kernelContext_351)->sw_0+(o_16 + 1U);
-        float3 _S2871 = _S2852.centroid_0 - (float4(*((&kernelContext_351)->chunks_0+_S2859)) ).xyz;
-        thread Quat_0 _S2872 = q_49;
-        float3 _S2873 = rotate_0(&_S2872, _S2871);
-        *_S2870 = packed_float4(float4(_S2873, (float4(*((&kernelContext_351)->ext_0+_S2860)) ).w)) ;
-        packed_float4 device* _S2874 = (&kernelContext_351)->sw_0+(o_16 + 2U);
-        thread Quat_0 _S2875 = q_49;
-        float3 _S2876 = rotate_0(&_S2875, _S2852.t1_2);
-        *_S2874 = packed_float4(float4(_S2876, ma_0 * mb_1 / (ma_0 + mb_1))) ;
-        packed_float4 device* _S2877 = (&kernelContext_351)->sw_0+(o_16 + 3U);
-        thread Quat_0 _S2878 = q_49;
-        float3 _S2879 = rotate_0(&_S2878, _S2852.n_7);
-        *_S2877 = packed_float4(float4(_S2879, (as_type<float>((_S2850))))) ;
-        *((&kernelContext_351)->sw_0+(o_16 + 4U)) = packed_float4(float4(_S2852.law_0.stiff0_0.y, _S2852.law_0.stiff0_0.x, _S2852.law_0.stiff0_0.z, _S2852.law_0.stiff0_0.w)) ;
-        *((&kernelContext_351)->sw_0+(o_16 + 5U)) = packed_float4(float4(_S2852.law_0.stiff1_0.x, _S2852.law_0.geom0_0.x, _S2852.law_0.geom0_0.w, _S2853.strength_0.w)) ;
-        *((&kernelContext_351)->sw_0+(o_16 + 6U)) = packed_float4(float4(_S2852.law_0.geom0_0.y, _S2852.law_0.geom0_0.z, _S2852.law_0.geom1_0.x, _S2852.law_0.geom1_0.y)) ;
-        *((&kernelContext_351)->sw_0+(o_16 + 7U)) = packed_float4(min(float4(_S2853.strength_0.x, _S2853.strength_0.y, _S2853.strength_0.z, _S2853.energy_0.x) * float4(weibull_0) , float4(1.00000001504746622e+30f) )) ;
-        packed_float4 device* _S2880 = (&kernelContext_351)->sw_0+(o_16 + 8U);
-        float _S2881 = _S2853.energy_0.y;
-        float _S2882 = _S2853.energy_0.z;
-        float _S2883 = _S2853.energy_0.w;
-        float _S2884;
+        *_S2891 = packed_float4(float4(_S2894, (as_type<float>((_S2898 | _S2899))))) ;
+        packed_float4 device* _S2900 = (&kernelContext_361)->sw_0+(o_16 + 1U);
+        float3 _S2901 = _S2882.centroid_0 - (float4(*((&kernelContext_361)->chunks_0+_S2889)) ).xyz;
+        thread Quat_0 _S2902 = q_49;
+        float3 _S2903 = rotate_0(&_S2902, _S2901);
+        *_S2900 = packed_float4(float4(_S2903, (float4(*((&kernelContext_361)->ext_0+_S2890)) ).w)) ;
+        packed_float4 device* _S2904 = (&kernelContext_361)->sw_0+(o_16 + 2U);
+        thread Quat_0 _S2905 = q_49;
+        float3 _S2906 = rotate_0(&_S2905, _S2882.t1_2);
+        *_S2904 = packed_float4(float4(_S2906, ma_0 * mb_1 / (ma_0 + mb_1))) ;
+        packed_float4 device* _S2907 = (&kernelContext_361)->sw_0+(o_16 + 3U);
+        thread Quat_0 _S2908 = q_49;
+        float3 _S2909 = rotate_0(&_S2908, _S2882.n_7);
+        *_S2907 = packed_float4(float4(_S2909, (as_type<float>((_S2880))))) ;
+        *((&kernelContext_361)->sw_0+(o_16 + 4U)) = packed_float4(float4(_S2882.law_0.stiff0_0.y, _S2882.law_0.stiff0_0.x, _S2882.law_0.stiff0_0.z, _S2882.law_0.stiff0_0.w)) ;
+        *((&kernelContext_361)->sw_0+(o_16 + 5U)) = packed_float4(float4(_S2882.law_0.stiff1_0.x, _S2882.law_0.geom0_0.x, _S2882.law_0.geom0_0.w, _S2883.strength_0.w)) ;
+        *((&kernelContext_361)->sw_0+(o_16 + 6U)) = packed_float4(float4(_S2882.law_0.geom0_0.y, _S2882.law_0.geom0_0.z, _S2882.law_0.geom1_0.x, _S2882.law_0.geom1_0.y)) ;
+        *((&kernelContext_361)->sw_0+(o_16 + 7U)) = packed_float4(min(float4(_S2883.strength_0.x, _S2883.strength_0.y, _S2883.strength_0.z, _S2883.energy_0.x) * float4(weibull_0) , float4(1.00000001504746622e+30f) )) ;
+        packed_float4 device* _S2910 = (&kernelContext_361)->sw_0+(o_16 + 8U);
+        float _S2911 = _S2883.energy_0.y;
+        float _S2912 = _S2883.energy_0.z;
+        float _S2913 = _S2883.energy_0.w;
+        float _S2914;
         if(buckling_0 > 0.0f)
         {
-            _S2884 = buckling_0;
+            _S2914 = buckling_0;
         }
         else
         {
-            _S2884 = 1.00000001504746622e+30f;
+            _S2914 = 1.00000001504746622e+30f;
         }
-        *_S2880 = packed_float4(float4(_S2881, _S2882, _S2883, _S2884)) ;
-        uint _S2885 = w_alive_0(&kernelContext_351);
-        bool broken_2 = (*((&kernelContext_351)->work_0+(_S2885 + _S2850))) == 0U;
-        packed_float4 device* _S2886 = (&kernelContext_351)->sw_0+(o_16 + 9U);
-        float _S2887;
+        *_S2910 = packed_float4(float4(_S2911, _S2912, _S2913, _S2914)) ;
+        uint _S2915 = w_alive_0(&kernelContext_361);
+        bool broken_2 = (*((&kernelContext_361)->work_0+(_S2915 + _S2880))) == 0U;
+        packed_float4 device* _S2916 = (&kernelContext_361)->sw_0+(o_16 + 9U);
+        float _S2917;
         if(broken_2)
         {
-            _S2887 = 1.0f;
+            _S2917 = 1.0f;
         }
         else
         {
-            _S2887 = 0.0f;
+            _S2917 = 0.0f;
         }
-        *_S2886 = packed_float4(float4(_S2887, 0.0f, 0.0f, 0.0f)) ;
-        packed_float4 device* _S2888 = (&kernelContext_351)->sw_0+(o_16 + 10U);
-        float _S2889;
+        *_S2916 = packed_float4(float4(_S2917, 0.0f, 0.0f, 0.0f)) ;
+        packed_float4 device* _S2918 = (&kernelContext_361)->sw_0+(o_16 + 10U);
+        float _S2919;
         if(broken_2)
         {
-            _S2889 = 1.00000001504746622e+30f;
+            _S2919 = 1.00000001504746622e+30f;
         }
         else
         {
-            _S2889 = 0.0f;
+            _S2919 = 0.0f;
         }
-        *_S2888 = packed_float4(float4(0.0f, 0.0f, 0.0f, _S2889)) ;
+        *_S2918 = packed_float4(float4(0.0f, 0.0f, 0.0f, _S2919)) ;
         o_16 = o_16 + 13U;
         f_22 = f_22 + 1U;
     }
     return;
 }
 
-float3 sw_nearest_0(uint at_47, float3 p_31, KernelContext_0 thread* kernelContext_352)
+float3 sw_nearest_0(uint at_47, float3 p_31, KernelContext_0 thread* kernelContext_362)
 {
-    Quat_0 box_1 = quat_of_0(float4(*(kernelContext_352->sw_0+(at_47 + 3U))) );
-    float3 centre_6 = (float4(*(kernelContext_352->sw_0+at_47)) ).xyz + (float4(*(kernelContext_352->sw_0+(at_47 + 4U))) ).xyz;
-    float3 half_6 = (float4(*(kernelContext_352->sw_0+(at_47 + 1U))) ).xyz;
-    thread Quat_0 _S2890 = box_1;
-    Quat_0 _S2891 = conj_0(&_S2890);
-    float3 _S2892 = p_31 - centre_6;
-    thread Quat_0 _S2893 = _S2891;
-    float3 _S2894 = rotate_0(&_S2893, _S2892);
-    float3 _S2895 = clamp(_S2894, - half_6, half_6);
-    thread Quat_0 _S2896 = box_1;
-    float3 _S2897 = rotate_0(&_S2896, _S2895);
-    return centre_6 + _S2897;
+    Quat_0 box_1 = quat_of_0(float4(*(kernelContext_362->sw_0+(at_47 + 3U))) );
+    float3 centre_6 = (float4(*(kernelContext_362->sw_0+at_47)) ).xyz + (float4(*(kernelContext_362->sw_0+(at_47 + 4U))) ).xyz;
+    float3 half_6 = (float4(*(kernelContext_362->sw_0+(at_47 + 1U))) ).xyz;
+    thread Quat_0 _S2920 = box_1;
+    Quat_0 _S2921 = conj_0(&_S2920);
+    float3 _S2922 = p_31 - centre_6;
+    thread Quat_0 _S2923 = _S2921;
+    float3 _S2924 = rotate_0(&_S2923, _S2922);
+    float3 _S2925 = clamp(_S2924, - half_6, half_6);
+    thread Quat_0 _S2926 = box_1;
+    float3 _S2927 = rotate_0(&_S2926, _S2925);
+    return centre_6 + _S2927;
 }
 
-float2 sw_across_0(uint at_48, float3 n_14, KernelContext_0 thread* kernelContext_353)
+float2 sw_across_0(uint at_48, float3 n_19, KernelContext_0 thread* kernelContext_363)
 {
-    float3 half_7 = (float4(*(kernelContext_353->sw_0+(at_48 + 1U))) ).xyz;
-    thread Quat_0 _S2898 = quat_of_0(float4(*(kernelContext_353->sw_0+(at_48 + 3U))) );
-    Quat_0 _S2899 = conj_0(&_S2898);
-    thread Quat_0 _S2900 = _S2899;
-    float3 _S2901 = rotate_0(&_S2900, n_14);
-    float3 l_9 = abs(_S2901);
-    return float2(dot(l_9, half_7), 4.0f * dot(l_9, half_7.yzx * half_7.zxy));
+    float3 half_7 = (float4(*(kernelContext_363->sw_0+(at_48 + 1U))) ).xyz;
+    thread Quat_0 _S2928 = quat_of_0(float4(*(kernelContext_363->sw_0+(at_48 + 3U))) );
+    Quat_0 _S2929 = conj_0(&_S2928);
+    thread Quat_0 _S2930 = _S2929;
+    float3 _S2931 = rotate_0(&_S2930, n_19);
+    float3 l_8 = abs(_S2931);
+    return float2(dot(l_8, half_7), 4.0f * dot(l_8, half_7.yzx * half_7.zxy));
 }
 
-[[kernel]] void fr_sw_touch(uint3 id_120 [[thread_position_in_grid]], FractureParams_0 constant* params_125 [[buffer(0)]], atomic<uint> device* atom_125 [[buffer(5)]], uint device* work_125 [[buffer(4)]], uint device* sort_125 [[buffer(11)]], packed_float4 device* loads_125 [[buffer(12)]], packed_float4 device* frames_125 [[buffer(6)]], packed_float4 device* bodies_125 [[buffer(7)]], packed_float4 device* chunks_125 [[buffer(1)]], Record_natural_0 device* manifolds_125 [[buffer(10)]], packed_uint4 device* bonds_126 [[buffer(2)]], uint device* args_125 [[buffer(13)]], uint device* info_125 [[buffer(15)]], ScanParams_0 constant* scan_125 [[buffer(14)]], packed_float4 device* parts_125 [[buffer(3)]], packed_float4 device* colliders_125 [[buffer(8)]], packed_uint4 device* collider_info_125 [[buffer(9)]], packed_float4 device* view_chunks_125 [[buffer(17)]], ViewParams_0 constant* view_125 [[buffer(16)]], packed_float4 device* objects_125 [[buffer(18)]], uint device* shot_bodies_125 [[buffer(20)]], float device* lines_125 [[buffer(19)]], packed_float4 device* geometry_125 [[buffer(21)]], packed_float4 device* shots_125 [[buffer(22)]], packed_float4 device* lp_125 [[buffer(24)]], packed_float4 device* ext_128 [[buffer(23)]], packed_float4 device* sw_125 [[buffer(29)]], packed_float4 device* engine_contacts_125 [[buffer(25)]], CrushParams_0 constant* crush_125 [[buffer(28)]], packed_float4 device* crush_rw_125 [[buffer(27)]], packed_float4 device* crush_tab_125 [[buffer(26)]], uint device* engine_scratch_125 [[buffer(30)]])
+[[kernel]] void fr_sw_touch(uint3 id_120 [[thread_position_in_grid]], FractureParams_0 constant* params_126 [[buffer(0)]], atomic<uint> device* atom_126 [[buffer(5)]], uint device* work_126 [[buffer(4)]], uint device* sort_126 [[buffer(11)]], packed_float4 device* loads_126 [[buffer(12)]], packed_float4 device* frames_126 [[buffer(6)]], packed_float4 device* bodies_126 [[buffer(7)]], packed_float4 device* chunks_126 [[buffer(1)]], Record_natural_0 device* manifolds_126 [[buffer(10)]], packed_uint4 device* bonds_127 [[buffer(2)]], uint device* args_126 [[buffer(13)]], uint device* info_126 [[buffer(15)]], ScanParams_0 constant* scan_126 [[buffer(14)]], packed_float4 device* parts_126 [[buffer(3)]], packed_float4 device* colliders_126 [[buffer(8)]], packed_uint4 device* collider_info_126 [[buffer(9)]], packed_float4 device* view_chunks_126 [[buffer(17)]], ViewParams_0 constant* view_126 [[buffer(16)]], packed_float4 device* objects_126 [[buffer(18)]], uint device* shot_bodies_126 [[buffer(20)]], float device* lines_126 [[buffer(19)]], packed_float4 device* geometry_126 [[buffer(21)]], packed_float4 device* shots_126 [[buffer(22)]], packed_float4 device* lp_126 [[buffer(24)]], packed_float4 device* ext_129 [[buffer(23)]], packed_float4 device* sw_126 [[buffer(29)]], packed_float4 device* engine_contacts_126 [[buffer(25)]], CrushParams_0 constant* crush_126 [[buffer(28)]], packed_float4 device* crush_rw_126 [[buffer(27)]], packed_float4 device* crush_tab_126 [[buffer(26)]], uint device* engine_scratch_126 [[buffer(30)]])
 {
-    thread KernelContext_0 kernelContext_354;
-    (&kernelContext_354)->params_0 = params_125;
-    (&kernelContext_354)->atom_0 = atom_125;
-    (&kernelContext_354)->work_0 = work_125;
-    (&kernelContext_354)->sort_0 = sort_125;
-    (&kernelContext_354)->loads_0 = loads_125;
-    (&kernelContext_354)->frames_0 = frames_125;
-    (&kernelContext_354)->bodies_0 = bodies_125;
-    (&kernelContext_354)->chunks_0 = chunks_125;
-    (&kernelContext_354)->manifolds_0 = manifolds_125;
-    (&kernelContext_354)->bonds_0 = bonds_126;
-    (&kernelContext_354)->args_0 = args_125;
-    (&kernelContext_354)->info_0 = info_125;
-    (&kernelContext_354)->scan_0 = scan_125;
-    (&kernelContext_354)->parts_0 = parts_125;
-    (&kernelContext_354)->colliders_0 = colliders_125;
-    (&kernelContext_354)->collider_info_0 = collider_info_125;
-    (&kernelContext_354)->view_chunks_0 = view_chunks_125;
-    (&kernelContext_354)->view_0 = view_125;
-    (&kernelContext_354)->objects_0 = objects_125;
-    (&kernelContext_354)->shot_bodies_0 = shot_bodies_125;
-    (&kernelContext_354)->lines_0 = lines_125;
-    (&kernelContext_354)->geometry_0 = geometry_125;
-    (&kernelContext_354)->shots_0 = shots_125;
-    (&kernelContext_354)->lp_0 = lp_125;
-    (&kernelContext_354)->ext_0 = ext_128;
-    (&kernelContext_354)->sw_0 = sw_125;
-    (&kernelContext_354)->engine_contacts_0 = engine_contacts_125;
-    (&kernelContext_354)->crush_0 = crush_125;
-    (&kernelContext_354)->crush_rw_0 = crush_rw_125;
-    (&kernelContext_354)->crush_tab_0 = crush_tab_125;
-    (&kernelContext_354)->engine_scratch_0 = engine_scratch_125;
-    threadgroup array<uint, int(1024)> g_scan_125;
-    (&kernelContext_354)->g_scan_0 = &g_scan_125;
-    threadgroup array<float, int(64)> g_il_best_125;
-    (&kernelContext_354)->g_il_best_0 = &g_il_best_125;
-    threadgroup array<float, int(256)> g_gi_x_125;
-    (&kernelContext_354)->g_gi_x_0 = &g_gi_x_125;
-    threadgroup array<float, int(256)> g_gi_m_125;
-    (&kernelContext_354)->g_gi_m_0 = &g_gi_m_125;
-    threadgroup array<uint, int(1280)> g_gi_lo_125;
-    (&kernelContext_354)->g_gi_lo_0 = &g_gi_lo_125;
-    threadgroup array<uint, int(1280)> g_gi_hi_125;
-    (&kernelContext_354)->g_gi_hi_0 = &g_gi_hi_125;
-    threadgroup array<uint, int(352)> g_sw_sides_125;
-    (&kernelContext_354)->g_sw_sides_0 = &g_sw_sides_125;
-    threadgroup array<float4, int(896)> g_sw_pool_125;
-    (&kernelContext_354)->g_sw_pool_0 = &g_sw_pool_125;
-    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_125;
-    (&kernelContext_354)->g_sw_pulled_0 = &g_sw_pulled_125;
-    threadgroup array<atomic<uint>, int(768)> g_sw_acc_125;
-    (&kernelContext_354)->g_sw_acc_0 = &g_sw_acc_125;
-    threadgroup atomic<uint> g_sw_stuck_125;
-    (&kernelContext_354)->g_sw_stuck_0 = &g_sw_stuck_125;
-    threadgroup atomic<uint> g_sw_asked_125;
-    (&kernelContext_354)->g_sw_asked_0 = &g_sw_asked_125;
-    threadgroup array<uint2, int(1152)> g_sw_pull_125;
-    (&kernelContext_354)->g_sw_pull_0 = &g_sw_pull_125;
-    threadgroup array<uint, int(384)> g_sw_work_125;
-    (&kernelContext_354)->g_sw_work_0 = &g_sw_work_125;
-    threadgroup array<uint4, int(128)> g_sw_open_125;
-    (&kernelContext_354)->g_sw_open_0 = &g_sw_open_125;
-    threadgroup uint g_sw_tied_125;
-    (&kernelContext_354)->g_sw_tied_0 = &g_sw_tied_125;
-    threadgroup atomic<uint> g_sw_placed_125;
-    (&kernelContext_354)->g_sw_placed_0 = &g_sw_placed_125;
+    thread KernelContext_0 kernelContext_364;
+    (&kernelContext_364)->params_0 = params_126;
+    (&kernelContext_364)->atom_0 = atom_126;
+    (&kernelContext_364)->work_0 = work_126;
+    (&kernelContext_364)->sort_0 = sort_126;
+    (&kernelContext_364)->loads_0 = loads_126;
+    (&kernelContext_364)->frames_0 = frames_126;
+    (&kernelContext_364)->bodies_0 = bodies_126;
+    (&kernelContext_364)->chunks_0 = chunks_126;
+    (&kernelContext_364)->manifolds_0 = manifolds_126;
+    (&kernelContext_364)->bonds_0 = bonds_127;
+    (&kernelContext_364)->args_0 = args_126;
+    (&kernelContext_364)->info_0 = info_126;
+    (&kernelContext_364)->scan_0 = scan_126;
+    (&kernelContext_364)->parts_0 = parts_126;
+    (&kernelContext_364)->colliders_0 = colliders_126;
+    (&kernelContext_364)->collider_info_0 = collider_info_126;
+    (&kernelContext_364)->view_chunks_0 = view_chunks_126;
+    (&kernelContext_364)->view_0 = view_126;
+    (&kernelContext_364)->objects_0 = objects_126;
+    (&kernelContext_364)->shot_bodies_0 = shot_bodies_126;
+    (&kernelContext_364)->lines_0 = lines_126;
+    (&kernelContext_364)->geometry_0 = geometry_126;
+    (&kernelContext_364)->shots_0 = shots_126;
+    (&kernelContext_364)->lp_0 = lp_126;
+    (&kernelContext_364)->ext_0 = ext_129;
+    (&kernelContext_364)->sw_0 = sw_126;
+    (&kernelContext_364)->engine_contacts_0 = engine_contacts_126;
+    (&kernelContext_364)->crush_0 = crush_126;
+    (&kernelContext_364)->crush_rw_0 = crush_rw_126;
+    (&kernelContext_364)->crush_tab_0 = crush_tab_126;
+    (&kernelContext_364)->engine_scratch_0 = engine_scratch_126;
+    threadgroup array<uint, int(1024)> g_scan_126;
+    (&kernelContext_364)->g_scan_0 = &g_scan_126;
+    threadgroup array<float, int(64)> g_il_best_126;
+    (&kernelContext_364)->g_il_best_0 = &g_il_best_126;
+    threadgroup array<float, int(256)> g_gi_x_126;
+    (&kernelContext_364)->g_gi_x_0 = &g_gi_x_126;
+    threadgroup array<float, int(256)> g_gi_m_126;
+    (&kernelContext_364)->g_gi_m_0 = &g_gi_m_126;
+    threadgroup array<uint, int(1280)> g_gi_lo_126;
+    (&kernelContext_364)->g_gi_lo_0 = &g_gi_lo_126;
+    threadgroup array<uint, int(1280)> g_gi_hi_126;
+    (&kernelContext_364)->g_gi_hi_0 = &g_gi_hi_126;
+    threadgroup atomic<uint> g_sw_met_126;
+    (&kernelContext_364)->g_sw_met_0 = &g_sw_met_126;
+    threadgroup array<uint2, int(1024)> g_sw_key_126;
+    (&kernelContext_364)->g_sw_key_0 = &g_sw_key_126;
+    threadgroup array<uint, int(1024)> g_sw_next_126;
+    (&kernelContext_364)->g_sw_next_0 = &g_sw_next_126;
+    threadgroup array<uint, int(256)> g_sw_share_126;
+    (&kernelContext_364)->g_sw_share_0 = &g_sw_share_126;
+    threadgroup array<uint, int(353)> g_sw_first_126;
+    (&kernelContext_364)->g_sw_first_0 = &g_sw_first_126;
+    threadgroup array<uint, int(352)> g_sw_sides_126;
+    (&kernelContext_364)->g_sw_sides_0 = &g_sw_sides_126;
+    threadgroup array<float4, int(368)> g_sw_place_126;
+    (&kernelContext_364)->g_sw_place_0 = &g_sw_place_126;
+    threadgroup array<float4, int(224)> g_sw_turn_126;
+    (&kernelContext_364)->g_sw_turn_0 = &g_sw_turn_126;
+    threadgroup array<float4, int(224)> g_sw_going_126;
+    (&kernelContext_364)->g_sw_going_0 = &g_sw_going_126;
+    threadgroup array<float2, int(224)> g_sw_spin_126;
+    (&kernelContext_364)->g_sw_spin_0 = &g_sw_spin_126;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_126;
+    (&kernelContext_364)->g_sw_pulled_0 = &g_sw_pulled_126;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_126;
+    (&kernelContext_364)->g_sw_acc_0 = &g_sw_acc_126;
+    threadgroup atomic<uint> g_sw_stuck_126;
+    (&kernelContext_364)->g_sw_stuck_0 = &g_sw_stuck_126;
+    threadgroup atomic<uint> g_sw_asked_126;
+    (&kernelContext_364)->g_sw_asked_0 = &g_sw_asked_126;
+    threadgroup array<uint2, int(1152)> g_sw_pull_126;
+    (&kernelContext_364)->g_sw_pull_0 = &g_sw_pull_126;
+    threadgroup array<uint, int(384)> g_sw_work_126;
+    (&kernelContext_364)->g_sw_work_0 = &g_sw_work_126;
+    threadgroup array<uint4, int(128)> g_sw_open_126;
+    (&kernelContext_364)->g_sw_open_0 = &g_sw_open_126;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_126;
+    (&kernelContext_364)->g_sw_marks_0 = &g_sw_marks_126;
+    threadgroup array<uint, int(96)> g_sw_from_126;
+    (&kernelContext_364)->g_sw_from_0 = &g_sw_from_126;
+    threadgroup uint g_sw_tied_126;
+    (&kernelContext_364)->g_sw_tied_0 = &g_sw_tied_126;
+    threadgroup atomic<uint> g_sw_placed_126;
+    (&kernelContext_364)->g_sw_placed_0 = &g_sw_placed_126;
     thread uint row_4;
-    thread uint2 k_119;
-    bool _S2902 = sw_between_0(id_120.x, &row_4, &k_119, &kernelContext_354);
-    if(!_S2902)
+    thread uint2 k_117;
+    bool _S2932 = sw_between_0(id_120.x, &row_4, &k_117, &kernelContext_364);
+    if(!_S2932)
     {
         return;
     }
-    uint _S2903 = w_carry_0(&kernelContext_354);
-    uint device* _S2904 = (&kernelContext_354)->work_0+(_S2903 + k_119.x);
-    uint _S2905 = *_S2904;
-    uint device* _S2906 = (&kernelContext_354)->work_0+(_S2903 + k_119.y);
-    uint _S2907 = *_S2906;
-    uint2 j_42 = uint2(*_S2904, *_S2906);
-    bool _S2908;
-    if((*_S2904) == 0U)
+    uint _S2933 = w_carry_0(&kernelContext_364);
+    uint device* _S2934 = (&kernelContext_364)->work_0+(_S2933 + k_117.x);
+    uint _S2935 = *_S2934;
+    uint device* _S2936 = (&kernelContext_364)->work_0+(_S2933 + k_117.y);
+    uint _S2937 = *_S2936;
+    uint2 j_47 = uint2(*_S2934, *_S2936);
+    bool _S2938;
+    if((*_S2934) == 0U)
     {
-        _S2908 = true;
+        _S2938 = true;
     }
     else
     {
-        _S2908 = _S2907 == 0U;
+        _S2938 = _S2937 == 0U;
     }
-    if(_S2908)
+    if(_S2938)
     {
-        _S2908 = true;
+        _S2938 = true;
     }
     else
     {
-        _S2908 = (max(_S2905, _S2907)) > ((&kernelContext_354)->params_0->sw_pieces_0);
+        _S2938 = (max(_S2935, _S2937)) > ((&kernelContext_364)->params_0->sw_pieces_0);
     }
-    if(_S2908)
+    if(_S2938)
     {
         return;
     }
-    uint4 ids_5 = (as_type<uint4>((float4(*((&kernelContext_354)->engine_contacts_0+row_4)) )));
-    uint _S2909 = sw_piece_0(_S2905 - 1U);
-    uint _S2910 = sw_piece_0(_S2907 - 1U);
-    uint a_20 = 7U * (as_type<uint>(((float4(*((&kernelContext_354)->colliders_0+4U * ids_5.x)) ).x)));
-    uint b_78 = 7U * (as_type<uint>(((float4(*((&kernelContext_354)->colliders_0+4U * ids_5.y)) ).x)));
-    float3 _S2911 = (float4(*((&kernelContext_354)->bodies_0+a_20)) ).xyz;
-    float3 _S2912 = (float4(*((&kernelContext_354)->engine_contacts_0+(row_4 + 2U))) ).xyz;
-    thread Quat_0 _S2913 = quat_of_0(float4(*((&kernelContext_354)->bodies_0+(a_20 + 1U))) );
-    float3 _S2914 = rotate_0(&_S2913, _S2912);
-    float3 pa_0 = from_rubble_0(_S2911 + _S2914);
-    float3 _S2915 = (float4(*((&kernelContext_354)->bodies_0+b_78)) ).xyz;
-    float3 _S2916 = (float4(*((&kernelContext_354)->engine_contacts_0+(row_4 + 3U))) ).xyz;
-    thread Quat_0 _S2917 = quat_of_0(float4(*((&kernelContext_354)->bodies_0+(b_78 + 1U))) );
-    float3 _S2918 = rotate_0(&_S2917, _S2916);
-    float3 pb_1 = from_rubble_0(_S2915 + _S2918);
-    float3 n_15 = from_rubble_0((float4(*((&kernelContext_354)->engine_contacts_0+(row_4 + 1U))) ).xyz);
-    float3 _S2919 = pb_1 - pa_0;
-    float3 _S2920 = n_15 * float3(dot(_S2919, n_15)) ;
+    uint4 ids_5 = (as_type<uint4>((float4(*((&kernelContext_364)->engine_contacts_0+row_4)) )));
+    uint _S2939 = sw_piece_0(_S2935 - 1U);
+    uint _S2940 = sw_piece_0(_S2937 - 1U);
+    uint a_21 = 7U * (as_type<uint>(((float4(*((&kernelContext_364)->colliders_0+4U * ids_5.x)) ).x)));
+    uint b_79 = 7U * (as_type<uint>(((float4(*((&kernelContext_364)->colliders_0+4U * ids_5.y)) ).x)));
+    float3 _S2941 = (float4(*((&kernelContext_364)->bodies_0+a_21)) ).xyz;
+    float3 _S2942 = (float4(*((&kernelContext_364)->engine_contacts_0+(row_4 + 2U))) ).xyz;
+    thread Quat_0 _S2943 = quat_of_0(float4(*((&kernelContext_364)->bodies_0+(a_21 + 1U))) );
+    float3 _S2944 = rotate_0(&_S2943, _S2942);
+    float3 pa_0 = from_rubble_0(_S2941 + _S2944);
+    float3 _S2945 = (float4(*((&kernelContext_364)->bodies_0+b_79)) ).xyz;
+    float3 _S2946 = (float4(*((&kernelContext_364)->engine_contacts_0+(row_4 + 3U))) ).xyz;
+    thread Quat_0 _S2947 = quat_of_0(float4(*((&kernelContext_364)->bodies_0+(b_79 + 1U))) );
+    float3 _S2948 = rotate_0(&_S2947, _S2946);
+    float3 pb_1 = from_rubble_0(_S2945 + _S2948);
+    float3 n_20 = from_rubble_0((float4(*((&kernelContext_364)->engine_contacts_0+(row_4 + 1U))) ).xyz);
+    float3 _S2949 = pb_1 - pa_0;
+    float3 _S2950 = n_20 * float3(dot(_S2949, n_20)) ;
     float3 pa_1;
     float3 pb_2;
     uint side_15;
-    if((length(_S2919 - _S2920)) > 0.00999999977648258f)
+    if((length(_S2949 - _S2950)) > 0.00999999977648258f)
     {
         pa_1 = pb_1;
         side_15 = 0U;
@@ -23649,25 +26471,25 @@ float2 sw_across_0(uint at_48, float3 n_14, KernelContext_0 thread* kernelContex
             {
                 break;
             }
-            float3 _S2921 = sw_nearest_0(_S2909, pa_1, &kernelContext_354);
-            float3 _S2922 = sw_nearest_0(_S2910, _S2921, &kernelContext_354);
-            uint _S2923 = side_15 + 1U;
-            pa_1 = _S2922;
-            side_15 = _S2923;
+            float3 _S2951 = sw_nearest_0(_S2939, pa_1, &kernelContext_364);
+            float3 _S2952 = sw_nearest_0(_S2940, _S2951, &kernelContext_364);
+            uint _S2953 = side_15 + 1U;
+            pa_1 = _S2952;
+            side_15 = _S2953;
         }
-        float3 _S2924 = pa_1;
-        pa_1 = pa_1 - _S2920;
-        pb_2 = _S2924;
+        float3 _S2954 = pa_1;
+        pa_1 = pa_1 - _S2950;
+        pb_2 = _S2954;
     }
     else
     {
         pa_1 = pa_0;
         pb_2 = pb_1;
     }
-    float2 _S2925 = sw_across_0(_S2909, n_15, &kernelContext_354);
-    float2 _S2926 = sw_across_0(_S2910, n_15, &kernelContext_354);
-    float _S2927 = min(_S2925.y, _S2926.y);
-    float _S2928 = 0.25f * _S2927 / (_S2925.x / (float4(*((&kernelContext_354)->sw_0+(_S2909 + 1U))) ).w + _S2926.x / (float4(*((&kernelContext_354)->sw_0+(_S2910 + 1U))) ).w);
+    float2 _S2955 = sw_across_0(_S2939, n_20, &kernelContext_364);
+    float2 _S2956 = sw_across_0(_S2940, n_20, &kernelContext_364);
+    float _S2957 = min(_S2955.y, _S2956.y);
+    float _S2958 = 0.25f * _S2957 / (_S2955.x / (float4(*((&kernelContext_364)->sw_0+(_S2939 + 1U))) ).w + _S2956.x / (float4(*((&kernelContext_364)->sw_0+(_S2940 + 1U))) ).w);
     side_15 = 0U;
     for(;;)
     {
@@ -23678,34 +26500,34 @@ float2 sw_across_0(uint at_48, float3 n_14, KernelContext_0 thread* kernelContex
         {
             break;
         }
-        uint _S2929 = a_sw_sum_0(j_42[side_15] - 1U, &kernelContext_354);
-        uint e_21 = atomic_fetch_add_explicit((&kernelContext_354)->atom_0+(_S2929 + 36U - 1U), 1U, memory_order_relaxed);
-        if(e_21 >= ((&kernelContext_354)->params_0->sw_sides_0))
+        uint _S2959 = a_sw_sum_0(j_47[side_15] - 1U, &kernelContext_364);
+        uint e_20 = atomic_fetch_add_explicit((&kernelContext_364)->atom_0+(_S2959 + 36U - 1U), 1U, memory_order_relaxed);
+        if(e_20 >= ((&kernelContext_364)->params_0->sw_sides_0))
         {
             side_15 = side_15 + 1U;
             continue;
         }
-        uint _S2930 = sw_side_0(e_21, &kernelContext_354);
-        packed_float4 device* _S2931 = (&kernelContext_354)->sw_0+_S2930;
-        float3 _S2932 = pa_1 - (float4(*((&kernelContext_354)->sw_0+_S2909)) ).xyz;
-        uint _S2933 = 1U - side_15;
-        uint _S2934 = j_42[_S2933] - 1U;
-        uint _S2935 = sw_held_0(_S2934, &kernelContext_354);
-        uint _S2936 = (_S2934 | _S2935) | 536870912U;
-        uint _S2937;
+        uint _S2960 = sw_side_0(e_20, &kernelContext_364);
+        packed_float4 device* _S2961 = (&kernelContext_364)->sw_0+_S2960;
+        float3 _S2962 = pa_1 - (float4(*((&kernelContext_364)->sw_0+_S2939)) ).xyz;
+        uint _S2963 = 1U - side_15;
+        uint _S2964 = j_47[_S2963] - 1U;
+        uint _S2965 = sw_held_0(_S2964, &kernelContext_364);
+        uint _S2966 = (_S2964 | _S2965) | 536870912U;
+        uint _S2967;
         if(side_15 == 0U)
         {
-            _S2937 = 2147483648U;
+            _S2967 = 2147483648U;
         }
         else
         {
-            _S2937 = 0U;
+            _S2967 = 0U;
         }
-        *_S2931 = packed_float4(float4(_S2932, (as_type<float>((_S2936 | _S2937))))) ;
-        *((&kernelContext_354)->sw_0+(_S2930 + 1U)) = packed_float4(float4(pb_2 - (float4(*((&kernelContext_354)->sw_0+_S2910)) ).xyz, _S2928)) ;
-        *((&kernelContext_354)->sw_0+(_S2930 + 2U)) = packed_float4(float4(pb_2 - pa_1, max((float4(*((&kernelContext_354)->engine_contacts_0+(row_4 + 3U))) ).w, 0.0f))) ;
-        *((&kernelContext_354)->sw_0+(_S2930 + 3U)) = packed_float4(float4(n_15, (as_type<float>((k_119[_S2933]))))) ;
-        *((&kernelContext_354)->sw_0+(_S2930 + 4U)) = packed_float4(float4(sqrt(_S2927), (as_type<float>((ids_5.z))), 0.0f, 0.0f)) ;
+        *_S2961 = packed_float4(float4(_S2962, (as_type<float>((_S2966 | _S2967))))) ;
+        *((&kernelContext_364)->sw_0+(_S2960 + 1U)) = packed_float4(float4(pb_2 - (float4(*((&kernelContext_364)->sw_0+_S2940)) ).xyz, _S2958)) ;
+        *((&kernelContext_364)->sw_0+(_S2960 + 2U)) = packed_float4(float4(pb_2 - pa_1, max((float4(*((&kernelContext_364)->engine_contacts_0+(row_4 + 3U))) ).w, 0.0f))) ;
+        *((&kernelContext_364)->sw_0+(_S2960 + 3U)) = packed_float4(float4(n_20, (as_type<float>((k_117[_S2963]))))) ;
+        *((&kernelContext_364)->sw_0+(_S2960 + 4U)) = packed_float4(float4(sqrt(_S2957), (as_type<float>((ids_5.z))), 0.0f, 0.0f)) ;
         uint w_24 = 5U;
         for(;;)
         {
@@ -23716,272 +26538,334 @@ float2 sw_across_0(uint at_48, float3 n_14, KernelContext_0 thread* kernelContex
             {
                 break;
             }
-            *((&kernelContext_354)->sw_0+(_S2930 + w_24)) = packed_float4(float4(0.0f) ) ;
+            *((&kernelContext_364)->sw_0+(_S2960 + w_24)) = packed_float4(float4(0.0f) ) ;
             w_24 = w_24 + 1U;
         }
-        (*((&kernelContext_354)->sw_0+(_S2930 + 9U)))[int(0)] = 1.00000001504746622e+30f;
+        (*((&kernelContext_364)->sw_0+(_S2960 + 9U)))[int(0)] = 1.00000001504746622e+30f;
         side_15 = side_15 + 1U;
     }
     return;
 }
 
-void sw_write_near_0(uint o_17, uint k_120, uint l_10, uint other_2, bool off_3, KernelContext_0 thread* kernelContext_355)
+bool sw_has_rows_0(uint l_9, uint base_12, uint kept_2, uint rows_2, KernelContext_0 thread* kernelContext_365)
 {
-    float _S2938 = min((float4(*(kernelContext_355->ext_0+(kernelContext_355->params_0->ext_chunks_0 + 4U * k_120))) ).w, (float4(*(kernelContext_355->ext_0+(kernelContext_355->params_0->ext_chunks_0 + 4U * l_10))) ).w);
-    packed_float4 device* _S2939 = kernelContext_355->sw_0+o_17;
-    float _S2940;
-    if(off_3)
-    {
-        _S2940 = 1.0f;
-    }
-    else
-    {
-        _S2940 = 0.0f;
-    }
-    uint _S2941 = sw_held_0(other_2, kernelContext_355);
-    uint _S2942 = (other_2 | _S2941) | 1610612736U;
-    uint _S2943;
-    if(k_120 < l_10)
-    {
-        _S2943 = 2147483648U;
-    }
-    else
-    {
-        _S2943 = 0U;
-    }
-    *_S2939 = packed_float4(float4(_S2938, _S2940, 0.0f, (as_type<float>((_S2942 | _S2943))))) ;
-    *(kernelContext_355->sw_0+(o_17 + 3U)) = packed_float4(float4(0.0f, 0.0f, 0.0f, (as_type<float>((l_10))))) ;
-    *(kernelContext_355->sw_0+(o_17 + 4U)) = packed_float4(float4(-1.0f) ) ;
-    return;
-}
-
-[[kernel]] void fr_sw_meets(uint3 id_121 [[thread_position_in_grid]], FractureParams_0 constant* params_126 [[buffer(0)]], atomic<uint> device* atom_126 [[buffer(5)]], uint device* work_126 [[buffer(4)]], uint device* sort_126 [[buffer(11)]], packed_float4 device* loads_126 [[buffer(12)]], packed_float4 device* frames_126 [[buffer(6)]], packed_float4 device* bodies_126 [[buffer(7)]], packed_float4 device* chunks_126 [[buffer(1)]], Record_natural_0 device* manifolds_126 [[buffer(10)]], packed_uint4 device* bonds_127 [[buffer(2)]], uint device* args_126 [[buffer(13)]], uint device* info_126 [[buffer(15)]], ScanParams_0 constant* scan_126 [[buffer(14)]], packed_float4 device* parts_126 [[buffer(3)]], packed_float4 device* colliders_126 [[buffer(8)]], packed_uint4 device* collider_info_126 [[buffer(9)]], packed_float4 device* view_chunks_126 [[buffer(17)]], ViewParams_0 constant* view_126 [[buffer(16)]], packed_float4 device* objects_126 [[buffer(18)]], uint device* shot_bodies_126 [[buffer(20)]], float device* lines_126 [[buffer(19)]], packed_float4 device* geometry_126 [[buffer(21)]], packed_float4 device* shots_126 [[buffer(22)]], packed_float4 device* lp_126 [[buffer(24)]], packed_float4 device* ext_129 [[buffer(23)]], packed_float4 device* sw_126 [[buffer(29)]], packed_float4 device* engine_contacts_126 [[buffer(25)]], CrushParams_0 constant* crush_126 [[buffer(28)]], packed_float4 device* crush_rw_126 [[buffer(27)]], packed_float4 device* crush_tab_126 [[buffer(26)]], uint device* engine_scratch_126 [[buffer(30)]])
-{
-    thread KernelContext_0 kernelContext_356;
-    (&kernelContext_356)->params_0 = params_126;
-    (&kernelContext_356)->atom_0 = atom_126;
-    (&kernelContext_356)->work_0 = work_126;
-    (&kernelContext_356)->sort_0 = sort_126;
-    (&kernelContext_356)->loads_0 = loads_126;
-    (&kernelContext_356)->frames_0 = frames_126;
-    (&kernelContext_356)->bodies_0 = bodies_126;
-    (&kernelContext_356)->chunks_0 = chunks_126;
-    (&kernelContext_356)->manifolds_0 = manifolds_126;
-    (&kernelContext_356)->bonds_0 = bonds_127;
-    (&kernelContext_356)->args_0 = args_126;
-    (&kernelContext_356)->info_0 = info_126;
-    (&kernelContext_356)->scan_0 = scan_126;
-    (&kernelContext_356)->parts_0 = parts_126;
-    (&kernelContext_356)->colliders_0 = colliders_126;
-    (&kernelContext_356)->collider_info_0 = collider_info_126;
-    (&kernelContext_356)->view_chunks_0 = view_chunks_126;
-    (&kernelContext_356)->view_0 = view_126;
-    (&kernelContext_356)->objects_0 = objects_126;
-    (&kernelContext_356)->shot_bodies_0 = shot_bodies_126;
-    (&kernelContext_356)->lines_0 = lines_126;
-    (&kernelContext_356)->geometry_0 = geometry_126;
-    (&kernelContext_356)->shots_0 = shots_126;
-    (&kernelContext_356)->lp_0 = lp_126;
-    (&kernelContext_356)->ext_0 = ext_129;
-    (&kernelContext_356)->sw_0 = sw_126;
-    (&kernelContext_356)->engine_contacts_0 = engine_contacts_126;
-    (&kernelContext_356)->crush_0 = crush_126;
-    (&kernelContext_356)->crush_rw_0 = crush_rw_126;
-    (&kernelContext_356)->crush_tab_0 = crush_tab_126;
-    (&kernelContext_356)->engine_scratch_0 = engine_scratch_126;
-    threadgroup array<uint, int(1024)> g_scan_126;
-    (&kernelContext_356)->g_scan_0 = &g_scan_126;
-    threadgroup array<float, int(64)> g_il_best_126;
-    (&kernelContext_356)->g_il_best_0 = &g_il_best_126;
-    threadgroup array<float, int(256)> g_gi_x_126;
-    (&kernelContext_356)->g_gi_x_0 = &g_gi_x_126;
-    threadgroup array<float, int(256)> g_gi_m_126;
-    (&kernelContext_356)->g_gi_m_0 = &g_gi_m_126;
-    threadgroup array<uint, int(1280)> g_gi_lo_126;
-    (&kernelContext_356)->g_gi_lo_0 = &g_gi_lo_126;
-    threadgroup array<uint, int(1280)> g_gi_hi_126;
-    (&kernelContext_356)->g_gi_hi_0 = &g_gi_hi_126;
-    threadgroup array<uint, int(352)> g_sw_sides_126;
-    (&kernelContext_356)->g_sw_sides_0 = &g_sw_sides_126;
-    threadgroup array<float4, int(896)> g_sw_pool_126;
-    (&kernelContext_356)->g_sw_pool_0 = &g_sw_pool_126;
-    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_126;
-    (&kernelContext_356)->g_sw_pulled_0 = &g_sw_pulled_126;
-    threadgroup array<atomic<uint>, int(768)> g_sw_acc_126;
-    (&kernelContext_356)->g_sw_acc_0 = &g_sw_acc_126;
-    threadgroup atomic<uint> g_sw_stuck_126;
-    (&kernelContext_356)->g_sw_stuck_0 = &g_sw_stuck_126;
-    threadgroup atomic<uint> g_sw_asked_126;
-    (&kernelContext_356)->g_sw_asked_0 = &g_sw_asked_126;
-    threadgroup array<uint2, int(1152)> g_sw_pull_126;
-    (&kernelContext_356)->g_sw_pull_0 = &g_sw_pull_126;
-    threadgroup array<uint, int(384)> g_sw_work_126;
-    (&kernelContext_356)->g_sw_work_0 = &g_sw_work_126;
-    threadgroup array<uint4, int(128)> g_sw_open_126;
-    (&kernelContext_356)->g_sw_open_0 = &g_sw_open_126;
-    threadgroup uint g_sw_tied_126;
-    (&kernelContext_356)->g_sw_tied_0 = &g_sw_tied_126;
-    threadgroup atomic<uint> g_sw_placed_126;
-    (&kernelContext_356)->g_sw_placed_0 = &g_sw_placed_126;
-    uint j_43 = id_121.x;
-    uint _S2944 = a_counters_1(&kernelContext_356);
-    uint _S2945 = atomic_load_explicit((&kernelContext_356)->atom_0+(_S2944 + 19U), memory_order_relaxed);
-    bool _S2946;
-    if(j_43 >= _S2945)
-    {
-        _S2946 = true;
-    }
-    else
-    {
-        _S2946 = j_43 >= ((&kernelContext_356)->params_0->sw_pieces_0);
-    }
-    if(_S2946)
-    {
-        return;
-    }
-    uint _S2947 = a_sw_sum_0(j_43, &kernelContext_356);
-    uint _S2948 = _S2947 + 36U;
-    uint _S2949 = atomic_load_explicit((&kernelContext_356)->atom_0+(_S2948 - 3U), memory_order_relaxed);
-    uint next_5;
-    if(_S2949 != 0U)
-    {
-        uint _S2950 = a_sw_0(6U, &kernelContext_356);
-        uint _S2951 = atomic_load_explicit((&kernelContext_356)->atom_0+_S2950, memory_order_relaxed);
-        next_5 = _S2951;
-    }
-    else
-    {
-        next_5 = 0U;
-    }
-    uint _S2952 = w_cs_list_0(&kernelContext_356);
-    uint k_121 = *((&kernelContext_356)->work_0+(_S2952 + j_43));
-    uint me_0 = sw_piece_0(j_43);
-    uint base_12 = (as_type<uint>(((float4(*((&kernelContext_356)->sw_0+(me_0 + 2U))) ).w)));
-    uint _S2953 = sw_sides_1(me_0, &kernelContext_356);
-    uint end_3 = base_12 + _S2953;
-    uint rows_2 = atomic_load_explicit((&kernelContext_356)->atom_0+(_S2948 - 1U), memory_order_relaxed);
-    if(end_3 > ((&kernelContext_356)->params_0->sw_sides_0))
-    {
-        return;
-    }
-    uint i_58 = 0U;
-    uint e_22 = rows_2;
+    bool has_0 = false;
+    uint x_23 = 0U;
     for(;;)
     {
-        if(i_58 < next_5)
+        if(x_23 < kept_2)
         {
         }
         else
         {
             break;
         }
-        uint _S2954 = sw_near_0(i_58, &kernelContext_356);
-        uint device* _S2955 = (&kernelContext_356)->work_0+(_S2952 + _S2954);
-        uint kl_0 = *_S2955;
-        bool _S2956 = sw_ahead_0(j_43, k_121, _S2954, *_S2955, &kernelContext_356);
-        if(!_S2956)
+        if(has_0)
         {
-            _S2946 = true;
+            has_0 = true;
         }
         else
         {
-            _S2946 = e_22 >= end_3;
+            has_0 = ((*kernelContext_365->g_sw_key_0)[x_23].x) == l_9;
         }
-        if(_S2946)
+        x_23 = x_23 + 1U;
+    }
+    x_23 = base_12 + kept_2;
+    for(;;)
+    {
+        if(x_23 < rows_2)
         {
-            i_58 = i_58 + 1U;
-            continue;
         }
-        bool made_0 = false;
-        uint x_17 = base_12;
+        else
+        {
+            break;
+        }
+        if(has_0)
+        {
+            has_0 = true;
+        }
+        else
+        {
+            uint _S2968 = sw_side_0(x_23, kernelContext_365);
+            bool _S2969;
+            if(((as_type<uint>(((float4(*(kernelContext_365->sw_0+_S2968)) ).w))) & 536870912U) != 0U)
+            {
+                _S2969 = (as_type<uint>(((float4(*(kernelContext_365->sw_0+(_S2968 + 3U))) ).w))) == l_9;
+            }
+            else
+            {
+                _S2969 = false;
+            }
+            has_0 = _S2969;
+        }
+        x_23 = x_23 + 1U;
+    }
+    return has_0;
+}
+
+void sw_write_near_0(uint o_17, uint k_118, uint l_10, uint other_2, bool off_3, KernelContext_0 thread* kernelContext_366)
+{
+    float _S2970 = min((float4(*(kernelContext_366->ext_0+(kernelContext_366->params_0->ext_chunks_0 + 4U * k_118))) ).w, (float4(*(kernelContext_366->ext_0+(kernelContext_366->params_0->ext_chunks_0 + 4U * l_10))) ).w);
+    packed_float4 device* _S2971 = kernelContext_366->sw_0+o_17;
+    float _S2972;
+    if(off_3)
+    {
+        _S2972 = 1.0f;
+    }
+    else
+    {
+        _S2972 = 0.0f;
+    }
+    uint _S2973 = sw_held_0(other_2, kernelContext_366);
+    uint _S2974 = (other_2 | _S2973) | 1610612736U;
+    uint _S2975;
+    if(k_118 < l_10)
+    {
+        _S2975 = 2147483648U;
+    }
+    else
+    {
+        _S2975 = 0U;
+    }
+    *_S2971 = packed_float4(float4(_S2970, _S2972, 0.0f, (as_type<float>((_S2974 | _S2975))))) ;
+    *(kernelContext_366->sw_0+(o_17 + 3U)) = packed_float4(float4(0.0f, 0.0f, 0.0f, (as_type<float>((l_10))))) ;
+    *(kernelContext_366->sw_0+(o_17 + 4U)) = packed_float4(float4(-1.0f) ) ;
+    return;
+}
+
+[[kernel]] void fr_sw_meets(uint3 sv_groupthreadid_1 [[thread_position_in_threadgroup]], uint3 group_6 [[threadgroup_position_in_grid]], FractureParams_0 constant* params_127 [[buffer(0)]], atomic<uint> device* atom_127 [[buffer(5)]], uint device* work_127 [[buffer(4)]], uint device* sort_127 [[buffer(11)]], packed_float4 device* loads_127 [[buffer(12)]], packed_float4 device* frames_127 [[buffer(6)]], packed_float4 device* bodies_127 [[buffer(7)]], packed_float4 device* chunks_127 [[buffer(1)]], Record_natural_0 device* manifolds_127 [[buffer(10)]], packed_uint4 device* bonds_128 [[buffer(2)]], uint device* args_127 [[buffer(13)]], uint device* info_127 [[buffer(15)]], ScanParams_0 constant* scan_127 [[buffer(14)]], packed_float4 device* parts_127 [[buffer(3)]], packed_float4 device* colliders_127 [[buffer(8)]], packed_uint4 device* collider_info_127 [[buffer(9)]], packed_float4 device* view_chunks_127 [[buffer(17)]], ViewParams_0 constant* view_127 [[buffer(16)]], packed_float4 device* objects_127 [[buffer(18)]], uint device* shot_bodies_127 [[buffer(20)]], float device* lines_127 [[buffer(19)]], packed_float4 device* geometry_127 [[buffer(21)]], packed_float4 device* shots_127 [[buffer(22)]], packed_float4 device* lp_127 [[buffer(24)]], packed_float4 device* ext_130 [[buffer(23)]], packed_float4 device* sw_127 [[buffer(29)]], packed_float4 device* engine_contacts_127 [[buffer(25)]], CrushParams_0 constant* crush_127 [[buffer(28)]], packed_float4 device* crush_rw_127 [[buffer(27)]], packed_float4 device* crush_tab_127 [[buffer(26)]], uint device* engine_scratch_127 [[buffer(30)]])
+{
+    uint i_59;
+    thread KernelContext_0 kernelContext_367;
+    (&kernelContext_367)->params_0 = params_127;
+    (&kernelContext_367)->atom_0 = atom_127;
+    (&kernelContext_367)->work_0 = work_127;
+    (&kernelContext_367)->sort_0 = sort_127;
+    (&kernelContext_367)->loads_0 = loads_127;
+    (&kernelContext_367)->frames_0 = frames_127;
+    (&kernelContext_367)->bodies_0 = bodies_127;
+    (&kernelContext_367)->chunks_0 = chunks_127;
+    (&kernelContext_367)->manifolds_0 = manifolds_127;
+    (&kernelContext_367)->bonds_0 = bonds_128;
+    (&kernelContext_367)->args_0 = args_127;
+    (&kernelContext_367)->info_0 = info_127;
+    (&kernelContext_367)->scan_0 = scan_127;
+    (&kernelContext_367)->parts_0 = parts_127;
+    (&kernelContext_367)->colliders_0 = colliders_127;
+    (&kernelContext_367)->collider_info_0 = collider_info_127;
+    (&kernelContext_367)->view_chunks_0 = view_chunks_127;
+    (&kernelContext_367)->view_0 = view_127;
+    (&kernelContext_367)->objects_0 = objects_127;
+    (&kernelContext_367)->shot_bodies_0 = shot_bodies_127;
+    (&kernelContext_367)->lines_0 = lines_127;
+    (&kernelContext_367)->geometry_0 = geometry_127;
+    (&kernelContext_367)->shots_0 = shots_127;
+    (&kernelContext_367)->lp_0 = lp_127;
+    (&kernelContext_367)->ext_0 = ext_130;
+    (&kernelContext_367)->sw_0 = sw_127;
+    (&kernelContext_367)->engine_contacts_0 = engine_contacts_127;
+    (&kernelContext_367)->crush_0 = crush_127;
+    (&kernelContext_367)->crush_rw_0 = crush_rw_127;
+    (&kernelContext_367)->crush_tab_0 = crush_tab_127;
+    (&kernelContext_367)->engine_scratch_0 = engine_scratch_127;
+    threadgroup array<uint, int(1024)> g_scan_127;
+    (&kernelContext_367)->g_scan_0 = &g_scan_127;
+    threadgroup array<float, int(64)> g_il_best_127;
+    (&kernelContext_367)->g_il_best_0 = &g_il_best_127;
+    threadgroup array<float, int(256)> g_gi_x_127;
+    (&kernelContext_367)->g_gi_x_0 = &g_gi_x_127;
+    threadgroup array<float, int(256)> g_gi_m_127;
+    (&kernelContext_367)->g_gi_m_0 = &g_gi_m_127;
+    threadgroup array<uint, int(1280)> g_gi_lo_127;
+    (&kernelContext_367)->g_gi_lo_0 = &g_gi_lo_127;
+    threadgroup array<uint, int(1280)> g_gi_hi_127;
+    (&kernelContext_367)->g_gi_hi_0 = &g_gi_hi_127;
+    threadgroup atomic<uint> g_sw_met_127;
+    (&kernelContext_367)->g_sw_met_0 = &g_sw_met_127;
+    threadgroup array<uint2, int(1024)> g_sw_key_127;
+    (&kernelContext_367)->g_sw_key_0 = &g_sw_key_127;
+    threadgroup array<uint, int(1024)> g_sw_next_127;
+    (&kernelContext_367)->g_sw_next_0 = &g_sw_next_127;
+    threadgroup array<uint, int(256)> g_sw_share_127;
+    (&kernelContext_367)->g_sw_share_0 = &g_sw_share_127;
+    threadgroup array<uint, int(353)> g_sw_first_127;
+    (&kernelContext_367)->g_sw_first_0 = &g_sw_first_127;
+    threadgroup array<uint, int(352)> g_sw_sides_127;
+    (&kernelContext_367)->g_sw_sides_0 = &g_sw_sides_127;
+    threadgroup array<float4, int(368)> g_sw_place_127;
+    (&kernelContext_367)->g_sw_place_0 = &g_sw_place_127;
+    threadgroup array<float4, int(224)> g_sw_turn_127;
+    (&kernelContext_367)->g_sw_turn_0 = &g_sw_turn_127;
+    threadgroup array<float4, int(224)> g_sw_going_127;
+    (&kernelContext_367)->g_sw_going_0 = &g_sw_going_127;
+    threadgroup array<float2, int(224)> g_sw_spin_127;
+    (&kernelContext_367)->g_sw_spin_0 = &g_sw_spin_127;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_127;
+    (&kernelContext_367)->g_sw_pulled_0 = &g_sw_pulled_127;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_127;
+    (&kernelContext_367)->g_sw_acc_0 = &g_sw_acc_127;
+    threadgroup atomic<uint> g_sw_stuck_127;
+    (&kernelContext_367)->g_sw_stuck_0 = &g_sw_stuck_127;
+    threadgroup atomic<uint> g_sw_asked_127;
+    (&kernelContext_367)->g_sw_asked_0 = &g_sw_asked_127;
+    threadgroup array<uint2, int(1152)> g_sw_pull_127;
+    (&kernelContext_367)->g_sw_pull_0 = &g_sw_pull_127;
+    threadgroup array<uint, int(384)> g_sw_work_127;
+    (&kernelContext_367)->g_sw_work_0 = &g_sw_work_127;
+    threadgroup array<uint4, int(128)> g_sw_open_127;
+    (&kernelContext_367)->g_sw_open_0 = &g_sw_open_127;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_127;
+    (&kernelContext_367)->g_sw_marks_0 = &g_sw_marks_127;
+    threadgroup array<uint, int(96)> g_sw_from_127;
+    (&kernelContext_367)->g_sw_from_0 = &g_sw_from_127;
+    threadgroup uint g_sw_tied_127;
+    (&kernelContext_367)->g_sw_tied_0 = &g_sw_tied_127;
+    threadgroup atomic<uint> g_sw_placed_127;
+    (&kernelContext_367)->g_sw_placed_0 = &g_sw_placed_127;
+    uint sv_groupindex_1 = (sv_groupthreadid_1[int(2)] + sv_groupthreadid_1[int(1)]) * 64U + sv_groupthreadid_1[int(0)];
+    uint j_48 = group_6.x;
+    uint _S2976 = a_sw_sum_0(j_48, &kernelContext_367);
+    uint _S2977 = _S2976 + 36U;
+    uint on_3 = atomic_load_explicit((&kernelContext_367)->atom_0+(_S2977 - 3U), memory_order_relaxed);
+    uint _S2978 = sw_chunk_0(j_48, &kernelContext_367);
+    uint me_0 = sw_piece_0(j_48);
+    uint base_13 = (as_type<uint>(((float4(*((&kernelContext_367)->sw_0+(me_0 + 2U))) ).w)));
+    uint _S2979 = sw_sides_1(me_0, &kernelContext_367);
+    uint end_3 = base_13 + _S2979;
+    uint rows_3 = atomic_load_explicit((&kernelContext_367)->atom_0+(_S2977 - 1U), memory_order_relaxed);
+    bool fits_0 = end_3 <= ((&kernelContext_367)->params_0->sw_sides_0);
+    uint next_5;
+    if(fits_0)
+    {
+        next_5 = min(rows_3 - base_13, 1024U);
+    }
+    else
+    {
+        next_5 = 0U;
+    }
+    uint x_24 = sv_groupindex_1;
+    for(;;)
+    {
+        if(x_24 < next_5)
+        {
+        }
+        else
+        {
+            break;
+        }
+        uint _S2980 = sw_side_0(base_13 + x_24, &kernelContext_367);
+        if(((as_type<uint>(((float4(*((&kernelContext_367)->sw_0+_S2980)) ).w))) & 536870912U) != 0U)
+        {
+            i_59 = (as_type<uint>(((float4(*((&kernelContext_367)->sw_0+(_S2980 + 3U))) ).w)));
+        }
+        else
+        {
+            i_59 = 4294967295U;
+        }
+        (*(&kernelContext_367)->g_sw_key_0)[x_24].x = i_59;
+        x_24 = x_24 + 64U;
+    }
+    bool _S2981 = sv_groupindex_1 == 0U;
+    if(_S2981)
+    {
+        atomic_store_explicit((&kernelContext_367)->g_sw_met_0, rows_3, memory_order_relaxed);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if(!fits_0)
+    {
+        return;
+    }
+    if(on_3 != 0U)
+    {
+        SwListed_0 _S2982 = sw_listed_of_0(j_48, on_3 - 1U, &kernelContext_367);
+        uint _S2983 = a_sw_0(6U, &kernelContext_367);
+        uint _S2984 = atomic_load_explicit((&kernelContext_367)->atom_0+_S2983, memory_order_relaxed);
+        i_59 = sv_groupindex_1;
         for(;;)
         {
-            if(x_17 < rows_2)
+            if(i_59 < _S2984)
             {
             }
             else
             {
                 break;
             }
-            if(made_0)
+            SwListed_0 _S2985 = sw_listed_0(i_59, &kernelContext_367);
+            thread SwListed_0 _S2986 = _S2982;
+            thread SwListed_0 _S2987 = _S2985;
+            bool _S2988 = sw_ahead_0(&_S2986, &_S2987, &kernelContext_367);
+            if(!_S2988)
             {
-                made_0 = true;
+                i_59 = i_59 + 64U;
+                continue;
             }
-            else
+            uint e_21 = atomic_fetch_add_explicit((&kernelContext_367)->g_sw_met_0, 1U, memory_order_relaxed);
+            if(e_21 < end_3)
             {
-                uint _S2957 = sw_side_0(x_17, &kernelContext_356);
-                bool _S2958;
-                if(((as_type<uint>(((float4(*((&kernelContext_356)->sw_0+_S2957)) ).w))) & 536870912U) != 0U)
-                {
-                    _S2958 = (as_type<uint>(((float4(*((&kernelContext_356)->sw_0+(_S2957 + 3U))) ).w))) == kl_0;
-                }
-                else
-                {
-                    _S2958 = false;
-                }
-                made_0 = _S2958;
+                uint _S2989 = sw_side_0(e_21, &kernelContext_367);
+                bool _S2990 = sw_has_rows_0(_S2985.k_113, base_13, next_5, rows_3, &kernelContext_367);
+                sw_write_near_0(_S2989, _S2978, _S2985.k_113, _S2985.j_39, _S2990, &kernelContext_367);
             }
-            x_17 = x_17 + 1U;
+            i_59 = i_59 + 64U;
         }
-        uint _S2959 = e_22 + 1U;
-        uint _S2960 = sw_side_0(e_22, &kernelContext_356);
-        sw_write_near_0(_S2960, k_121, kl_0, _S2954, made_0, &kernelContext_356);
-        e_22 = _S2959;
-        i_58 = i_58 + 1U;
     }
-    uint _S2961 = sw_beside_first_0(k_121, &kernelContext_356);
-    next_5 = _S2961;
+    if(_S2981)
+    {
+        uint _S2991 = sw_beside_first_0(_S2978, &kernelContext_367);
+        next_5 = _S2991;
+    }
+    else
+    {
+        next_5 = 0U;
+    }
     for(;;)
     {
         if(next_5 != 0U)
-        {
-            _S2946 = e_22 < end_3;
-        }
-        else
-        {
-            _S2946 = false;
-        }
-        if(_S2946)
         {
         }
         else
         {
             break;
         }
-        uint _S2962 = sw_beside_0(next_5 - 1U, &kernelContext_356);
-        if((_S2962 >> 31U) != 0U)
+        uint _S2992 = sw_beside_0(next_5 - 1U, &kernelContext_367);
+        if((_S2992 >> 31U) != 0U)
         {
-            next_5 = 0U;
+            x_24 = 0U;
         }
         else
         {
-            next_5 = next_5 + 1U;
+            x_24 = next_5 + 1U;
         }
-        uint l_11 = _S2962 & 2147483647U;
-        uint _S2963 = body_of_0(l_11, &kernelContext_356);
-        uint _S2964 = body_of_0(k_121, &kernelContext_356);
-        if(_S2963 == _S2964)
+        uint l_11 = _S2992 & 2147483647U;
+        uint _S2993 = body_of_0(l_11, &kernelContext_367);
+        uint _S2994 = body_of_0(_S2978, &kernelContext_367);
+        if(_S2993 != _S2994)
         {
-            uint _S2965 = e_22 + 1U;
-            uint _S2966 = sw_side_0(e_22, &kernelContext_356);
-            uint _S2967 = w_carry_0(&kernelContext_356);
-            sw_write_near_0(_S2966, k_121, l_11, *((&kernelContext_356)->work_0+(_S2967 + l_11)) - 1U, false, &kernelContext_356);
-            e_22 = _S2965;
+            next_5 = x_24;
+            continue;
         }
+        uint e_22 = atomic_fetch_add_explicit((&kernelContext_367)->g_sw_met_0, 1U, memory_order_relaxed);
+        if(e_22 < end_3)
+        {
+            uint _S2995 = sw_side_0(e_22, &kernelContext_367);
+            uint _S2996 = w_carry_0(&kernelContext_367);
+            sw_write_near_0(_S2995, _S2978, l_11, *((&kernelContext_367)->work_0+(_S2996 + l_11)) - 1U, false, &kernelContext_367);
+        }
+        next_5 = x_24;
     }
     return;
 }
 
-bool sw_before_0(uint x_18, uint y_3, KernelContext_0 thread* kernelContext_357)
+bool sw_before_0(uint x_25, uint y_5, KernelContext_0 thread* kernelContext_368)
 {
-    uint kx_0 = (as_type<uint>(((float4(*(kernelContext_357->sw_0+(x_18 + 3U))) ).w)));
-    uint ky_0 = (as_type<uint>(((float4(*(kernelContext_357->sw_0+(y_3 + 3U))) ).w)));
+    uint kx_0 = (as_type<uint>(((float4(*(kernelContext_368->sw_0+(x_25 + 3U))) ).w)));
+    uint ky_0 = (as_type<uint>(((float4(*(kernelContext_368->sw_0+(y_5 + 3U))) ).w)));
     if(kx_0 != ky_0)
     {
         return kx_0 < ky_0;
     }
-    uint kx_1 = (as_type<uint>(((float4(*(kernelContext_357->sw_0+(x_18 + 4U))) ).y)));
-    uint ky_1 = (as_type<uint>(((float4(*(kernelContext_357->sw_0+(y_3 + 4U))) ).y)));
+    uint kx_1 = (as_type<uint>(((float4(*(kernelContext_368->sw_0+(x_25 + 4U))) ).y)));
+    uint ky_1 = (as_type<uint>(((float4(*(kernelContext_368->sw_0+(y_5 + 4U))) ).y)));
     if(kx_1 != ky_1)
     {
         return kx_1 < ky_1;
@@ -23996,567 +26880,904 @@ bool sw_before_0(uint x_18, uint y_3, KernelContext_0 thread* kernelContext_357)
         {
             break;
         }
-        uint3 px_0 = (as_type<uint3>(((float4(*(kernelContext_357->sw_0+(x_18 + w_25))) ).xyz)));
-        uint3 py_0 = (as_type<uint3>(((float4(*(kernelContext_357->sw_0+(y_3 + w_25))) ).xyz)));
-        uint _S2968 = px_0.x;
-        uint _S2969 = py_0.x;
-        if(_S2968 != _S2969)
+        uint3 px_0 = (as_type<uint3>(((float4(*(kernelContext_368->sw_0+(x_25 + w_25))) ).xyz)));
+        uint3 py_0 = (as_type<uint3>(((float4(*(kernelContext_368->sw_0+(y_5 + w_25))) ).xyz)));
+        uint _S2997 = px_0.x;
+        uint _S2998 = py_0.x;
+        if(_S2997 != _S2998)
         {
-            return _S2968 < _S2969;
+            return _S2997 < _S2998;
         }
-        uint _S2970 = px_0.y;
-        uint _S2971 = py_0.y;
-        if(_S2970 != _S2971)
+        uint _S2999 = px_0.y;
+        uint _S3000 = py_0.y;
+        if(_S2999 != _S3000)
         {
-            return _S2970 < _S2971;
+            return _S2999 < _S3000;
         }
-        uint _S2972 = px_0.z;
-        uint _S2973 = py_0.z;
-        if(_S2972 != _S2973)
+        uint _S3001 = px_0.z;
+        uint _S3002 = py_0.z;
+        if(_S3001 != _S3002)
         {
-            return _S2972 < _S2973;
+            return _S3001 < _S3002;
         }
         w_25 = w_25 + 1U;
     }
     return false;
 }
 
-void sw_swap_0(uint x_19, uint y_4, float4 at_x_0, float4 at_y_0, KernelContext_0 thread* kernelContext_358)
+bool sw_ranks_0(uint first_9, uint x_26, uint y_6, KernelContext_0 thread* kernelContext_369)
 {
-    *(kernelContext_358->sw_0+x_19) = packed_float4(at_y_0) ;
-    *(kernelContext_358->sw_0+y_4) = packed_float4(at_x_0) ;
-    return;
-}
-
-[[kernel]] void fr_sw_sort(uint3 id_122 [[thread_position_in_grid]], FractureParams_0 constant* params_127 [[buffer(0)]], atomic<uint> device* atom_127 [[buffer(5)]], uint device* work_127 [[buffer(4)]], uint device* sort_127 [[buffer(11)]], packed_float4 device* loads_127 [[buffer(12)]], packed_float4 device* frames_127 [[buffer(6)]], packed_float4 device* bodies_127 [[buffer(7)]], packed_float4 device* chunks_127 [[buffer(1)]], Record_natural_0 device* manifolds_127 [[buffer(10)]], packed_uint4 device* bonds_128 [[buffer(2)]], uint device* args_127 [[buffer(13)]], uint device* info_127 [[buffer(15)]], ScanParams_0 constant* scan_127 [[buffer(14)]], packed_float4 device* parts_127 [[buffer(3)]], packed_float4 device* colliders_127 [[buffer(8)]], packed_uint4 device* collider_info_127 [[buffer(9)]], packed_float4 device* view_chunks_127 [[buffer(17)]], ViewParams_0 constant* view_127 [[buffer(16)]], packed_float4 device* objects_127 [[buffer(18)]], uint device* shot_bodies_127 [[buffer(20)]], float device* lines_127 [[buffer(19)]], packed_float4 device* geometry_127 [[buffer(21)]], packed_float4 device* shots_127 [[buffer(22)]], packed_float4 device* lp_127 [[buffer(24)]], packed_float4 device* ext_130 [[buffer(23)]], packed_float4 device* sw_127 [[buffer(29)]], packed_float4 device* engine_contacts_127 [[buffer(25)]], CrushParams_0 constant* crush_127 [[buffer(28)]], packed_float4 device* crush_rw_127 [[buffer(27)]], packed_float4 device* crush_tab_127 [[buffer(26)]], uint device* engine_scratch_127 [[buffer(30)]])
-{
-    thread KernelContext_0 kernelContext_359;
-    (&kernelContext_359)->params_0 = params_127;
-    (&kernelContext_359)->atom_0 = atom_127;
-    (&kernelContext_359)->work_0 = work_127;
-    (&kernelContext_359)->sort_0 = sort_127;
-    (&kernelContext_359)->loads_0 = loads_127;
-    (&kernelContext_359)->frames_0 = frames_127;
-    (&kernelContext_359)->bodies_0 = bodies_127;
-    (&kernelContext_359)->chunks_0 = chunks_127;
-    (&kernelContext_359)->manifolds_0 = manifolds_127;
-    (&kernelContext_359)->bonds_0 = bonds_128;
-    (&kernelContext_359)->args_0 = args_127;
-    (&kernelContext_359)->info_0 = info_127;
-    (&kernelContext_359)->scan_0 = scan_127;
-    (&kernelContext_359)->parts_0 = parts_127;
-    (&kernelContext_359)->colliders_0 = colliders_127;
-    (&kernelContext_359)->collider_info_0 = collider_info_127;
-    (&kernelContext_359)->view_chunks_0 = view_chunks_127;
-    (&kernelContext_359)->view_0 = view_127;
-    (&kernelContext_359)->objects_0 = objects_127;
-    (&kernelContext_359)->shot_bodies_0 = shot_bodies_127;
-    (&kernelContext_359)->lines_0 = lines_127;
-    (&kernelContext_359)->geometry_0 = geometry_127;
-    (&kernelContext_359)->shots_0 = shots_127;
-    (&kernelContext_359)->lp_0 = lp_127;
-    (&kernelContext_359)->ext_0 = ext_130;
-    (&kernelContext_359)->sw_0 = sw_127;
-    (&kernelContext_359)->engine_contacts_0 = engine_contacts_127;
-    (&kernelContext_359)->crush_0 = crush_127;
-    (&kernelContext_359)->crush_rw_0 = crush_rw_127;
-    (&kernelContext_359)->crush_tab_0 = crush_tab_127;
-    (&kernelContext_359)->engine_scratch_0 = engine_scratch_127;
-    threadgroup array<uint, int(1024)> g_scan_127;
-    (&kernelContext_359)->g_scan_0 = &g_scan_127;
-    threadgroup array<float, int(64)> g_il_best_127;
-    (&kernelContext_359)->g_il_best_0 = &g_il_best_127;
-    threadgroup array<float, int(256)> g_gi_x_127;
-    (&kernelContext_359)->g_gi_x_0 = &g_gi_x_127;
-    threadgroup array<float, int(256)> g_gi_m_127;
-    (&kernelContext_359)->g_gi_m_0 = &g_gi_m_127;
-    threadgroup array<uint, int(1280)> g_gi_lo_127;
-    (&kernelContext_359)->g_gi_lo_0 = &g_gi_lo_127;
-    threadgroup array<uint, int(1280)> g_gi_hi_127;
-    (&kernelContext_359)->g_gi_hi_0 = &g_gi_hi_127;
-    threadgroup array<uint, int(352)> g_sw_sides_127;
-    (&kernelContext_359)->g_sw_sides_0 = &g_sw_sides_127;
-    threadgroup array<float4, int(896)> g_sw_pool_127;
-    (&kernelContext_359)->g_sw_pool_0 = &g_sw_pool_127;
-    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_127;
-    (&kernelContext_359)->g_sw_pulled_0 = &g_sw_pulled_127;
-    threadgroup array<atomic<uint>, int(768)> g_sw_acc_127;
-    (&kernelContext_359)->g_sw_acc_0 = &g_sw_acc_127;
-    threadgroup atomic<uint> g_sw_stuck_127;
-    (&kernelContext_359)->g_sw_stuck_0 = &g_sw_stuck_127;
-    threadgroup atomic<uint> g_sw_asked_127;
-    (&kernelContext_359)->g_sw_asked_0 = &g_sw_asked_127;
-    threadgroup array<uint2, int(1152)> g_sw_pull_127;
-    (&kernelContext_359)->g_sw_pull_0 = &g_sw_pull_127;
-    threadgroup array<uint, int(384)> g_sw_work_127;
-    (&kernelContext_359)->g_sw_work_0 = &g_sw_work_127;
-    threadgroup array<uint4, int(128)> g_sw_open_127;
-    (&kernelContext_359)->g_sw_open_0 = &g_sw_open_127;
-    threadgroup uint g_sw_tied_127;
-    (&kernelContext_359)->g_sw_tied_0 = &g_sw_tied_127;
-    threadgroup atomic<uint> g_sw_placed_127;
-    (&kernelContext_359)->g_sw_placed_0 = &g_sw_placed_127;
-    uint j_44 = id_122.x;
-    uint _S2974 = a_counters_1(&kernelContext_359);
-    uint _S2975 = atomic_load_explicit((&kernelContext_359)->atom_0+(_S2974 + 19U), memory_order_relaxed);
-    bool _S2976;
-    if(j_44 >= _S2975)
+    uint2 a_22 = (*kernelContext_369->g_sw_key_0)[x_26];
+    uint2 b_80 = (*kernelContext_369->g_sw_key_0)[y_6];
+    bool _S3003;
+    if(any(((*kernelContext_369->g_sw_key_0)[x_26]) != (*kernelContext_369->g_sw_key_0)[y_6]))
     {
-        _S2976 = true;
+        uint _S3004 = a_22.x;
+        uint _S3005 = b_80.x;
+        if(_S3004 < _S3005)
+        {
+            _S3003 = true;
+        }
+        else
+        {
+            if(_S3004 == _S3005)
+            {
+                _S3003 = (a_22.y) < (b_80.y);
+            }
+            else
+            {
+                _S3003 = false;
+            }
+        }
+        return _S3003;
+    }
+    uint _S3006 = sw_side_0(first_9 + x_26, kernelContext_369);
+    uint _S3007 = sw_side_0(first_9 + y_6, kernelContext_369);
+    bool _S3008 = sw_before_0(_S3006, _S3007, kernelContext_369);
+    if(_S3008)
+    {
+        _S3003 = true;
     }
     else
     {
-        _S2976 = j_44 >= ((&kernelContext_359)->params_0->sw_pieces_0);
+        if(x_26 < y_6)
+        {
+            bool _S3009 = sw_before_0(_S3007, _S3006, kernelContext_369);
+            _S3003 = !_S3009;
+        }
+        else
+        {
+            _S3003 = false;
+        }
     }
-    if(_S2976)
-    {
-        return;
-    }
-    uint _S2977 = a_sw_sum_0(j_44, &kernelContext_359);
-    uint _S2978 = _S2977 + 36U;
-    uint n_16 = atomic_load_explicit((&kernelContext_359)->atom_0+(_S2978 - 2U), memory_order_relaxed);
-    uint _S2979 = sw_piece_0(j_44);
-    uint _S2980 = _S2979 + 2U;
-    uint _S2981 = (as_type<uint>(((float4(*((&kernelContext_359)->sw_0+_S2980)) ).w)));
-    uint _S2982 = sw_sides_1(_S2979, &kernelContext_359);
-    uint end_4 = _S2981 + _S2982;
-    uint w_26 = 1U;
+    return _S3003;
+}
+
+void sw_copy_side_0(uint to_5, uint from_8, KernelContext_0 thread* kernelContext_370)
+{
+    uint w_26 = 0U;
     for(;;)
     {
-        if(w_26 <= 6U)
+        if(w_26 < 13U)
         {
         }
         else
         {
             break;
         }
-        atomic_store_explicit((&kernelContext_359)->atom_0+(_S2978 - w_26), 0U, memory_order_relaxed);
+        uint _S3010 = sw_side_0(to_5, kernelContext_370);
+        packed_float4 device* _S3011 = kernelContext_370->sw_0+(_S3010 + w_26);
+        uint _S3012 = sw_side_0(from_8, kernelContext_370);
+        *_S3011 = packed_float4(float4(*(kernelContext_370->sw_0+(_S3012 + w_26))) ) ;
         w_26 = w_26 + 1U;
     }
-    if(end_4 > ((&kernelContext_359)->params_0->sw_sides_0))
-    {
-        return;
-    }
-    uint e_23 = (as_type<uint>(((float4(*((&kernelContext_359)->sw_0+_S2980)) ).w)));
+    return;
+}
+
+void sw_swap_0(uint x_27, uint y_7, float4 at_x_0, float4 at_y_0, KernelContext_0 thread* kernelContext_371)
+{
+    *(kernelContext_371->sw_0+x_27) = packed_float4(at_y_0) ;
+    *(kernelContext_371->sw_0+y_7) = packed_float4(at_x_0) ;
+    return;
+}
+
+[[kernel]] void fr_sw_sort(uint3 sv_groupthreadid_2 [[thread_position_in_threadgroup]], uint3 group_7 [[threadgroup_position_in_grid]], FractureParams_0 constant* params_128 [[buffer(0)]], atomic<uint> device* atom_128 [[buffer(5)]], uint device* work_128 [[buffer(4)]], uint device* sort_128 [[buffer(11)]], packed_float4 device* loads_128 [[buffer(12)]], packed_float4 device* frames_128 [[buffer(6)]], packed_float4 device* bodies_128 [[buffer(7)]], packed_float4 device* chunks_128 [[buffer(1)]], Record_natural_0 device* manifolds_128 [[buffer(10)]], packed_uint4 device* bonds_129 [[buffer(2)]], uint device* args_128 [[buffer(13)]], uint device* info_128 [[buffer(15)]], ScanParams_0 constant* scan_128 [[buffer(14)]], packed_float4 device* parts_128 [[buffer(3)]], packed_float4 device* colliders_128 [[buffer(8)]], packed_uint4 device* collider_info_128 [[buffer(9)]], packed_float4 device* view_chunks_128 [[buffer(17)]], ViewParams_0 constant* view_128 [[buffer(16)]], packed_float4 device* objects_128 [[buffer(18)]], uint device* shot_bodies_128 [[buffer(20)]], float device* lines_128 [[buffer(19)]], packed_float4 device* geometry_128 [[buffer(21)]], packed_float4 device* shots_128 [[buffer(22)]], packed_float4 device* lp_128 [[buffer(24)]], packed_float4 device* ext_131 [[buffer(23)]], packed_float4 device* sw_128 [[buffer(29)]], packed_float4 device* engine_contacts_128 [[buffer(25)]], CrushParams_0 constant* crush_128 [[buffer(28)]], packed_float4 device* crush_rw_128 [[buffer(27)]], packed_float4 device* crush_tab_128 [[buffer(26)]], uint device* engine_scratch_128 [[buffer(30)]])
+{
+    bool _S3013;
+    bool _S3014;
+    uint before_1;
+    uint y_8;
+    bool _S3015;
+    uint w_27;
+    bool _S3016;
+    thread KernelContext_0 kernelContext_372;
+    (&kernelContext_372)->params_0 = params_128;
+    (&kernelContext_372)->atom_0 = atom_128;
+    (&kernelContext_372)->work_0 = work_128;
+    (&kernelContext_372)->sort_0 = sort_128;
+    (&kernelContext_372)->loads_0 = loads_128;
+    (&kernelContext_372)->frames_0 = frames_128;
+    (&kernelContext_372)->bodies_0 = bodies_128;
+    (&kernelContext_372)->chunks_0 = chunks_128;
+    (&kernelContext_372)->manifolds_0 = manifolds_128;
+    (&kernelContext_372)->bonds_0 = bonds_129;
+    (&kernelContext_372)->args_0 = args_128;
+    (&kernelContext_372)->info_0 = info_128;
+    (&kernelContext_372)->scan_0 = scan_128;
+    (&kernelContext_372)->parts_0 = parts_128;
+    (&kernelContext_372)->colliders_0 = colliders_128;
+    (&kernelContext_372)->collider_info_0 = collider_info_128;
+    (&kernelContext_372)->view_chunks_0 = view_chunks_128;
+    (&kernelContext_372)->view_0 = view_128;
+    (&kernelContext_372)->objects_0 = objects_128;
+    (&kernelContext_372)->shot_bodies_0 = shot_bodies_128;
+    (&kernelContext_372)->lines_0 = lines_128;
+    (&kernelContext_372)->geometry_0 = geometry_128;
+    (&kernelContext_372)->shots_0 = shots_128;
+    (&kernelContext_372)->lp_0 = lp_128;
+    (&kernelContext_372)->ext_0 = ext_131;
+    (&kernelContext_372)->sw_0 = sw_128;
+    (&kernelContext_372)->engine_contacts_0 = engine_contacts_128;
+    (&kernelContext_372)->crush_0 = crush_128;
+    (&kernelContext_372)->crush_rw_0 = crush_rw_128;
+    (&kernelContext_372)->crush_tab_0 = crush_tab_128;
+    (&kernelContext_372)->engine_scratch_0 = engine_scratch_128;
+    threadgroup array<uint, int(1024)> g_scan_128;
+    (&kernelContext_372)->g_scan_0 = &g_scan_128;
+    threadgroup array<float, int(64)> g_il_best_128;
+    (&kernelContext_372)->g_il_best_0 = &g_il_best_128;
+    threadgroup array<float, int(256)> g_gi_x_128;
+    (&kernelContext_372)->g_gi_x_0 = &g_gi_x_128;
+    threadgroup array<float, int(256)> g_gi_m_128;
+    (&kernelContext_372)->g_gi_m_0 = &g_gi_m_128;
+    threadgroup array<uint, int(1280)> g_gi_lo_128;
+    (&kernelContext_372)->g_gi_lo_0 = &g_gi_lo_128;
+    threadgroup array<uint, int(1280)> g_gi_hi_128;
+    (&kernelContext_372)->g_gi_hi_0 = &g_gi_hi_128;
+    threadgroup atomic<uint> g_sw_met_128;
+    (&kernelContext_372)->g_sw_met_0 = &g_sw_met_128;
+    threadgroup array<uint2, int(1024)> g_sw_key_128;
+    (&kernelContext_372)->g_sw_key_0 = &g_sw_key_128;
+    threadgroup array<uint, int(1024)> g_sw_next_128;
+    (&kernelContext_372)->g_sw_next_0 = &g_sw_next_128;
+    threadgroup array<uint, int(256)> g_sw_share_128;
+    (&kernelContext_372)->g_sw_share_0 = &g_sw_share_128;
+    threadgroup array<uint, int(353)> g_sw_first_128;
+    (&kernelContext_372)->g_sw_first_0 = &g_sw_first_128;
+    threadgroup array<uint, int(352)> g_sw_sides_128;
+    (&kernelContext_372)->g_sw_sides_0 = &g_sw_sides_128;
+    threadgroup array<float4, int(368)> g_sw_place_128;
+    (&kernelContext_372)->g_sw_place_0 = &g_sw_place_128;
+    threadgroup array<float4, int(224)> g_sw_turn_128;
+    (&kernelContext_372)->g_sw_turn_0 = &g_sw_turn_128;
+    threadgroup array<float4, int(224)> g_sw_going_128;
+    (&kernelContext_372)->g_sw_going_0 = &g_sw_going_128;
+    threadgroup array<float2, int(224)> g_sw_spin_128;
+    (&kernelContext_372)->g_sw_spin_0 = &g_sw_spin_128;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_128;
+    (&kernelContext_372)->g_sw_pulled_0 = &g_sw_pulled_128;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_128;
+    (&kernelContext_372)->g_sw_acc_0 = &g_sw_acc_128;
+    threadgroup atomic<uint> g_sw_stuck_128;
+    (&kernelContext_372)->g_sw_stuck_0 = &g_sw_stuck_128;
+    threadgroup atomic<uint> g_sw_asked_128;
+    (&kernelContext_372)->g_sw_asked_0 = &g_sw_asked_128;
+    threadgroup array<uint2, int(1152)> g_sw_pull_128;
+    (&kernelContext_372)->g_sw_pull_0 = &g_sw_pull_128;
+    threadgroup array<uint, int(384)> g_sw_work_128;
+    (&kernelContext_372)->g_sw_work_0 = &g_sw_work_128;
+    threadgroup array<uint4, int(128)> g_sw_open_128;
+    (&kernelContext_372)->g_sw_open_0 = &g_sw_open_128;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_128;
+    (&kernelContext_372)->g_sw_marks_0 = &g_sw_marks_128;
+    threadgroup array<uint, int(96)> g_sw_from_128;
+    (&kernelContext_372)->g_sw_from_0 = &g_sw_from_128;
+    threadgroup uint g_sw_tied_128;
+    (&kernelContext_372)->g_sw_tied_0 = &g_sw_tied_128;
+    threadgroup atomic<uint> g_sw_placed_128;
+    (&kernelContext_372)->g_sw_placed_0 = &g_sw_placed_128;
+    uint sv_groupindex_2 = (sv_groupthreadid_2[int(2)] + sv_groupthreadid_2[int(1)]) * 64U + sv_groupthreadid_2[int(0)];
+    uint j_49 = group_7.x;
+    uint _S3017 = a_sw_sum_0(j_49, &kernelContext_372);
+    uint _S3018 = _S3017 + 36U;
+    uint n_21 = atomic_load_explicit((&kernelContext_372)->atom_0+(_S3018 - 2U), memory_order_relaxed);
+    uint _S3019 = sw_piece_0(j_49);
+    uint base_14 = (as_type<uint>(((float4(*((&kernelContext_372)->sw_0+(_S3019 + 2U))) ).w)));
+    uint _S3020 = sw_sides_1(_S3019, &kernelContext_372);
+    uint end_4 = base_14 + _S3020;
+    uint first_10 = end_4 - n_21;
+    bool fits_1 = end_4 <= ((&kernelContext_372)->params_0->sw_sides_0);
+    uint e_23 = base_14 + sv_groupindex_2;
     for(;;)
     {
-        if(e_23 < end_4)
+        if(fits_1)
+        {
+            _S3013 = e_23 < end_4;
+        }
+        else
+        {
+            _S3013 = false;
+        }
+        if(_S3013)
         {
         }
         else
         {
             break;
         }
-        uint _S2983 = sw_side_0(e_23, &kernelContext_359);
-        uint _S2984 = _S2983 + 11U;
-        *((&kernelContext_359)->sw_0+_S2984) = packed_float4(float4(0.0f, 0.0f, 0.0f, (as_type<float>((j_44))))) ;
-        *((&kernelContext_359)->sw_0+(_S2984 + 1U)) = packed_float4(float4(0.0f) ) ;
-        e_23 = e_23 + 1U;
+        uint _S3021 = sw_side_0(e_23, &kernelContext_372);
+        uint _S3022 = _S3021 + 11U;
+        *((&kernelContext_372)->sw_0+_S3022) = packed_float4(float4(0.0f, 0.0f, 0.0f, (as_type<float>((j_49))))) ;
+        *((&kernelContext_372)->sw_0+(_S3022 + 1U)) = packed_float4(float4(0.0f) ) ;
+        e_23 = e_23 + 64U;
     }
-    uint x_20 = end_4 - n_16;
+    if(fits_1)
+    {
+        _S3013 = n_21 <= 1024U;
+    }
+    else
+    {
+        _S3013 = false;
+    }
+    uint x_28 = sv_groupindex_2;
     for(;;)
     {
-        uint _S2985 = x_20 + 1U;
-        if(_S2985 < end_4)
+        if(_S3013)
+        {
+            _S3014 = x_28 < n_21;
+        }
+        else
+        {
+            _S3014 = false;
+        }
+        if(_S3014)
         {
         }
         else
         {
             break;
         }
-        uint least_0 = x_20;
-        uint y_5 = _S2985;
+        uint _S3023 = sw_side_0(first_10 + x_28, &kernelContext_372);
+        (*(&kernelContext_372)->g_sw_key_0)[x_28] = uint2((as_type<uint>(((float4(*((&kernelContext_372)->sw_0+(_S3023 + 3U))) ).w))), (as_type<uint>(((float4(*((&kernelContext_372)->sw_0+(_S3023 + 4U))) ).y))));
+        x_28 = x_28 + 64U;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if(sv_groupindex_2 < 6U)
+    {
+        atomic_store_explicit((&kernelContext_372)->atom_0+(_S3018 - 1U - sv_groupindex_2), 0U, memory_order_relaxed);
+    }
+    x_28 = sv_groupindex_2;
+    for(;;)
+    {
+        if(_S3013)
+        {
+            _S3014 = x_28 < n_21;
+        }
+        else
+        {
+            _S3014 = false;
+        }
+        if(_S3014)
+        {
+        }
+        else
+        {
+            break;
+        }
+        y_8 = 0U;
+        before_1 = 0U;
         for(;;)
         {
-            if(y_5 < end_4)
+            if(y_8 < n_21)
             {
             }
             else
             {
                 break;
             }
-            uint _S2986 = sw_side_0(y_5, &kernelContext_359);
-            uint _S2987 = sw_side_0(least_0, &kernelContext_359);
-            bool _S2988 = sw_before_0(_S2986, _S2987, &kernelContext_359);
-            if(_S2988)
+            if(y_8 != x_28)
             {
-                least_0 = y_5;
+                bool _S3024 = sw_ranks_0(first_10, y_8, x_28, &kernelContext_372);
+                _S3015 = _S3024;
             }
-            y_5 = y_5 + 1U;
+            else
+            {
+                _S3015 = false;
+            }
+            if(_S3015)
+            {
+                e_23 = 1U;
+            }
+            else
+            {
+                e_23 = 0U;
+            }
+            uint before_2 = before_1 + e_23;
+            y_8 = y_8 + 1U;
+            before_1 = before_2;
         }
-        if(least_0 == x_20)
+        (*(&kernelContext_372)->g_sw_next_0)[before_1] = x_28;
+        x_28 = x_28 + 64U;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    x_28 = sv_groupindex_2;
+    for(;;)
+    {
+        if(_S3013)
         {
-            x_20 = _S2985;
+            _S3014 = x_28 < n_21;
+        }
+        else
+        {
+            _S3014 = false;
+        }
+        if(_S3014)
+        {
+        }
+        else
+        {
+            break;
+        }
+        before_1 = (*(&kernelContext_372)->g_sw_next_0)[x_28];
+        y_8 = 0U;
+        for(;;)
+        {
+            if(y_8 < n_21)
+            {
+                _S3015 = before_1 > x_28;
+            }
+            else
+            {
+                _S3015 = false;
+            }
+            if(_S3015)
+            {
+            }
+            else
+            {
+                break;
+            }
+            uint _S3025 = (*(&kernelContext_372)->g_sw_next_0)[before_1];
+            uint _S3026 = y_8 + 1U;
+            before_1 = _S3025;
+            y_8 = _S3026;
+        }
+        if(before_1 != x_28)
+        {
+            _S3016 = true;
+        }
+        else
+        {
+            _S3016 = ((*(&kernelContext_372)->g_sw_next_0)[x_28]) == x_28;
+        }
+        if(_S3016)
+        {
+            x_28 = x_28 + 64U;
             continue;
         }
-        w_26 = 0U;
+        thread array<float4, int(13)> kept_3;
+        w_27 = 0U;
         for(;;)
         {
-            if(w_26 < 13U)
+            if(w_27 < 13U)
             {
             }
             else
             {
                 break;
             }
-            uint _S2989 = sw_side_0(x_20, &kernelContext_359);
-            uint _S2990 = _S2989 + w_26;
-            uint _S2991 = sw_side_0(least_0, &kernelContext_359);
-            uint _S2992 = _S2991 + w_26;
-            sw_swap_0(_S2990, _S2992, float4(*((&kernelContext_359)->sw_0+_S2990)) , float4(*((&kernelContext_359)->sw_0+_S2992)) , &kernelContext_359);
-            w_26 = w_26 + 1U;
+            uint _S3027 = sw_side_0(first_10 + x_28, &kernelContext_372);
+            kept_3[w_27] = float4(*((&kernelContext_372)->sw_0+(_S3027 + w_27))) ;
+            w_27 = w_27 + 1U;
         }
-        x_20 = _S2985;
+        uint to_6 = x_28;
+        uint i_60 = 0U;
+        for(;;)
+        {
+            bool _S3028;
+            if(i_60 < n_21)
+            {
+                _S3028 = ((*(&kernelContext_372)->g_sw_next_0)[to_6]) != x_28;
+            }
+            else
+            {
+                _S3028 = false;
+            }
+            if(_S3028)
+            {
+            }
+            else
+            {
+                break;
+            }
+            sw_copy_side_0(first_10 + to_6, first_10 + (*(&kernelContext_372)->g_sw_next_0)[to_6], &kernelContext_372);
+            uint _S3029 = (*(&kernelContext_372)->g_sw_next_0)[to_6];
+            uint _S3030 = i_60 + 1U;
+            to_6 = _S3029;
+            i_60 = _S3030;
+        }
+        uint w_28 = 0U;
+        for(;;)
+        {
+            if(w_28 < 13U)
+            {
+            }
+            else
+            {
+                break;
+            }
+            uint _S3031 = sw_side_0(first_10 + to_6, &kernelContext_372);
+            *((&kernelContext_372)->sw_0+(_S3031 + w_28)) = packed_float4(kept_3[w_28]) ;
+            w_28 = w_28 + 1U;
+        }
+        x_28 = x_28 + 64U;
+    }
+    x_28 = first_10;
+    for(;;)
+    {
+        if(sv_groupindex_2 == 0U)
+        {
+            _S3014 = fits_1;
+        }
+        else
+        {
+            _S3014 = false;
+        }
+        if(_S3014)
+        {
+            _S3015 = !_S3013;
+        }
+        else
+        {
+            _S3015 = false;
+        }
+        if(_S3015)
+        {
+            _S3016 = (x_28 + 1U) < end_4;
+        }
+        else
+        {
+            _S3016 = false;
+        }
+        if(_S3016)
+        {
+        }
+        else
+        {
+            break;
+        }
+        uint _S3032 = x_28 + 1U;
+        before_1 = x_28;
+        y_8 = _S3032;
+        for(;;)
+        {
+            if(y_8 < end_4)
+            {
+            }
+            else
+            {
+                break;
+            }
+            uint _S3033 = sw_side_0(y_8, &kernelContext_372);
+            uint _S3034 = sw_side_0(before_1, &kernelContext_372);
+            bool _S3035 = sw_before_0(_S3033, _S3034, &kernelContext_372);
+            if(_S3035)
+            {
+                before_1 = y_8;
+            }
+            y_8 = y_8 + 1U;
+        }
+        if(before_1 == x_28)
+        {
+            x_28 = _S3032;
+            continue;
+        }
+        w_27 = 0U;
+        for(;;)
+        {
+            if(w_27 < 13U)
+            {
+            }
+            else
+            {
+                break;
+            }
+            uint _S3036 = sw_side_0(x_28, &kernelContext_372);
+            uint _S3037 = _S3036 + w_27;
+            uint _S3038 = sw_side_0(before_1, &kernelContext_372);
+            uint _S3039 = _S3038 + w_27;
+            sw_swap_0(_S3037, _S3039, float4(*((&kernelContext_372)->sw_0+_S3037)) , float4(*((&kernelContext_372)->sw_0+_S3039)) , &kernelContext_372);
+            w_27 = w_27 + 1U;
+        }
+        x_28 = _S3032;
     }
     return;
 }
 
-uint sw_beside_1(KernelContext_0 thread* kernelContext_360)
+uint sw_beside_1(KernelContext_0 thread* kernelContext_373)
 {
-    uint _S2993 = a_sw_0(15U, kernelContext_360);
-    uint found_0 = atomic_load_explicit(kernelContext_360->atom_0+_S2993, memory_order_relaxed);
-    uint _S2994;
+    uint _S3040 = a_sw_0(15U, kernelContext_373);
+    uint found_0 = atomic_load_explicit(kernelContext_373->atom_0+_S3040, memory_order_relaxed);
+    uint _S3041;
     if(found_0 != 0U)
     {
-        _S2994 = min(found_0, kernelContext_360->params_0->sw_groups_0);
+        _S3041 = min(found_0, kernelContext_373->params_0->sw_groups_0);
     }
     else
     {
-        _S2994 = kernelContext_360->params_0->sw_groups_0;
+        _S3041 = kernelContext_373->params_0->sw_groups_0;
     }
-    return _S2994;
+    return _S3041;
 }
 
-uint sw_beside_2(KernelContext_0 thread* kernelContext_361)
+uint sw_beside_2(KernelContext_0 thread* kernelContext_374)
 {
-    uint _S2995 = a_sw_0(15U, kernelContext_361);
-    uint found_1 = atomic_load_explicit(kernelContext_361->atom_0+_S2995, memory_order_relaxed);
-    uint _S2996;
+    uint _S3042 = a_sw_0(15U, kernelContext_374);
+    uint found_1 = atomic_load_explicit(kernelContext_374->atom_0+_S3042, memory_order_relaxed);
+    uint _S3043;
     if(found_1 != 0U)
     {
-        _S2996 = min(found_1, kernelContext_361->params_0->sw_groups_0);
+        _S3043 = min(found_1, kernelContext_374->params_0->sw_groups_0);
     }
     else
     {
-        _S2996 = kernelContext_361->params_0->sw_groups_0;
+        _S3043 = kernelContext_374->params_0->sw_groups_0;
     }
-    return _S2996;
+    return _S3043;
 }
 
-uint sw_tile_of_0(uint n_17, KernelContext_0 thread* kernelContext_362)
+uint sw_tiles_of_0(uint n_22, KernelContext_0 thread* kernelContext_375)
 {
-    uint _S2997 = sw_beside_2(kernelContext_362);
-    uint _S2998 = n_17 + _S2997 - 1U;
-    uint _S2999 = sw_beside_2(kernelContext_362);
-    uint _S3000 = _S2998 / _S2999;
-    return clamp(_S3000, 48U, 96U);
+    uint _S3044 = sw_beside_2(kernelContext_375);
+    uint _S3045 = n_22 + _S3044 - 1U;
+    uint _S3046 = sw_beside_2(kernelContext_375);
+    uint _S3047 = _S3045 / _S3046;
+    uint per_1 = clamp(_S3047, 24U, 96U);
+    uint _S3048 = (n_22 + per_1 - 1U) / per_1;
+    return _S3048;
 }
 
-[[kernel]] void fr_sw_gate(uint3 id_123 [[thread_position_in_grid]], FractureParams_0 constant* params_128 [[buffer(0)]], atomic<uint> device* atom_128 [[buffer(5)]], uint device* work_128 [[buffer(4)]], uint device* sort_128 [[buffer(11)]], packed_float4 device* loads_128 [[buffer(12)]], packed_float4 device* frames_128 [[buffer(6)]], packed_float4 device* bodies_128 [[buffer(7)]], packed_float4 device* chunks_128 [[buffer(1)]], Record_natural_0 device* manifolds_128 [[buffer(10)]], packed_uint4 device* bonds_129 [[buffer(2)]], uint device* args_128 [[buffer(13)]], uint device* info_128 [[buffer(15)]], ScanParams_0 constant* scan_128 [[buffer(14)]], packed_float4 device* parts_128 [[buffer(3)]], packed_float4 device* colliders_128 [[buffer(8)]], packed_uint4 device* collider_info_128 [[buffer(9)]], packed_float4 device* view_chunks_128 [[buffer(17)]], ViewParams_0 constant* view_128 [[buffer(16)]], packed_float4 device* objects_128 [[buffer(18)]], uint device* shot_bodies_128 [[buffer(20)]], float device* lines_128 [[buffer(19)]], packed_float4 device* geometry_128 [[buffer(21)]], packed_float4 device* shots_128 [[buffer(22)]], packed_float4 device* lp_128 [[buffer(24)]], packed_float4 device* ext_131 [[buffer(23)]], packed_float4 device* sw_128 [[buffer(29)]], packed_float4 device* engine_contacts_128 [[buffer(25)]], CrushParams_0 constant* crush_128 [[buffer(28)]], packed_float4 device* crush_rw_128 [[buffer(27)]], packed_float4 device* crush_tab_128 [[buffer(26)]], uint device* engine_scratch_128 [[buffer(30)]])
+[[kernel]] void fr_sw_gate(uint3 id_121 [[thread_position_in_grid]], FractureParams_0 constant* params_129 [[buffer(0)]], atomic<uint> device* atom_129 [[buffer(5)]], uint device* work_129 [[buffer(4)]], uint device* sort_129 [[buffer(11)]], packed_float4 device* loads_129 [[buffer(12)]], packed_float4 device* frames_129 [[buffer(6)]], packed_float4 device* bodies_129 [[buffer(7)]], packed_float4 device* chunks_129 [[buffer(1)]], Record_natural_0 device* manifolds_129 [[buffer(10)]], packed_uint4 device* bonds_130 [[buffer(2)]], uint device* args_129 [[buffer(13)]], uint device* info_129 [[buffer(15)]], ScanParams_0 constant* scan_129 [[buffer(14)]], packed_float4 device* parts_129 [[buffer(3)]], packed_float4 device* colliders_129 [[buffer(8)]], packed_uint4 device* collider_info_129 [[buffer(9)]], packed_float4 device* view_chunks_129 [[buffer(17)]], ViewParams_0 constant* view_129 [[buffer(16)]], packed_float4 device* objects_129 [[buffer(18)]], uint device* shot_bodies_129 [[buffer(20)]], float device* lines_129 [[buffer(19)]], packed_float4 device* geometry_129 [[buffer(21)]], packed_float4 device* shots_129 [[buffer(22)]], packed_float4 device* lp_129 [[buffer(24)]], packed_float4 device* ext_132 [[buffer(23)]], packed_float4 device* sw_129 [[buffer(29)]], packed_float4 device* engine_contacts_129 [[buffer(25)]], CrushParams_0 constant* crush_129 [[buffer(28)]], packed_float4 device* crush_rw_129 [[buffer(27)]], packed_float4 device* crush_tab_129 [[buffer(26)]], uint device* engine_scratch_129 [[buffer(30)]])
 {
-    thread KernelContext_0 kernelContext_363;
-    (&kernelContext_363)->params_0 = params_128;
-    (&kernelContext_363)->atom_0 = atom_128;
-    (&kernelContext_363)->work_0 = work_128;
-    (&kernelContext_363)->sort_0 = sort_128;
-    (&kernelContext_363)->loads_0 = loads_128;
-    (&kernelContext_363)->frames_0 = frames_128;
-    (&kernelContext_363)->bodies_0 = bodies_128;
-    (&kernelContext_363)->chunks_0 = chunks_128;
-    (&kernelContext_363)->manifolds_0 = manifolds_128;
-    (&kernelContext_363)->bonds_0 = bonds_129;
-    (&kernelContext_363)->args_0 = args_128;
-    (&kernelContext_363)->info_0 = info_128;
-    (&kernelContext_363)->scan_0 = scan_128;
-    (&kernelContext_363)->parts_0 = parts_128;
-    (&kernelContext_363)->colliders_0 = colliders_128;
-    (&kernelContext_363)->collider_info_0 = collider_info_128;
-    (&kernelContext_363)->view_chunks_0 = view_chunks_128;
-    (&kernelContext_363)->view_0 = view_128;
-    (&kernelContext_363)->objects_0 = objects_128;
-    (&kernelContext_363)->shot_bodies_0 = shot_bodies_128;
-    (&kernelContext_363)->lines_0 = lines_128;
-    (&kernelContext_363)->geometry_0 = geometry_128;
-    (&kernelContext_363)->shots_0 = shots_128;
-    (&kernelContext_363)->lp_0 = lp_128;
-    (&kernelContext_363)->ext_0 = ext_131;
-    (&kernelContext_363)->sw_0 = sw_128;
-    (&kernelContext_363)->engine_contacts_0 = engine_contacts_128;
-    (&kernelContext_363)->crush_0 = crush_128;
-    (&kernelContext_363)->crush_rw_0 = crush_rw_128;
-    (&kernelContext_363)->crush_tab_0 = crush_tab_128;
-    (&kernelContext_363)->engine_scratch_0 = engine_scratch_128;
-    threadgroup array<uint, int(1024)> g_scan_128;
-    (&kernelContext_363)->g_scan_0 = &g_scan_128;
-    threadgroup array<float, int(64)> g_il_best_128;
-    (&kernelContext_363)->g_il_best_0 = &g_il_best_128;
-    threadgroup array<float, int(256)> g_gi_x_128;
-    (&kernelContext_363)->g_gi_x_0 = &g_gi_x_128;
-    threadgroup array<float, int(256)> g_gi_m_128;
-    (&kernelContext_363)->g_gi_m_0 = &g_gi_m_128;
-    threadgroup array<uint, int(1280)> g_gi_lo_128;
-    (&kernelContext_363)->g_gi_lo_0 = &g_gi_lo_128;
-    threadgroup array<uint, int(1280)> g_gi_hi_128;
-    (&kernelContext_363)->g_gi_hi_0 = &g_gi_hi_128;
-    threadgroup array<uint, int(352)> g_sw_sides_128;
-    (&kernelContext_363)->g_sw_sides_0 = &g_sw_sides_128;
-    threadgroup array<float4, int(896)> g_sw_pool_128;
-    (&kernelContext_363)->g_sw_pool_0 = &g_sw_pool_128;
-    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_128;
-    (&kernelContext_363)->g_sw_pulled_0 = &g_sw_pulled_128;
-    threadgroup array<atomic<uint>, int(768)> g_sw_acc_128;
-    (&kernelContext_363)->g_sw_acc_0 = &g_sw_acc_128;
-    threadgroup atomic<uint> g_sw_stuck_128;
-    (&kernelContext_363)->g_sw_stuck_0 = &g_sw_stuck_128;
-    threadgroup atomic<uint> g_sw_asked_128;
-    (&kernelContext_363)->g_sw_asked_0 = &g_sw_asked_128;
-    threadgroup array<uint2, int(1152)> g_sw_pull_128;
-    (&kernelContext_363)->g_sw_pull_0 = &g_sw_pull_128;
-    threadgroup array<uint, int(384)> g_sw_work_128;
-    (&kernelContext_363)->g_sw_work_0 = &g_sw_work_128;
-    threadgroup array<uint4, int(128)> g_sw_open_128;
-    (&kernelContext_363)->g_sw_open_0 = &g_sw_open_128;
-    threadgroup uint g_sw_tied_128;
-    (&kernelContext_363)->g_sw_tied_0 = &g_sw_tied_128;
-    threadgroup atomic<uint> g_sw_placed_128;
-    (&kernelContext_363)->g_sw_placed_0 = &g_sw_placed_128;
-    uint _S3001 = a_counters_1(&kernelContext_363);
-    uint n_18 = atomic_load_explicit((&kernelContext_363)->atom_0+(_S3001 + 19U), memory_order_relaxed);
-    bool fits_0;
-    if(n_18 <= ((&kernelContext_363)->params_0->sw_pieces_0))
+    thread KernelContext_0 kernelContext_376;
+    (&kernelContext_376)->params_0 = params_129;
+    (&kernelContext_376)->atom_0 = atom_129;
+    (&kernelContext_376)->work_0 = work_129;
+    (&kernelContext_376)->sort_0 = sort_129;
+    (&kernelContext_376)->loads_0 = loads_129;
+    (&kernelContext_376)->frames_0 = frames_129;
+    (&kernelContext_376)->bodies_0 = bodies_129;
+    (&kernelContext_376)->chunks_0 = chunks_129;
+    (&kernelContext_376)->manifolds_0 = manifolds_129;
+    (&kernelContext_376)->bonds_0 = bonds_130;
+    (&kernelContext_376)->args_0 = args_129;
+    (&kernelContext_376)->info_0 = info_129;
+    (&kernelContext_376)->scan_0 = scan_129;
+    (&kernelContext_376)->parts_0 = parts_129;
+    (&kernelContext_376)->colliders_0 = colliders_129;
+    (&kernelContext_376)->collider_info_0 = collider_info_129;
+    (&kernelContext_376)->view_chunks_0 = view_chunks_129;
+    (&kernelContext_376)->view_0 = view_129;
+    (&kernelContext_376)->objects_0 = objects_129;
+    (&kernelContext_376)->shot_bodies_0 = shot_bodies_129;
+    (&kernelContext_376)->lines_0 = lines_129;
+    (&kernelContext_376)->geometry_0 = geometry_129;
+    (&kernelContext_376)->shots_0 = shots_129;
+    (&kernelContext_376)->lp_0 = lp_129;
+    (&kernelContext_376)->ext_0 = ext_132;
+    (&kernelContext_376)->sw_0 = sw_129;
+    (&kernelContext_376)->engine_contacts_0 = engine_contacts_129;
+    (&kernelContext_376)->crush_0 = crush_129;
+    (&kernelContext_376)->crush_rw_0 = crush_rw_129;
+    (&kernelContext_376)->crush_tab_0 = crush_tab_129;
+    (&kernelContext_376)->engine_scratch_0 = engine_scratch_129;
+    threadgroup array<uint, int(1024)> g_scan_129;
+    (&kernelContext_376)->g_scan_0 = &g_scan_129;
+    threadgroup array<float, int(64)> g_il_best_129;
+    (&kernelContext_376)->g_il_best_0 = &g_il_best_129;
+    threadgroup array<float, int(256)> g_gi_x_129;
+    (&kernelContext_376)->g_gi_x_0 = &g_gi_x_129;
+    threadgroup array<float, int(256)> g_gi_m_129;
+    (&kernelContext_376)->g_gi_m_0 = &g_gi_m_129;
+    threadgroup array<uint, int(1280)> g_gi_lo_129;
+    (&kernelContext_376)->g_gi_lo_0 = &g_gi_lo_129;
+    threadgroup array<uint, int(1280)> g_gi_hi_129;
+    (&kernelContext_376)->g_gi_hi_0 = &g_gi_hi_129;
+    threadgroup atomic<uint> g_sw_met_129;
+    (&kernelContext_376)->g_sw_met_0 = &g_sw_met_129;
+    threadgroup array<uint2, int(1024)> g_sw_key_129;
+    (&kernelContext_376)->g_sw_key_0 = &g_sw_key_129;
+    threadgroup array<uint, int(1024)> g_sw_next_129;
+    (&kernelContext_376)->g_sw_next_0 = &g_sw_next_129;
+    threadgroup array<uint, int(256)> g_sw_share_129;
+    (&kernelContext_376)->g_sw_share_0 = &g_sw_share_129;
+    threadgroup array<uint, int(353)> g_sw_first_129;
+    (&kernelContext_376)->g_sw_first_0 = &g_sw_first_129;
+    threadgroup array<uint, int(352)> g_sw_sides_129;
+    (&kernelContext_376)->g_sw_sides_0 = &g_sw_sides_129;
+    threadgroup array<float4, int(368)> g_sw_place_129;
+    (&kernelContext_376)->g_sw_place_0 = &g_sw_place_129;
+    threadgroup array<float4, int(224)> g_sw_turn_129;
+    (&kernelContext_376)->g_sw_turn_0 = &g_sw_turn_129;
+    threadgroup array<float4, int(224)> g_sw_going_129;
+    (&kernelContext_376)->g_sw_going_0 = &g_sw_going_129;
+    threadgroup array<float2, int(224)> g_sw_spin_129;
+    (&kernelContext_376)->g_sw_spin_0 = &g_sw_spin_129;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_129;
+    (&kernelContext_376)->g_sw_pulled_0 = &g_sw_pulled_129;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_129;
+    (&kernelContext_376)->g_sw_acc_0 = &g_sw_acc_129;
+    threadgroup atomic<uint> g_sw_stuck_129;
+    (&kernelContext_376)->g_sw_stuck_0 = &g_sw_stuck_129;
+    threadgroup atomic<uint> g_sw_asked_129;
+    (&kernelContext_376)->g_sw_asked_0 = &g_sw_asked_129;
+    threadgroup array<uint2, int(1152)> g_sw_pull_129;
+    (&kernelContext_376)->g_sw_pull_0 = &g_sw_pull_129;
+    threadgroup array<uint, int(384)> g_sw_work_129;
+    (&kernelContext_376)->g_sw_work_0 = &g_sw_work_129;
+    threadgroup array<uint4, int(128)> g_sw_open_129;
+    (&kernelContext_376)->g_sw_open_0 = &g_sw_open_129;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_129;
+    (&kernelContext_376)->g_sw_marks_0 = &g_sw_marks_129;
+    threadgroup array<uint, int(96)> g_sw_from_129;
+    (&kernelContext_376)->g_sw_from_0 = &g_sw_from_129;
+    threadgroup uint g_sw_tied_129;
+    (&kernelContext_376)->g_sw_tied_0 = &g_sw_tied_129;
+    threadgroup atomic<uint> g_sw_placed_129;
+    (&kernelContext_376)->g_sw_placed_0 = &g_sw_placed_129;
+    uint _S3049 = a_counters_1(&kernelContext_376);
+    uint n_23 = atomic_load_explicit((&kernelContext_376)->atom_0+(_S3049 + 19U), memory_order_relaxed);
+    bool fits_2;
+    if(n_23 <= ((&kernelContext_376)->params_0->sw_pieces_0))
     {
-        uint _S3002 = a_sw_0(3U, &kernelContext_363);
-        uint _S3003 = atomic_load_explicit((&kernelContext_363)->atom_0+_S3002, memory_order_relaxed);
-        fits_0 = _S3003 <= ((&kernelContext_363)->params_0->sw_sides_0);
+        uint _S3050 = a_sw_0(3U, &kernelContext_376);
+        uint _S3051 = atomic_load_explicit((&kernelContext_376)->atom_0+_S3050, memory_order_relaxed);
+        fits_2 = _S3051 <= ((&kernelContext_376)->params_0->sw_sides_0);
     }
     else
     {
-        fits_0 = false;
+        fits_2 = false;
     }
-    if(fits_0)
+    if(fits_2)
     {
-        uint _S3004 = a_sw_0(2U, &kernelContext_363);
-        uint _S3005 = atomic_load_explicit((&kernelContext_363)->atom_0+_S3004, memory_order_relaxed);
-        fits_0 = _S3005 <= 4096U;
+        uint _S3052 = a_sw_0(2U, &kernelContext_376);
+        uint _S3053 = atomic_load_explicit((&kernelContext_376)->atom_0+_S3052, memory_order_relaxed);
+        fits_2 = _S3053 <= 4096U;
     }
     else
     {
-        fits_0 = false;
+        fits_2 = false;
     }
-    if(!fits_0)
+    if(!fits_2)
     {
-        uint _S3006 = atomic_fetch_or_explicit((&kernelContext_363)->atom_0+(_S3001 + 3U), 512U, memory_order_relaxed);
+        uint _S3054 = atomic_fetch_or_explicit((&kernelContext_376)->atom_0+(_S3049 + 3U), 512U, memory_order_relaxed);
     }
     bool run_4;
-    if(fits_0)
+    if(fits_2)
     {
-        run_4 = n_18 > 0U;
+        run_4 = n_23 > 0U;
     }
     else
     {
         run_4 = false;
     }
-    uint _S3007;
+    uint _S3055;
     if(run_4)
     {
-        _S3007 = n_18;
+        _S3055 = n_23;
     }
     else
     {
-        _S3007 = 0U;
+        _S3055 = 0U;
     }
-    (*((&kernelContext_363)->sw_0+int(1)))[int(0)] = (as_type<float>((_S3007)));
+    (*((&kernelContext_376)->sw_0+int(1)))[int(0)] = (as_type<float>((_S3055)));
     if(run_4)
     {
-        uint _S3008 = a_sw_0(3U, &kernelContext_363);
-        uint _S3009 = atomic_load_explicit((&kernelContext_363)->atom_0+_S3008, memory_order_relaxed);
-        _S3007 = _S3009;
+        uint _S3056 = a_sw_0(3U, &kernelContext_376);
+        uint _S3057 = atomic_load_explicit((&kernelContext_376)->atom_0+_S3056, memory_order_relaxed);
+        _S3055 = _S3057;
     }
     else
     {
-        _S3007 = 0U;
+        _S3055 = 0U;
     }
-    (*((&kernelContext_363)->sw_0+int(1)))[int(2)] = (as_type<float>((_S3007)));
+    (*((&kernelContext_376)->sw_0+int(1)))[int(2)] = (as_type<float>((_S3055)));
     if(run_4)
     {
-        uint _S3010 = sw_tile_of_0(n_18, &kernelContext_363);
-        _S3007 = _S3010;
+        uint _S3058 = sw_tiles_of_0(n_23, &kernelContext_376);
+        _S3055 = _S3058;
     }
     else
     {
-        _S3007 = 0U;
+        _S3055 = 0U;
     }
-    (*((&kernelContext_363)->sw_0+int(1)))[int(3)] = (as_type<float>((_S3007)));
+    (*((&kernelContext_376)->sw_0+int(1)))[int(3)] = (as_type<float>((_S3055)));
     if(run_4)
     {
-        uint _S3011 = a_sw_0(3U, &kernelContext_363);
-        uint _S3012 = atomic_load_explicit((&kernelContext_363)->atom_0+_S3011, memory_order_relaxed);
-        uint _S3013 = groups_of_0(_S3012, 64U);
-        _S3007 = _S3013;
+        uint _S3059 = a_sw_0(3U, &kernelContext_376);
+        uint _S3060 = atomic_load_explicit((&kernelContext_376)->atom_0+_S3059, memory_order_relaxed);
+        uint _S3061 = groups_of_0(_S3060, 64U);
+        _S3055 = _S3061;
     }
     else
     {
-        _S3007 = 0U;
+        _S3055 = 0U;
     }
-    set_args_0(40U, _S3007, &kernelContext_363);
+    set_args_0(40U, _S3055, &kernelContext_376);
     if(run_4)
     {
-        uint _S3014 = groups_of_0(n_18, 64U);
-        _S3007 = _S3014;
+        uint _S3062 = groups_of_0(n_23, 64U);
+        _S3055 = _S3062;
     }
     else
     {
-        _S3007 = 0U;
+        _S3055 = 0U;
     }
-    set_args_0(37U, _S3007, &kernelContext_363);
+    set_args_0(37U, _S3055, &kernelContext_376);
     if(run_4)
     {
-        uint _S3015 = cs_rows_0(&kernelContext_363);
-        uint _S3016 = groups_of_0(_S3015, 64U);
-        _S3007 = _S3016;
+        uint _S3063 = cs_rows_0(&kernelContext_376);
+        uint _S3064 = groups_of_0(_S3063, 64U);
+        _S3055 = _S3064;
     }
     else
     {
-        _S3007 = 0U;
+        _S3055 = 0U;
     }
-    set_args_0(38U, _S3007, &kernelContext_363);
+    set_args_0(38U, _S3055, &kernelContext_376);
     return;
 }
 
-uint sw_tile_pieces_0(KernelContext_0 thread* kernelContext_364)
+uint a_sw_ties_0(uint j_50, KernelContext_0 thread* kernelContext_377)
 {
-    return (as_type<uint>(((float4(*(kernelContext_364->sw_0+int(1))) ).w)));
+    uint _S3065 = a_sw_out_1(j_50, 0U, kernelContext_377);
+    return _S3065 + 15U;
 }
 
-uint sw_tile_pieces_1(KernelContext_0 thread* kernelContext_365)
+void sw_look_0(uint t_29, uint j_51, KernelContext_0 thread* kernelContext_378)
 {
-    return (as_type<uint>(((float4(*(kernelContext_365->sw_0+int(1))) ).w)));
-}
-
-void sw_look_0(uint t_27, uint j_45, KernelContext_0 thread* kernelContext_366)
-{
-    uint _S3017 = a_sw_seen_0(t_27, j_45, kernelContext_366);
-    uint _S3018 = atomic_fetch_or_explicit(kernelContext_366->atom_0+_S3017, 1U << (j_45 & 31U), memory_order_relaxed);
+    uint _S3066 = a_sw_seen_0(t_29, j_51, kernelContext_378);
+    uint _S3067 = atomic_fetch_or_explicit(kernelContext_378->atom_0+_S3066, 1U << (j_51 & 31U), memory_order_relaxed);
     return;
 }
 
-void sw_enlist_0(uint t_28, uint e_24, bool joint_0, KernelContext_0 thread* kernelContext_367)
+void sw_enlist_0(uint t_30, uint e_24, bool joint_0, KernelContext_0 thread* kernelContext_379)
 {
-    uint _S3019 = a_sw_tile_0(t_28, kernelContext_367);
-    uint base_13 = atomic_load_explicit(kernelContext_367->atom_0+(_S3019 + 2U), memory_order_relaxed);
-    uint _S3020;
+    uint _S3068 = a_sw_tile_0(t_30, kernelContext_379);
+    uint base_15 = atomic_load_explicit(kernelContext_379->atom_0+(_S3068 + 2U), memory_order_relaxed);
+    uint _S3069;
     if(joint_0)
     {
-        _S3020 = 4U;
+        _S3069 = 4U;
     }
     else
     {
-        _S3020 = 5U;
+        _S3069 = 5U;
     }
-    uint n_19 = atomic_fetch_add_explicit(kernelContext_367->atom_0+(_S3019 + _S3020), 1U, memory_order_relaxed);
+    uint n_24 = atomic_fetch_add_explicit(kernelContext_379->atom_0+(_S3068 + _S3069), 1U, memory_order_relaxed);
     if(joint_0)
     {
-        _S3020 = base_13 + n_19;
+        _S3069 = base_15 + n_24;
     }
     else
     {
-        uint _S3021 = atomic_load_explicit(kernelContext_367->atom_0+(_S3019 + 3U), memory_order_relaxed);
-        _S3020 = base_13 + _S3021 - 1U - n_19;
+        uint _S3070 = atomic_load_explicit(kernelContext_379->atom_0+(_S3068 + 3U), memory_order_relaxed);
+        _S3069 = base_15 + _S3070 - 1U - n_24;
     }
-    uint _S3022 = a_sw_list_0(_S3020, kernelContext_367);
-    atomic_store_explicit(kernelContext_367->atom_0+_S3022, e_24, memory_order_relaxed);
+    uint _S3071 = a_sw_list_0(_S3069, kernelContext_379);
+    atomic_store_explicit(kernelContext_379->atom_0+_S3071, e_24, memory_order_relaxed);
     return;
 }
 
-[[kernel]] void fr_sw_twin(uint3 id_124 [[thread_position_in_grid]], FractureParams_0 constant* params_129 [[buffer(0)]], atomic<uint> device* atom_129 [[buffer(5)]], uint device* work_129 [[buffer(4)]], uint device* sort_129 [[buffer(11)]], packed_float4 device* loads_129 [[buffer(12)]], packed_float4 device* frames_129 [[buffer(6)]], packed_float4 device* bodies_129 [[buffer(7)]], packed_float4 device* chunks_129 [[buffer(1)]], Record_natural_0 device* manifolds_129 [[buffer(10)]], packed_uint4 device* bonds_130 [[buffer(2)]], uint device* args_129 [[buffer(13)]], uint device* info_129 [[buffer(15)]], ScanParams_0 constant* scan_129 [[buffer(14)]], packed_float4 device* parts_129 [[buffer(3)]], packed_float4 device* colliders_129 [[buffer(8)]], packed_uint4 device* collider_info_129 [[buffer(9)]], packed_float4 device* view_chunks_129 [[buffer(17)]], ViewParams_0 constant* view_129 [[buffer(16)]], packed_float4 device* objects_129 [[buffer(18)]], uint device* shot_bodies_129 [[buffer(20)]], float device* lines_129 [[buffer(19)]], packed_float4 device* geometry_129 [[buffer(21)]], packed_float4 device* shots_129 [[buffer(22)]], packed_float4 device* lp_129 [[buffer(24)]], packed_float4 device* ext_132 [[buffer(23)]], packed_float4 device* sw_129 [[buffer(29)]], packed_float4 device* engine_contacts_129 [[buffer(25)]], CrushParams_0 constant* crush_129 [[buffer(28)]], packed_float4 device* crush_rw_129 [[buffer(27)]], packed_float4 device* crush_tab_129 [[buffer(26)]], uint device* engine_scratch_129 [[buffer(30)]])
+[[kernel]] void fr_sw_twin(uint3 id_122 [[thread_position_in_grid]], FractureParams_0 constant* params_130 [[buffer(0)]], atomic<uint> device* atom_130 [[buffer(5)]], uint device* work_130 [[buffer(4)]], uint device* sort_130 [[buffer(11)]], packed_float4 device* loads_130 [[buffer(12)]], packed_float4 device* frames_130 [[buffer(6)]], packed_float4 device* bodies_130 [[buffer(7)]], packed_float4 device* chunks_130 [[buffer(1)]], Record_natural_0 device* manifolds_130 [[buffer(10)]], packed_uint4 device* bonds_131 [[buffer(2)]], uint device* args_130 [[buffer(13)]], uint device* info_130 [[buffer(15)]], ScanParams_0 constant* scan_130 [[buffer(14)]], packed_float4 device* parts_130 [[buffer(3)]], packed_float4 device* colliders_130 [[buffer(8)]], packed_uint4 device* collider_info_130 [[buffer(9)]], packed_float4 device* view_chunks_130 [[buffer(17)]], ViewParams_0 constant* view_130 [[buffer(16)]], packed_float4 device* objects_130 [[buffer(18)]], uint device* shot_bodies_130 [[buffer(20)]], float device* lines_130 [[buffer(19)]], packed_float4 device* geometry_130 [[buffer(21)]], packed_float4 device* shots_130 [[buffer(22)]], packed_float4 device* lp_130 [[buffer(24)]], packed_float4 device* ext_133 [[buffer(23)]], packed_float4 device* sw_130 [[buffer(29)]], packed_float4 device* engine_contacts_130 [[buffer(25)]], CrushParams_0 constant* crush_130 [[buffer(28)]], packed_float4 device* crush_rw_130 [[buffer(27)]], packed_float4 device* crush_tab_130 [[buffer(26)]], uint device* engine_scratch_130 [[buffer(30)]])
 {
-    thread KernelContext_0 kernelContext_368;
-    (&kernelContext_368)->params_0 = params_129;
-    (&kernelContext_368)->atom_0 = atom_129;
-    (&kernelContext_368)->work_0 = work_129;
-    (&kernelContext_368)->sort_0 = sort_129;
-    (&kernelContext_368)->loads_0 = loads_129;
-    (&kernelContext_368)->frames_0 = frames_129;
-    (&kernelContext_368)->bodies_0 = bodies_129;
-    (&kernelContext_368)->chunks_0 = chunks_129;
-    (&kernelContext_368)->manifolds_0 = manifolds_129;
-    (&kernelContext_368)->bonds_0 = bonds_130;
-    (&kernelContext_368)->args_0 = args_129;
-    (&kernelContext_368)->info_0 = info_129;
-    (&kernelContext_368)->scan_0 = scan_129;
-    (&kernelContext_368)->parts_0 = parts_129;
-    (&kernelContext_368)->colliders_0 = colliders_129;
-    (&kernelContext_368)->collider_info_0 = collider_info_129;
-    (&kernelContext_368)->view_chunks_0 = view_chunks_129;
-    (&kernelContext_368)->view_0 = view_129;
-    (&kernelContext_368)->objects_0 = objects_129;
-    (&kernelContext_368)->shot_bodies_0 = shot_bodies_129;
-    (&kernelContext_368)->lines_0 = lines_129;
-    (&kernelContext_368)->geometry_0 = geometry_129;
-    (&kernelContext_368)->shots_0 = shots_129;
-    (&kernelContext_368)->lp_0 = lp_129;
-    (&kernelContext_368)->ext_0 = ext_132;
-    (&kernelContext_368)->sw_0 = sw_129;
-    (&kernelContext_368)->engine_contacts_0 = engine_contacts_129;
-    (&kernelContext_368)->crush_0 = crush_129;
-    (&kernelContext_368)->crush_rw_0 = crush_rw_129;
-    (&kernelContext_368)->crush_tab_0 = crush_tab_129;
-    (&kernelContext_368)->engine_scratch_0 = engine_scratch_129;
-    threadgroup array<uint, int(1024)> g_scan_129;
-    (&kernelContext_368)->g_scan_0 = &g_scan_129;
-    threadgroup array<float, int(64)> g_il_best_129;
-    (&kernelContext_368)->g_il_best_0 = &g_il_best_129;
-    threadgroup array<float, int(256)> g_gi_x_129;
-    (&kernelContext_368)->g_gi_x_0 = &g_gi_x_129;
-    threadgroup array<float, int(256)> g_gi_m_129;
-    (&kernelContext_368)->g_gi_m_0 = &g_gi_m_129;
-    threadgroup array<uint, int(1280)> g_gi_lo_129;
-    (&kernelContext_368)->g_gi_lo_0 = &g_gi_lo_129;
-    threadgroup array<uint, int(1280)> g_gi_hi_129;
-    (&kernelContext_368)->g_gi_hi_0 = &g_gi_hi_129;
-    threadgroup array<uint, int(352)> g_sw_sides_129;
-    (&kernelContext_368)->g_sw_sides_0 = &g_sw_sides_129;
-    threadgroup array<float4, int(896)> g_sw_pool_129;
-    (&kernelContext_368)->g_sw_pool_0 = &g_sw_pool_129;
-    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_129;
-    (&kernelContext_368)->g_sw_pulled_0 = &g_sw_pulled_129;
-    threadgroup array<atomic<uint>, int(768)> g_sw_acc_129;
-    (&kernelContext_368)->g_sw_acc_0 = &g_sw_acc_129;
-    threadgroup atomic<uint> g_sw_stuck_129;
-    (&kernelContext_368)->g_sw_stuck_0 = &g_sw_stuck_129;
-    threadgroup atomic<uint> g_sw_asked_129;
-    (&kernelContext_368)->g_sw_asked_0 = &g_sw_asked_129;
-    threadgroup array<uint2, int(1152)> g_sw_pull_129;
-    (&kernelContext_368)->g_sw_pull_0 = &g_sw_pull_129;
-    threadgroup array<uint, int(384)> g_sw_work_129;
-    (&kernelContext_368)->g_sw_work_0 = &g_sw_work_129;
-    threadgroup array<uint4, int(128)> g_sw_open_129;
-    (&kernelContext_368)->g_sw_open_0 = &g_sw_open_129;
-    threadgroup uint g_sw_tied_129;
-    (&kernelContext_368)->g_sw_tied_0 = &g_sw_tied_129;
-    threadgroup atomic<uint> g_sw_placed_129;
-    (&kernelContext_368)->g_sw_placed_0 = &g_sw_placed_129;
-    uint e_25 = id_124.x;
-    if(e_25 >= (as_type<uint>(((float4(*(sw_129+int(1))) ).z))))
+    thread KernelContext_0 kernelContext_380;
+    (&kernelContext_380)->params_0 = params_130;
+    (&kernelContext_380)->atom_0 = atom_130;
+    (&kernelContext_380)->work_0 = work_130;
+    (&kernelContext_380)->sort_0 = sort_130;
+    (&kernelContext_380)->loads_0 = loads_130;
+    (&kernelContext_380)->frames_0 = frames_130;
+    (&kernelContext_380)->bodies_0 = bodies_130;
+    (&kernelContext_380)->chunks_0 = chunks_130;
+    (&kernelContext_380)->manifolds_0 = manifolds_130;
+    (&kernelContext_380)->bonds_0 = bonds_131;
+    (&kernelContext_380)->args_0 = args_130;
+    (&kernelContext_380)->info_0 = info_130;
+    (&kernelContext_380)->scan_0 = scan_130;
+    (&kernelContext_380)->parts_0 = parts_130;
+    (&kernelContext_380)->colliders_0 = colliders_130;
+    (&kernelContext_380)->collider_info_0 = collider_info_130;
+    (&kernelContext_380)->view_chunks_0 = view_chunks_130;
+    (&kernelContext_380)->view_0 = view_130;
+    (&kernelContext_380)->objects_0 = objects_130;
+    (&kernelContext_380)->shot_bodies_0 = shot_bodies_130;
+    (&kernelContext_380)->lines_0 = lines_130;
+    (&kernelContext_380)->geometry_0 = geometry_130;
+    (&kernelContext_380)->shots_0 = shots_130;
+    (&kernelContext_380)->lp_0 = lp_130;
+    (&kernelContext_380)->ext_0 = ext_133;
+    (&kernelContext_380)->sw_0 = sw_130;
+    (&kernelContext_380)->engine_contacts_0 = engine_contacts_130;
+    (&kernelContext_380)->crush_0 = crush_130;
+    (&kernelContext_380)->crush_rw_0 = crush_rw_130;
+    (&kernelContext_380)->crush_tab_0 = crush_tab_130;
+    (&kernelContext_380)->engine_scratch_0 = engine_scratch_130;
+    threadgroup array<uint, int(1024)> g_scan_130;
+    (&kernelContext_380)->g_scan_0 = &g_scan_130;
+    threadgroup array<float, int(64)> g_il_best_130;
+    (&kernelContext_380)->g_il_best_0 = &g_il_best_130;
+    threadgroup array<float, int(256)> g_gi_x_130;
+    (&kernelContext_380)->g_gi_x_0 = &g_gi_x_130;
+    threadgroup array<float, int(256)> g_gi_m_130;
+    (&kernelContext_380)->g_gi_m_0 = &g_gi_m_130;
+    threadgroup array<uint, int(1280)> g_gi_lo_130;
+    (&kernelContext_380)->g_gi_lo_0 = &g_gi_lo_130;
+    threadgroup array<uint, int(1280)> g_gi_hi_130;
+    (&kernelContext_380)->g_gi_hi_0 = &g_gi_hi_130;
+    threadgroup atomic<uint> g_sw_met_130;
+    (&kernelContext_380)->g_sw_met_0 = &g_sw_met_130;
+    threadgroup array<uint2, int(1024)> g_sw_key_130;
+    (&kernelContext_380)->g_sw_key_0 = &g_sw_key_130;
+    threadgroup array<uint, int(1024)> g_sw_next_130;
+    (&kernelContext_380)->g_sw_next_0 = &g_sw_next_130;
+    threadgroup array<uint, int(256)> g_sw_share_130;
+    (&kernelContext_380)->g_sw_share_0 = &g_sw_share_130;
+    threadgroup array<uint, int(353)> g_sw_first_130;
+    (&kernelContext_380)->g_sw_first_0 = &g_sw_first_130;
+    threadgroup array<uint, int(352)> g_sw_sides_130;
+    (&kernelContext_380)->g_sw_sides_0 = &g_sw_sides_130;
+    threadgroup array<float4, int(368)> g_sw_place_130;
+    (&kernelContext_380)->g_sw_place_0 = &g_sw_place_130;
+    threadgroup array<float4, int(224)> g_sw_turn_130;
+    (&kernelContext_380)->g_sw_turn_0 = &g_sw_turn_130;
+    threadgroup array<float4, int(224)> g_sw_going_130;
+    (&kernelContext_380)->g_sw_going_0 = &g_sw_going_130;
+    threadgroup array<float2, int(224)> g_sw_spin_130;
+    (&kernelContext_380)->g_sw_spin_0 = &g_sw_spin_130;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_130;
+    (&kernelContext_380)->g_sw_pulled_0 = &g_sw_pulled_130;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_130;
+    (&kernelContext_380)->g_sw_acc_0 = &g_sw_acc_130;
+    threadgroup atomic<uint> g_sw_stuck_130;
+    (&kernelContext_380)->g_sw_stuck_0 = &g_sw_stuck_130;
+    threadgroup atomic<uint> g_sw_asked_130;
+    (&kernelContext_380)->g_sw_asked_0 = &g_sw_asked_130;
+    threadgroup array<uint2, int(1152)> g_sw_pull_130;
+    (&kernelContext_380)->g_sw_pull_0 = &g_sw_pull_130;
+    threadgroup array<uint, int(384)> g_sw_work_130;
+    (&kernelContext_380)->g_sw_work_0 = &g_sw_work_130;
+    threadgroup array<uint4, int(128)> g_sw_open_130;
+    (&kernelContext_380)->g_sw_open_0 = &g_sw_open_130;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_130;
+    (&kernelContext_380)->g_sw_marks_0 = &g_sw_marks_130;
+    threadgroup array<uint, int(96)> g_sw_from_130;
+    (&kernelContext_380)->g_sw_from_0 = &g_sw_from_130;
+    threadgroup uint g_sw_tied_130;
+    (&kernelContext_380)->g_sw_tied_0 = &g_sw_tied_130;
+    threadgroup atomic<uint> g_sw_placed_130;
+    (&kernelContext_380)->g_sw_placed_0 = &g_sw_placed_130;
+    uint e_25 = id_122.x;
+    if(e_25 >= (as_type<uint>(((float4(*(sw_130+int(1))) ).z))))
     {
         return;
     }
-    uint _S3023 = sw_side_0(e_25, &kernelContext_368);
-    uint tag_0 = (as_type<uint>(((float4(*((&kernelContext_368)->sw_0+_S3023)) ).w)));
-    uint _S3024 = _S3023 + 11U;
-    uint i_59 = (as_type<uint>(((float4(*((&kernelContext_368)->sw_0+_S3024)) ).w)));
-    uint j_46 = tag_0 & 268435455U;
-    uint at_49 = sw_piece_0(i_59);
-    uint pb_3 = sw_piece_0(j_46);
+    uint _S3072 = sw_side_0(e_25, &kernelContext_380);
+    uint tag_0 = (as_type<uint>(((float4(*((&kernelContext_380)->sw_0+_S3072)) ).w)));
+    uint _S3073 = _S3072 + 11U;
+    uint i_61 = (as_type<uint>(((float4(*((&kernelContext_380)->sw_0+_S3073)) ).w)));
+    uint j_52 = tag_0 & 268435455U;
+    uint at_49 = sw_piece_0(i_61);
+    uint pb_3 = sw_piece_0(j_52);
     bool joint_1 = (tag_0 & 536870912U) == 0U;
     bool near_2 = (tag_0 & 1610612736U) == 1610612736U;
     bool held_3 = (tag_0 & 268435456U) != 0U;
-    uint _S3025 = sw_tile_pieces_0(&kernelContext_368);
-    uint tile_0 = i_59 / _S3025;
-    uint _S3026 = sw_tile_pieces_0(&kernelContext_368);
-    uint its_0 = j_46 / _S3026;
+    uint _S3074 = a_sw_ties_0(i_61, &kernelContext_380);
+    uint tile_0 = atomic_load_explicit((&kernelContext_380)->atom_0+_S3074, memory_order_relaxed);
+    uint _S3075 = a_sw_ties_0(j_52, &kernelContext_380);
+    uint its_0 = atomic_load_explicit((&kernelContext_380)->atom_0+_S3075, memory_order_relaxed);
     bool both_0;
-    if(((float4(*((&kernelContext_368)->sw_0+at_49)) ).w) == 0.0f)
+    if(((float4(*((&kernelContext_380)->sw_0+at_49)) ).w) == 0.0f)
     {
         both_0 = true;
     }
@@ -24564,7 +27785,7 @@ void sw_enlist_0(uint t_28, uint e_24, bool joint_0, KernelContext_0 thread* ker
     {
         if(near_2)
         {
-            both_0 = ((float4(*((&kernelContext_368)->sw_0+_S3023)) ).y) != 0.0f;
+            both_0 = ((float4(*((&kernelContext_380)->sw_0+_S3072)) ).y) != 0.0f;
         }
         else
         {
@@ -24575,8 +27796,8 @@ void sw_enlist_0(uint t_28, uint e_24, bool joint_0, KernelContext_0 thread* ker
     {
         return;
     }
-    bool _S3027 = !held_3;
-    if(_S3027)
+    bool _S3076 = !held_3;
+    if(_S3076)
     {
         both_0 = its_0 == tile_0;
     }
@@ -24584,40 +27805,40 @@ void sw_enlist_0(uint t_28, uint e_24, bool joint_0, KernelContext_0 thread* ker
     {
         both_0 = false;
     }
-    bool _S3028;
+    bool _S3077;
     if(both_0)
     {
-        _S3028 = (tag_0 & 2147483648U) == 0U;
+        _S3077 = (tag_0 & 2147483648U) == 0U;
     }
     else
     {
-        _S3028 = false;
+        _S3077 = false;
     }
-    if(_S3028)
+    if(_S3077)
     {
         return;
     }
     if(its_0 != tile_0)
     {
-        sw_look_0(tile_0, j_46, &kernelContext_368);
-        if(_S3027)
+        sw_look_0(tile_0, j_52, &kernelContext_380);
+        if(_S3076)
         {
-            sw_look_0(its_0, i_59, &kernelContext_368);
+            sw_look_0(its_0, i_61, &kernelContext_380);
         }
     }
     uint twin_0;
     if(both_0)
     {
-        uint _S3029;
+        uint _S3078;
         if(joint_1)
         {
-            _S3029 = (as_type<uint>(((float4(*((&kernelContext_368)->sw_0+(_S3023 + 3U))) ).w)));
+            _S3078 = (as_type<uint>(((float4(*((&kernelContext_380)->sw_0+(_S3072 + 3U))) ).w)));
         }
         else
         {
-            _S3029 = (as_type<uint>(((float4(*((&kernelContext_368)->sw_0+(at_49 + 5U))) ).w)));
+            _S3078 = (as_type<uint>(((float4(*((&kernelContext_380)->sw_0+(at_49 + 5U))) ).w)));
         }
-        uint _S3030 = tag_0 & 3758096384U;
+        uint _S3079 = tag_0 & 3758096384U;
         if(!joint_1)
         {
             both_0 = !near_2;
@@ -24626,52 +27847,52 @@ void sw_enlist_0(uint t_28, uint e_24, bool joint_0, KernelContext_0 thread* ker
         {
             both_0 = false;
         }
-        uint before_1;
+        uint before_3;
         if(both_0)
         {
-            uint _S3031 = (as_type<uint>(((float4(*((&kernelContext_368)->sw_0+(at_49 + 2U))) ).w)));
+            uint _S3080 = (as_type<uint>(((float4(*((&kernelContext_380)->sw_0+(at_49 + 2U))) ).w)));
             twin_0 = e_25;
-            before_1 = 0U;
+            before_3 = 0U;
             for(;;)
             {
-                if(twin_0 > _S3031)
+                if(twin_0 > _S3080)
                 {
                 }
                 else
                 {
                     break;
                 }
-                uint _S3032 = twin_0 - 1U;
-                uint _S3033 = sw_side_0(_S3032, &kernelContext_368);
-                if(((as_type<uint>(((float4(*((&kernelContext_368)->sw_0+_S3033)) ).w))) & 1610612736U) != 536870912U)
+                uint _S3081 = twin_0 - 1U;
+                uint _S3082 = sw_side_0(_S3081, &kernelContext_380);
+                if(((as_type<uint>(((float4(*((&kernelContext_380)->sw_0+_S3082)) ).w))) & 1610612736U) != 536870912U)
                 {
                     both_0 = true;
                 }
                 else
                 {
-                    both_0 = (as_type<uint>(((float4(*((&kernelContext_368)->sw_0+(_S3033 + 3U))) ).w))) != (as_type<uint>(((float4(*((&kernelContext_368)->sw_0+(_S3023 + 3U))) ).w)));
+                    both_0 = (as_type<uint>(((float4(*((&kernelContext_380)->sw_0+(_S3082 + 3U))) ).w))) != (as_type<uint>(((float4(*((&kernelContext_380)->sw_0+(_S3072 + 3U))) ).w)));
                 }
                 if(both_0)
                 {
                     break;
                 }
-                uint _S3034 = before_1 + 1U;
-                twin_0 = _S3032;
-                before_1 = _S3034;
+                uint _S3083 = before_3 + 1U;
+                twin_0 = _S3081;
+                before_3 = _S3083;
             }
         }
         else
         {
-            before_1 = 0U;
+            before_3 = 0U;
         }
-        uint first_9 = (as_type<uint>(((float4(*((&kernelContext_368)->sw_0+(pb_3 + 2U))) ).w)));
-        uint _S3035 = sw_sides_1(pb_3, &kernelContext_368);
-        uint _S3036 = first_9 + _S3035;
+        uint first_11 = (as_type<uint>(((float4(*((&kernelContext_380)->sw_0+(pb_3 + 2U))) ).w)));
+        uint _S3084 = sw_sides_1(pb_3, &kernelContext_380);
+        uint _S3085 = first_11 + _S3084;
         twin_0 = 0U;
-        uint y_6 = first_9;
+        uint y_9 = first_11;
         for(;;)
         {
-            if(y_6 < _S3036)
+            if(y_9 < _S3085)
             {
                 both_0 = twin_0 == 0U;
             }
@@ -24686,46 +27907,46 @@ void sw_enlist_0(uint t_28, uint e_24, bool joint_0, KernelContext_0 thread* ker
             {
                 break;
             }
-            uint _S3037 = sw_side_0(y_6, &kernelContext_368);
-            uint t_29 = (as_type<uint>(((float4(*((&kernelContext_368)->sw_0+_S3037)) ).w)));
-            if((as_type<uint>(((float4(*((&kernelContext_368)->sw_0+(_S3037 + 3U))) ).w))) != _S3029)
+            uint _S3086 = sw_side_0(y_9, &kernelContext_380);
+            uint t_31 = (as_type<uint>(((float4(*((&kernelContext_380)->sw_0+_S3086)) ).w)));
+            if((as_type<uint>(((float4(*((&kernelContext_380)->sw_0+(_S3086 + 3U))) ).w))) != _S3078)
             {
-                _S3028 = true;
+                _S3077 = true;
             }
             else
             {
                 if(joint_1)
                 {
-                    _S3028 = (t_29 & 536870912U) != 0U;
+                    _S3077 = (t_31 & 536870912U) != 0U;
                 }
                 else
                 {
-                    _S3028 = (t_29 & 3758096384U) != (_S3030 ^ 2147483648U);
+                    _S3077 = (t_31 & 3758096384U) != (_S3079 ^ 2147483648U);
                 }
             }
-            if(_S3028)
+            if(_S3077)
             {
-                y_6 = y_6 + 1U;
+                y_9 = y_9 + 1U;
                 continue;
             }
             uint twin_1;
-            if(before_1 == 0U)
+            if(before_3 == 0U)
             {
-                twin_1 = y_6 + 1U;
+                twin_1 = y_9 + 1U;
             }
             else
             {
                 twin_1 = twin_0;
             }
-            uint _S3038 = before_1 - 1U;
+            uint _S3087 = before_3 - 1U;
             twin_0 = twin_1;
-            before_1 = _S3038;
-            y_6 = y_6 + 1U;
+            before_3 = _S3087;
+            y_9 = y_9 + 1U;
         }
         if(twin_0 == 0U)
         {
-            uint _S3039 = a_counters_1(&kernelContext_368);
-            uint _S3040 = atomic_fetch_or_explicit((&kernelContext_368)->atom_0+(_S3039 + 3U), 512U, memory_order_relaxed);
+            uint _S3088 = a_counters_1(&kernelContext_380);
+            uint _S3089 = atomic_fetch_or_explicit((&kernelContext_380)->atom_0+(_S3088 + 3U), 512U, memory_order_relaxed);
             return;
         }
     }
@@ -24735,452 +27956,618 @@ void sw_enlist_0(uint t_28, uint e_24, bool joint_0, KernelContext_0 thread* ker
     }
     if(joint_1)
     {
-        (*((&kernelContext_368)->sw_0+(_S3024 + 1U)))[int(3)] = (as_type<float>((twin_0)));
+        (*((&kernelContext_380)->sw_0+(_S3073 + 1U)))[int(3)] = (as_type<float>((twin_0)));
     }
     else
     {
         if(near_2)
         {
-            (*((&kernelContext_368)->sw_0+(_S3023 + 3U)))[int(0)] = (as_type<float>((twin_0)));
+            (*((&kernelContext_380)->sw_0+(_S3072 + 3U)))[int(0)] = (as_type<float>((twin_0)));
         }
         else
         {
-            (*((&kernelContext_368)->sw_0+(_S3023 + 5U)))[int(0)] = (as_type<float>((twin_0)));
+            (*((&kernelContext_380)->sw_0+(_S3072 + 5U)))[int(0)] = (as_type<float>((twin_0)));
         }
     }
-    sw_enlist_0(tile_0, e_25, joint_1, &kernelContext_368);
+    sw_enlist_0(tile_0, e_25, joint_1, &kernelContext_380);
     return;
 }
 
-uint sw_pieces_1(KernelContext_0 thread* kernelContext_369)
+uint sw_tiles_0(KernelContext_0 thread* kernelContext_381)
 {
-    return (as_type<uint>(((float4(*(kernelContext_369->sw_0+int(1))) ).x)));
+    return (as_type<uint>(((float4(*(kernelContext_381->sw_0+int(1))) ).w)));
 }
 
-uint sw_pieces_2(KernelContext_0 thread* kernelContext_370)
+uint sw_pieces_1(KernelContext_0 thread* kernelContext_382)
 {
-    return (as_type<uint>(((float4(*(kernelContext_370->sw_0+int(1))) ).x)));
+    return (as_type<uint>(((float4(*(kernelContext_382->sw_0+int(1))) ).x)));
 }
 
-uint sw_tiles_0(KernelContext_0 thread* kernelContext_371)
+uint sw_work_0(uint j_53, KernelContext_0 thread* kernelContext_383)
 {
-    uint _S3041 = sw_tile_pieces_1(kernelContext_371);
-    uint _S3042;
-    if(_S3041 == 0U)
-    {
-        _S3042 = 0U;
-    }
-    else
-    {
-        uint _S3043 = sw_pieces_2(kernelContext_371);
-        uint _S3044 = sw_tile_pieces_1(kernelContext_371);
-        uint _S3045 = _S3043 + _S3044 - 1U;
-        uint _S3046 = sw_tile_pieces_1(kernelContext_371);
-        uint _S3047 = _S3045 / _S3046;
-        _S3042 = _S3047;
-    }
-    return _S3042;
+    uint sides_0 = (as_type<uint>(((float4(*(kernelContext_383->sw_0+(sw_piece_0(j_53) + 4U))) ).w)));
+    return (sides_0 & 65535U) + 4U * (sides_0 >> 16U);
 }
 
-uint sw_movers_0(KernelContext_0 thread* kernelContext_372)
+uint sw_work_1(uint j_54, KernelContext_0 thread* kernelContext_384)
 {
-    return (as_type<uint>(((float4(*(kernelContext_372->sw_0+int(1))) ).y)));
+    uint sides_1 = (as_type<uint>(((float4(*(kernelContext_384->sw_0+(sw_piece_0(j_54) + 4U))) ).w)));
+    return (sides_1 & 65535U) + 4U * (sides_1 >> 16U);
 }
 
-uint a_sw_hits_0(uint t_30, uint copy_3, uint m_17, KernelContext_0 thread* kernelContext_373)
+uint sw_weight_0(uint j_55, uint least_0, uint most_1, KernelContext_0 thread* kernelContext_385)
 {
-    uint _S3048 = a_sw_out_0(kernelContext_373->params_0->sw_pieces_0, 0U, kernelContext_373);
-    return _S3048 + 8U * (128U * (2U * t_30 + copy_3) + m_17);
+    uint _S3090 = sw_work_1(j_55, kernelContext_385);
+    return least_0 + min(_S3090, most_1);
 }
 
-[[kernel]] void fr_sw_tiles(uint3 sv_groupthreadid_0 [[thread_position_in_threadgroup]], FractureParams_0 constant* params_130 [[buffer(0)]], atomic<uint> device* atom_130 [[buffer(5)]], uint device* work_130 [[buffer(4)]], uint device* sort_130 [[buffer(11)]], packed_float4 device* loads_130 [[buffer(12)]], packed_float4 device* frames_130 [[buffer(6)]], packed_float4 device* bodies_130 [[buffer(7)]], packed_float4 device* chunks_130 [[buffer(1)]], Record_natural_0 device* manifolds_130 [[buffer(10)]], packed_uint4 device* bonds_131 [[buffer(2)]], uint device* args_130 [[buffer(13)]], uint device* info_130 [[buffer(15)]], ScanParams_0 constant* scan_130 [[buffer(14)]], packed_float4 device* parts_130 [[buffer(3)]], packed_float4 device* colliders_130 [[buffer(8)]], packed_uint4 device* collider_info_130 [[buffer(9)]], packed_float4 device* view_chunks_130 [[buffer(17)]], ViewParams_0 constant* view_130 [[buffer(16)]], packed_float4 device* objects_130 [[buffer(18)]], uint device* shot_bodies_130 [[buffer(20)]], float device* lines_130 [[buffer(19)]], packed_float4 device* geometry_130 [[buffer(21)]], packed_float4 device* shots_130 [[buffer(22)]], packed_float4 device* lp_130 [[buffer(24)]], packed_float4 device* ext_133 [[buffer(23)]], packed_float4 device* sw_130 [[buffer(29)]], packed_float4 device* engine_contacts_130 [[buffer(25)]], CrushParams_0 constant* crush_130 [[buffer(28)]], packed_float4 device* crush_rw_130 [[buffer(27)]], packed_float4 device* crush_tab_130 [[buffer(26)]], uint device* engine_scratch_130 [[buffer(30)]])
+uint sw_movers_0(KernelContext_0 thread* kernelContext_386)
 {
-    uint before_2;
-    uint j_47;
-    uint w_27;
-    uint m_18;
-    thread KernelContext_0 kernelContext_374;
-    (&kernelContext_374)->params_0 = params_130;
-    (&kernelContext_374)->atom_0 = atom_130;
-    (&kernelContext_374)->work_0 = work_130;
-    (&kernelContext_374)->sort_0 = sort_130;
-    (&kernelContext_374)->loads_0 = loads_130;
-    (&kernelContext_374)->frames_0 = frames_130;
-    (&kernelContext_374)->bodies_0 = bodies_130;
-    (&kernelContext_374)->chunks_0 = chunks_130;
-    (&kernelContext_374)->manifolds_0 = manifolds_130;
-    (&kernelContext_374)->bonds_0 = bonds_131;
-    (&kernelContext_374)->args_0 = args_130;
-    (&kernelContext_374)->info_0 = info_130;
-    (&kernelContext_374)->scan_0 = scan_130;
-    (&kernelContext_374)->parts_0 = parts_130;
-    (&kernelContext_374)->colliders_0 = colliders_130;
-    (&kernelContext_374)->collider_info_0 = collider_info_130;
-    (&kernelContext_374)->view_chunks_0 = view_chunks_130;
-    (&kernelContext_374)->view_0 = view_130;
-    (&kernelContext_374)->objects_0 = objects_130;
-    (&kernelContext_374)->shot_bodies_0 = shot_bodies_130;
-    (&kernelContext_374)->lines_0 = lines_130;
-    (&kernelContext_374)->geometry_0 = geometry_130;
-    (&kernelContext_374)->shots_0 = shots_130;
-    (&kernelContext_374)->lp_0 = lp_130;
-    (&kernelContext_374)->ext_0 = ext_133;
-    (&kernelContext_374)->sw_0 = sw_130;
-    (&kernelContext_374)->engine_contacts_0 = engine_contacts_130;
-    (&kernelContext_374)->crush_0 = crush_130;
-    (&kernelContext_374)->crush_rw_0 = crush_rw_130;
-    (&kernelContext_374)->crush_tab_0 = crush_tab_130;
-    (&kernelContext_374)->engine_scratch_0 = engine_scratch_130;
-    threadgroup array<uint, int(1024)> g_scan_130;
-    (&kernelContext_374)->g_scan_0 = &g_scan_130;
-    threadgroup array<float, int(64)> g_il_best_130;
-    (&kernelContext_374)->g_il_best_0 = &g_il_best_130;
-    threadgroup array<float, int(256)> g_gi_x_130;
-    (&kernelContext_374)->g_gi_x_0 = &g_gi_x_130;
-    threadgroup array<float, int(256)> g_gi_m_130;
-    (&kernelContext_374)->g_gi_m_0 = &g_gi_m_130;
-    threadgroup array<uint, int(1280)> g_gi_lo_130;
-    (&kernelContext_374)->g_gi_lo_0 = &g_gi_lo_130;
-    threadgroup array<uint, int(1280)> g_gi_hi_130;
-    (&kernelContext_374)->g_gi_hi_0 = &g_gi_hi_130;
-    threadgroup array<uint, int(352)> g_sw_sides_130;
-    (&kernelContext_374)->g_sw_sides_0 = &g_sw_sides_130;
-    threadgroup array<float4, int(896)> g_sw_pool_130;
-    (&kernelContext_374)->g_sw_pool_0 = &g_sw_pool_130;
-    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_130;
-    (&kernelContext_374)->g_sw_pulled_0 = &g_sw_pulled_130;
-    threadgroup array<atomic<uint>, int(768)> g_sw_acc_130;
-    (&kernelContext_374)->g_sw_acc_0 = &g_sw_acc_130;
-    threadgroup atomic<uint> g_sw_stuck_130;
-    (&kernelContext_374)->g_sw_stuck_0 = &g_sw_stuck_130;
-    threadgroup atomic<uint> g_sw_asked_130;
-    (&kernelContext_374)->g_sw_asked_0 = &g_sw_asked_130;
-    threadgroup array<uint2, int(1152)> g_sw_pull_130;
-    (&kernelContext_374)->g_sw_pull_0 = &g_sw_pull_130;
-    threadgroup array<uint, int(384)> g_sw_work_130;
-    (&kernelContext_374)->g_sw_work_0 = &g_sw_work_130;
-    threadgroup array<uint4, int(128)> g_sw_open_130;
-    (&kernelContext_374)->g_sw_open_0 = &g_sw_open_130;
-    threadgroup uint g_sw_tied_130;
-    (&kernelContext_374)->g_sw_tied_0 = &g_sw_tied_130;
-    threadgroup atomic<uint> g_sw_placed_130;
-    (&kernelContext_374)->g_sw_placed_0 = &g_sw_placed_130;
-    uint sv_groupindex_0 = (sv_groupthreadid_0[int(2)] + sv_groupthreadid_0[int(1)]) * 256U + sv_groupthreadid_0[int(0)];
-    uint _S3049 = sw_tiles_0(&kernelContext_374);
-    uint _S3050 = min(_S3049, 352U);
-    uint _S3051 = sw_tile_pieces_0(&kernelContext_374);
-    uint t_31 = sv_groupindex_0;
+    return (as_type<uint>(((float4(*(kernelContext_386->sw_0+int(1))) ).y)));
+}
+
+uint a_sw_hits_0(uint t_32, uint copy_3, uint m_19, KernelContext_0 thread* kernelContext_387)
+{
+    uint _S3091 = a_sw_out_0(kernelContext_387->params_0->sw_pieces_0, 0U, kernelContext_387);
+    return _S3091 + 8U * (128U * (2U * t_32 + copy_3) + m_19);
+}
+
+[[kernel]] void fr_sw_tiles(uint3 sv_groupthreadid_3 [[thread_position_in_threadgroup]], FractureParams_0 constant* params_131 [[buffer(0)]], atomic<uint> device* atom_131 [[buffer(5)]], uint device* work_131 [[buffer(4)]], uint device* sort_131 [[buffer(11)]], packed_float4 device* loads_131 [[buffer(12)]], packed_float4 device* frames_131 [[buffer(6)]], packed_float4 device* bodies_131 [[buffer(7)]], packed_float4 device* chunks_131 [[buffer(1)]], Record_natural_0 device* manifolds_131 [[buffer(10)]], packed_uint4 device* bonds_132 [[buffer(2)]], uint device* args_131 [[buffer(13)]], uint device* info_131 [[buffer(15)]], ScanParams_0 constant* scan_131 [[buffer(14)]], packed_float4 device* parts_131 [[buffer(3)]], packed_float4 device* colliders_131 [[buffer(8)]], packed_uint4 device* collider_info_131 [[buffer(9)]], packed_float4 device* view_chunks_131 [[buffer(17)]], ViewParams_0 constant* view_131 [[buffer(16)]], packed_float4 device* objects_131 [[buffer(18)]], uint device* shot_bodies_131 [[buffer(20)]], float device* lines_131 [[buffer(19)]], packed_float4 device* geometry_131 [[buffer(21)]], packed_float4 device* shots_131 [[buffer(22)]], packed_float4 device* lp_131 [[buffer(24)]], packed_float4 device* ext_134 [[buffer(23)]], packed_float4 device* sw_131 [[buffer(29)]], packed_float4 device* engine_contacts_131 [[buffer(25)]], CrushParams_0 constant* crush_131 [[buffer(28)]], packed_float4 device* crush_rw_131 [[buffer(27)]], packed_float4 device* crush_tab_131 [[buffer(26)]], uint device* engine_scratch_131 [[buffer(30)]])
+{
+    uint j_56;
+    uint sides_2;
+    uint w_29;
+    thread KernelContext_0 kernelContext_388;
+    (&kernelContext_388)->params_0 = params_131;
+    (&kernelContext_388)->atom_0 = atom_131;
+    (&kernelContext_388)->work_0 = work_131;
+    (&kernelContext_388)->sort_0 = sort_131;
+    (&kernelContext_388)->loads_0 = loads_131;
+    (&kernelContext_388)->frames_0 = frames_131;
+    (&kernelContext_388)->bodies_0 = bodies_131;
+    (&kernelContext_388)->chunks_0 = chunks_131;
+    (&kernelContext_388)->manifolds_0 = manifolds_131;
+    (&kernelContext_388)->bonds_0 = bonds_132;
+    (&kernelContext_388)->args_0 = args_131;
+    (&kernelContext_388)->info_0 = info_131;
+    (&kernelContext_388)->scan_0 = scan_131;
+    (&kernelContext_388)->parts_0 = parts_131;
+    (&kernelContext_388)->colliders_0 = colliders_131;
+    (&kernelContext_388)->collider_info_0 = collider_info_131;
+    (&kernelContext_388)->view_chunks_0 = view_chunks_131;
+    (&kernelContext_388)->view_0 = view_131;
+    (&kernelContext_388)->objects_0 = objects_131;
+    (&kernelContext_388)->shot_bodies_0 = shot_bodies_131;
+    (&kernelContext_388)->lines_0 = lines_131;
+    (&kernelContext_388)->geometry_0 = geometry_131;
+    (&kernelContext_388)->shots_0 = shots_131;
+    (&kernelContext_388)->lp_0 = lp_131;
+    (&kernelContext_388)->ext_0 = ext_134;
+    (&kernelContext_388)->sw_0 = sw_131;
+    (&kernelContext_388)->engine_contacts_0 = engine_contacts_131;
+    (&kernelContext_388)->crush_0 = crush_131;
+    (&kernelContext_388)->crush_rw_0 = crush_rw_131;
+    (&kernelContext_388)->crush_tab_0 = crush_tab_131;
+    (&kernelContext_388)->engine_scratch_0 = engine_scratch_131;
+    threadgroup array<uint, int(1024)> g_scan_131;
+    (&kernelContext_388)->g_scan_0 = &g_scan_131;
+    threadgroup array<float, int(64)> g_il_best_131;
+    (&kernelContext_388)->g_il_best_0 = &g_il_best_131;
+    threadgroup array<float, int(256)> g_gi_x_131;
+    (&kernelContext_388)->g_gi_x_0 = &g_gi_x_131;
+    threadgroup array<float, int(256)> g_gi_m_131;
+    (&kernelContext_388)->g_gi_m_0 = &g_gi_m_131;
+    threadgroup array<uint, int(1280)> g_gi_lo_131;
+    (&kernelContext_388)->g_gi_lo_0 = &g_gi_lo_131;
+    threadgroup array<uint, int(1280)> g_gi_hi_131;
+    (&kernelContext_388)->g_gi_hi_0 = &g_gi_hi_131;
+    threadgroup atomic<uint> g_sw_met_131;
+    (&kernelContext_388)->g_sw_met_0 = &g_sw_met_131;
+    threadgroup array<uint2, int(1024)> g_sw_key_131;
+    (&kernelContext_388)->g_sw_key_0 = &g_sw_key_131;
+    threadgroup array<uint, int(1024)> g_sw_next_131;
+    (&kernelContext_388)->g_sw_next_0 = &g_sw_next_131;
+    threadgroup array<uint, int(256)> g_sw_share_131;
+    (&kernelContext_388)->g_sw_share_0 = &g_sw_share_131;
+    threadgroup array<uint, int(353)> g_sw_first_131;
+    (&kernelContext_388)->g_sw_first_0 = &g_sw_first_131;
+    threadgroup array<uint, int(352)> g_sw_sides_131;
+    (&kernelContext_388)->g_sw_sides_0 = &g_sw_sides_131;
+    threadgroup array<float4, int(368)> g_sw_place_131;
+    (&kernelContext_388)->g_sw_place_0 = &g_sw_place_131;
+    threadgroup array<float4, int(224)> g_sw_turn_131;
+    (&kernelContext_388)->g_sw_turn_0 = &g_sw_turn_131;
+    threadgroup array<float4, int(224)> g_sw_going_131;
+    (&kernelContext_388)->g_sw_going_0 = &g_sw_going_131;
+    threadgroup array<float2, int(224)> g_sw_spin_131;
+    (&kernelContext_388)->g_sw_spin_0 = &g_sw_spin_131;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_131;
+    (&kernelContext_388)->g_sw_pulled_0 = &g_sw_pulled_131;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_131;
+    (&kernelContext_388)->g_sw_acc_0 = &g_sw_acc_131;
+    threadgroup atomic<uint> g_sw_stuck_131;
+    (&kernelContext_388)->g_sw_stuck_0 = &g_sw_stuck_131;
+    threadgroup atomic<uint> g_sw_asked_131;
+    (&kernelContext_388)->g_sw_asked_0 = &g_sw_asked_131;
+    threadgroup array<uint2, int(1152)> g_sw_pull_131;
+    (&kernelContext_388)->g_sw_pull_0 = &g_sw_pull_131;
+    threadgroup array<uint, int(384)> g_sw_work_131;
+    (&kernelContext_388)->g_sw_work_0 = &g_sw_work_131;
+    threadgroup array<uint4, int(128)> g_sw_open_131;
+    (&kernelContext_388)->g_sw_open_0 = &g_sw_open_131;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_131;
+    (&kernelContext_388)->g_sw_marks_0 = &g_sw_marks_131;
+    threadgroup array<uint, int(96)> g_sw_from_131;
+    (&kernelContext_388)->g_sw_from_0 = &g_sw_from_131;
+    threadgroup uint g_sw_tied_131;
+    (&kernelContext_388)->g_sw_tied_0 = &g_sw_tied_131;
+    threadgroup atomic<uint> g_sw_placed_131;
+    (&kernelContext_388)->g_sw_placed_0 = &g_sw_placed_131;
+    uint sv_groupindex_3 = (sv_groupthreadid_3[int(2)] + sv_groupthreadid_3[int(1)]) * 256U + sv_groupthreadid_3[int(0)];
+    uint _S3092 = sw_tiles_0(&kernelContext_388);
+    uint _S3093 = min(_S3092, 352U);
+    uint _S3094 = sw_pieces_1(&kernelContext_388);
+    uint mine_0 = (_S3094 + 256U - 1U) / 256U;
+    uint _S3095 = min(sv_groupindex_3 * mine_0, _S3094);
+    uint _S3096 = min(_S3095 + mine_0, _S3094);
+    uint j_57 = _S3095;
+    uint share_0 = 0U;
     for(;;)
     {
-        if(t_31 < _S3050)
+        if(j_57 < _S3096)
         {
         }
         else
         {
             break;
         }
-        if(t_31 == 0U)
+        uint _S3097 = sw_work_0(j_57, &kernelContext_388);
+        uint share_1 = share_0 + _S3097;
+        j_57 = j_57 + 1U;
+        share_0 = share_1;
+    }
+    (*(&kernelContext_388)->g_sw_share_0)[sv_groupindex_3] = share_0;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    uint l_12 = 0U;
+    uint all_0 = 0U;
+    for(;;)
+    {
+        if(l_12 < 256U)
         {
-            before_2 = 1U;
         }
         else
         {
-            before_2 = 0U;
+            break;
         }
-        j_47 = t_31 * _S3051;
-        uint sides_0 = 0U;
-        uint struck_2 = before_2;
+        uint all_1 = all_0 + (*(&kernelContext_388)->g_sw_share_0)[l_12];
+        l_12 = l_12 + 1U;
+        all_0 = all_1;
+    }
+    uint _S3098 = all_0 / max(_S3094, 1U);
+    uint most_2 = 4U * _S3098 + 4U;
+    bool _S3099;
+    if(_S3093 > 1U)
+    {
+        _S3099 = (95U * _S3093) > _S3094;
+    }
+    else
+    {
+        _S3099 = false;
+    }
+    uint least_1;
+    if(_S3099)
+    {
+        uint _S3100 = all_0 / (95U * _S3093 - _S3094);
+        uint _S3101 = most_2 * _S3093 / max(_S3094 - _S3093, 1U);
+        least_1 = max(_S3100, _S3101) + 1U;
+    }
+    else
+    {
+        least_1 = 1U;
+    }
+    if(_S3093 <= 1U)
+    {
+        _S3099 = true;
+    }
+    else
+    {
+        _S3099 = (95U * _S3093) <= _S3094;
+    }
+    if(_S3099)
+    {
+        _S3099 = true;
+    }
+    else
+    {
+        _S3099 = least_1 > (2U * most_2);
+    }
+    uint most_3;
+    if(_S3099)
+    {
+        least_1 = 1U;
+        most_3 = 0U;
+    }
+    else
+    {
+        most_3 = most_2;
+    }
+    j_57 = _S3095;
+    share_0 = 0U;
+    for(;;)
+    {
+        if(j_57 < _S3096)
+        {
+        }
+        else
+        {
+            break;
+        }
+        uint _S3102 = sw_weight_0(j_57, least_1, most_3, &kernelContext_388);
+        uint share_2 = share_0 + _S3102;
+        j_57 = j_57 + 1U;
+        share_0 = share_2;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    (*(&kernelContext_388)->g_sw_share_0)[sv_groupindex_3] = share_0;
+    if(sv_groupindex_3 == 0U)
+    {
+        (*(&kernelContext_388)->g_sw_first_0)[_S3093] = _S3094;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    l_12 = 0U;
+    uint before_4 = 0U;
+    all_0 = 0U;
+    for(;;)
+    {
+        if(l_12 < 256U)
+        {
+        }
+        else
+        {
+            break;
+        }
+        if(l_12 < sv_groupindex_3)
+        {
+            j_57 = (*(&kernelContext_388)->g_sw_share_0)[l_12];
+        }
+        else
+        {
+            j_57 = 0U;
+        }
+        uint before_5 = before_4 + j_57;
+        uint all_2 = all_0 + (*(&kernelContext_388)->g_sw_share_0)[l_12];
+        l_12 = l_12 + 1U;
+        before_4 = before_5;
+        all_0 = all_2;
+    }
+    if(_S3095 < _S3096)
+    {
+        _S3099 = _S3095 != 0U;
+    }
+    else
+    {
+        _S3099 = false;
+    }
+    uint last_1;
+    if(_S3099)
+    {
+        uint _S3103 = sw_weight_0(_S3095 - 1U, least_1, most_3, &kernelContext_388);
+        uint _S3104 = (before_4 - _S3103) * _S3093 / all_0;
+        last_1 = _S3104;
+    }
+    else
+    {
+        last_1 = 4294967295U;
+    }
+    j_57 = _S3095;
+    for(;;)
+    {
+        if(j_57 < _S3096)
+        {
+        }
+        else
+        {
+            break;
+        }
+        uint t_33 = before_4 * _S3093 / all_0;
+        if(t_33 != last_1)
+        {
+            (*(&kernelContext_388)->g_sw_first_0)[t_33] = j_57;
+        }
+        uint _S3105 = a_sw_ties_0(j_57, &kernelContext_388);
+        atomic_store_explicit((&kernelContext_388)->atom_0+_S3105, t_33, memory_order_relaxed);
+        uint _S3106 = sw_weight_0(j_57, least_1, most_3, &kernelContext_388);
+        uint before_6 = before_4 + _S3106;
+        uint _S3107 = j_57 + 1U;
+        last_1 = t_33;
+        j_57 = _S3107;
+        before_4 = before_6;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    uint t_34 = sv_groupindex_3;
+    for(;;)
+    {
+        if(t_34 < _S3093)
+        {
+        }
+        else
+        {
+            break;
+        }
+        uint first_12 = (*(&kernelContext_388)->g_sw_first_0)[t_34];
+        uint end_5 = (*(&kernelContext_388)->g_sw_first_0)[t_34 + 1U];
+        if(t_34 == 0U)
+        {
+            j_57 = 1U;
+        }
+        else
+        {
+            j_57 = 0U;
+        }
+        j_56 = first_12;
+        sides_2 = 0U;
+        uint struck_2 = j_57;
         for(;;)
         {
-            uint _S3052 = (t_31 + 1U) * _S3051;
-            uint _S3053 = sw_pieces_1(&kernelContext_374);
-            if(j_47 < (min(_S3052, _S3053)))
+            if(j_56 < end_5)
             {
             }
             else
             {
                 break;
             }
-            uint _S3054 = sw_piece_0(j_47);
-            uint _S3055 = sw_sides_1(_S3054, &kernelContext_374);
-            uint sides_1 = sides_0 + _S3055;
-            uint _S3056 = a_sw_mask_0((as_type<uint>(((float4(*((&kernelContext_374)->sw_0+(_S3054 + 5U))) ).y))), &kernelContext_374);
-            w_27 = 0U;
+            uint _S3108 = sw_piece_0(j_56);
+            uint _S3109 = sw_sides_1(_S3108, &kernelContext_388);
+            uint sides_3 = sides_2 + _S3109;
+            uint _S3110 = a_sw_mask_0((as_type<uint>(((float4(*((&kernelContext_388)->sw_0+(_S3108 + 5U))) ).y))), &kernelContext_388);
+            w_29 = 0U;
             for(;;)
             {
-                if(w_27 < 4U)
+                if(w_29 < 4U)
                 {
                 }
                 else
                 {
                     break;
                 }
-                uint _S3057 = atomic_load_explicit((&kernelContext_374)->atom_0+(_S3056 + w_27), memory_order_relaxed);
-                if(_S3057 != 0U)
+                uint _S3111 = atomic_load_explicit((&kernelContext_388)->atom_0+(_S3110 + w_29), memory_order_relaxed);
+                if(_S3111 != 0U)
                 {
-                    m_18 = 1U;
+                    share_0 = 1U;
                 }
                 else
                 {
-                    m_18 = 0U;
+                    share_0 = 0U;
                 }
-                uint struck_3 = struck_2 | m_18;
-                w_27 = w_27 + 1U;
+                uint struck_3 = struck_2 | share_0;
+                w_29 = w_29 + 1U;
                 struck_2 = struck_3;
             }
-            j_47 = j_47 + 1U;
-            sides_0 = sides_1;
+            j_56 = j_56 + 1U;
+            sides_2 = sides_3;
         }
-        (*(&kernelContext_374)->g_sw_sides_0)[t_31] = sides_0;
-        uint _S3058 = a_sw_tile_0(t_31, &kernelContext_374);
-        atomic_store_explicit((&kernelContext_374)->atom_0+_S3058, 0U, memory_order_relaxed);
-        atomic_store_explicit((&kernelContext_374)->atom_0+(_S3058 + 1U), (as_type<uint>(((float4(*((&kernelContext_374)->sw_0+int(0))) ).y))), memory_order_relaxed);
-        atomic_store_explicit((&kernelContext_374)->atom_0+(_S3058 + 3U), sides_0, memory_order_relaxed);
-        atomic_store_explicit((&kernelContext_374)->atom_0+(_S3058 + 4U), 0U, memory_order_relaxed);
-        atomic_store_explicit((&kernelContext_374)->atom_0+(_S3058 + 5U), 0U, memory_order_relaxed);
-        atomic_store_explicit((&kernelContext_374)->atom_0+(_S3058 + 6U), 0U, memory_order_relaxed);
-        atomic_store_explicit((&kernelContext_374)->atom_0+(_S3058 + 7U), struck_2, memory_order_relaxed);
-        w_27 = 0U;
+        (*(&kernelContext_388)->g_sw_sides_0)[t_34] = sides_2;
+        uint _S3112 = a_sw_tile_0(t_34, &kernelContext_388);
+        atomic_store_explicit((&kernelContext_388)->atom_0+_S3112, 0U, memory_order_relaxed);
+        atomic_store_explicit((&kernelContext_388)->atom_0+(_S3112 + 1U), (as_type<uint>(((float4(*((&kernelContext_388)->sw_0+int(0))) ).y))), memory_order_relaxed);
+        atomic_store_explicit((&kernelContext_388)->atom_0+(_S3112 + 3U), sides_2, memory_order_relaxed);
+        atomic_store_explicit((&kernelContext_388)->atom_0+(_S3112 + 4U), 0U, memory_order_relaxed);
+        atomic_store_explicit((&kernelContext_388)->atom_0+(_S3112 + 5U), 0U, memory_order_relaxed);
+        atomic_store_explicit((&kernelContext_388)->atom_0+(_S3112 + 6U), 0U, memory_order_relaxed);
+        atomic_store_explicit((&kernelContext_388)->atom_0+(_S3112 + 7U), (struck_2 | ((end_5 - first_12) << 1U)) | (first_12 << 8U), memory_order_relaxed);
+        w_29 = 0U;
         for(;;)
         {
-            uint _S3059 = sw_seen_words_0(&kernelContext_374);
-            if(w_27 < _S3059)
+            uint _S3113 = sw_seen_words_0(&kernelContext_388);
+            if(w_29 < _S3113)
             {
             }
             else
             {
                 break;
             }
-            uint _S3060 = a_sw_seen_0(t_31, 0U, &kernelContext_374);
-            atomic_store_explicit((&kernelContext_374)->atom_0+(_S3060 + w_27), 0U, memory_order_relaxed);
-            w_27 = w_27 + 1U;
+            uint _S3114 = a_sw_seen_0(t_34, 0U, &kernelContext_388);
+            atomic_store_explicit((&kernelContext_388)->atom_0+(_S3114 + w_29), 0U, memory_order_relaxed);
+            w_29 = w_29 + 1U;
         }
-        m_18 = 0U;
+        uint m_20 = 0U;
         for(;;)
         {
-            uint _S3061 = sw_movers_0(&kernelContext_374);
-            if(m_18 < (8U * _S3061))
+            uint _S3115 = sw_movers_0(&kernelContext_388);
+            if(m_20 < (8U * _S3115))
             {
             }
             else
             {
                 break;
             }
-            uint _S3062 = a_sw_hits_0(t_31, 0U, 0U, &kernelContext_374);
-            atomic_store_explicit((&kernelContext_374)->atom_0+(_S3062 + m_18), 2147483648U, memory_order_relaxed);
-            uint _S3063 = a_sw_hits_0(t_31, 1U, 0U, &kernelContext_374);
-            atomic_store_explicit((&kernelContext_374)->atom_0+(_S3063 + m_18), 2147483648U, memory_order_relaxed);
-            m_18 = m_18 + 1U;
+            uint _S3116 = a_sw_hits_0(t_34, 0U, 0U, &kernelContext_388);
+            atomic_store_explicit((&kernelContext_388)->atom_0+(_S3116 + m_20), 2147483648U, memory_order_relaxed);
+            uint _S3117 = a_sw_hits_0(t_34, 1U, 0U, &kernelContext_388);
+            atomic_store_explicit((&kernelContext_388)->atom_0+(_S3117 + m_20), 2147483648U, memory_order_relaxed);
+            m_20 = m_20 + 1U;
         }
-        t_31 = t_31 + 256U;
+        t_34 = t_34 + 256U;
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    t_31 = sv_groupindex_0;
+    t_34 = sv_groupindex_3;
     for(;;)
     {
-        if(t_31 < _S3050)
+        if(t_34 < _S3093)
         {
         }
         else
         {
             break;
         }
-        before_2 = 0U;
-        j_47 = 0U;
+        j_56 = 0U;
+        sides_2 = 0U;
         for(;;)
         {
-            if(before_2 < t_31)
+            if(j_56 < t_34)
             {
             }
             else
             {
                 break;
             }
-            uint base_14 = j_47 + (*(&kernelContext_374)->g_sw_sides_0)[before_2];
-            before_2 = before_2 + 1U;
-            j_47 = base_14;
+            uint base_16 = sides_2 + (*(&kernelContext_388)->g_sw_sides_0)[j_56];
+            j_56 = j_56 + 1U;
+            sides_2 = base_16;
         }
-        uint _S3064 = a_sw_tile_0(t_31, &kernelContext_374);
-        atomic_store_explicit((&kernelContext_374)->atom_0+(_S3064 + 2U), j_47, memory_order_relaxed);
-        t_31 = t_31 + 256U;
+        uint _S3118 = a_sw_tile_0(t_34, &kernelContext_388);
+        atomic_store_explicit((&kernelContext_388)->atom_0+(_S3118 + 2U), sides_2, memory_order_relaxed);
+        t_34 = t_34 + 256U;
     }
     return;
 }
 
-[[kernel]] void fr_sw_beside(FractureParams_0 constant* params_131 [[buffer(0)]], atomic<uint> device* atom_131 [[buffer(5)]], uint device* work_131 [[buffer(4)]], uint device* sort_131 [[buffer(11)]], packed_float4 device* loads_131 [[buffer(12)]], packed_float4 device* frames_131 [[buffer(6)]], packed_float4 device* bodies_131 [[buffer(7)]], packed_float4 device* chunks_131 [[buffer(1)]], Record_natural_0 device* manifolds_131 [[buffer(10)]], packed_uint4 device* bonds_132 [[buffer(2)]], uint device* args_131 [[buffer(13)]], uint device* info_131 [[buffer(15)]], ScanParams_0 constant* scan_131 [[buffer(14)]], packed_float4 device* parts_131 [[buffer(3)]], packed_float4 device* colliders_131 [[buffer(8)]], packed_uint4 device* collider_info_131 [[buffer(9)]], packed_float4 device* view_chunks_131 [[buffer(17)]], ViewParams_0 constant* view_131 [[buffer(16)]], packed_float4 device* objects_131 [[buffer(18)]], uint device* shot_bodies_131 [[buffer(20)]], float device* lines_131 [[buffer(19)]], packed_float4 device* geometry_131 [[buffer(21)]], packed_float4 device* shots_131 [[buffer(22)]], packed_float4 device* lp_131 [[buffer(24)]], packed_float4 device* ext_134 [[buffer(23)]], packed_float4 device* sw_131 [[buffer(29)]], packed_float4 device* engine_contacts_131 [[buffer(25)]], CrushParams_0 constant* crush_131 [[buffer(28)]], packed_float4 device* crush_rw_131 [[buffer(27)]], packed_float4 device* crush_tab_131 [[buffer(26)]], uint device* engine_scratch_131 [[buffer(30)]])
+[[kernel]] void fr_sw_beside(FractureParams_0 constant* params_132 [[buffer(0)]], atomic<uint> device* atom_132 [[buffer(5)]], uint device* work_132 [[buffer(4)]], uint device* sort_132 [[buffer(11)]], packed_float4 device* loads_132 [[buffer(12)]], packed_float4 device* frames_132 [[buffer(6)]], packed_float4 device* bodies_132 [[buffer(7)]], packed_float4 device* chunks_132 [[buffer(1)]], Record_natural_0 device* manifolds_132 [[buffer(10)]], packed_uint4 device* bonds_133 [[buffer(2)]], uint device* args_132 [[buffer(13)]], uint device* info_132 [[buffer(15)]], ScanParams_0 constant* scan_132 [[buffer(14)]], packed_float4 device* parts_132 [[buffer(3)]], packed_float4 device* colliders_132 [[buffer(8)]], packed_uint4 device* collider_info_132 [[buffer(9)]], packed_float4 device* view_chunks_132 [[buffer(17)]], ViewParams_0 constant* view_132 [[buffer(16)]], packed_float4 device* objects_132 [[buffer(18)]], uint device* shot_bodies_132 [[buffer(20)]], float device* lines_132 [[buffer(19)]], packed_float4 device* geometry_132 [[buffer(21)]], packed_float4 device* shots_132 [[buffer(22)]], packed_float4 device* lp_132 [[buffer(24)]], packed_float4 device* ext_135 [[buffer(23)]], packed_float4 device* sw_132 [[buffer(29)]], packed_float4 device* engine_contacts_132 [[buffer(25)]], CrushParams_0 constant* crush_132 [[buffer(28)]], packed_float4 device* crush_rw_132 [[buffer(27)]], packed_float4 device* crush_tab_132 [[buffer(26)]], uint device* engine_scratch_132 [[buffer(30)]])
 {
-    thread KernelContext_0 kernelContext_375;
-    (&kernelContext_375)->params_0 = params_131;
-    (&kernelContext_375)->atom_0 = atom_131;
-    (&kernelContext_375)->work_0 = work_131;
-    (&kernelContext_375)->sort_0 = sort_131;
-    (&kernelContext_375)->loads_0 = loads_131;
-    (&kernelContext_375)->frames_0 = frames_131;
-    (&kernelContext_375)->bodies_0 = bodies_131;
-    (&kernelContext_375)->chunks_0 = chunks_131;
-    (&kernelContext_375)->manifolds_0 = manifolds_131;
-    (&kernelContext_375)->bonds_0 = bonds_132;
-    (&kernelContext_375)->args_0 = args_131;
-    (&kernelContext_375)->info_0 = info_131;
-    (&kernelContext_375)->scan_0 = scan_131;
-    (&kernelContext_375)->parts_0 = parts_131;
-    (&kernelContext_375)->colliders_0 = colliders_131;
-    (&kernelContext_375)->collider_info_0 = collider_info_131;
-    (&kernelContext_375)->view_chunks_0 = view_chunks_131;
-    (&kernelContext_375)->view_0 = view_131;
-    (&kernelContext_375)->objects_0 = objects_131;
-    (&kernelContext_375)->shot_bodies_0 = shot_bodies_131;
-    (&kernelContext_375)->lines_0 = lines_131;
-    (&kernelContext_375)->geometry_0 = geometry_131;
-    (&kernelContext_375)->shots_0 = shots_131;
-    (&kernelContext_375)->lp_0 = lp_131;
-    (&kernelContext_375)->ext_0 = ext_134;
-    (&kernelContext_375)->sw_0 = sw_131;
-    (&kernelContext_375)->engine_contacts_0 = engine_contacts_131;
-    (&kernelContext_375)->crush_0 = crush_131;
-    (&kernelContext_375)->crush_rw_0 = crush_rw_131;
-    (&kernelContext_375)->crush_tab_0 = crush_tab_131;
-    (&kernelContext_375)->engine_scratch_0 = engine_scratch_131;
-    threadgroup array<uint, int(1024)> g_scan_131;
-    (&kernelContext_375)->g_scan_0 = &g_scan_131;
-    threadgroup array<float, int(64)> g_il_best_131;
-    (&kernelContext_375)->g_il_best_0 = &g_il_best_131;
-    threadgroup array<float, int(256)> g_gi_x_131;
-    (&kernelContext_375)->g_gi_x_0 = &g_gi_x_131;
-    threadgroup array<float, int(256)> g_gi_m_131;
-    (&kernelContext_375)->g_gi_m_0 = &g_gi_m_131;
-    threadgroup array<uint, int(1280)> g_gi_lo_131;
-    (&kernelContext_375)->g_gi_lo_0 = &g_gi_lo_131;
-    threadgroup array<uint, int(1280)> g_gi_hi_131;
-    (&kernelContext_375)->g_gi_hi_0 = &g_gi_hi_131;
-    threadgroup array<uint, int(352)> g_sw_sides_131;
-    (&kernelContext_375)->g_sw_sides_0 = &g_sw_sides_131;
-    threadgroup array<float4, int(896)> g_sw_pool_131;
-    (&kernelContext_375)->g_sw_pool_0 = &g_sw_pool_131;
-    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_131;
-    (&kernelContext_375)->g_sw_pulled_0 = &g_sw_pulled_131;
-    threadgroup array<atomic<uint>, int(768)> g_sw_acc_131;
-    (&kernelContext_375)->g_sw_acc_0 = &g_sw_acc_131;
-    threadgroup atomic<uint> g_sw_stuck_131;
-    (&kernelContext_375)->g_sw_stuck_0 = &g_sw_stuck_131;
-    threadgroup atomic<uint> g_sw_asked_131;
-    (&kernelContext_375)->g_sw_asked_0 = &g_sw_asked_131;
-    threadgroup array<uint2, int(1152)> g_sw_pull_131;
-    (&kernelContext_375)->g_sw_pull_0 = &g_sw_pull_131;
-    threadgroup array<uint, int(384)> g_sw_work_131;
-    (&kernelContext_375)->g_sw_work_0 = &g_sw_work_131;
-    threadgroup array<uint4, int(128)> g_sw_open_131;
-    (&kernelContext_375)->g_sw_open_0 = &g_sw_open_131;
-    threadgroup uint g_sw_tied_131;
-    (&kernelContext_375)->g_sw_tied_0 = &g_sw_tied_131;
-    threadgroup atomic<uint> g_sw_placed_131;
-    (&kernelContext_375)->g_sw_placed_0 = &g_sw_placed_131;
-    uint _S3065 = sw_tiles_0(&kernelContext_375);
-    uint _S3066 = min(_S3065, 352U);
-    uint least_1 = (&kernelContext_375)->params_0->sw_steps_0;
-    uint t_32 = 0U;
+    thread KernelContext_0 kernelContext_389;
+    (&kernelContext_389)->params_0 = params_132;
+    (&kernelContext_389)->atom_0 = atom_132;
+    (&kernelContext_389)->work_0 = work_132;
+    (&kernelContext_389)->sort_0 = sort_132;
+    (&kernelContext_389)->loads_0 = loads_132;
+    (&kernelContext_389)->frames_0 = frames_132;
+    (&kernelContext_389)->bodies_0 = bodies_132;
+    (&kernelContext_389)->chunks_0 = chunks_132;
+    (&kernelContext_389)->manifolds_0 = manifolds_132;
+    (&kernelContext_389)->bonds_0 = bonds_133;
+    (&kernelContext_389)->args_0 = args_132;
+    (&kernelContext_389)->info_0 = info_132;
+    (&kernelContext_389)->scan_0 = scan_132;
+    (&kernelContext_389)->parts_0 = parts_132;
+    (&kernelContext_389)->colliders_0 = colliders_132;
+    (&kernelContext_389)->collider_info_0 = collider_info_132;
+    (&kernelContext_389)->view_chunks_0 = view_chunks_132;
+    (&kernelContext_389)->view_0 = view_132;
+    (&kernelContext_389)->objects_0 = objects_132;
+    (&kernelContext_389)->shot_bodies_0 = shot_bodies_132;
+    (&kernelContext_389)->lines_0 = lines_132;
+    (&kernelContext_389)->geometry_0 = geometry_132;
+    (&kernelContext_389)->shots_0 = shots_132;
+    (&kernelContext_389)->lp_0 = lp_132;
+    (&kernelContext_389)->ext_0 = ext_135;
+    (&kernelContext_389)->sw_0 = sw_132;
+    (&kernelContext_389)->engine_contacts_0 = engine_contacts_132;
+    (&kernelContext_389)->crush_0 = crush_132;
+    (&kernelContext_389)->crush_rw_0 = crush_rw_132;
+    (&kernelContext_389)->crush_tab_0 = crush_tab_132;
+    (&kernelContext_389)->engine_scratch_0 = engine_scratch_132;
+    threadgroup array<uint, int(1024)> g_scan_132;
+    (&kernelContext_389)->g_scan_0 = &g_scan_132;
+    threadgroup array<float, int(64)> g_il_best_132;
+    (&kernelContext_389)->g_il_best_0 = &g_il_best_132;
+    threadgroup array<float, int(256)> g_gi_x_132;
+    (&kernelContext_389)->g_gi_x_0 = &g_gi_x_132;
+    threadgroup array<float, int(256)> g_gi_m_132;
+    (&kernelContext_389)->g_gi_m_0 = &g_gi_m_132;
+    threadgroup array<uint, int(1280)> g_gi_lo_132;
+    (&kernelContext_389)->g_gi_lo_0 = &g_gi_lo_132;
+    threadgroup array<uint, int(1280)> g_gi_hi_132;
+    (&kernelContext_389)->g_gi_hi_0 = &g_gi_hi_132;
+    threadgroup atomic<uint> g_sw_met_132;
+    (&kernelContext_389)->g_sw_met_0 = &g_sw_met_132;
+    threadgroup array<uint2, int(1024)> g_sw_key_132;
+    (&kernelContext_389)->g_sw_key_0 = &g_sw_key_132;
+    threadgroup array<uint, int(1024)> g_sw_next_132;
+    (&kernelContext_389)->g_sw_next_0 = &g_sw_next_132;
+    threadgroup array<uint, int(256)> g_sw_share_132;
+    (&kernelContext_389)->g_sw_share_0 = &g_sw_share_132;
+    threadgroup array<uint, int(353)> g_sw_first_132;
+    (&kernelContext_389)->g_sw_first_0 = &g_sw_first_132;
+    threadgroup array<uint, int(352)> g_sw_sides_132;
+    (&kernelContext_389)->g_sw_sides_0 = &g_sw_sides_132;
+    threadgroup array<float4, int(368)> g_sw_place_132;
+    (&kernelContext_389)->g_sw_place_0 = &g_sw_place_132;
+    threadgroup array<float4, int(224)> g_sw_turn_132;
+    (&kernelContext_389)->g_sw_turn_0 = &g_sw_turn_132;
+    threadgroup array<float4, int(224)> g_sw_going_132;
+    (&kernelContext_389)->g_sw_going_0 = &g_sw_going_132;
+    threadgroup array<float2, int(224)> g_sw_spin_132;
+    (&kernelContext_389)->g_sw_spin_0 = &g_sw_spin_132;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_132;
+    (&kernelContext_389)->g_sw_pulled_0 = &g_sw_pulled_132;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_132;
+    (&kernelContext_389)->g_sw_acc_0 = &g_sw_acc_132;
+    threadgroup atomic<uint> g_sw_stuck_132;
+    (&kernelContext_389)->g_sw_stuck_0 = &g_sw_stuck_132;
+    threadgroup atomic<uint> g_sw_asked_132;
+    (&kernelContext_389)->g_sw_asked_0 = &g_sw_asked_132;
+    threadgroup array<uint2, int(1152)> g_sw_pull_132;
+    (&kernelContext_389)->g_sw_pull_0 = &g_sw_pull_132;
+    threadgroup array<uint, int(384)> g_sw_work_132;
+    (&kernelContext_389)->g_sw_work_0 = &g_sw_work_132;
+    threadgroup array<uint4, int(128)> g_sw_open_132;
+    (&kernelContext_389)->g_sw_open_0 = &g_sw_open_132;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_132;
+    (&kernelContext_389)->g_sw_marks_0 = &g_sw_marks_132;
+    threadgroup array<uint, int(96)> g_sw_from_132;
+    (&kernelContext_389)->g_sw_from_0 = &g_sw_from_132;
+    threadgroup uint g_sw_tied_132;
+    (&kernelContext_389)->g_sw_tied_0 = &g_sw_tied_132;
+    threadgroup atomic<uint> g_sw_placed_132;
+    (&kernelContext_389)->g_sw_placed_0 = &g_sw_placed_132;
+    uint _S3119 = sw_tiles_0(&kernelContext_389);
+    uint _S3120 = min(_S3119, 352U);
+    uint least_2 = (&kernelContext_389)->params_0->sw_steps_0;
+    uint t_35 = 0U;
     for(;;)
     {
-        if(t_32 < _S3066)
+        if(t_35 < _S3120)
         {
         }
         else
         {
             break;
         }
-        uint _S3067 = a_sw_tile_0(t_32, &kernelContext_375);
-        uint _S3068 = atomic_load_explicit((&kernelContext_375)->atom_0+(_S3067 + 1U), memory_order_relaxed);
-        if(((as_type<float>((_S3068))) + (float4(*((&kernelContext_375)->sw_0+int(0))) ).x) <= ((float4(*((&kernelContext_375)->sw_0+int(0))) ).z + 0.5f * (float4(*((&kernelContext_375)->sw_0+int(0))) ).x))
+        uint _S3121 = a_sw_tile_0(t_35, &kernelContext_389);
+        uint _S3122 = atomic_load_explicit((&kernelContext_389)->atom_0+(_S3121 + 1U), memory_order_relaxed);
+        if(((as_type<float>((_S3122))) + (float4(*((&kernelContext_389)->sw_0+int(0))) ).x) <= ((float4(*((&kernelContext_389)->sw_0+int(0))) ).z + 0.5f * (float4(*((&kernelContext_389)->sw_0+int(0))) ).x))
         {
-            uint _S3069 = atomic_load_explicit((&kernelContext_375)->atom_0+_S3067, memory_order_relaxed);
-            least_1 = min(least_1, _S3069);
+            uint _S3123 = atomic_load_explicit((&kernelContext_389)->atom_0+_S3121, memory_order_relaxed);
+            least_2 = min(least_2, _S3123);
         }
-        t_32 = t_32 + 1U;
+        t_35 = t_35 + 1U;
     }
-    bool _S3070;
-    if(least_1 < ((&kernelContext_375)->params_0->sw_steps_0))
+    bool _S3124;
+    if(least_2 < ((&kernelContext_389)->params_0->sw_steps_0))
     {
-        _S3070 = ((&kernelContext_375)->params_0->sw_film_0) == 0U;
+        _S3124 = ((&kernelContext_389)->params_0->sw_film_0) == 0U;
     }
     else
     {
-        _S3070 = false;
+        _S3124 = false;
     }
-    if(_S3070)
+    if(_S3124)
     {
-        uint _S3071 = a_sw_0(14U, &kernelContext_375);
-        uint _S3072 = atomic_load_explicit((&kernelContext_375)->atom_0+_S3071, memory_order_relaxed);
-        _S3070 = least_1 < (_S3072 + 32U);
+        uint _S3125 = a_sw_0(14U, &kernelContext_389);
+        uint _S3126 = atomic_load_explicit((&kernelContext_389)->atom_0+_S3125, memory_order_relaxed);
+        _S3124 = least_2 < (_S3126 + 32U);
     }
     else
     {
-        _S3070 = false;
+        _S3124 = false;
     }
-    if(_S3070)
+    if(_S3124)
     {
-        uint _S3073 = a_sw_0(15U, &kernelContext_375);
-        atomic<uint> device* _S3074 = (&kernelContext_375)->atom_0+_S3073;
-        uint _S3075 = sw_beside_1(&kernelContext_375);
-        atomic_store_explicit(_S3074, max(min(_S3075, _S3066) * 5U / 8U, 1U), memory_order_relaxed);
+        uint _S3127 = a_sw_0(15U, &kernelContext_389);
+        atomic<uint> device* _S3128 = (&kernelContext_389)->atom_0+_S3127;
+        uint _S3129 = sw_beside_1(&kernelContext_389);
+        atomic_store_explicit(_S3128, max(min(_S3129, _S3120) * 5U / 8U, 1U), memory_order_relaxed);
     }
-    uint _S3076 = a_sw_0(14U, &kernelContext_375);
-    atomic_store_explicit((&kernelContext_375)->atom_0+_S3076, least_1, memory_order_relaxed);
-    uint _S3077 = a_sw_0(13U, &kernelContext_375);
-    uint _S3078 = atomic_fetch_add_explicit((&kernelContext_375)->atom_0+_S3077, 1U, memory_order_relaxed);
+    uint _S3130 = a_sw_0(14U, &kernelContext_389);
+    atomic_store_explicit((&kernelContext_389)->atom_0+_S3130, least_2, memory_order_relaxed);
+    uint _S3131 = a_sw_0(13U, &kernelContext_389);
+    uint _S3132 = atomic_fetch_add_explicit((&kernelContext_389)->atom_0+_S3131, 1U, memory_order_relaxed);
     return;
 }
 
 uint4 group_uniform4_0(uint4 value_8, uint thread_8)
 {
     return value_8;
-}
-
-uint sw_tile_mover_0(uint t_33, uint m_19, KernelContext_0 thread* kernelContext_376)
-{
-    uint _S3079;
-    if(t_33 == 0U)
-    {
-        _S3079 = sw_mover_0(m_19) + 8U;
-    }
-    else
-    {
-        uint _S3080 = sw_side_0(kernelContext_376->params_0->sw_sides_0, kernelContext_376);
-        _S3079 = _S3080 + 4U * (128U * t_33 + m_19);
-    }
-    return _S3079;
-}
-
-uint sw_tile_mover_1(uint t_34, uint m_20, KernelContext_0 thread* kernelContext_377)
-{
-    uint _S3081;
-    if(t_34 == 0U)
-    {
-        _S3081 = sw_mover_0(m_20) + 8U;
-    }
-    else
-    {
-        uint _S3082 = sw_side_0(kernelContext_377->params_0->sw_sides_0, kernelContext_377);
-        _S3081 = _S3082 + 4U * (128U * t_34 + m_20);
-    }
-    return _S3081;
-}
-
-uint sw_known_0(uint n_20, KernelContext_0 thread* kernelContext_378)
-{
-    uint _S3083 = sw_tile_room_0(kernelContext_378);
-    uint _S3084 = sw_tile_mover_1(_S3083, 0U, kernelContext_378);
-    return _S3084 + 2U * n_20;
-}
-
-uint sw_beyond_0(uint n_21, KernelContext_0 thread* kernelContext_379)
-{
-    uint _S3085 = sw_known_0(kernelContext_379->params_0->sw_sides_0, kernelContext_379);
-    return _S3085 + 4U * n_21;
-}
-
-float4 load_fixed_0(packed_float4 device* from_7, uint i_60)
-{
-    return float4(*(from_7+i_60)) ;
 }
 
 struct SwPiece_0
@@ -25190,144 +28577,156 @@ struct SwPiece_0
     float3 half_8;
     float modulus_3;
     float3 inv_inertia_2;
-    uint first_10;
+    uint first_13;
     Quat_0 box_2;
     float3 centre_7;
-    uint sides_2;
+    uint sides_4;
 };
 
-SwPiece_0 sw_piece_of_0(uint at_50, KernelContext_0 thread* kernelContext_380)
+SwPiece_0 sw_piece_of_0(uint at_50, KernelContext_0 thread* kernelContext_390)
 {
-    float4 _S3086 = load_fixed_0(kernelContext_380->sw_0, at_50);
-    float4 _S3087 = load_fixed_0(kernelContext_380->sw_0, at_50 + 1U);
-    float4 _S3088 = load_fixed_0(kernelContext_380->sw_0, at_50 + 2U);
-    float4 _S3089 = load_fixed_0(kernelContext_380->sw_0, at_50 + 3U);
-    float4 _S3090 = load_fixed_0(kernelContext_380->sw_0, at_50 + 4U);
+    float4 _S3133 = load_fixed_0(kernelContext_390->sw_0, at_50);
+    float4 _S3134 = load_fixed_0(kernelContext_390->sw_0, at_50 + 1U);
+    float4 _S3135 = load_fixed_0(kernelContext_390->sw_0, at_50 + 2U);
+    float4 _S3136 = load_fixed_0(kernelContext_390->sw_0, at_50 + 3U);
+    float4 _S3137 = load_fixed_0(kernelContext_390->sw_0, at_50 + 4U);
     thread SwPiece_0 p_32;
-    (&p_32)->rest_1 = _S3086.xyz;
-    (&p_32)->inv_mass_16 = _S3086.w;
-    (&p_32)->half_8 = _S3087.xyz;
-    (&p_32)->modulus_3 = _S3087.w;
-    (&p_32)->inv_inertia_2 = _S3088.xyz;
-    (&p_32)->first_10 = (as_type<uint>((_S3088.w)));
-    (&p_32)->box_2 = quat_of_0(_S3089);
-    (&p_32)->centre_7 = _S3090.xyz;
-    (&p_32)->sides_2 = (as_type<uint>((_S3090.w)));
+    (&p_32)->rest_1 = _S3133.xyz;
+    (&p_32)->inv_mass_16 = _S3133.w;
+    (&p_32)->half_8 = _S3134.xyz;
+    (&p_32)->modulus_3 = _S3134.w;
+    (&p_32)->inv_inertia_2 = _S3135.xyz;
+    (&p_32)->first_13 = (as_type<uint>((_S3135.w)));
+    (&p_32)->box_2 = quat_of_0(_S3136);
+    (&p_32)->centre_7 = _S3137.xyz;
+    (&p_32)->sides_4 = (as_type<uint>((_S3137.w)));
     return p_32;
 }
 
-SwMotion_0 sw_motion_0(uint at_51, KernelContext_0 thread* kernelContext_381)
+SwMotion_0 sw_motion_0(uint at_51, KernelContext_0 thread* kernelContext_391)
 {
     thread SwMotion_0 m_21;
-    (&m_21)->u_19 = (float4(*(kernelContext_381->sw_0+at_51)) ).xyz;
-    (&m_21)->t_22 = (float4(*(kernelContext_381->sw_0+at_51)) ).w;
-    (&m_21)->q_45 = quat_of_0(float4(*(kernelContext_381->sw_0+(at_51 + 1U))) );
-    uint _S3091 = at_51 + 2U;
-    (&m_21)->v_27 = (float4(*(kernelContext_381->sw_0+_S3091)) ).xyz;
-    (&m_21)->far_0 = (float4(*(kernelContext_381->sw_0+_S3091)) ).w;
-    (&m_21)->w_22 = (float4(*(kernelContext_381->sw_0+(at_51 + 3U))) ).xyz;
+    (&m_21)->u_19 = (float4(*(kernelContext_391->sw_0+at_51)) ).xyz;
+    (&m_21)->t_22 = (float4(*(kernelContext_391->sw_0+at_51)) ).w;
+    (&m_21)->q_45 = quat_of_0(float4(*(kernelContext_391->sw_0+(at_51 + 1U))) );
+    uint _S3138 = at_51 + 2U;
+    (&m_21)->v_27 = (float4(*(kernelContext_391->sw_0+_S3138)) ).xyz;
+    (&m_21)->far_0 = (float4(*(kernelContext_391->sw_0+_S3138)) ).w;
+    (&m_21)->w_22 = (float4(*(kernelContext_391->sw_0+(at_51 + 3U))) ).xyz;
     return m_21;
 }
 
-void sw_keep_0(uint place_0, const SwMotion_0 thread* m_22, float w_28, KernelContext_0 thread* kernelContext_382)
+void sw_keep_0(uint place_0, const SwMotion_0 thread* m_22, float w_30, KernelContext_0 thread* kernelContext_392)
 {
-    uint _S3092 = 4U * place_0;
-    (*kernelContext_382->g_sw_pool_0)[_S3092] = float4(m_22->u_19, w_28);
-    float4 _S3093 = quat_vec_0(&m_22->q_45);
-    (*kernelContext_382->g_sw_pool_0)[_S3092 + 1U] = _S3093;
-    (*kernelContext_382->g_sw_pool_0)[_S3092 + 2U] = float4(m_22->v_27, 0.0f);
-    (*kernelContext_382->g_sw_pool_0)[_S3092 + 3U] = float4(m_22->w_22, 0.0f);
+    (*kernelContext_392->g_sw_place_0)[place_0] = float4(m_22->u_19, w_30);
+    float4 _S3139 = quat_vec_0(&m_22->q_45);
+    (*kernelContext_392->g_sw_turn_0)[place_0] = _S3139;
+    float3 _S3140 = m_22->w_22;
+    (*kernelContext_392->g_sw_going_0)[place_0] = float4(m_22->v_27, m_22->w_22.x);
+    (*kernelContext_392->g_sw_spin_0)[place_0] = _S3140.yz;
     return;
 }
 
-uint a_sw_ties_0(uint j_48, KernelContext_0 thread* kernelContext_383)
+void sw_take_hits_0(uint at_52, uint m_23, KernelContext_0 thread* kernelContext_393)
 {
-    uint _S3094 = a_sw_out_1(j_48, 0U, kernelContext_383);
-    return _S3094 + 15U;
-}
-
-void sw_take_hits_0(uint at_52, uint m_23, KernelContext_0 thread* kernelContext_384)
-{
-    uint _S3095 = atomic_fetch_or_explicit(kernelContext_384->atom_0+(at_52 + 6U), 0U, memory_order_relaxed);
-    uint i_61 = 0U;
+    uint _S3141 = atomic_fetch_or_explicit(kernelContext_393->atom_0+(at_52 + 6U), 0U, memory_order_relaxed);
+    uint i_62 = 0U;
     for(;;)
     {
-        if(i_61 < 6U)
+        if(i_62 < 6U)
         {
         }
         else
         {
             break;
         }
-        uint _S3096 = atomic_fetch_or_explicit(kernelContext_384->atom_0+(at_52 + i_61), 0U, memory_order_relaxed);
-        uint _S3097 = atomic_fetch_add_explicit(&(*kernelContext_384->g_sw_acc_0)[6U * m_23 + i_61], (_S3096 & 2147483647U) | (((_S3095 >> i_61) & 1U) << 31U), memory_order_relaxed);
-        i_61 = i_61 + 1U;
+        uint _S3142 = atomic_fetch_or_explicit(kernelContext_393->atom_0+(at_52 + i_62), 0U, memory_order_relaxed);
+        uint _S3143 = atomic_fetch_add_explicit(&(*kernelContext_393->g_sw_acc_0)[6U * m_23 + i_62], (_S3142 & 2147483647U) | (((_S3141 >> i_62) & 1U) << 31U), memory_order_relaxed);
+        i_62 = i_62 + 1U;
     }
     return;
 }
 
 struct SwTile_0
 {
-    uint id_125;
-    uint first_11;
+    uint id_123;
+    uint first_14;
     uint count_8;
     uint beyond_0;
+    uint sides_5;
+    uint pulls_0;
+    uint others_0;
+    uint outs_0;
+    uint hits_0;
+    uint tiles_0;
     uint s_57;
-    float t_35;
+    float t_36;
 };
 
-uint sw_end_of_0(const SwTile_0 thread* k_122, uint j_49, uint strikers_0, KernelContext_0 thread* kernelContext_385)
+uint sw_end_of_0(const SwTile_0 thread* k_119, uint j_58, uint strikers_0, KernelContext_0 thread* kernelContext_394)
 {
-    uint place_1 = j_49 - k_122->first_11;
-    uint _S3098 = k_122->count_8;
+    uint place_1 = j_58 - k_119->first_14;
+    uint _S3144 = k_119->count_8;
     uint place_2;
-    if(place_1 >= (k_122->count_8))
+    if(place_1 >= (k_119->count_8))
     {
-        place_2 = _S3098 + strikers_0 + (*kernelContext_385->g_sw_pull_0)[j_49 >> 5U].y + ((uint)popcount((((*kernelContext_385->g_sw_pull_0)[j_49 >> 5U].x) & ((1U << (j_49 & 31U)) - 1U))));
+        place_2 = _S3144 + strikers_0 + (*kernelContext_394->g_sw_pull_0)[j_58 >> 5U].y + ((uint)popcount((((*kernelContext_394->g_sw_pull_0)[j_58 >> 5U].x) & ((1U << (j_58 & 31U)) - 1U))));
     }
     else
     {
         place_2 = place_1;
     }
-    return place_2 | (j_49 << 16U);
+    return place_2 | (j_58 << 16U);
 }
 
-uint sw_twin_0(uint o_18, uint tag_1, KernelContext_0 thread* kernelContext_386)
+uint sw_twin_0(uint o_18, uint tag_1, KernelContext_0 thread* kernelContext_395)
 {
-    float _S3099;
+    float _S3145;
     if((tag_1 & 536870912U) == 0U)
     {
-        _S3099 = (float4(*(kernelContext_386->sw_0+(o_18 + 11U + 1U))) ).w;
+        _S3145 = (float4(*(kernelContext_395->sw_0+(o_18 + 11U + 1U))) ).w;
     }
     else
     {
         if((tag_1 & 1610612736U) == 1610612736U)
         {
-            _S3099 = (float4(*(kernelContext_386->sw_0+(o_18 + 3U))) ).x;
+            _S3145 = (float4(*(kernelContext_395->sw_0+(o_18 + 3U))) ).x;
         }
         else
         {
-            _S3099 = (float4(*(kernelContext_386->sw_0+(o_18 + 5U))) ).x;
+            _S3145 = (float4(*(kernelContext_395->sw_0+(o_18 + 5U))) ).x;
         }
     }
-    return (as_type<uint>((_S3099)));
+    return (as_type<uint>((_S3145)));
 }
 
-void sw_keep_other_0(const SwTile_0 thread* k_123, uint place_3, const SwMotion_0 thread* m_24, KernelContext_0 thread* kernelContext_387)
+uint sw_beyond_at_0(const SwTile_0 thread* k_120, uint place_3)
 {
-    if(place_3 < 224U)
+    return k_120->beyond_0 + 4U * (place_3 - 224U);
+}
+
+void sw_keep_other_0(const SwTile_0 thread* k_121, uint place_4, const SwMotion_0 thread* m_24, KernelContext_0 thread* kernelContext_396)
+{
+    if(place_4 < 224U)
     {
-        sw_keep_0(place_3, m_24, m_24->far_0, kernelContext_387);
+        sw_keep_0(place_4, m_24, m_24->far_0, kernelContext_396);
     }
     else
     {
-        uint at_53 = k_123->beyond_0 + 4U * (place_3 - 224U);
-        *(kernelContext_387->sw_0+at_53) = packed_float4(float4(m_24->u_19, m_24->far_0)) ;
-        packed_float4 device* _S3100 = kernelContext_387->sw_0+(at_53 + 1U);
-        float4 _S3101 = quat_vec_0(&m_24->q_45);
-        *_S3100 = packed_float4(_S3101) ;
-        *(kernelContext_387->sw_0+(at_53 + 2U)) = packed_float4(float4(m_24->v_27, 0.0f)) ;
-        *(kernelContext_387->sw_0+(at_53 + 3U)) = packed_float4(float4(m_24->w_22, 0.0f)) ;
+        uint _S3146 = sw_beyond_at_0(k_121, place_4);
+        if(place_4 < 368U)
+        {
+            (*kernelContext_396->g_sw_place_0)[place_4] = float4(m_24->u_19, m_24->far_0);
+        }
+        else
+        {
+            *(kernelContext_396->sw_0+_S3146) = packed_float4(float4(m_24->u_19, m_24->far_0)) ;
+        }
+        packed_float4 device* _S3147 = kernelContext_396->sw_0+(_S3146 + 1U);
+        float4 _S3148 = quat_vec_0(&m_24->q_45);
+        *_S3147 = packed_float4(_S3148) ;
+        *(kernelContext_396->sw_0+(_S3146 + 2U)) = packed_float4(float4(m_24->v_27, 0.0f)) ;
+        *(kernelContext_396->sw_0+(_S3146 + 3U)) = packed_float4(float4(m_24->w_22, 0.0f)) ;
     }
     return;
 }
@@ -25347,105 +28746,115 @@ struct SwJoint_0
     float4 slip_0;
 };
 
-SwJoint_0 sw_joint_of_0(uint o_19, KernelContext_0 thread* kernelContext_388)
+SwJoint_0 sw_joint_of_0(uint o_19, KernelContext_0 thread* kernelContext_397)
 {
-    thread SwJoint_0 j_50;
-    float4 _S3102 = load_fixed_0(kernelContext_388->sw_0, o_19);
-    (&j_50)->r0_1 = _S3102;
-    float4 _S3103 = load_fixed_0(kernelContext_388->sw_0, o_19 + 1U);
-    (&j_50)->r1_1 = _S3103;
-    float4 _S3104 = load_fixed_0(kernelContext_388->sw_0, o_19 + 2U);
-    (&j_50)->r2_3 = _S3104;
-    float4 _S3105 = load_fixed_0(kernelContext_388->sw_0, o_19 + 3U);
-    (&j_50)->r3_0 = _S3105;
-    float4 _S3106 = load_fixed_0(kernelContext_388->sw_0, o_19 + 4U);
-    (&j_50)->k0_0 = _S3106;
-    float4 _S3107 = load_fixed_0(kernelContext_388->sw_0, o_19 + 5U);
-    (&j_50)->k1_0 = _S3107;
-    float4 _S3108 = load_fixed_0(kernelContext_388->sw_0, o_19 + 6U);
-    (&j_50)->k2_0 = _S3108;
-    float4 _S3109 = load_fixed_0(kernelContext_388->sw_0, o_19 + 7U);
-    (&j_50)->strength_1 = _S3109;
-    float4 _S3110 = load_fixed_0(kernelContext_388->sw_0, o_19 + 8U);
-    (&j_50)->energy_6 = _S3110;
-    (&j_50)->hist_0 = float4(*(kernelContext_388->sw_0+(o_19 + 9U))) ;
-    (&j_50)->slip_0 = float4(*(kernelContext_388->sw_0+(o_19 + 10U))) ;
-    return j_50;
+    thread SwJoint_0 j_59;
+    float4 _S3149 = load_fixed_0(kernelContext_397->sw_0, o_19);
+    (&j_59)->r0_1 = _S3149;
+    float4 _S3150 = load_fixed_0(kernelContext_397->sw_0, o_19 + 1U);
+    (&j_59)->r1_1 = _S3150;
+    float4 _S3151 = load_fixed_0(kernelContext_397->sw_0, o_19 + 2U);
+    (&j_59)->r2_3 = _S3151;
+    float4 _S3152 = load_fixed_0(kernelContext_397->sw_0, o_19 + 3U);
+    (&j_59)->r3_0 = _S3152;
+    float4 _S3153 = load_fixed_0(kernelContext_397->sw_0, o_19 + 4U);
+    (&j_59)->k0_0 = _S3153;
+    float4 _S3154 = load_fixed_0(kernelContext_397->sw_0, o_19 + 5U);
+    (&j_59)->k1_0 = _S3154;
+    float4 _S3155 = load_fixed_0(kernelContext_397->sw_0, o_19 + 6U);
+    (&j_59)->k2_0 = _S3155;
+    float4 _S3156 = load_fixed_0(kernelContext_397->sw_0, o_19 + 7U);
+    (&j_59)->strength_1 = _S3156;
+    float4 _S3157 = load_fixed_0(kernelContext_397->sw_0, o_19 + 8U);
+    (&j_59)->energy_6 = _S3157;
+    (&j_59)->hist_0 = float4(*(kernelContext_397->sw_0+(o_19 + 9U))) ;
+    (&j_59)->slip_0 = float4(*(kernelContext_397->sw_0+(o_19 + 10U))) ;
+    return j_59;
 }
 
-bool sw_take_motion_0(uint at_54, uint mark_8, uint patience_0, float t_36, SwMotion_0 thread* m_25, KernelContext_0 thread* kernelContext_389)
+uint a_sw_out_at_0(const SwTile_0 thread* k_122, uint j_60, uint copy_4)
 {
-    uint i_62;
-    thread array<uint, int(14)> x_21;
+    return k_122->outs_0 + 16U * (2U * j_60 + copy_4);
+}
+
+bool sw_take_motion_0(uint at_53, uint mark_8, uint patience_0, float t_37, SwMotion_0 thread* m_25, KernelContext_0 thread* kernelContext_398)
+{
+    uint i_63;
+    thread array<uint, int(14)> x_29;
     bool there_0 = false;
     uint tops_2 = 0U;
     uint look_0 = 0U;
     for(;;)
     {
-        bool _S3111;
+        bool _S3158;
         if(look_0 < patience_0)
         {
-            _S3111 = !there_0;
+            _S3158 = !there_0;
         }
         else
         {
-            _S3111 = false;
+            _S3158 = false;
         }
-        if(_S3111)
+        if(_S3158)
         {
         }
         else
         {
             break;
         }
-        uint _S3112 = atomic_fetch_or_explicit(kernelContext_389->atom_0+(at_54 + 14U), 0U, memory_order_relaxed);
-        uint _S3113 = _S3112 ^ mark_8;
-        i_62 = 0U;
-        uint wrong_0 = _S3113;
+        uint _S3159 = atomic_fetch_or_explicit(kernelContext_398->atom_0+(at_53 + 14U), 0U, memory_order_relaxed);
+        uint _S3160 = _S3159 ^ mark_8;
+        i_63 = 0U;
+        uint wrong_0 = _S3160;
         for(;;)
         {
-            if(i_62 < 14U)
+            if(i_63 < 14U)
             {
             }
             else
             {
                 break;
             }
-            uint _S3114 = atomic_fetch_or_explicit(kernelContext_389->atom_0+(at_54 + i_62), 0U, memory_order_relaxed);
-            x_21[i_62] = _S3114;
-            uint wrong_1 = wrong_0 | (_S3114 ^ mark_8);
-            i_62 = i_62 + 1U;
+            uint _S3161 = atomic_fetch_or_explicit(kernelContext_398->atom_0+(at_53 + i_63), 0U, memory_order_relaxed);
+            x_29[i_63] = _S3161;
+            uint wrong_1 = wrong_0 | (_S3161 ^ mark_8);
+            i_63 = i_63 + 1U;
             wrong_0 = wrong_1;
         }
-        bool _S3115 = (wrong_0 & 2147483648U) == 0U;
-        uint _S3116 = look_0 + 1U;
-        there_0 = _S3115;
-        tops_2 = _S3112;
-        look_0 = _S3116;
+        bool _S3162 = (wrong_0 & 2147483648U) == 0U;
+        uint _S3163 = look_0 + 1U;
+        there_0 = _S3162;
+        tops_2 = _S3159;
+        look_0 = _S3163;
     }
-    i_62 = 0U;
+    i_63 = 0U;
     for(;;)
     {
-        if(i_62 < 14U)
+        if(i_63 < 14U)
         {
         }
         else
         {
             break;
         }
-        x_21[i_62] = ((x_21[i_62]) & 2147483647U) | (((tops_2 >> i_62) & 1U) << 31U);
-        i_62 = i_62 + 1U;
+        x_29[i_63] = ((x_29[i_63]) & 2147483647U) | (((tops_2 >> i_63) & 1U) << 31U);
+        i_63 = i_63 + 1U;
     }
-    m_25->u_19 = float3((as_type<float>((x_21[int(0)]))), (as_type<float>((x_21[int(1)]))), (as_type<float>((x_21[int(2)]))));
-    m_25->far_0 = (as_type<float>((x_21[int(3)])));
-    m_25->q_45 = quat_of_0(float4((as_type<float>((x_21[int(4)]))), (as_type<float>((x_21[int(5)]))), (as_type<float>((x_21[int(6)]))), (as_type<float>((x_21[int(7)])))));
-    m_25->v_27 = float3((as_type<float>((x_21[int(8)]))), (as_type<float>((x_21[int(9)]))), (as_type<float>((x_21[int(10)]))));
-    m_25->w_22 = float3((as_type<float>((x_21[int(11)]))), (as_type<float>((x_21[int(12)]))), (as_type<float>((x_21[int(13)]))));
-    m_25->t_22 = t_36;
+    m_25->u_19 = float3((as_type<float>((x_29[int(0)]))), (as_type<float>((x_29[int(1)]))), (as_type<float>((x_29[int(2)]))));
+    m_25->far_0 = (as_type<float>((x_29[int(3)])));
+    m_25->q_45 = quat_of_0(float4((as_type<float>((x_29[int(4)]))), (as_type<float>((x_29[int(5)]))), (as_type<float>((x_29[int(6)]))), (as_type<float>((x_29[int(7)])))));
+    m_25->v_27 = float3((as_type<float>((x_29[int(8)]))), (as_type<float>((x_29[int(9)]))), (as_type<float>((x_29[int(10)]))));
+    m_25->w_22 = float3((as_type<float>((x_29[int(11)]))), (as_type<float>((x_29[int(12)]))), (as_type<float>((x_29[int(13)]))));
+    m_25->t_22 = t_37;
     return there_0;
 }
 
-bool sw_await_0(uint at_55, uint count_9, uint mark_9, uint patience_1, KernelContext_0 thread* kernelContext_390)
+uint a_sw_hits_at_0(const SwTile_0 thread* k_123, uint t_38, uint copy_5, uint m_26)
+{
+    return k_123->hits_0 + 8U * (128U * (2U * t_38 + copy_5) + m_26);
+}
+
+bool sw_await_0(uint at_54, uint count_9, uint mark_9, uint patience_1, KernelContext_0 thread* kernelContext_399)
 {
     uint look_1 = 0U;
     for(;;)
@@ -25457,20 +28866,20 @@ bool sw_await_0(uint at_55, uint count_9, uint mark_9, uint patience_1, KernelCo
         {
             break;
         }
-        uint i_63 = 0U;
+        uint i_64 = 0U;
         uint wrong_2 = 0U;
         for(;;)
         {
-            if(i_63 < count_9)
+            if(i_64 < count_9)
             {
             }
             else
             {
                 break;
             }
-            uint _S3117 = atomic_fetch_or_explicit(kernelContext_390->atom_0+(at_55 + i_63), 0U, memory_order_relaxed);
-            uint wrong_3 = wrong_2 | (_S3117 ^ mark_9);
-            i_63 = i_63 + 1U;
+            uint _S3164 = atomic_fetch_or_explicit(kernelContext_399->atom_0+(at_54 + i_64), 0U, memory_order_relaxed);
+            uint wrong_3 = wrong_2 | (_S3164 ^ mark_9);
+            i_64 = i_64 + 1U;
             wrong_2 = wrong_3;
         }
         if((wrong_2 & 2147483648U) == 0U)
@@ -25482,85 +28891,85 @@ bool sw_await_0(uint at_55, uint count_9, uint mark_9, uint patience_1, KernelCo
     return false;
 }
 
-void sw_struck_0(uint m_26, float3 thread* dv_4, float3 thread* dw_1, KernelContext_0 thread* kernelContext_391)
+void sw_struck_0(uint m_27, float3 thread* dv_4, float3 thread* dw_1, KernelContext_0 thread* kernelContext_400)
 {
-    uint a_21 = 6U * m_26;
-    uint _S3118 = atomic_load_explicit(&(*kernelContext_391->g_sw_acc_0)[a_21], memory_order_relaxed);
-    float _S3119 = float((as_type<int>((_S3118))));
-    uint _S3120 = atomic_load_explicit(&(*kernelContext_391->g_sw_acc_0)[a_21 + 1U], memory_order_relaxed);
-    float _S3121 = float((as_type<int>((_S3120))));
-    uint _S3122 = atomic_load_explicit(&(*kernelContext_391->g_sw_acc_0)[a_21 + 2U], memory_order_relaxed);
-    *dv_4 = float3(_S3119, _S3121, float((as_type<int>((_S3122))))) / float3(4.194304e+06f) ;
-    uint _S3123 = atomic_load_explicit(&(*kernelContext_391->g_sw_acc_0)[a_21 + 3U], memory_order_relaxed);
-    float _S3124 = float((as_type<int>((_S3123))));
-    uint _S3125 = atomic_load_explicit(&(*kernelContext_391->g_sw_acc_0)[a_21 + 4U], memory_order_relaxed);
-    float _S3126 = float((as_type<int>((_S3125))));
-    uint _S3127 = atomic_load_explicit(&(*kernelContext_391->g_sw_acc_0)[a_21 + 5U], memory_order_relaxed);
-    *dw_1 = float3(_S3124, _S3126, float((as_type<int>((_S3127))))) / float3(1.048576e+06f) ;
+    uint a_23 = 6U * m_27;
+    uint _S3165 = atomic_load_explicit(&(*kernelContext_400->g_sw_acc_0)[a_23], memory_order_relaxed);
+    float _S3166 = float((as_type<int>((_S3165))));
+    uint _S3167 = atomic_load_explicit(&(*kernelContext_400->g_sw_acc_0)[a_23 + 1U], memory_order_relaxed);
+    float _S3168 = float((as_type<int>((_S3167))));
+    uint _S3169 = atomic_load_explicit(&(*kernelContext_400->g_sw_acc_0)[a_23 + 2U], memory_order_relaxed);
+    *dv_4 = float3(_S3166, _S3168, float((as_type<int>((_S3169))))) / float3(4.194304e+06f) ;
+    uint _S3170 = atomic_load_explicit(&(*kernelContext_400->g_sw_acc_0)[a_23 + 3U], memory_order_relaxed);
+    float _S3171 = float((as_type<int>((_S3170))));
+    uint _S3172 = atomic_load_explicit(&(*kernelContext_400->g_sw_acc_0)[a_23 + 4U], memory_order_relaxed);
+    float _S3173 = float((as_type<int>((_S3172))));
+    uint _S3174 = atomic_load_explicit(&(*kernelContext_400->g_sw_acc_0)[a_23 + 5U], memory_order_relaxed);
+    *dw_1 = float3(_S3171, _S3173, float((as_type<int>((_S3174))))) / float3(1.048576e+06f) ;
     return;
 }
 
-SwMotion_0 sw_kept_0(uint place_4, float t_37, KernelContext_0 thread* kernelContext_392)
+SwMotion_0 sw_kept_0(uint place_5, float t_39, KernelContext_0 thread* kernelContext_401)
 {
-    uint _S3128 = 4U * place_4;
-    float4 u_22 = (*kernelContext_392->g_sw_pool_0)[_S3128];
-    thread SwMotion_0 m_27;
-    (&m_27)->u_19 = (*kernelContext_392->g_sw_pool_0)[_S3128].xyz;
-    (&m_27)->far_0 = u_22.w;
-    (&m_27)->q_45 = quat_of_0((*kernelContext_392->g_sw_pool_0)[_S3128 + 1U]);
-    (&m_27)->v_27 = (*kernelContext_392->g_sw_pool_0)[_S3128 + 2U].xyz;
-    (&m_27)->w_22 = (*kernelContext_392->g_sw_pool_0)[_S3128 + 3U].xyz;
-    (&m_27)->t_22 = t_37;
-    return m_27;
+    float4 u_22 = (*kernelContext_401->g_sw_place_0)[place_5];
+    float4 v_36 = (*kernelContext_401->g_sw_going_0)[place_5];
+    thread SwMotion_0 m_28;
+    (&m_28)->u_19 = (*kernelContext_401->g_sw_place_0)[place_5].xyz;
+    (&m_28)->far_0 = u_22.w;
+    (&m_28)->q_45 = quat_of_0((*kernelContext_401->g_sw_turn_0)[place_5]);
+    (&m_28)->v_27 = v_36.xyz;
+    (&m_28)->w_22 = float3(v_36.w, (*kernelContext_401->g_sw_spin_0)[place_5]);
+    (&m_28)->t_22 = t_39;
+    return m_28;
 }
 
-SwMotion_0 sw_striker_now_0(uint place_5, KernelContext_0 thread* kernelContext_393)
+SwMotion_0 sw_striker_now_0(uint place_6, KernelContext_0 thread* kernelContext_402)
 {
-    SwMotion_0 _S3129 = sw_kept_0(place_5, 0.0f, kernelContext_393);
-    thread SwMotion_0 s_58 = _S3129;
+    SwMotion_0 _S3175 = sw_kept_0(place_6, 0.0f, kernelContext_402);
+    thread SwMotion_0 s_58 = _S3175;
     (&s_58)->t_22 = (&s_58)->far_0;
     (&s_58)->far_0 = 0.0f;
     return s_58;
 }
 
-SwMotion_0 sw_carried_0(const SwMotion_0 thread* m_28, float3 dv_5, float3 dw_2, float h_16)
+SwMotion_0 sw_carried_0(const SwMotion_0 thread* m_29, float3 dv_5, float3 dw_2, float h_16)
 {
-    thread SwMotion_0 _S3130 = *m_28;
-    float3 _S3131 = (&_S3130)->v_27 + dv_5;
-    (&_S3130)->v_27 = _S3131;
-    float3 _S3132 = (&_S3130)->w_22 + dw_2;
-    (&_S3130)->w_22 = _S3132;
-    float3 _S3133 = float3(h_16) ;
-    (&_S3130)->u_19 = (&_S3130)->u_19 + _S3131 * _S3133;
-    thread Quat_0 _S3134 = sw_small_turn_0(_S3132 * _S3133);
-    thread Quat_0 _S3135 = (&_S3130)->q_45;
-    Quat_0 _S3136 = quat_mul_0(&_S3134, &_S3135);
-    thread Quat_0 _S3137 = _S3136;
-    Quat_0 _S3138 = normalized_0(&_S3137);
-    (&_S3130)->q_45 = _S3138;
-    (&_S3130)->t_22 = (&_S3130)->t_22 + h_16;
-    return _S3130;
+    thread SwMotion_0 _S3176 = *m_29;
+    float3 _S3177 = (&_S3176)->v_27 + dv_5;
+    (&_S3176)->v_27 = _S3177;
+    float3 _S3178 = (&_S3176)->w_22 + dw_2;
+    (&_S3176)->w_22 = _S3178;
+    float3 _S3179 = float3(h_16) ;
+    (&_S3176)->u_19 = (&_S3176)->u_19 + _S3177 * _S3179;
+    thread Quat_0 _S3180 = sw_small_turn_0(_S3178 * _S3179);
+    thread Quat_0 _S3181 = (&_S3176)->q_45;
+    Quat_0 _S3182 = quat_mul_0(&_S3180, &_S3181);
+    thread Quat_0 _S3183 = _S3182;
+    Quat_0 _S3184 = normalized_0(&_S3183);
+    (&_S3176)->q_45 = _S3184;
+    (&_S3176)->t_22 = (&_S3176)->t_22 + h_16;
+    return _S3176;
 }
 
-void sw_pass_0(uint at_56, const SwMotion_0 thread* m_29, float before_3, float when_0, KernelContext_0 thread* kernelContext_394)
+void sw_pass_0(uint at_55, const SwMotion_0 thread* m_30, float before_7, float when_0, KernelContext_0 thread* kernelContext_403)
 {
-    bool _S3139;
-    if(before_3 >= when_0)
+    bool _S3185;
+    if(before_7 >= when_0)
     {
-        _S3139 = true;
+        _S3185 = true;
     }
     else
     {
-        _S3139 = (m_29->t_22) < when_0;
+        _S3185 = (m_30->t_22) < when_0;
     }
-    if(_S3139)
+    if(_S3185)
     {
         return;
     }
-    *(kernelContext_394->sw_0+at_56) = packed_float4(float4(m_29->u_19, (float4(*(kernelContext_394->sw_0+at_56)) ).w)) ;
-    packed_float4 device* _S3140 = kernelContext_394->sw_0+(at_56 + 1U);
-    float4 _S3141 = quat_vec_0(&m_29->q_45);
-    *_S3140 = packed_float4(_S3141) ;
+    *(kernelContext_403->sw_0+at_55) = packed_float4(float4(m_30->u_19, (float4(*(kernelContext_403->sw_0+at_55)) ).w)) ;
+    packed_float4 device* _S3186 = kernelContext_403->sw_0+(at_55 + 1U);
+    float4 _S3187 = quat_vec_0(&m_30->q_45);
+    *_S3186 = packed_float4(_S3187) ;
     return;
 }
 
@@ -25569,1413 +28978,274 @@ struct SwPair_0
     float3 lay_0;
     float room_3;
     float reach_1;
-    uint a_22;
-    uint b_79;
+    uint a_24;
+    uint b_81;
     uint side_16;
 };
 
-SwPair_0 sw_pair_at_0(uint at_57, KernelContext_0 thread* kernelContext_395)
+SwPair_0 sw_pair_of_0(float4 x_30, float4 y_10)
 {
-    float4 _S3142 = float4(*(kernelContext_395->sw_0+at_57)) ;
-    float4 _S3143 = float4(*(kernelContext_395->sw_0+(at_57 + 1U))) ;
     thread SwPair_0 p_33;
-    (&p_33)->lay_0 = _S3142.xyz;
-    (&p_33)->room_3 = _S3142.w;
-    (&p_33)->reach_1 = _S3143.x;
-    (&p_33)->a_22 = (as_type<uint>((_S3143.y)));
-    (&p_33)->b_79 = (as_type<uint>((_S3143.z)));
-    (&p_33)->side_16 = (as_type<uint>((_S3143.w))) & 2147483647U;
+    (&p_33)->lay_0 = x_30.xyz;
+    (&p_33)->room_3 = x_30.w;
+    (&p_33)->reach_1 = y_10.x;
+    (&p_33)->a_24 = (as_type<uint>((y_10.y)));
+    (&p_33)->b_81 = (as_type<uint>((y_10.z)));
+    (&p_33)->side_16 = (as_type<uint>((y_10.w))) & 2147483647U;
     return p_33;
 }
 
-float4 sw_end_word_0(const SwTile_0 thread* k_124, uint end_5, uint i_64, KernelContext_0 thread* kernelContext_396)
+bool sw_clear_of_0(const SwPair_0 thread* p_34, float4 a_25, float4 b_82)
 {
-    uint place_6 = end_5 & 65535U;
-    float4 _S3144;
-    if(place_6 < 224U)
-    {
-        _S3144 = (*kernelContext_396->g_sw_pool_0)[4U * place_6 + i_64];
-    }
-    else
-    {
-        _S3144 = float4(*(kernelContext_396->sw_0+(k_124->beyond_0 + 4U * (place_6 - 224U) + i_64))) ;
-    }
-    return _S3144;
-}
-
-bool sw_clear_of_0(const SwTile_0 thread* k_125, const SwPair_0 thread* p_34, KernelContext_0 thread* kernelContext_397)
-{
-    float4 _S3145 = sw_end_word_0(k_125, p_34->a_22, 0U, kernelContext_397);
-    float4 _S3146 = sw_end_word_0(k_125, p_34->b_79, 0U, kernelContext_397);
-    return (length(_S3146.xyz - _S3145.xyz - p_34->lay_0) + (_S3145.w + _S3146.w) * p_34->reach_1) < (p_34->room_3);
-}
-
-void sw_joint_keep_0(uint o_20, const SwJoint_0 thread* j_51, KernelContext_0 thread* kernelContext_398)
-{
-    *(kernelContext_398->sw_0+(o_20 + 9U)) = packed_float4(j_51->hist_0) ;
-    *(kernelContext_398->sw_0+(o_20 + 10U)) = packed_float4(j_51->slip_0) ;
-    return;
-}
-
-SwMotion_0 sw_end_now_0(const SwTile_0 thread* k_126, uint end_6, KernelContext_0 thread* kernelContext_399)
-{
-    float4 _S3147 = sw_end_word_0(k_126, end_6, 0U, kernelContext_399);
-    thread SwMotion_0 m_30;
-    (&m_30)->u_19 = _S3147.xyz;
-    (&m_30)->far_0 = _S3147.w;
-    float4 _S3148 = sw_end_word_0(k_126, end_6, 1U, kernelContext_399);
-    (&m_30)->q_45 = quat_of_0(_S3148);
-    float4 _S3149 = sw_end_word_0(k_126, end_6, 2U, kernelContext_399);
-    (&m_30)->v_27 = _S3149.xyz;
-    float4 _S3150 = sw_end_word_0(k_126, end_6, 3U, kernelContext_399);
-    (&m_30)->w_22 = _S3150.xyz;
-    (&m_30)->t_22 = k_126->t_35;
-    return m_30;
-}
-
-float3 sw_turn_less_0(const Quat_0 thread* q_50, float3 v_35)
-{
-    float3 u_23 = float3(q_50->x_0, q_50->y_0, q_50->z_0);
-    float3 t_38 = float3(2.0f)  * cross(u_23, v_35);
-    return float3(q_50->w_0)  * t_38 + cross(u_23, t_38);
-}
-
-float3 sw_turn_less_1(const Quat_0 thread* q_51, float3 v_36)
-{
-    float3 u_24 = float3(q_51->x_0, q_51->y_0, q_51->z_0);
-    float3 t_39 = float3(2.0f)  * cross(u_24, v_36);
-    return float3(q_51->w_0)  * t_39 + cross(u_24, t_39);
-}
-
-float3 sw_turn_0(const Quat_0 thread* q_52, float3 v_37)
-{
-    float3 _S3151 = sw_turn_less_1(q_52, v_37);
-    return v_37 + _S3151;
-}
-
-float3 sw_patch_0(float k_127, float g1_0, float g2_0, float open_0, float2 a_23)
-{
-    float3 _S3152 = float3(0.0f) ;
-    uint i_65 = 0U;
-    float3 p_35 = _S3152;
-    for(;;)
-    {
-        if(i_65 < 4U)
-        {
-        }
-        else
-        {
-            break;
-        }
-        float s1_0;
-        if((i_65 & 1U) == 0U)
-        {
-            s1_0 = - g1_0;
-        }
-        else
-        {
-            s1_0 = g1_0;
-        }
-        float s2_1;
-        if((i_65 & 2U) == 0U)
-        {
-            s2_1 = - g2_0;
-        }
-        else
-        {
-            s2_1 = g2_0;
-        }
-        float o_21 = open_0 + a_23.x * s2_1 - a_23.y * s1_0;
-        if(o_21 < 0.0f)
-        {
-            p_35 = p_35 + float3((k_127 * o_21))  * float3(1.0f, s2_1, - s1_0);
-        }
-        i_65 = i_65 + 1U;
-    }
-    return p_35;
-}
-
-float sw_damage_0(bool ductile_0, float k_128, float r_45)
-{
-    if(k_128 <= 1.0f)
-    {
-        return 0.0f;
-    }
-    if(ductile_0)
-    {
-        float _S3153;
-        if(k_128 >= (0.5f * (r_45 + 1.0f)))
-        {
-            _S3153 = 1.0f;
-        }
-        else
-        {
-            _S3153 = 1.0f - 1.0f / k_128;
-        }
-        return _S3153;
-    }
-    if(r_45 <= 1.0f)
-    {
-        return 1.0f;
-    }
-    return min(r_45 * (k_128 - 1.0f) / (k_128 * (r_45 - 1.0f)), 1.0f);
-}
-
-void sw_pull_0(SwJoint_0 thread* j_52, const SwMotion_0 thread* ma_1, const SwMotion_0 thread* mb_2, float h_17, float3 thread* force_4, float3 thread* couple_0, float3 thread* from_a_0, float3 thread* from_b_0, KernelContext_0 thread* kernelContext_400)
-{
-    float4 r0_2 = j_52->r0_1;
-    float4 r1_2 = j_52->r1_1;
-    float4 r2_4 = j_52->r2_3;
-    float4 r3_1 = j_52->r3_0;
-    thread float4 hist_1 = j_52->hist_0;
-    thread float4 slip_1 = j_52->slip_0;
-    bool ductile_1 = ((as_type<uint>((j_52->r0_1.w))) & 1073741824U) != 0U;
-    float ks_2 = j_52->k0_0.x;
-    float kn_2 = j_52->k0_0.y;
-    float kt_2 = j_52->k1_0.x;
-    float area_3 = j_52->k1_0.y;
-    float torsion_0 = j_52->k1_0.z;
-    float friction_0 = j_52->k1_0.w;
-    float2 kb_4 = j_52->k0_0.zw;
-    float2 width_0 = j_52->k2_0.xy;
-    float2 section_0 = j_52->k2_0.zw;
-    float m_red_0 = j_52->r2_3.w;
-    float4 _S3154 = quat_vec_0(&ma_1->q_45);
-    float4 _S3155 = quat_vec_0(&mb_2->q_45);
-    thread Quat_0 _S3156 = quat_of_0(_S3154 + _S3155);
-    Quat_0 _S3157 = normalized_0(&_S3156);
-    float3 _S3158 = r2_4.xyz;
-    thread Quat_0 _S3159 = _S3157;
-    float3 _S3160 = sw_turn_0(&_S3159, _S3158);
-    float3 _S3161 = r3_1.xyz;
-    float3 _S3162 = cross(_S3161, _S3158);
-    thread Quat_0 _S3163 = _S3157;
-    float3 _S3164 = sw_turn_0(&_S3163, _S3162);
-    thread Quat_0 _S3165 = _S3157;
-    float3 _S3166 = sw_turn_0(&_S3165, _S3161);
-    float3 _S3167 = r0_2.xyz;
-    float3 _S3168 = sw_turn_less_0(&ma_1->q_45, _S3167);
-    float3 _S3169 = r1_2.xyz;
-    float3 _S3170 = sw_turn_less_0(&mb_2->q_45, _S3169);
-    float3 gap_1 = mb_2->u_19 + _S3170 - (ma_1->u_19 + _S3168);
-    Quat_0 _S3171 = conj_0(&ma_1->q_45);
-    thread Quat_0 _S3172 = _S3171;
-    Quat_0 _S3173 = quat_mul_0(&mb_2->q_45, &_S3172);
-    float3 _S3174 = float3(_S3173.x_0, _S3173.y_0, _S3173.z_0);
-    float share_0;
-    if((_S3173.w_0) < 0.0f)
-    {
-        share_0 = -2.0f;
-    }
-    else
-    {
-        share_0 = 2.0f;
-    }
-    float3 phi_3 = _S3174 * float3(share_0) ;
-    float _S3175 = dot(_S3160, gap_1);
-    float _S3176 = dot(_S3164, gap_1);
-    float _S3177 = dot(_S3166, gap_1);
-    float3 d_42 = float3(_S3175, _S3176, _S3177);
-    float _S3178 = dot(_S3160, phi_3);
-    float _S3179 = dot(_S3164, phi_3);
-    float _S3180 = dot(_S3166, phi_3);
-    float3 a_24 = float3(_S3178, _S3179, _S3180);
-    float3 _S3181 = float3(0.5f)  * gap_1;
-    *from_a_0 = _S3167 + _S3168 + _S3181;
-    float3 _S3182 = _S3169 + _S3170 - _S3181;
-    *from_b_0 = _S3182;
-    float3 rate_0 = mb_2->v_27 + cross(mb_2->w_22, _S3182) - (ma_1->v_27 + cross(ma_1->w_22, *from_a_0));
-    float3 spin_1 = mb_2->w_22 - ma_1->w_22;
-    float _S3183 = dot(_S3160, rate_0);
-    float _S3184 = dot(_S3164, rate_0);
-    float _S3185 = dot(_S3166, rate_0);
-    float3 dr_2 = float3(_S3183, _S3184, _S3185);
-    float _S3186 = dot(_S3160, spin_1);
-    float _S3187 = dot(_S3164, spin_1);
-    float3 ar_0 = float3(_S3186, _S3187, dot(_S3166, spin_1));
-    bool intact_6 = (hist_1.x) < 1.0f;
-    if(intact_6)
-    {
-        share_0 = 1.0f;
-    }
-    else
-    {
-        share_0 = clamp(max(1.0f - abs(_S3175) / width_0.x, 0.0f) * max(1.0f - abs(_S3176) / width_0.y, 0.0f), 0.0f, 1.0f);
-    }
-    float _S3188 = width_0.x;
-    float g1_1 = 0.28867512941360474f * _S3188;
-    float _S3189 = width_0.y;
-    float g2_1 = 0.28867512941360474f * _S3189;
-    bool _S3190 = !intact_6;
-    if(_S3190)
-    {
-        slip_1.w = min(slip_1.w, max(abs(_S3178) * g2_1 + abs(_S3179) * g1_1 - _S3177, 0.0f));
-    }
-    float ft_2;
-    float3 p_36;
-    if(intact_6)
-    {
-        float4 strength_2 = j_52->strength_1;
-        float4 energy_7 = j_52->energy_6;
-        float n_22 = kn_2 * _S3177;
-        float2 _S3191 = float2(_S3178, _S3179);
-        float2 m_31 = kb_4 * _S3191;
-        float axial_1 = n_22 / area_3;
-        float _S3192 = section_0.x;
-        float _S3193 = section_0.y;
-        float2 _S3194 = float2(_S3175, _S3176);
-        float _S3195 = kt_2 * _S3180;
-        float tension_3 = (axial_1 + (abs(m_31.x) / _S3192 + abs(m_31.y) / _S3193)) / j_52->strength_1.x;
-        float _S3196 = - axial_1;
-        float shear_2 = (ks_2 * length(_S3194) / area_3 + abs(_S3195) / torsion_0) / min(j_52->strength_1.z + friction_0 * max(_S3196, 0.0f), j_52->strength_1.w);
-        float _S3197 = max(tension_3, shear_2);
-        if((hist_1.x) > 0.0f)
-        {
-            p_36 = sw_patch_0(0.25f * kn_2 * (1.0f - hist_1.y), g1_1, g2_1, _S3177, _S3191);
-        }
-        else
-        {
-            p_36 = float3(0.0f) ;
-        }
-        if(_S3197 > (hist_1.z))
-        {
-            if(_S3197 > 1.0f)
-            {
-                float _S3198 = ks_2 * dot(_S3194, _S3194) + dot(kb_4, _S3191 * _S3191) + _S3195 * _S3180;
-                if(_S3177 > 0.0f)
-                {
-                    ft_2 = n_22 * _S3177;
-                }
-                else
-                {
-                    ft_2 = 0.0f;
-                }
-                float psi_0 = 0.5f * (_S3198 + ft_2);
-                if(psi_0 > 0.0f)
-                {
-                    if(tension_3 >= shear_2)
-                    {
-                        ft_2 = energy_7.x;
-                    }
-                    else
-                    {
-                        ft_2 = energy_7.y;
-                    }
-                    hist_1.x = max(sw_damage_0(ductile_1, _S3197, ft_2 * area_3 * _S3197 * _S3197 / psi_0), hist_1.x);
-                }
-            }
-            hist_1.z = _S3197;
-        }
-        if(n_22 < 0.0f)
-        {
-            float2 c_35 = m_31 * float2((1.0f - hist_1.x))  + p_36.yz * float2(hist_1.x) ;
-            float press_0 = (_S3196 + abs(c_35.x) / _S3192 + abs(c_35.y) / _S3193) / strength_2.y;
-            float buckle_0 = - n_22 / energy_7.w;
-            float _S3199 = max(press_0, buckle_0);
-            if(_S3199 > (hist_1.w))
-            {
-                if(_S3199 > 1.0f)
-                {
-                    float psi_1 = 0.5f * kn_2 * _S3177 * _S3177;
-                    bool _S3200;
-                    if(ductile_1)
-                    {
-                        _S3200 = true;
-                    }
-                    else
-                    {
-                        _S3200 = buckle_0 > press_0;
-                    }
-                    hist_1.y = max(sw_damage_0(_S3200, _S3199, energy_7.z * area_3 * _S3199 * _S3199 / psi_1), hist_1.y);
-                    if((hist_1.y) >= 1.0f)
-                    {
-                        hist_1.x = 1.0f;
-                    }
-                }
-                hist_1.w = _S3199;
-            }
-        }
-        if((hist_1.x) >= 1.0f)
-        {
-            slip_1.w = hist_1.y * max(- _S3177, 0.0f);
-            hist_1.y = 0.0f;
-        }
-    }
-    float3 _S3201 = float3(0.0f) ;
-    thread float3 f_23 = _S3201;
-    thread float3 c_36 = _S3201;
-    float keep_0 = 1.0f - hist_1.x;
-    if(keep_0 > 0.0f)
-    {
-        float beta_0 = r1_2.w;
-        if(_S3177 > 0.0f)
-        {
-            ft_2 = kn_2;
-        }
-        else
-        {
-            ft_2 = kn_2 * (1.0f - hist_1.y);
-        }
-        float3 _S3202 = float3(keep_0) ;
-        float3 _S3203 = float3(beta_0) ;
-        f_23 = _S3202 * float3(ks_2, ks_2, ft_2) * (d_42 + _S3203 * dr_2);
-        c_36 = _S3202 * float3(kb_4, kt_2) * (a_24 + _S3203 * ar_0);
-    }
-    if((hist_1.x) > 0.0f)
-    {
-        float g_3 = hist_1.x;
-        float quarter_0 = 0.25f * kn_2 * (1.0f - hist_1.y) * share_0;
-        float open_1 = _S3177 + slip_1.w;
-        if(intact_6)
-        {
-            p_36 = sw_patch_0(quarter_0, g1_1, g2_1, open_1, float2(_S3178, _S3179));
-        }
-        else
-        {
-            float stiff_0 = quarter_0 * h_17 + 0.5f * kernelContext_400->params_0->sw_loose_0 * sqrt(4.0f * quarter_0 * m_red_0);
-            float _S3204 = 1.0f / (1.0f + 4.0f * stiff_0 * h_17 * 2.0f / m_red_0);
-            uint i_66 = 0U;
-            p_36 = _S3201;
-            for(;;)
-            {
-                if(i_66 < 4U)
-                {
-                }
-                else
-                {
-                    break;
-                }
-                if((i_66 & 1U) == 0U)
-                {
-                    ft_2 = - g1_1;
-                }
-                else
-                {
-                    ft_2 = g1_1;
-                }
-                float s2_2;
-                if((i_66 & 2U) == 0U)
-                {
-                    s2_2 = - g2_1;
-                }
-                else
-                {
-                    s2_2 = g2_1;
-                }
-                float o4_0 = open_1 + _S3178 * s2_2 - _S3179 * ft_2;
-                if(o4_0 < 0.0f)
-                {
-                    p_36 = p_36 + float3(min((quarter_0 * o4_0 + stiff_0 * (_S3185 + _S3186 * s2_2 - _S3187 * ft_2)) * _S3204, 0.0f))  * float3(1.0f, s2_2, - ft_2);
-                }
-                i_66 = i_66 + 1U;
-            }
-        }
-        float _S3205 = p_36.x;
-        float hold_0 = - _S3205 * friction_0;
-        if(_S3190)
-        {
-            float2 _S3206 = float2(_S3183, _S3184);
-            float sp_0 = length(_S3206);
-            if(sp_0 > 0.0f)
-            {
-                f_23.xy = f_23.xy + float2((g_3 * min(hold_0, min(0.10000000149011612f * m_red_0 / h_17, hold_0 / 0.00100000004749745f) * sp_0)))  * _S3206 / float2(sp_0) ;
-            }
-            slip_1.xyz = float3(float2(_S3175, _S3176), _S3180);
-        }
-        else
-        {
-            float2 _S3207 = float2(_S3175, _S3176);
-            float2 _S3208 = float2(ks_2) ;
-            float2 t_40 = _S3208 * (_S3207 - slip_1.xy);
-            float size_1 = length(t_40);
-            float2 t_41;
-            if(size_1 > hold_0)
-            {
-                float2 t_42 = t_40 * float2((hold_0 / size_1)) ;
-                slip_1.xy = _S3207 - t_42 / _S3208;
-                t_41 = t_42;
-            }
-            else
-            {
-                t_41 = t_40;
-            }
-            float grip_0 = hold_0 * (_S3188 + _S3189) / 6.0f;
-            float ft_3 = kt_2 * (_S3180 - slip_1.z);
-            if((abs(ft_3)) > grip_0)
-            {
-                if(ft_3 < 0.0f)
-                {
-                    ft_2 = - grip_0;
-                }
-                else
-                {
-                    ft_2 = grip_0;
-                }
-                slip_1.z = _S3180 - ft_2 / kt_2;
-            }
-            else
-            {
-                ft_2 = ft_3;
-            }
-            f_23.xy = f_23.xy + float2(g_3)  * t_41;
-            c_36.z = c_36.z + g_3 * ft_2;
-        }
-        f_23.z = f_23.z + g_3 * _S3205;
-        c_36.xy = c_36.xy + float2(g_3)  * p_36.yz;
-    }
-    j_52->hist_0 = hist_1;
-    j_52->slip_0 = slip_1;
-    *force_4 = _S3160 * float3(f_23.x)  + _S3164 * float3(f_23.y)  + _S3166 * float3(f_23.z) ;
-    *couple_0 = _S3160 * float3(c_36.x)  + _S3164 * float3(c_36.y)  + _S3166 * float3(c_36.z) ;
-    return;
-}
-
-void sw_tie_pulls_0(uint to_5, float3 f_24, float3 c_37, KernelContext_0 thread* kernelContext_401)
-{
-    if(to_5 < 384U)
-    {
-        uint _S3209 = 3U * to_5;
-        (*kernelContext_401->g_sw_pull_0)[_S3209] = uint2((as_type<uint>((f_24.x))), (as_type<uint>((f_24.y))));
-        (*kernelContext_401->g_sw_pull_0)[_S3209 + 1U] = uint2((as_type<uint>((f_24.z))), (as_type<uint>((c_37.x))));
-        (*kernelContext_401->g_sw_pull_0)[_S3209 + 2U] = uint2((as_type<uint>((c_37.y))), (as_type<uint>((c_37.z))));
-    }
-    else
-    {
-        if((to_5 & 536870912U) != 0U)
-        {
-            uint _S3210 = sw_side_0(to_5 & 3758096383U, kernelContext_401);
-            uint o_22 = _S3210 + 11U;
-            (*(kernelContext_401->sw_0+o_22)).xyz = f_24;
-            (*(kernelContext_401->sw_0+(o_22 + 1U))).xyz = c_37;
-        }
-    }
-    return;
-}
-
-float sw_light_0(const Quat_0 thread* box_3, float inv_mass_17, float3 inv_inertia_3, float3 arm_1, float3 n_23)
-{
-    Quat_0 _S3211 = conj_0(box_3);
-    float3 _S3212 = cross(arm_1, n_23);
-    thread Quat_0 _S3213 = _S3211;
-    float3 _S3214 = rotate_0(&_S3213, _S3212);
-    return inv_mass_17 + dot(_S3214 * inv_inertia_3, _S3214);
-}
-
-float sw_spring_0(float k_129, float c_38, float x_22, float v_38, float light_0, float h_18)
-{
-    float s_59 = 0.5f * c_38 * light_0 * h_18;
-    float e_26 = exp(- s_59);
-    float w2_0 = k_129 * light_0 * h_18 * h_18 - s_59 * s_59;
-    float half_9 = 0.5f * sqrt(abs(w2_0));
-    bool _S3215 = w2_0 >= 0.0f;
-    float q_53;
-    if(_S3215)
-    {
-        q_53 = sin(half_9);
-    }
-    else
-    {
-        if((half_9 * half_9) < 0.00009999999747379f)
-        {
-            q_53 = half_9;
-        }
-        else
-        {
-            q_53 = 0.5f * (exp(half_9) - exp(- half_9));
-        }
-    }
-    float _S3216 = 1.0f - e_26;
-    float _S3217 = _S3216 * _S3216;
-    float _S3218;
-    if(_S3215)
-    {
-        _S3218 = 4.0f;
-    }
-    else
-    {
-        _S3218 = -4.0f;
-    }
-    return max(((_S3217 + _S3218 * e_26 * q_53 * q_53) / h_18 * x_22 + (1.0f - e_26 * e_26) * v_38) / (light_0 * h_18), 0.0f);
-}
-
-__attribute__((noinline))
-float3 sw_shove_0(float k_130, float c_39, float deep_0, float3 rate_1, float3 n_24, float split_0, float most_1, float mu_0, float h_19)
-{
-    float vn_0 = dot(rate_1, n_24);
-    float push_0 = sw_spring_0(k_130, c_39, deep_0, - vn_0, split_0, h_19);
-    float3 slide_0 = rate_1 - n_24 * float3(vn_0) ;
-    float speed_18 = length(slide_0);
-    float _S3219 = mu_0 * push_0;
-    float _S3220 = min(_S3219, min(most_1, _S3219 / 0.00100000004749745f) * speed_18);
-    float3 _S3221 = n_24 * float3(push_0) ;
-    float3 _S3222;
-    if(speed_18 > 0.0f)
-    {
-        _S3222 = slide_0 * float3((_S3220 / speed_18)) ;
-    }
-    else
-    {
-        _S3222 = float3(0.0f) ;
-    }
-    return _S3221 - _S3222;
-}
-
-void sw_meet_0(uint o_23, const SwPiece_0 thread* pa_2, const SwPiece_0 thread* pb_4, const SwMotion_0 thread* ma_2, const SwMotion_0 thread* mb_3, float h_20, float3 thread* force_5, float3 thread* from_a_1, float3 thread* from_b_1, float thread* room_4, float thread* reach_2, KernelContext_0 thread* kernelContext_402)
-{
-    float4 _S3223 = load_fixed_0(kernelContext_402->sw_0, o_23);
-    float4 _S3224 = load_fixed_0(kernelContext_402->sw_0, o_23 + 1U);
-    float4 _S3225 = load_fixed_0(kernelContext_402->sw_0, o_23 + 2U);
-    float4 _S3226 = load_fixed_0(kernelContext_402->sw_0, o_23 + 3U);
-    float3 n_25 = _S3226.xyz;
-    float3 _S3227 = _S3223.xyz;
-    float3 _S3228 = sw_turn_less_0(&ma_2->q_45, _S3227);
-    float3 _S3229 = _S3224.xyz;
-    float3 _S3230 = sw_turn_less_0(&mb_3->q_45, _S3229);
-    float3 gap_2 = _S3225.xyz + (mb_3->u_19 + _S3230 - (ma_2->u_19 + _S3228));
-    float3 _S3231 = float3(0.5f)  * gap_2;
-    *from_a_1 = _S3227 + _S3228 + _S3231;
-    *from_b_1 = _S3229 + _S3230 - _S3231;
-    *force_5 = float3(0.0f) ;
-    float _S3232 = dot(gap_2, n_25);
-    float _S3233 = max(- _S3232, 0.0f);
-    uint _S3234 = o_23 + 9U;
-    float _S3235 = min((float4(*(kernelContext_402->sw_0+_S3234)) ).x, _S3233);
-    (*(kernelContext_402->sw_0+_S3234))[int(0)] = _S3235;
-    float4 _S3236 = load_fixed_0(kernelContext_402->sw_0, o_23 + 4U);
-    float _S3237 = max(1.0f - length(gap_2 - n_25 * float3(_S3232) ) / _S3236.x, 0.0f);
-    *room_4 = _S3232 - 0.00009999999747379f;
-    *reach_2 = max(length(_S3227), length(_S3229));
-    bool _S3238;
-    if(_S3233 <= _S3235)
-    {
-        _S3238 = true;
-    }
-    else
-    {
-        _S3238 = _S3237 <= 0.0f;
-    }
-    if(_S3238)
-    {
-        return;
-    }
-    float3 rate_2 = mb_3->v_27 + cross(mb_3->w_22, *from_b_1) - (ma_2->v_27 + cross(ma_2->w_22, *from_a_1));
-    Quat_0 _S3239 = quat_mul_0(&ma_2->q_45, &pa_2->box_2);
-    thread Quat_0 _S3240 = _S3239;
-    float _S3241 = sw_light_0(&_S3240, pa_2->inv_mass_16, pa_2->inv_inertia_2, *from_a_1, n_25);
-    Quat_0 _S3242 = quat_mul_0(&mb_3->q_45, &pb_4->box_2);
-    thread Quat_0 _S3243 = _S3242;
-    float _S3244 = sw_light_0(&_S3243, pb_4->inv_mass_16, pb_4->inv_inertia_2, *from_b_1, n_25);
-    float light_1 = _S3241 + _S3244;
-    if(light_1 <= 0.0f)
-    {
-        return;
-    }
-    float split_1 = _S3241 * float(max((pa_2->sides_2) >> 16U, 4U)) + _S3244 * float(max((pb_4->sides_2) >> 16U, 4U));
-    float k_131 = _S3224.w * _S3237;
-    *force_5 = - sw_shove_0(k_131, 2.0f * kernelContext_402->params_0->sw_loose_0 * sqrt(k_131 * (1.0f / light_1)), _S3233 - _S3235, rate_2, n_25, split_1, 0.40000000596046448f / (h_20 * split_1), _S3225.w, h_20);
-    return;
-}
-
-void sw_pulls_0(uint e_27, float3 force_6, float3 couple_1, KernelContext_0 thread* kernelContext_403)
-{
-    uint _S3245 = sw_side_0(e_27, kernelContext_403);
-    uint o_24 = _S3245 + 11U;
-    (*(kernelContext_403->sw_0+o_24)).xyz = force_6;
-    (*(kernelContext_403->sw_0+(o_24 + 1U))).xyz = couple_1;
-    uint _S3246 = a_sw_pulls_0(e_27, kernelContext_403);
-    uint _S3247 = atomic_fetch_or_explicit(kernelContext_403->atom_0+_S3246, 1U << (e_27 & 31U), memory_order_relaxed);
-    return;
-}
-
-void sw_pair_pulls_0(const SwTile_0 thread* k_132, uint side_17, uint end_7, float3 force_7, float3 couple_2, KernelContext_0 thread* kernelContext_404)
-{
-    bool _S3248;
-    if(side_17 == 0U)
-    {
-        _S3248 = true;
-    }
-    else
-    {
-        float3 _S3249 = float3(0.0f) ;
-        if(!any(force_7 != _S3249))
-        {
-            _S3248 = !any(couple_2 != _S3249);
-        }
-        else
-        {
-            _S3248 = false;
-        }
-    }
-    if(_S3248)
-    {
-        return;
-    }
-    sw_pulls_0(side_17 - 1U, force_7, couple_2, kernelContext_404);
-    atomic_store_explicit(&(*kernelContext_404->g_sw_pulled_0)[(end_7 >> 16U) - k_132->first_11], k_132->s_57 + 1U, memory_order_relaxed);
-    return;
-}
-
-void sw_pair_does_0(const SwTile_0 thread* k_133, const SwPair_0 thread* p_37, float3 f_25, float3 couple_a_0, float3 couple_b_0, KernelContext_0 thread* kernelContext_405)
-{
-    uint _S3250 = p_37->side_16;
-    uint _S3251 = sw_side_0(p_37->side_16, kernelContext_405);
-    float4 _S3252 = load_fixed_0(kernelContext_405->sw_0, _S3251);
-    uint tag_2 = (as_type<uint>((_S3252.w)));
-    float _S3253;
-    if((tag_2 & 1610612736U) == 1610612736U)
-    {
-        float4 _S3254 = load_fixed_0(kernelContext_405->sw_0, _S3251 + 3U);
-        _S3253 = _S3254.x;
-    }
-    else
-    {
-        float4 _S3255 = load_fixed_0(kernelContext_405->sw_0, _S3251 + 5U);
-        _S3253 = _S3255.x;
-    }
-    uint twin_2 = (as_type<uint>((_S3253)));
-    bool is_a_1 = (tag_2 & 2147483648U) != 0U;
-    uint _S3256;
-    if(is_a_1)
-    {
-        _S3256 = _S3250 + 1U;
-    }
-    else
-    {
-        _S3256 = twin_2;
-    }
-    sw_pair_pulls_0(k_133, _S3256, p_37->a_22, f_25, couple_a_0, kernelContext_405);
-    if(is_a_1)
-    {
-        _S3256 = twin_2;
-    }
-    else
-    {
-        _S3256 = _S3250 + 1U;
-    }
-    sw_pair_pulls_0(k_133, _S3256, p_37->b_79, - f_25, - couple_b_0, kernelContext_405);
-    return;
-}
-
-void sw_meet_now_0(const SwTile_0 thread* k_134, uint at_58, float h_21, KernelContext_0 thread* kernelContext_406)
-{
-    SwPair_0 _S3257 = sw_pair_at_0(at_58, kernelContext_406);
-    SwMotion_0 _S3258 = sw_end_now_0(k_134, _S3257.a_22, kernelContext_406);
-    SwMotion_0 _S3259 = sw_end_now_0(k_134, _S3257.b_79, kernelContext_406);
-    uint _S3260 = sw_side_0(_S3257.side_16, kernelContext_406);
-    SwPiece_0 _S3261 = sw_piece_of_0(sw_piece_0((_S3257.a_22) >> 16U), kernelContext_406);
-    SwPiece_0 _S3262 = sw_piece_of_0(sw_piece_0((_S3257.b_79) >> 16U), kernelContext_406);
-    thread SwPiece_0 _S3263 = _S3261;
-    thread SwPiece_0 _S3264 = _S3262;
-    thread SwMotion_0 _S3265 = _S3258;
-    thread SwMotion_0 _S3266 = _S3259;
-    thread float3 f_26;
-    thread float3 from_a_2;
-    thread float3 from_b_2;
-    thread float room_5;
-    thread float reach_3;
-    sw_meet_0(_S3260, &_S3263, &_S3264, &_S3265, &_S3266, h_21, &f_26, &from_a_2, &from_b_2, &room_5, &reach_3, kernelContext_406);
-    float3 _S3267 = cross(from_a_2, f_26);
-    float3 _S3268 = cross(from_b_2, f_26);
-    thread SwPair_0 _S3269 = _S3257;
-    sw_pair_does_0(k_134, &_S3269, f_26, _S3267, _S3268, kernelContext_406);
-    packed_float4 device* _S3270 = kernelContext_406->sw_0+at_58;
-    float3 _S3271 = _S3259.u_19 - _S3258.u_19;
-    float _S3272;
-    if(room_5 > 0.0f)
-    {
-        _S3272 = room_5 + (_S3258.far_0 + _S3259.far_0) * reach_3;
-    }
-    else
-    {
-        _S3272 = -1.0f;
-    }
-    *_S3270 = packed_float4(float4(_S3271, _S3272)) ;
-    (*(kernelContext_406->sw_0+(at_58 + 1U)))[int(0)] = reach_3;
-    return;
-}
-
-struct SwBump_0
-{
-    SwPiece_0 a_25;
-    SwPiece_0 b_80;
-    SwMotion_0 ma_3;
-    SwMotion_0 mb_4;
-    Quat_0 qa_0;
-    Quat_0 qb_1;
-    float3 ca_0;
-    float3 cb_0;
-    float3 ga_0;
-    float3 gb_0;
-};
-
-SwBump_0 sw_bump_of_0(const SwPiece_0 thread* a_26, const SwPiece_0 thread* b_81, const SwMotion_0 thread* ma_4, const SwMotion_0 thread* mb_5)
-{
-    thread SwBump_0 x_23;
-    (&x_23)->a_25 = *a_26;
-    (&x_23)->b_80 = *b_81;
-    (&x_23)->ma_3 = *ma_4;
-    (&x_23)->mb_4 = *mb_5;
-    float3 _S3273 = a_26->rest_1 + ma_4->u_19;
-    (&x_23)->ga_0 = _S3273;
-    float3 _S3274 = b_81->rest_1 + mb_5->u_19;
-    (&x_23)->gb_0 = _S3274;
-    float3 _S3275 = rotate_0(&ma_4->q_45, a_26->centre_7);
-    (&x_23)->ca_0 = _S3273 + _S3275;
-    float3 _S3276 = rotate_0(&mb_5->q_45, b_81->centre_7);
-    (&x_23)->cb_0 = _S3274 + _S3276;
-    Quat_0 _S3277 = quat_mul_0(&ma_4->q_45, &a_26->box_2);
-    (&x_23)->qa_0 = _S3277;
-    Quat_0 _S3278 = quat_mul_0(&mb_5->q_45, &b_81->box_2);
-    (&x_23)->qb_1 = _S3278;
-    return x_23;
-}
-
-float sw_apart_0(const Quat_0 thread* r_46, float3 other_3, const Quat_0 thread* q_54, float3 half_10, float3 d_43, uint first_12, uint thread* near_3)
-{
-    Quat_0 _S3279 = conj_0(r_46);
-    thread Quat_0 _S3280 = _S3279;
-    Quat_0 _S3281 = quat_mul_0(&_S3280, q_54);
-    float3 _S3282 = float3(half_10.x, 0.0f, 0.0f);
-    thread Quat_0 _S3283 = _S3281;
-    float3 _S3284 = rotate_0(&_S3283, _S3282);
-    float3 _S3285 = float3(0.0f, half_10.y, 0.0f);
-    thread Quat_0 _S3286 = _S3281;
-    float3 _S3287 = rotate_0(&_S3286, _S3285);
-    float3 _S3288 = float3(0.0f, 0.0f, half_10.z);
-    thread Quat_0 _S3289 = _S3281;
-    float3 _S3290 = rotate_0(&_S3289, _S3288);
-    thread Quat_0 _S3291 = _S3279;
-    float3 _S3292 = rotate_0(&_S3291, d_43);
-    float least_2 = 1.00000001504746622e+30f;
-    uint i_67 = 0U;
-    for(;;)
-    {
-        if(i_67 < 14U)
-        {
-        }
-        else
-        {
-            break;
-        }
-        bool _S3293 = (i_67 & 1U) == 0U;
-        float3 p_38;
-        if(_S3293)
-        {
-            p_38 = - _S3284;
-        }
-        else
-        {
-            p_38 = _S3284;
-        }
-        float3 p_39;
-        if(i_67 < 8U)
-        {
-            if((i_67 & 2U) == 0U)
-            {
-                p_39 = - _S3287;
-            }
-            else
-            {
-                p_39 = _S3287;
-            }
-            float3 _S3294 = p_38 + p_39;
-            float3 _S3295;
-            if((i_67 & 4U) == 0U)
-            {
-                _S3295 = - _S3290;
-            }
-            else
-            {
-                _S3295 = _S3290;
-            }
-            p_39 = float3(0.89999997615814209f)  * (_S3294 + _S3295);
-        }
-        else
-        {
-            if(i_67 >= 12U)
-            {
-                if(_S3293)
-                {
-                    p_39 = - _S3290;
-                }
-                else
-                {
-                    p_39 = _S3290;
-                }
-            }
-            else
-            {
-                if(i_67 >= 10U)
-                {
-                    if(_S3293)
-                    {
-                        p_39 = - _S3287;
-                    }
-                    else
-                    {
-                        p_39 = _S3287;
-                    }
-                }
-                else
-                {
-                    p_39 = p_38;
-                }
-            }
-        }
-        float3 o_25 = abs(_S3292 + p_39) - other_3;
-        float _S3296 = max(o_25.x, max(o_25.y, o_25.z));
-        float _S3297 = min(least_2, _S3296);
-        uint _S3298;
-        if(_S3296 < 0.00009999999747379f)
-        {
-            _S3298 = 1U << (first_12 + i_67);
-        }
-        else
-        {
-            _S3298 = 0U;
-        }
-        *near_3 = (*near_3) | _S3298;
-        uint _S3299 = i_67 + 1U;
-        least_2 = _S3297;
-        i_67 = _S3299;
-    }
-    return least_2;
-}
-
-float sw_radius_0(const SwPiece_0 thread* p_40)
-{
-    return length(p_40->half_8) + length(p_40->centre_7);
-}
-
-uint sw_bump_near_0(const SwBump_0 thread* b_82, float thread* room_6, float thread* reach_4)
-{
-    float3 d_44 = b_82->cb_0 - b_82->ca_0;
-    thread uint near_4 = 0U;
-    float _S3300 = sw_apart_0(&b_82->qb_1, (&b_82->b_80)->half_8, &b_82->qa_0, (&b_82->a_25)->half_8, - d_44, 0U, &near_4);
-    float _S3301 = sw_apart_0(&b_82->qa_0, (&b_82->a_25)->half_8, &b_82->qb_1, (&b_82->b_80)->half_8, d_44, 14U, &near_4);
-    *room_6 = max(min(_S3300, _S3301), length(d_44) - length((&b_82->a_25)->half_8) - length((&b_82->b_80)->half_8)) - 0.00009999999747379f;
-    float _S3302 = length(b_82->gb_0 - b_82->ga_0);
-    float _S3303 = sw_radius_0(&b_82->a_25);
-    float _S3304 = sw_radius_0(&b_82->b_80);
-    *reach_4 = _S3302 + max(_S3303, _S3304);
-    return near_4;
-}
-
-float3 sw_sample_0(float3 half_11, uint i_68)
-{
-    float s_60;
-    float _S3305;
-    float _S3306;
-    if(i_68 < 8U)
-    {
-        float3 _S3307 = float3(0.89999997615814209f)  * half_11;
-        if((i_68 & 1U) == 0U)
-        {
-            s_60 = -1.0f;
-        }
-        else
-        {
-            s_60 = 1.0f;
-        }
-        if((i_68 & 2U) == 0U)
-        {
-            _S3305 = -1.0f;
-        }
-        else
-        {
-            _S3305 = 1.0f;
-        }
-        if((i_68 & 4U) == 0U)
-        {
-            _S3306 = -1.0f;
-        }
-        else
-        {
-            _S3306 = 1.0f;
-        }
-        return _S3307 * float3(s_60, _S3305, _S3306);
-    }
-    uint axis_4 = (i_68 - 8U) / 2U;
-    if((i_68 & 1U) == 0U)
-    {
-        s_60 = -1.0f;
-    }
-    else
-    {
-        s_60 = 1.0f;
-    }
-    if(axis_4 == 0U)
-    {
-        _S3305 = s_60 * half_11.x;
-    }
-    else
-    {
-        _S3305 = 0.0f;
-    }
-    if(axis_4 == 1U)
-    {
-        _S3306 = s_60 * half_11.y;
-    }
-    else
-    {
-        _S3306 = 0.0f;
-    }
-    if(axis_4 == 2U)
-    {
-        s_60 = s_60 * half_11.z;
-    }
-    else
-    {
-        s_60 = 0.0f;
-    }
-    return float3(_S3305, _S3306, s_60);
-}
-
-struct SwPoint_0
-{
-    float3 at_59;
-    float3 out_n_1;
-    float3 rate_3;
-    float depth_8;
-};
-
-SwPoint_0 sw_bump_point_0(const SwBump_0 thread* b_83, uint i_69)
-{
-    thread SwPoint_0 p_41;
-    float3 _S3308 = float3(0.0f) ;
-    (&p_41)->out_n_1 = _S3308;
-    (&p_41)->rate_3 = _S3308;
-    bool of_a_0 = i_69 < 14U;
-    float3 _S3309;
-    if(of_a_0)
-    {
-        float3 _S3310 = rotate_0(&b_83->qa_0, sw_sample_0((&b_83->a_25)->half_8, i_69));
-        _S3309 = b_83->ca_0 + _S3310;
-    }
-    else
-    {
-        float3 _S3311 = rotate_0(&b_83->qb_1, sw_sample_0((&b_83->b_80)->half_8, i_69 - 14U));
-        _S3309 = b_83->cb_0 + _S3311;
-    }
-    (&p_41)->at_59 = _S3309;
-    Quat_0 _S3312 = b_83->qa_0;
-    Quat_0 box_4;
-    if(of_a_0)
-    {
-        box_4 = b_83->qb_1;
-    }
-    else
-    {
-        box_4 = _S3312;
-    }
-    thread Quat_0 _S3313 = box_4;
-    Quat_0 _S3314 = conj_0(&_S3313);
-    float3 _S3315 = (&p_41)->at_59;
-    if(of_a_0)
-    {
-        _S3309 = b_83->cb_0;
-    }
-    else
-    {
-        _S3309 = b_83->ca_0;
-    }
-    float3 _S3316 = _S3315 - _S3309;
-    thread Quat_0 _S3317 = _S3314;
-    float3 _S3318 = rotate_0(&_S3317, _S3316);
-    if(of_a_0)
-    {
-        _S3309 = (&b_83->b_80)->half_8;
-    }
-    else
-    {
-        _S3309 = (&b_83->a_25)->half_8;
-    }
-    float3 room_7 = _S3309 - abs(_S3318);
-    float _S3319 = room_7.x;
-    float _S3320 = room_7.y;
-    float _S3321 = min(_S3319, min(_S3320, room_7.z));
-    (&p_41)->depth_8 = _S3321;
-    if(_S3321 <= 0.0f)
-    {
-        return p_41;
-    }
-    int _S3322;
-    if(_S3319 <= ((&p_41)->depth_8))
-    {
-        _S3322 = int(0);
-    }
-    else
-    {
-        if(_S3320 <= ((&p_41)->depth_8))
-        {
-            _S3322 = int(1);
-        }
-        else
-        {
-            _S3322 = int(2);
-        }
-    }
-    uint axis_5 = uint(_S3322);
-    float _S3323;
-    if(axis_5 == 0U)
-    {
-        _S3323 = float((int(sign((_S3318.x)))));
-    }
-    else
-    {
-        _S3323 = 0.0f;
-    }
-    float _S3324;
-    if(axis_5 == 1U)
-    {
-        _S3324 = float((int(sign((_S3318.y)))));
-    }
-    else
-    {
-        _S3324 = 0.0f;
-    }
-    float _S3325;
-    if(axis_5 == 2U)
-    {
-        _S3325 = float((int(sign((_S3318.z)))));
-    }
-    else
-    {
-        _S3325 = 0.0f;
-    }
-    float3 _S3326 = float3(_S3323, _S3324, _S3325);
-    thread Quat_0 _S3327 = box_4;
-    float3 _S3328 = rotate_0(&_S3327, _S3326);
-    if(of_a_0)
-    {
-        _S3323 = 1.0f;
-    }
-    else
-    {
-        _S3323 = -1.0f;
-    }
-    (&p_41)->out_n_1 = _S3328 * float3(_S3323) ;
-    (&p_41)->rate_3 = (&b_83->ma_3)->v_27 + cross((&b_83->ma_3)->w_22, (&p_41)->at_59 - b_83->ga_0) - ((&b_83->mb_4)->v_27 + cross((&b_83->mb_4)->w_22, (&p_41)->at_59 - b_83->gb_0));
-    return p_41;
-}
-
-float sw_bump_found_0(const SwPoint_0 thread* p_42, float h_22, bool held_4, float kept_2)
-{
-    float _S3329 = p_42->depth_8;
-    float found_2;
-    if((p_42->depth_8) > (2.0f * abs(dot(p_42->rate_3, p_42->out_n_1)) * h_22 + 9.99999997475242708e-07f))
-    {
-        found_2 = _S3329;
-    }
-    else
-    {
-        found_2 = 0.0f;
-    }
-    if(held_4)
-    {
-        found_2 = kept_2;
-    }
-    return min(found_2, _S3329);
-}
-
-bool sw_place_0(uint at_60, uint push_1, uint from_8, uint room_8, KernelContext_0 thread* kernelContext_407)
-{
-    uint count_10 = ((uint)popcount((push_1)));
-    uint placed_0 = atomic_fetch_add_explicit(kernelContext_407->g_sw_placed_0, 65536U | count_10, memory_order_relaxed);
-    uint q_55 = placed_0 >> 16U;
-    uint first_13 = placed_0 & 65535U;
-    bool _S3330 = q_55 < 128U;
-    bool fits_1;
-    if(_S3330)
-    {
-        fits_1 = (first_13 + count_10) <= room_8;
-    }
-    else
-    {
-        fits_1 = false;
-    }
-    if(_S3330)
-    {
-        uint4 _S3331;
-        if(fits_1)
-        {
-            _S3331 = uint4(at_60, push_1, from_8 + first_13, 0U);
-        }
-        else
-        {
-            _S3331 = uint4(int4(int(0)) );
-        }
-        (*kernelContext_407->g_sw_open_0)[q_55] = _S3331;
-    }
-    uint left_2 = push_1;
-    uint first_14 = first_13;
-    for(;;)
-    {
-        bool _S3332;
-        if(left_2 != 0U)
-        {
-            _S3332 = first_14 < room_8;
-        }
-        else
-        {
-            _S3332 = false;
-        }
-        if(_S3332)
-        {
-        }
-        else
-        {
-            break;
-        }
-        uint _S3333;
-        if(fits_1)
-        {
-            _S3333 = (q_55 << 8U) | (firstbitlow_0(left_2));
-        }
-        else
-        {
-            _S3333 = 4294967295U;
-        }
-        (*kernelContext_407->g_sw_pull_0)[3U * (from_8 + first_14)].x = _S3333;
-        uint _S3334 = first_14 + 1U;
-        left_2 = left_2 & (left_2 - 1U);
-        first_14 = _S3334;
-    }
-    return fits_1;
-}
-
-bool sw_near_now_0(const SwTile_0 thread* k_135, uint at_61, float h_23, uint from_9, uint room_for_0, KernelContext_0 thread* kernelContext_408)
-{
-    SwPair_0 _S3335 = sw_pair_at_0(at_61, kernelContext_408);
-    uint _S3336 = sw_side_0(_S3335.side_16, kernelContext_408);
-    thread array<float4, int(7)> kept_3;
-    uint i_70 = 0U;
-    for(;;)
-    {
-        if(i_70 < 7U)
-        {
-        }
-        else
-        {
-            break;
-        }
-        kept_3[i_70] = float4(*(kernelContext_408->sw_0+(_S3336 + 4U + i_70))) ;
-        i_70 = i_70 + 1U;
-    }
-    uint held_5 = (as_type<uint>(((float4(*(kernelContext_408->sw_0+_S3336)) ).z)));
-    SwMotion_0 _S3337 = sw_end_now_0(k_135, _S3335.a_22, kernelContext_408);
-    SwMotion_0 _S3338 = sw_end_now_0(k_135, _S3335.b_79, kernelContext_408);
-    SwPiece_0 _S3339 = sw_piece_of_0(sw_piece_0((_S3335.a_22) >> 16U), kernelContext_408);
-    SwPiece_0 _S3340 = sw_piece_of_0(sw_piece_0((_S3335.b_79) >> 16U), kernelContext_408);
-    thread SwPiece_0 _S3341 = _S3339;
-    thread SwPiece_0 _S3342 = _S3340;
-    thread SwMotion_0 _S3343 = _S3337;
-    thread SwMotion_0 _S3344 = _S3338;
-    SwBump_0 _S3345 = sw_bump_of_0(&_S3341, &_S3342, &_S3343, &_S3344);
-    thread SwBump_0 _S3346 = _S3345;
-    thread float room_9;
-    thread float reach_5;
-    uint _S3347 = sw_bump_near_0(&_S3346, &room_9, &reach_5);
-    uint left_3 = _S3347;
-    uint inside_0 = 0U;
-    uint push_2 = 0U;
-    for(;;)
-    {
-        if(left_3 != 0U)
-        {
-        }
-        else
-        {
-            break;
-        }
-        uint i_71 = firstbitlow_0(left_3);
-        thread SwBump_0 _S3348 = _S3345;
-        SwPoint_0 _S3349 = sw_bump_point_0(&_S3348, i_71);
-        if((_S3349.depth_8) <= 0.0f)
-        {
-            left_3 = left_3 & (left_3 - 1U);
-            continue;
-        }
-        bool _S3350 = ((held_5 >> i_71) & 1U) != 0U;
-        uint _S3351 = i_71 % 4U;
-        thread SwPoint_0 _S3352 = _S3349;
-        float _S3353 = sw_bump_found_0(&_S3352, h_23, _S3350, kept_3[i_71 / 4U][_S3351]);
-        (*(kernelContext_408->sw_0+(_S3336 + 4U + i_71 / 4U)))[_S3351] = _S3353;
-        uint _S3354 = 1U << i_71;
-        uint inside_1 = inside_0 | _S3354;
-        uint push_3;
-        if((_S3349.depth_8) > _S3353)
-        {
-            push_3 = push_2 | _S3354;
-        }
-        else
-        {
-            push_3 = push_2;
-        }
-        inside_0 = inside_1;
-        push_2 = push_3;
-        left_3 = left_3 & (left_3 - 1U);
-    }
-    if(inside_0 != held_5)
-    {
-        (*(kernelContext_408->sw_0+_S3336))[int(2)] = (as_type<float>((inside_0)));
-    }
-    packed_float4 device* _S3355 = kernelContext_408->sw_0+at_61;
-    float3 _S3356 = _S3338.u_19 - _S3337.u_19;
-    float _S3357;
-    if(room_9 > 0.0f)
-    {
-        _S3357 = room_9 + (_S3337.far_0 + _S3338.far_0) * reach_5;
-    }
-    else
-    {
-        _S3357 = -1.0f;
-    }
-    *_S3355 = packed_float4(float4(_S3356, _S3357)) ;
-    (*(kernelContext_408->sw_0+(at_61 + 1U)))[int(0)] = reach_5;
-    bool _S3358;
-    if(push_2 == 0U)
-    {
-        _S3358 = true;
-    }
-    else
-    {
-        bool _S3359 = sw_place_0(at_61, push_2, from_9, room_for_0, kernelContext_408);
-        _S3358 = _S3359;
-    }
-    return _S3358;
-}
-
-void sw_tied_0(uint first_15, uint count_11, uint to_6, float3 thread* force_8, float3 thread* couple_3, KernelContext_0 thread* kernelContext_409)
-{
-    uint i_72 = 0U;
-    for(;;)
-    {
-        if(i_72 < count_11)
-        {
-        }
-        else
-        {
-            break;
-        }
-        uint _S3360 = to_6 + i_72;
-        if(_S3360 < 384U)
-        {
-            uint _S3361 = 3U * _S3360;
-            uint2 w1_0 = (*kernelContext_409->g_sw_pull_0)[_S3361 + 1U];
-            uint2 w2_1 = (*kernelContext_409->g_sw_pull_0)[_S3361 + 2U];
-            *force_8 = *force_8 + float3((as_type<float>(((*kernelContext_409->g_sw_pull_0)[_S3361].x))), (as_type<float>(((*kernelContext_409->g_sw_pull_0)[_S3361].y))), (as_type<float>(((*kernelContext_409->g_sw_pull_0)[_S3361 + 1U].x))));
-            *couple_3 = *couple_3 + float3((as_type<float>((w1_0.y))), (as_type<float>((w2_1.x))), (as_type<float>((w2_1.y))));
-        }
-        else
-        {
-            uint _S3362 = sw_side_0(first_15 + i_72, kernelContext_409);
-            uint o_26 = _S3362 + 11U;
-            *force_8 = *force_8 + (float4(*(kernelContext_409->sw_0+o_26)) ).xyz;
-            *couple_3 = *couple_3 + (float4(*(kernelContext_409->sw_0+(o_26 + 1U))) ).xyz;
-        }
-        i_72 = i_72 + 1U;
-    }
-    return;
+    return (length(b_82.xyz - a_25.xyz - p_34->lay_0) + (a_25.w + b_82.w) * p_34->reach_1) < (p_34->room_3);
 }
 
 struct SwStriker_0
 {
     float3 rest_2;
-    float inv_mass_18;
-    float3 inv_inertia_4;
-    Quat_0 own_2;
+    float inv_mass_17;
+    float3 inv_inertia_3;
+    Quat_0 own_1;
 };
 
-SwStriker_0 sw_striker_of_0(uint mover_2, KernelContext_0 thread* kernelContext_410)
+SwStriker_0 sw_striker_of_0(uint mover_2, KernelContext_0 thread* kernelContext_404)
 {
-    uint at_62 = sw_mover_0(mover_2);
-    float4 _S3363 = load_fixed_0(kernelContext_410->sw_0, at_62);
-    float4 _S3364 = load_fixed_0(kernelContext_410->sw_0, at_62 + 1U);
-    float4 _S3365 = load_fixed_0(kernelContext_410->sw_0, at_62 + 2U);
-    thread SwStriker_0 s_61;
-    (&s_61)->rest_2 = _S3363.xyz;
-    (&s_61)->inv_mass_18 = _S3363.w;
-    (&s_61)->inv_inertia_4 = _S3364.xyz;
-    (&s_61)->own_2 = quat_of_0(_S3365);
-    return s_61;
+    uint at_56 = sw_mover_0(mover_2);
+    float4 _S3188 = load_fixed_0(kernelContext_404->sw_0, at_56);
+    float4 _S3189 = load_fixed_0(kernelContext_404->sw_0, at_56 + 1U);
+    float4 _S3190 = load_fixed_0(kernelContext_404->sw_0, at_56 + 2U);
+    thread SwStriker_0 s_59;
+    (&s_59)->rest_2 = _S3188.xyz;
+    (&s_59)->inv_mass_17 = _S3188.w;
+    (&s_59)->inv_inertia_3 = _S3189.xyz;
+    (&s_59)->own_1 = quat_of_0(_S3190);
+    return s_59;
 }
 
 struct SwShape_0
 {
     uint shape_3;
     uint mover_3;
-    float mu_1;
+    float mu_0;
     float4 s0_0;
-    float4 s1_1;
-    float4 s2_3;
+    float4 s1_0;
+    float4 s2_1;
     float modulus_4;
     SwStriker_0 striker_0;
 };
 
-SwShape_0 sw_shape_of_0(uint shape_4, KernelContext_0 thread* kernelContext_411)
+SwShape_0 sw_shape_of_0(uint shape_4, KernelContext_0 thread* kernelContext_405)
 {
-    uint at_63 = sw_shape_0(shape_4);
-    float4 _S3366 = load_fixed_0(kernelContext_411->sw_0, at_63 + 3U);
-    thread SwShape_0 s_62;
-    (&s_62)->shape_3 = shape_4;
-    (&s_62)->mover_3 = (as_type<uint>((_S3366.x)));
-    uint _S3367 = a_sw_mu_0(kernelContext_411);
-    uint _S3368 = atomic_load_explicit(kernelContext_411->atom_0+(_S3367 + shape_4), memory_order_relaxed);
-    (&s_62)->mu_1 = (as_type<float>((_S3368)));
-    float4 _S3369 = load_fixed_0(kernelContext_411->sw_0, at_63);
-    (&s_62)->s0_0 = _S3369;
-    float4 _S3370 = load_fixed_0(kernelContext_411->sw_0, at_63 + 1U);
-    (&s_62)->s1_1 = _S3370;
-    float4 _S3371 = load_fixed_0(kernelContext_411->sw_0, at_63 + 2U);
-    (&s_62)->s2_3 = _S3371;
-    (&s_62)->modulus_4 = _S3366.y;
-    SwStriker_0 _S3372 = sw_striker_of_0((&s_62)->mover_3, kernelContext_411);
-    (&s_62)->striker_0 = _S3372;
-    return s_62;
+    uint at_57 = sw_shape_0(shape_4);
+    float4 _S3191 = load_fixed_0(kernelContext_405->sw_0, at_57 + 3U);
+    thread SwShape_0 s_60;
+    (&s_60)->shape_3 = shape_4;
+    (&s_60)->mover_3 = (as_type<uint>((_S3191.x)));
+    uint _S3192 = a_sw_mu_0(kernelContext_405);
+    uint _S3193 = atomic_load_explicit(kernelContext_405->atom_0+(_S3192 + shape_4), memory_order_relaxed);
+    (&s_60)->mu_0 = (as_type<float>((_S3193)));
+    float4 _S3194 = load_fixed_0(kernelContext_405->sw_0, at_57);
+    (&s_60)->s0_0 = _S3194;
+    float4 _S3195 = load_fixed_0(kernelContext_405->sw_0, at_57 + 1U);
+    (&s_60)->s1_0 = _S3195;
+    float4 _S3196 = load_fixed_0(kernelContext_405->sw_0, at_57 + 2U);
+    (&s_60)->s2_1 = _S3196;
+    (&s_60)->modulus_4 = _S3191.y;
+    SwStriker_0 _S3197 = sw_striker_of_0((&s_60)->mover_3, kernelContext_405);
+    (&s_60)->striker_0 = _S3197;
+    return s_60;
 }
 
-float2 sw_face_0(const Quat_0 thread* q_56, float3 half_12, float3 n_26)
+float3 sw_turn_less_0(const Quat_0 thread* q_50, float3 v_37)
 {
-    Quat_0 _S3373 = conj_0(q_56);
-    thread Quat_0 _S3374 = _S3373;
-    float3 _S3375 = rotate_0(&_S3374, n_26);
-    float3 l_12 = abs(_S3375);
-    return float2(dot(l_12, half_12), 4.0f * dot(l_12, half_12.yzx * half_12.zxy));
+    float3 u_23 = float3(q_50->x_0, q_50->y_0, q_50->z_0);
+    float3 t_40 = float3(2.0f)  * cross(u_23, v_37);
+    return float3(q_50->w_0)  * t_40 + cross(u_23, t_40);
 }
 
-float3 sw_spin_0(const Quat_0 thread* own_3, float3 inv_inertia_5, const Quat_0 thread* q_57, float3 x_24)
+float3 sw_turn_less_1(const Quat_0 thread* q_51, float3 v_38)
 {
-    Quat_0 _S3376 = quat_mul_0(q_57, own_3);
-    thread Quat_0 _S3377 = _S3376;
-    Quat_0 _S3378 = conj_0(&_S3377);
-    thread Quat_0 _S3379 = _S3378;
-    float3 _S3380 = rotate_0(&_S3379, x_24);
-    float3 _S3381 = inv_inertia_5 * _S3380;
-    thread Quat_0 _S3382 = _S3376;
-    float3 _S3383 = rotate_0(&_S3382, _S3381);
-    return _S3383;
+    float3 u_24 = float3(q_51->x_0, q_51->y_0, q_51->z_0);
+    float3 t_41 = float3(2.0f)  * cross(u_24, v_38);
+    return float3(q_51->w_0)  * t_41 + cross(u_24, t_41);
 }
 
-bool sw_press_box_0(const SwPiece_0 thread* piece_0, const SwMotion_0 thread* m_32, const SwStriker_0 thread* striker_1, const SwMotion_0 thread* s_63, const Quat_0 thread* qp_0, const Quat_0 thread* qk_0, float3 hk_0, float modulus_5, float3 r_47, float3 off_4, float3 arm0_0, float mu_2, float h_24, float slack_0, float3 thread* force_9, float3 thread* couple_p_0, float3 thread* couple_m_0, float thread* depth_9, KernelContext_0 thread* kernelContext_412)
+float3 sw_turn_0(const Quat_0 thread* q_52, float3 v_39)
 {
-    float3 _S3384 = float3(0.0f) ;
-    *force_9 = _S3384;
-    *couple_p_0 = _S3384;
-    *couple_m_0 = _S3384;
-    *depth_9 = 0.0f;
-    float3 _S3385 = piece_0->half_8;
-    float reach_6 = length(piece_0->half_8) + length(hk_0);
-    if((dot(r_47, r_47)) >= (reach_6 * reach_6))
+    float3 _S3198 = sw_turn_less_1(q_52, v_39);
+    return v_39 + _S3198;
+}
+
+float2 sw_face_0(const Quat_0 thread* q_53, float3 half_9, float3 n_25)
+{
+    Quat_0 _S3199 = conj_0(q_53);
+    thread Quat_0 _S3200 = _S3199;
+    float3 _S3201 = rotate_0(&_S3200, n_25);
+    float3 l_13 = abs(_S3201);
+    return float2(dot(l_13, half_9), 4.0f * dot(l_13, half_9.yzx * half_9.zxy));
+}
+
+float3 sw_sample_0(float3 half_10, uint i_65)
+{
+    float s_61;
+    float _S3202;
+    float _S3203;
+    if(i_65 < 8U)
+    {
+        float3 _S3204 = float3(0.89999997615814209f)  * half_10;
+        if((i_65 & 1U) == 0U)
+        {
+            s_61 = -1.0f;
+        }
+        else
+        {
+            s_61 = 1.0f;
+        }
+        if((i_65 & 2U) == 0U)
+        {
+            _S3202 = -1.0f;
+        }
+        else
+        {
+            _S3202 = 1.0f;
+        }
+        if((i_65 & 4U) == 0U)
+        {
+            _S3203 = -1.0f;
+        }
+        else
+        {
+            _S3203 = 1.0f;
+        }
+        return _S3204 * float3(s_61, _S3202, _S3203);
+    }
+    uint axis_4 = (i_65 - 8U) / 2U;
+    if((i_65 & 1U) == 0U)
+    {
+        s_61 = -1.0f;
+    }
+    else
+    {
+        s_61 = 1.0f;
+    }
+    if(axis_4 == 0U)
+    {
+        _S3202 = s_61 * half_10.x;
+    }
+    else
+    {
+        _S3202 = 0.0f;
+    }
+    if(axis_4 == 1U)
+    {
+        _S3203 = s_61 * half_10.y;
+    }
+    else
+    {
+        _S3203 = 0.0f;
+    }
+    if(axis_4 == 2U)
+    {
+        s_61 = s_61 * half_10.z;
+    }
+    else
+    {
+        s_61 = 0.0f;
+    }
+    return float3(_S3202, _S3203, s_61);
+}
+
+float3 sw_spin_0(const Quat_0 thread* own_2, float3 inv_inertia_4, const Quat_0 thread* q_54, float3 x_31)
+{
+    Quat_0 _S3205 = quat_mul_0(q_54, own_2);
+    thread Quat_0 _S3206 = _S3205;
+    Quat_0 _S3207 = conj_0(&_S3206);
+    thread Quat_0 _S3208 = _S3207;
+    float3 _S3209 = rotate_0(&_S3208, x_31);
+    float3 _S3210 = inv_inertia_4 * _S3209;
+    thread Quat_0 _S3211 = _S3205;
+    float3 _S3212 = rotate_0(&_S3211, _S3210);
+    return _S3212;
+}
+
+float sw_spring_0(float k_124, float c_36, float x_32, float v_40, float light_0, float h_17)
+{
+    float s_62 = 0.5f * c_36 * light_0 * h_17;
+    float e_26 = exp(- s_62);
+    float w2_0 = k_124 * light_0 * h_17 * h_17 - s_62 * s_62;
+    float half_11 = 0.5f * sqrt(abs(w2_0));
+    bool _S3213 = w2_0 >= 0.0f;
+    float q_55;
+    if(_S3213)
+    {
+        q_55 = sin(half_11);
+    }
+    else
+    {
+        if((half_11 * half_11) < 0.00009999999747379f)
+        {
+            q_55 = half_11;
+        }
+        else
+        {
+            q_55 = 0.5f * (exp(half_11) - exp(- half_11));
+        }
+    }
+    float _S3214 = 1.0f - e_26;
+    float _S3215 = _S3214 * _S3214;
+    float _S3216;
+    if(_S3213)
+    {
+        _S3216 = 4.0f;
+    }
+    else
+    {
+        _S3216 = -4.0f;
+    }
+    return max(((_S3215 + _S3216 * e_26 * q_55 * q_55) / h_17 * x_32 + (1.0f - e_26 * e_26) * v_40) / (light_0 * h_17), 0.0f);
+}
+
+__attribute__((noinline))
+float3 sw_shove_0(float k_125, float c_37, float deep_0, float3 rate_0, float3 n_26, float split_0, float most_4, float mu_1, float h_18)
+{
+    float vn_0 = dot(rate_0, n_26);
+    float push_0 = sw_spring_0(k_125, c_37, deep_0, - vn_0, split_0, h_18);
+    float3 slide_0 = rate_0 - n_26 * float3(vn_0) ;
+    float speed_18 = length(slide_0);
+    float _S3217 = mu_1 * push_0;
+    float _S3218 = min(_S3217, min(most_4, _S3217 / 0.00100000004749745f) * speed_18);
+    float3 _S3219 = n_26 * float3(push_0) ;
+    float3 _S3220;
+    if(speed_18 > 0.0f)
+    {
+        _S3220 = slide_0 * float3((_S3218 / speed_18)) ;
+    }
+    else
+    {
+        _S3220 = float3(0.0f) ;
+    }
+    return _S3219 - _S3220;
+}
+
+bool sw_press_box_0(const SwPiece_0 thread* piece_0, const SwMotion_0 thread* m_31, const SwStriker_0 thread* striker_1, const SwMotion_0 thread* s_63, const Quat_0 thread* qp_0, const Quat_0 thread* qk_0, float3 hk_0, float modulus_5, float3 r_45, float3 off_4, float3 arm0_0, float mu_2, float h_19, float slack_0, float3 thread* force_4, float3 thread* couple_p_0, float3 thread* couple_m_0, float thread* depth_8, KernelContext_0 thread* kernelContext_406)
+{
+    float3 _S3221 = float3(0.0f) ;
+    *force_4 = _S3221;
+    *couple_p_0 = _S3221;
+    *couple_m_0 = _S3221;
+    *depth_8 = 0.0f;
+    float3 _S3222 = piece_0->half_8;
+    float reach_2 = length(piece_0->half_8) + length(hk_0);
+    if((dot(r_45, r_45)) >= (reach_2 * reach_2))
     {
         return false;
     }
-    float3 line_0 = r_47 / float3(max(length(r_47), 9.99999971718068537e-10f)) ;
-    float2 _S3386 = sw_face_0(qp_0, _S3385, line_0);
-    float2 _S3387 = sw_face_0(qk_0, hk_0, line_0);
-    float _S3388 = min(_S3386.y, _S3387.y) / (_S3386.x / piece_0->modulus_3 + _S3387.x / modulus_5);
+    float3 line_0 = r_45 / float3(max(length(r_45), 9.99999971718068537e-10f)) ;
+    float2 _S3223 = sw_face_0(qp_0, _S3222, line_0);
+    float2 _S3224 = sw_face_0(qk_0, hk_0, line_0);
+    float _S3225 = min(_S3223.y, _S3224.y) / (_S3223.x / piece_0->modulus_3 + _S3224.x / modulus_5);
     uint n_27 = 0U;
-    uint inside_2 = 0U;
+    uint inside_0 = 0U;
     uint engaged_0 = 0U;
     for(;;)
     {
@@ -26986,675 +29256,1873 @@ bool sw_press_box_0(const SwPiece_0 thread* piece_0, const SwMotion_0 thread* m_
         {
             break;
         }
-        uint i_73 = n_27 % 28U;
-        bool _S3389;
+        uint i_66 = n_27 % 28U;
+        bool _S3226;
         if(n_27 >= 28U)
         {
-            _S3389 = ((inside_2 >> i_73) & 1U) == 0U;
+            _S3226 = ((inside_0 >> i_66) & 1U) == 0U;
         }
         else
         {
-            _S3389 = false;
+            _S3226 = false;
         }
-        if(_S3389)
+        if(_S3226)
         {
             n_27 = n_27 + 1U;
             continue;
         }
-        bool of_p_0 = i_73 < 14U;
-        float3 p_43;
+        bool of_p_0 = i_66 < 14U;
+        float3 p_35;
         if(of_p_0)
         {
-            float3 _S3390 = rotate_0(qp_0, sw_sample_0(_S3385, i_73));
-            p_43 = _S3390;
+            float3 _S3227 = rotate_0(qp_0, sw_sample_0(_S3222, i_66));
+            p_35 = _S3227;
         }
         else
         {
-            float3 _S3391 = rotate_0(qk_0, sw_sample_0(hk_0, i_73 - 14U));
-            p_43 = r_47 + _S3391;
+            float3 _S3228 = rotate_0(qk_0, sw_sample_0(hk_0, i_66 - 14U));
+            p_35 = r_45 + _S3228;
         }
-        Quat_0 box_5;
+        Quat_0 box_3;
         if(of_p_0)
         {
-            box_5 = *qk_0;
+            box_3 = *qk_0;
         }
         else
         {
-            box_5 = *qp_0;
+            box_3 = *qp_0;
         }
-        thread Quat_0 _S3392 = box_5;
-        Quat_0 _S3393 = conj_0(&_S3392);
-        float3 _S3394;
+        thread Quat_0 _S3229 = box_3;
+        Quat_0 _S3230 = conj_0(&_S3229);
+        float3 _S3231;
         if(of_p_0)
         {
-            _S3394 = p_43 - r_47;
+            _S3231 = p_35 - r_45;
         }
         else
         {
-            _S3394 = p_43;
+            _S3231 = p_35;
         }
-        thread Quat_0 _S3395 = _S3393;
-        float3 _S3396 = rotate_0(&_S3395, _S3394);
-        float3 _S3397;
+        thread Quat_0 _S3232 = _S3230;
+        float3 _S3233 = rotate_0(&_S3232, _S3231);
+        float3 _S3234;
         if(of_p_0)
         {
-            _S3397 = hk_0;
+            _S3234 = hk_0;
         }
         else
         {
-            _S3397 = _S3385;
+            _S3234 = _S3222;
         }
-        float3 room_10 = _S3397 - abs(_S3396);
-        float _S3398 = room_10.x;
-        float _S3399 = room_10.y;
-        float _S3400 = min(_S3398, min(_S3399, room_10.z));
-        if(_S3400 <= 0.0f)
+        float3 room_4 = _S3234 - abs(_S3233);
+        float _S3235 = room_4.x;
+        float _S3236 = room_4.y;
+        float _S3237 = min(_S3235, min(_S3236, room_4.z));
+        if(_S3237 <= 0.0f)
         {
             n_27 = n_27 + 1U;
             continue;
         }
-        *depth_9 = max(*depth_9, _S3400);
-        if(_S3400 <= slack_0)
+        *depth_8 = max(*depth_8, _S3237);
+        if(_S3237 <= slack_0)
         {
             n_27 = n_27 + 1U;
             continue;
         }
         if(n_27 < 28U)
         {
-            uint _S3401 = engaged_0 + 1U;
-            inside_2 = inside_2 | (1U << i_73);
-            engaged_0 = _S3401;
+            uint _S3238 = engaged_0 + 1U;
+            inside_0 = inside_0 | (1U << i_66);
+            engaged_0 = _S3238;
             n_27 = n_27 + 1U;
             continue;
         }
-        int _S3402;
-        if(_S3398 <= _S3400)
+        int _S3239;
+        if(_S3235 <= _S3237)
         {
-            _S3402 = int(0);
+            _S3239 = int(0);
         }
         else
         {
-            if(_S3399 <= _S3400)
+            if(_S3236 <= _S3237)
             {
-                _S3402 = int(1);
+                _S3239 = int(1);
             }
             else
             {
-                _S3402 = int(2);
+                _S3239 = int(2);
             }
         }
-        uint axis_6 = uint(_S3402);
-        float _S3403;
-        if(axis_6 == 0U)
+        uint axis_5 = uint(_S3239);
+        float _S3240;
+        if(axis_5 == 0U)
         {
-            _S3403 = float((int(sign((_S3396.x)))));
+            _S3240 = float((int(sign((_S3233.x)))));
         }
         else
         {
-            _S3403 = 0.0f;
+            _S3240 = 0.0f;
         }
-        float _S3404;
-        if(axis_6 == 1U)
+        float _S3241;
+        if(axis_5 == 1U)
         {
-            _S3404 = float((int(sign((_S3396.y)))));
+            _S3241 = float((int(sign((_S3233.y)))));
         }
         else
         {
-            _S3404 = 0.0f;
+            _S3241 = 0.0f;
         }
-        float _S3405;
-        if(axis_6 == 2U)
+        float _S3242;
+        if(axis_5 == 2U)
         {
-            _S3405 = float((int(sign((_S3396.z)))));
+            _S3242 = float((int(sign((_S3233.z)))));
         }
         else
         {
-            _S3405 = 0.0f;
+            _S3242 = 0.0f;
         }
-        float3 _S3406 = float3(_S3403, _S3404, _S3405);
-        thread Quat_0 _S3407 = box_5;
-        float3 _S3408 = rotate_0(&_S3407, _S3406);
-        float _S3409;
+        float3 _S3243 = float3(_S3240, _S3241, _S3242);
+        thread Quat_0 _S3244 = box_3;
+        float3 _S3245 = rotate_0(&_S3244, _S3243);
+        float _S3246;
         if(of_p_0)
         {
-            _S3409 = 1.0f;
+            _S3246 = 1.0f;
         }
         else
         {
-            _S3409 = -1.0f;
+            _S3246 = -1.0f;
         }
-        float3 normal_0 = _S3408 * float3(_S3409) ;
-        float3 at_p_0 = off_4 + p_43;
-        float3 at_m_0 = arm0_0 + p_43 - r_47;
-        Quat_0 _S3410 = conj_0(qp_0);
-        float3 _S3411 = cross(at_p_0, normal_0);
-        thread Quat_0 _S3412 = _S3410;
-        float3 _S3413 = rotate_0(&_S3412, _S3411);
+        float3 normal_0 = _S3245 * float3(_S3246) ;
+        float3 at_p_0 = off_4 + p_35;
+        float3 at_m_0 = arm0_0 + p_35 - r_45;
+        Quat_0 _S3247 = conj_0(qp_0);
+        float3 _S3248 = cross(at_p_0, normal_0);
+        thread Quat_0 _S3249 = _S3247;
+        float3 _S3250 = rotate_0(&_S3249, _S3248);
         float3 c2_2 = cross(at_m_0, normal_0);
-        float _S3414 = piece_0->inv_mass_16 + striker_1->inv_mass_18 + dot(_S3413 * piece_0->inv_inertia_2, _S3413);
-        float3 _S3415 = sw_spin_0(&striker_1->own_2, striker_1->inv_inertia_4, &s_63->q_45, c2_2);
-        float light_2 = _S3414 + dot(c2_2, _S3415);
-        float _S3416 = float(engaged_0);
-        float k_136 = _S3388 / max(_S3416, 10.0f);
-        float split_2 = _S3416 * light_2;
-        float3 f_27 = sw_shove_0(k_136, 2.0f * kernelContext_412->params_0->sw_loose_0 * sqrt(k_136 / light_2), _S3400 - slack_0, m_32->v_27 + cross(m_32->w_22, at_p_0) - (s_63->v_27 + cross(s_63->w_22, at_m_0)), normal_0, split_2, 0.40000000596046448f / (h_24 * split_2), mu_2, h_24);
-        *force_9 = *force_9 + f_27;
-        *couple_p_0 = *couple_p_0 + cross(at_p_0, f_27);
-        *couple_m_0 = *couple_m_0 + cross(at_m_0, f_27);
+        float _S3251 = piece_0->inv_mass_16 + striker_1->inv_mass_17 + dot(_S3250 * piece_0->inv_inertia_2, _S3250);
+        float3 _S3252 = sw_spin_0(&striker_1->own_1, striker_1->inv_inertia_3, &s_63->q_45, c2_2);
+        float light_1 = _S3251 + dot(c2_2, _S3252);
+        float _S3253 = float(engaged_0);
+        float k_126 = _S3225 / max(_S3253, 10.0f);
+        float split_1 = _S3253 * light_1;
+        float3 f_23 = sw_shove_0(k_126, 2.0f * kernelContext_406->params_0->sw_loose_0 * sqrt(k_126 / light_1), _S3237 - slack_0, m_31->v_27 + cross(m_31->w_22, at_p_0) - (s_63->v_27 + cross(s_63->w_22, at_m_0)), normal_0, split_1, 0.40000000596046448f / (h_19 * split_1), mu_2, h_19);
+        *force_4 = *force_4 + f_23;
+        *couple_p_0 = *couple_p_0 + cross(at_p_0, f_23);
+        *couple_m_0 = *couple_m_0 + cross(at_m_0, f_23);
         n_27 = n_27 + 1U;
     }
-    return inside_2 != 0U;
+    return inside_0 != 0U;
 }
 
-bool sw_press_0(const SwPiece_0 thread* piece_1, const SwMotion_0 thread* m_33, const SwShape_0 thread* x_25, const SwMotion_0 thread* s_64, float h_25, float slack_1, float3 thread* force_10, float3 thread* couple_p_1, float3 thread* couple_m_1, float thread* depth_10, KernelContext_0 thread* kernelContext_413)
+bool sw_press_0(const SwPiece_0 thread* piece_1, const SwMotion_0 thread* m_32, const SwShape_0 thread* x_33, const SwMotion_0 thread* s_64, float h_20, float slack_1, float3 thread* force_5, float3 thread* couple_p_1, float3 thread* couple_m_1, float thread* depth_9, KernelContext_0 thread* kernelContext_407)
 {
-    *depth_10 = 0.0f;
-    float3 _S3417 = float3(0.0f) ;
-    *force_10 = _S3417;
-    *couple_p_1 = _S3417;
-    *couple_m_1 = _S3417;
-    float4 _S3418 = x_25->s0_0;
-    float4 _S3419 = x_25->s2_3;
-    float _S3420 = x_25->mu_1;
-    uint kind_0 = (as_type<uint>((x_25->s2_3.w)));
-    bool _S3421;
+    *depth_9 = 0.0f;
+    float3 _S3254 = float3(0.0f) ;
+    *force_5 = _S3254;
+    *couple_p_1 = _S3254;
+    *couple_m_1 = _S3254;
+    float4 _S3255 = x_33->s0_0;
+    float4 _S3256 = x_33->s2_1;
+    float _S3257 = x_33->mu_0;
+    uint kind_0 = (as_type<uint>((x_33->s2_1.w)));
+    bool _S3258;
     if(kind_0 != 0U)
     {
-        _S3421 = kind_0 != 2U;
+        _S3258 = kind_0 != 2U;
     }
     else
     {
-        _S3421 = false;
+        _S3258 = false;
     }
-    if(_S3421)
+    if(_S3258)
     {
         return false;
     }
     float radius_5;
     if(kind_0 == 0U)
     {
-        radius_5 = _S3418.w;
+        radius_5 = _S3255.w;
     }
     else
     {
-        radius_5 = length(_S3419.xyz);
+        radius_5 = length(_S3256.xyz);
     }
-    float3 _S3422 = piece_1->half_8;
-    float3 _S3423 = _S3418.xyz;
-    float3 _S3424 = piece_1->centre_7;
-    float3 r_48 = (&x_25->striker_0)->rest_2 - piece_1->rest_1 + (s_64->u_19 - m_33->u_19);
-    float3 _S3425 = s_64->v_27;
-    float3 _S3426 = m_33->v_27;
-    if((length(r_48)) > (radius_5 + length(piece_1->half_8) + length(_S3423) + length(piece_1->centre_7) + 2.0f * h_25 * (length(s_64->v_27) + length(m_33->v_27)) + 0.00100000004749745f))
+    float3 _S3259 = piece_1->half_8;
+    float3 _S3260 = _S3255.xyz;
+    float3 _S3261 = piece_1->centre_7;
+    float3 r_46 = (&x_33->striker_0)->rest_2 - piece_1->rest_1 + (s_64->u_19 - m_32->u_19);
+    float3 _S3262 = s_64->v_27;
+    float3 _S3263 = m_32->v_27;
+    if((length(r_46)) > (radius_5 + length(piece_1->half_8) + length(_S3260) + length(piece_1->centre_7) + 2.0f * h_20 * (length(s_64->v_27) + length(m_32->v_27)) + 0.00100000004749745f))
     {
         return false;
     }
-    float3 _S3427 = rotate_0(&(&x_25->striker_0)->own_2, _S3423);
-    float3 _S3428 = sw_turn_0(&s_64->q_45, _S3427);
-    float3 _S3429 = sw_turn_0(&m_33->q_45, _S3424);
-    float3 r_49 = r_48 + _S3428 - _S3429;
-    Quat_0 _S3430 = quat_mul_0(&m_33->q_45, &piece_1->box_2);
+    float3 _S3264 = rotate_0(&(&x_33->striker_0)->own_1, _S3260);
+    float3 _S3265 = sw_turn_0(&s_64->q_45, _S3264);
+    float3 _S3266 = sw_turn_0(&m_32->q_45, _S3261);
+    float3 r_47 = r_46 + _S3265 - _S3266;
+    Quat_0 _S3267 = quat_mul_0(&m_32->q_45, &piece_1->box_2);
     if(kind_0 == 2U)
     {
-        thread Quat_0 _S3431 = quat_of_0(x_25->s1_1);
-        Quat_0 _S3432 = quat_mul_0(&(&x_25->striker_0)->own_2, &_S3431);
-        thread Quat_0 _S3433 = _S3432;
-        Quat_0 _S3434 = quat_mul_0(&s_64->q_45, &_S3433);
-        float3 _S3435 = _S3419.xyz;
-        thread Quat_0 _S3436 = _S3430;
-        thread Quat_0 _S3437 = _S3434;
-        bool _S3438 = sw_press_box_0(piece_1, m_33, &x_25->striker_0, s_64, &_S3436, &_S3437, _S3435, x_25->modulus_4, r_49, _S3429, _S3428, _S3420, h_25, slack_1, force_10, couple_p_1, couple_m_1, depth_10, kernelContext_413);
-        return _S3438;
+        thread Quat_0 _S3268 = quat_of_0(x_33->s1_0);
+        Quat_0 _S3269 = quat_mul_0(&(&x_33->striker_0)->own_1, &_S3268);
+        thread Quat_0 _S3270 = _S3269;
+        Quat_0 _S3271 = quat_mul_0(&s_64->q_45, &_S3270);
+        float3 _S3272 = _S3256.xyz;
+        thread Quat_0 _S3273 = _S3267;
+        thread Quat_0 _S3274 = _S3271;
+        bool _S3275 = sw_press_box_0(piece_1, m_32, &x_33->striker_0, s_64, &_S3273, &_S3274, _S3272, x_33->modulus_4, r_47, _S3266, _S3265, _S3257, h_20, slack_1, force_5, couple_p_1, couple_m_1, depth_9, kernelContext_407);
+        return _S3275;
     }
-    thread Quat_0 _S3439 = _S3430;
-    Quat_0 _S3440 = conj_0(&_S3439);
-    thread Quat_0 _S3441 = _S3440;
-    float3 _S3442 = rotate_0(&_S3441, r_49);
-    float3 c_40 = clamp(_S3442, - _S3422, _S3422);
-    float3 o_27 = _S3442 - c_40;
-    float dist_2 = length(o_27);
+    thread Quat_0 _S3276 = _S3267;
+    Quat_0 _S3277 = conj_0(&_S3276);
+    thread Quat_0 _S3278 = _S3277;
+    float3 _S3279 = rotate_0(&_S3278, r_47);
+    float3 c_38 = clamp(_S3279, - _S3259, _S3259);
+    float3 o_20 = _S3279 - c_38;
+    float dist_2 = length(o_20);
     thread float3 dir_3;
-    float3 c_41;
+    float3 c_39;
     if(dist_2 > 9.99999971718068537e-10f)
     {
         if(dist_2 >= radius_5)
         {
             return false;
         }
-        dir_3 = o_27 / float3(dist_2) ;
-        *depth_10 = radius_5 - dist_2;
-        c_41 = c_40;
+        dir_3 = o_20 / float3(dist_2) ;
+        *depth_9 = radius_5 - dist_2;
+        c_39 = c_38;
     }
     else
     {
-        float3 in_0 = _S3422 - abs(_S3442);
-        float _S3443 = in_0.x;
-        float _S3444 = in_0.y;
-        if(_S3443 <= _S3444)
+        float3 in_0 = _S3259 - abs(_S3279);
+        float _S3280 = in_0.x;
+        float _S3281 = in_0.y;
+        if(_S3280 <= _S3281)
         {
-            _S3421 = _S3443 <= (in_0.z);
+            _S3258 = _S3280 <= (in_0.z);
         }
         else
         {
-            _S3421 = false;
+            _S3258 = false;
         }
-        int _S3445;
-        if(_S3421)
+        int _S3282;
+        if(_S3258)
         {
-            _S3445 = int(0);
+            _S3282 = int(0);
         }
         else
         {
-            if(_S3444 <= (in_0.z))
+            if(_S3281 <= (in_0.z))
             {
-                _S3445 = int(1);
+                _S3282 = int(1);
             }
             else
             {
-                _S3445 = int(2);
+                _S3282 = int(2);
             }
         }
-        uint f_28 = uint(_S3445);
-        dir_3 = _S3417;
-        float _S3446;
-        if((_S3442[f_28]) < 0.0f)
+        uint f_24 = uint(_S3282);
+        dir_3 = _S3254;
+        float _S3283;
+        if((_S3279[f_24]) < 0.0f)
         {
-            _S3446 = -1.0f;
+            _S3283 = -1.0f;
         }
         else
         {
-            _S3446 = 1.0f;
+            _S3283 = 1.0f;
         }
-        dir_3[f_28] = _S3446;
-        *depth_10 = radius_5 + in_0[f_28];
-        c_41 = _S3442;
+        dir_3[f_24] = _S3283;
+        *depth_9 = radius_5 + in_0[f_24];
+        c_39 = _S3279;
     }
-    float3 line_1 = abs(_S3442) / float3(max(length(_S3442), 9.99999971718068537e-10f)) ;
-    float3 ds_0 = abs(r_49) / float3(max(length(r_49), 9.99999971718068537e-10f)) ;
+    float3 line_1 = abs(_S3279) / float3(max(length(_S3279), 9.99999971718068537e-10f)) ;
+    float3 ds_0 = abs(r_47) / float3(max(length(r_47), 9.99999971718068537e-10f)) ;
     float sum_7 = ds_0.x + ds_0.y + ds_0.z;
-    float kc_0 = min(4.0f * dot(line_1, _S3422.yzx * _S3422.zxy), 4.0f * radius_5 * radius_5 * sum_7) / (dot(line_1, _S3422) / piece_1->modulus_3 + sum_7 * radius_5 / x_25->modulus_4);
-    thread Quat_0 _S3447 = _S3430;
-    float3 _S3448 = rotate_0(&_S3447, dir_3);
-    float3 normal_1 = - _S3448;
-    thread Quat_0 _S3449 = _S3430;
-    float3 _S3450 = rotate_0(&_S3449, c_41);
-    float3 at_p_1 = _S3429 + _S3450;
-    float3 at_m_1 = _S3428 + (_S3450 - r_49);
-    float light0_0 = piece_1->inv_mass_16 + (&x_25->striker_0)->inv_mass_18;
-    float m_red_1 = 1.0f / light0_0;
-    float3 _S3451 = cross(at_p_1, normal_1);
-    thread Quat_0 _S3452 = _S3440;
-    float3 _S3453 = rotate_0(&_S3452, _S3451);
+    float kc_0 = min(4.0f * dot(line_1, _S3259.yzx * _S3259.zxy), 4.0f * radius_5 * radius_5 * sum_7) / (dot(line_1, _S3259) / piece_1->modulus_3 + sum_7 * radius_5 / x_33->modulus_4);
+    thread Quat_0 _S3284 = _S3267;
+    float3 _S3285 = rotate_0(&_S3284, dir_3);
+    float3 normal_1 = - _S3285;
+    thread Quat_0 _S3286 = _S3267;
+    float3 _S3287 = rotate_0(&_S3286, c_39);
+    float3 at_p_1 = _S3266 + _S3287;
+    float3 at_m_1 = _S3265 + (_S3287 - r_47);
+    float light0_0 = piece_1->inv_mass_16 + (&x_33->striker_0)->inv_mass_17;
+    float m_red_0 = 1.0f / light0_0;
+    float3 _S3288 = cross(at_p_1, normal_1);
+    thread Quat_0 _S3289 = _S3277;
+    float3 _S3290 = rotate_0(&_S3289, _S3288);
     float3 c2_3 = cross(at_m_1, normal_1);
-    float _S3454 = light0_0 + dot(_S3453 * piece_1->inv_inertia_2, _S3453);
-    float3 _S3455 = sw_spin_0(&(&x_25->striker_0)->own_2, (&x_25->striker_0)->inv_inertia_4, &s_64->q_45, c2_3);
-    float light_3 = _S3454 + dot(c2_3, _S3455);
-    float3 rate_4 = _S3426 + cross(m_33->w_22, at_p_1) - (_S3425 + cross(s_64->w_22, at_m_1));
-    float damp_0 = 2.0f * kernelContext_413->params_0->sw_loose_0 * sqrt(kc_0 * m_red_1);
-    if((*depth_10) <= slack_1)
+    float _S3291 = light0_0 + dot(_S3290 * piece_1->inv_inertia_2, _S3290);
+    float3 _S3292 = sw_spin_0(&(&x_33->striker_0)->own_1, (&x_33->striker_0)->inv_inertia_3, &s_64->q_45, c2_3);
+    float light_2 = _S3291 + dot(c2_3, _S3292);
+    float3 rate_1 = _S3263 + cross(m_32->w_22, at_p_1) - (_S3262 + cross(s_64->w_22, at_m_1));
+    float damp_0 = 2.0f * kernelContext_407->params_0->sw_loose_0 * sqrt(kc_0 * m_red_0);
+    if((*depth_9) <= slack_1)
     {
         return false;
     }
-    float3 _S3456 = sw_shove_0(kc_0, damp_0, *depth_10 - slack_1, rate_4, normal_1, light_3, 0.25f * m_red_1 / h_25, _S3420, h_25);
-    *force_10 = _S3456;
-    *couple_p_1 = cross(at_p_1, _S3456);
-    *couple_m_1 = cross(at_m_1, *force_10);
+    float3 _S3293 = sw_shove_0(kc_0, damp_0, *depth_9 - slack_1, rate_1, normal_1, light_2, 0.25f * m_red_0 / h_20, _S3257, h_20);
+    *force_5 = _S3293;
+    *couple_p_1 = cross(at_p_1, _S3293);
+    *couple_m_1 = cross(at_m_1, *force_5);
     return true;
 }
 
-void sw_react_0(uint a_27, float3 x_26, float scale_17, KernelContext_0 thread* kernelContext_414)
+void sw_react_0(uint a_26, float3 x_34, float scale_17, KernelContext_0 thread* kernelContext_408)
 {
-    uint i_74 = 0U;
+    uint i_67 = 0U;
     for(;;)
     {
-        if(i_74 < 3U)
+        if(i_67 < 3U)
         {
         }
         else
         {
             break;
         }
-        uint _S3457 = atomic_fetch_add_explicit(&(*kernelContext_414->g_sw_acc_0)[a_27 + i_74], (as_type<uint>((int(round(clamp(x_26[i_74] * scale_17, -2.0e+09f, 2.0e+09f)))))), memory_order_relaxed);
+        uint _S3294 = atomic_fetch_add_explicit(&(*kernelContext_408->g_sw_acc_0)[a_26 + i_67], (as_type<uint>((int(round(clamp(x_34[i_67] * scale_17, -2.0e+09f, 2.0e+09f)))))), memory_order_relaxed);
+        i_67 = i_67 + 1U;
+    }
+    return;
+}
+
+uint sw_side_at_0(const SwTile_0 thread* k_127, uint e_27)
+{
+    return k_127->sides_5 + 13U * e_27;
+}
+
+void sw_joint_keep_0(uint o_21, const SwJoint_0 thread* j_61, KernelContext_0 thread* kernelContext_409)
+{
+    *(kernelContext_409->sw_0+(o_21 + 9U)) = packed_float4(j_61->hist_0) ;
+    *(kernelContext_409->sw_0+(o_21 + 10U)) = packed_float4(j_61->slip_0) ;
+    return;
+}
+
+float4 sw_end_place_0(const SwTile_0 thread* k_128, uint end_6, KernelContext_0 thread* kernelContext_410)
+{
+    uint place_7 = end_6 & 65535U;
+    float4 _S3295;
+    if(place_7 < 368U)
+    {
+        _S3295 = (*kernelContext_410->g_sw_place_0)[place_7];
+    }
+    else
+    {
+        uint _S3296 = sw_beyond_at_0(k_128, place_7);
+        _S3295 = float4(*(kernelContext_410->sw_0+_S3296)) ;
+    }
+    return _S3295;
+}
+
+SwMotion_0 sw_end_now_0(const SwTile_0 thread* k_129, uint end_7, KernelContext_0 thread* kernelContext_411)
+{
+    uint place_8 = end_7 & 65535U;
+    if(place_8 < 224U)
+    {
+        SwMotion_0 _S3297 = sw_kept_0(place_8, k_129->t_36, kernelContext_411);
+        return _S3297;
+    }
+    uint _S3298 = sw_beyond_at_0(k_129, place_8);
+    float4 _S3299 = sw_end_place_0(k_129, end_7, kernelContext_411);
+    thread SwMotion_0 m_33;
+    (&m_33)->u_19 = _S3299.xyz;
+    (&m_33)->far_0 = _S3299.w;
+    (&m_33)->q_45 = quat_of_0(float4(*(kernelContext_411->sw_0+(_S3298 + 1U))) );
+    (&m_33)->v_27 = (float4(*(kernelContext_411->sw_0+(_S3298 + 2U))) ).xyz;
+    (&m_33)->w_22 = (float4(*(kernelContext_411->sw_0+(_S3298 + 3U))) ).xyz;
+    (&m_33)->t_22 = k_129->t_36;
+    return m_33;
+}
+
+float3 sw_patch_0(float k_130, float g1_0, float g2_0, float open_0, float2 a_27)
+{
+    float3 _S3300 = float3(0.0f) ;
+    uint i_68 = 0U;
+    float3 p_36 = _S3300;
+    for(;;)
+    {
+        if(i_68 < 4U)
+        {
+        }
+        else
+        {
+            break;
+        }
+        float s1_1;
+        if((i_68 & 1U) == 0U)
+        {
+            s1_1 = - g1_0;
+        }
+        else
+        {
+            s1_1 = g1_0;
+        }
+        float s2_2;
+        if((i_68 & 2U) == 0U)
+        {
+            s2_2 = - g2_0;
+        }
+        else
+        {
+            s2_2 = g2_0;
+        }
+        float o_22 = open_0 + a_27.x * s2_2 - a_27.y * s1_1;
+        if(o_22 < 0.0f)
+        {
+            p_36 = p_36 + float3((k_130 * o_22))  * float3(1.0f, s2_2, - s1_1);
+        }
+        i_68 = i_68 + 1U;
+    }
+    return p_36;
+}
+
+float sw_damage_0(bool ductile_0, float k_131, float r_48)
+{
+    if(k_131 <= 1.0f)
+    {
+        return 0.0f;
+    }
+    if(ductile_0)
+    {
+        float _S3301;
+        if(k_131 >= (0.5f * (r_48 + 1.0f)))
+        {
+            _S3301 = 1.0f;
+        }
+        else
+        {
+            _S3301 = 1.0f - 1.0f / k_131;
+        }
+        return _S3301;
+    }
+    if(r_48 <= 1.0f)
+    {
+        return 1.0f;
+    }
+    return min(r_48 * (k_131 - 1.0f) / (k_131 * (r_48 - 1.0f)), 1.0f);
+}
+
+void sw_pull_0(SwJoint_0 thread* j_62, const SwMotion_0 thread* ma_1, const SwMotion_0 thread* mb_2, float h_21, float3 thread* force_6, float3 thread* couple_0, float3 thread* from_a_0, float3 thread* from_b_0, KernelContext_0 thread* kernelContext_412)
+{
+    float4 r0_2 = j_62->r0_1;
+    float4 r1_2 = j_62->r1_1;
+    float4 r2_4 = j_62->r2_3;
+    float4 r3_1 = j_62->r3_0;
+    thread float4 hist_1 = j_62->hist_0;
+    thread float4 slip_1 = j_62->slip_0;
+    bool ductile_1 = ((as_type<uint>((j_62->r0_1.w))) & 1073741824U) != 0U;
+    float ks_2 = j_62->k0_0.x;
+    float kn_2 = j_62->k0_0.y;
+    float kt_2 = j_62->k1_0.x;
+    float area_3 = j_62->k1_0.y;
+    float torsion_0 = j_62->k1_0.z;
+    float friction_0 = j_62->k1_0.w;
+    float2 kb_4 = j_62->k0_0.zw;
+    float2 width_0 = j_62->k2_0.xy;
+    float2 section_0 = j_62->k2_0.zw;
+    float m_red_1 = j_62->r2_3.w;
+    float4 _S3302 = quat_vec_0(&ma_1->q_45);
+    float4 _S3303 = quat_vec_0(&mb_2->q_45);
+    thread Quat_0 _S3304 = quat_of_0(_S3302 + _S3303);
+    Quat_0 _S3305 = normalized_0(&_S3304);
+    float3 _S3306 = r2_4.xyz;
+    thread Quat_0 _S3307 = _S3305;
+    float3 _S3308 = sw_turn_0(&_S3307, _S3306);
+    float3 _S3309 = r3_1.xyz;
+    float3 _S3310 = cross(_S3309, _S3306);
+    thread Quat_0 _S3311 = _S3305;
+    float3 _S3312 = sw_turn_0(&_S3311, _S3310);
+    thread Quat_0 _S3313 = _S3305;
+    float3 _S3314 = sw_turn_0(&_S3313, _S3309);
+    float3 _S3315 = r0_2.xyz;
+    float3 _S3316 = sw_turn_less_0(&ma_1->q_45, _S3315);
+    float3 _S3317 = r1_2.xyz;
+    float3 _S3318 = sw_turn_less_0(&mb_2->q_45, _S3317);
+    float3 gap_1 = mb_2->u_19 + _S3318 - (ma_1->u_19 + _S3316);
+    Quat_0 _S3319 = conj_0(&ma_1->q_45);
+    thread Quat_0 _S3320 = _S3319;
+    Quat_0 _S3321 = quat_mul_0(&mb_2->q_45, &_S3320);
+    float3 _S3322 = float3(_S3321.x_0, _S3321.y_0, _S3321.z_0);
+    float share_3;
+    if((_S3321.w_0) < 0.0f)
+    {
+        share_3 = -2.0f;
+    }
+    else
+    {
+        share_3 = 2.0f;
+    }
+    float3 phi_3 = _S3322 * float3(share_3) ;
+    float _S3323 = dot(_S3308, gap_1);
+    float _S3324 = dot(_S3312, gap_1);
+    float _S3325 = dot(_S3314, gap_1);
+    float3 d_42 = float3(_S3323, _S3324, _S3325);
+    float _S3326 = dot(_S3308, phi_3);
+    float _S3327 = dot(_S3312, phi_3);
+    float _S3328 = dot(_S3314, phi_3);
+    float3 a_28 = float3(_S3326, _S3327, _S3328);
+    float3 _S3329 = float3(0.5f)  * gap_1;
+    *from_a_0 = _S3315 + _S3316 + _S3329;
+    float3 _S3330 = _S3317 + _S3318 - _S3329;
+    *from_b_0 = _S3330;
+    float3 rate_2 = mb_2->v_27 + cross(mb_2->w_22, _S3330) - (ma_1->v_27 + cross(ma_1->w_22, *from_a_0));
+    float3 spin_1 = mb_2->w_22 - ma_1->w_22;
+    float _S3331 = dot(_S3308, rate_2);
+    float _S3332 = dot(_S3312, rate_2);
+    float _S3333 = dot(_S3314, rate_2);
+    float3 dr_2 = float3(_S3331, _S3332, _S3333);
+    float _S3334 = dot(_S3308, spin_1);
+    float _S3335 = dot(_S3312, spin_1);
+    float3 ar_0 = float3(_S3334, _S3335, dot(_S3314, spin_1));
+    bool intact_6 = (hist_1.x) < 1.0f;
+    if(intact_6)
+    {
+        share_3 = 1.0f;
+    }
+    else
+    {
+        share_3 = clamp(max(1.0f - abs(_S3323) / width_0.x, 0.0f) * max(1.0f - abs(_S3324) / width_0.y, 0.0f), 0.0f, 1.0f);
+    }
+    float _S3336 = width_0.x;
+    float g1_1 = 0.28867512941360474f * _S3336;
+    float _S3337 = width_0.y;
+    float g2_1 = 0.28867512941360474f * _S3337;
+    bool _S3338 = !intact_6;
+    if(_S3338)
+    {
+        slip_1.w = min(slip_1.w, max(abs(_S3326) * g2_1 + abs(_S3327) * g1_1 - _S3325, 0.0f));
+    }
+    float ft_2;
+    float3 p_37;
+    if(intact_6)
+    {
+        float4 strength_2 = j_62->strength_1;
+        float4 energy_7 = j_62->energy_6;
+        float n_28 = kn_2 * _S3325;
+        float2 _S3339 = float2(_S3326, _S3327);
+        float2 m_34 = kb_4 * _S3339;
+        float axial_1 = n_28 / area_3;
+        float _S3340 = section_0.x;
+        float _S3341 = section_0.y;
+        float2 _S3342 = float2(_S3323, _S3324);
+        float _S3343 = kt_2 * _S3328;
+        float tension_3 = (axial_1 + (abs(m_34.x) / _S3340 + abs(m_34.y) / _S3341)) / j_62->strength_1.x;
+        float _S3344 = - axial_1;
+        float shear_2 = (ks_2 * length(_S3342) / area_3 + abs(_S3343) / torsion_0) / min(j_62->strength_1.z + friction_0 * max(_S3344, 0.0f), j_62->strength_1.w);
+        float _S3345 = max(tension_3, shear_2);
+        if((hist_1.x) > 0.0f)
+        {
+            p_37 = sw_patch_0(0.25f * kn_2 * (1.0f - hist_1.y), g1_1, g2_1, _S3325, _S3339);
+        }
+        else
+        {
+            p_37 = float3(0.0f) ;
+        }
+        if(_S3345 > (hist_1.z))
+        {
+            if(_S3345 > 1.0f)
+            {
+                float _S3346 = ks_2 * dot(_S3342, _S3342) + dot(kb_4, _S3339 * _S3339) + _S3343 * _S3328;
+                if(_S3325 > 0.0f)
+                {
+                    ft_2 = n_28 * _S3325;
+                }
+                else
+                {
+                    ft_2 = 0.0f;
+                }
+                float psi_0 = 0.5f * (_S3346 + ft_2);
+                if(psi_0 > 0.0f)
+                {
+                    if(tension_3 >= shear_2)
+                    {
+                        ft_2 = energy_7.x;
+                    }
+                    else
+                    {
+                        ft_2 = energy_7.y;
+                    }
+                    hist_1.x = max(sw_damage_0(ductile_1, _S3345, ft_2 * area_3 * _S3345 * _S3345 / psi_0), hist_1.x);
+                }
+            }
+            hist_1.z = _S3345;
+        }
+        if(n_28 < 0.0f)
+        {
+            float2 c_40 = m_34 * float2((1.0f - hist_1.x))  + p_37.yz * float2(hist_1.x) ;
+            float press_0 = (_S3344 + abs(c_40.x) / _S3340 + abs(c_40.y) / _S3341) / strength_2.y;
+            float buckle_0 = - n_28 / energy_7.w;
+            float _S3347 = max(press_0, buckle_0);
+            if(_S3347 > (hist_1.w))
+            {
+                if(_S3347 > 1.0f)
+                {
+                    float psi_1 = 0.5f * kn_2 * _S3325 * _S3325;
+                    bool _S3348;
+                    if(ductile_1)
+                    {
+                        _S3348 = true;
+                    }
+                    else
+                    {
+                        _S3348 = buckle_0 > press_0;
+                    }
+                    hist_1.y = max(sw_damage_0(_S3348, _S3347, energy_7.z * area_3 * _S3347 * _S3347 / psi_1), hist_1.y);
+                    if((hist_1.y) >= 1.0f)
+                    {
+                        hist_1.x = 1.0f;
+                    }
+                }
+                hist_1.w = _S3347;
+            }
+        }
+        if((hist_1.x) >= 1.0f)
+        {
+            slip_1.w = hist_1.y * max(- _S3325, 0.0f);
+            hist_1.y = 0.0f;
+        }
+    }
+    float3 _S3349 = float3(0.0f) ;
+    thread float3 f_25 = _S3349;
+    thread float3 c_41 = _S3349;
+    float keep_0 = 1.0f - hist_1.x;
+    if(keep_0 > 0.0f)
+    {
+        float beta_0 = r1_2.w;
+        if(_S3325 > 0.0f)
+        {
+            ft_2 = kn_2;
+        }
+        else
+        {
+            ft_2 = kn_2 * (1.0f - hist_1.y);
+        }
+        float3 _S3350 = float3(keep_0) ;
+        float3 _S3351 = float3(beta_0) ;
+        f_25 = _S3350 * float3(ks_2, ks_2, ft_2) * (d_42 + _S3351 * dr_2);
+        c_41 = _S3350 * float3(kb_4, kt_2) * (a_28 + _S3351 * ar_0);
+    }
+    if((hist_1.x) > 0.0f)
+    {
+        float g_3 = hist_1.x;
+        float quarter_0 = 0.25f * kn_2 * (1.0f - hist_1.y) * share_3;
+        float open_1 = _S3325 + slip_1.w;
+        if(intact_6)
+        {
+            p_37 = sw_patch_0(quarter_0, g1_1, g2_1, open_1, float2(_S3326, _S3327));
+        }
+        else
+        {
+            float stiff_0 = quarter_0 * h_21 + 0.5f * kernelContext_412->params_0->sw_loose_0 * sqrt(4.0f * quarter_0 * m_red_1);
+            float _S3352 = 1.0f / (1.0f + 4.0f * stiff_0 * h_21 * 2.0f / m_red_1);
+            uint i_69 = 0U;
+            p_37 = _S3349;
+            for(;;)
+            {
+                if(i_69 < 4U)
+                {
+                }
+                else
+                {
+                    break;
+                }
+                if((i_69 & 1U) == 0U)
+                {
+                    ft_2 = - g1_1;
+                }
+                else
+                {
+                    ft_2 = g1_1;
+                }
+                float s2_3;
+                if((i_69 & 2U) == 0U)
+                {
+                    s2_3 = - g2_1;
+                }
+                else
+                {
+                    s2_3 = g2_1;
+                }
+                float o4_0 = open_1 + _S3326 * s2_3 - _S3327 * ft_2;
+                if(o4_0 < 0.0f)
+                {
+                    p_37 = p_37 + float3(min((quarter_0 * o4_0 + stiff_0 * (_S3333 + _S3334 * s2_3 - _S3335 * ft_2)) * _S3352, 0.0f))  * float3(1.0f, s2_3, - ft_2);
+                }
+                i_69 = i_69 + 1U;
+            }
+        }
+        float _S3353 = p_37.x;
+        float hold_0 = - _S3353 * friction_0;
+        if(_S3338)
+        {
+            float2 _S3354 = float2(_S3331, _S3332);
+            float sp_0 = length(_S3354);
+            if(sp_0 > 0.0f)
+            {
+                f_25.xy = f_25.xy + float2((g_3 * min(hold_0, min(0.10000000149011612f * m_red_1 / h_21, hold_0 / 0.00100000004749745f) * sp_0)))  * _S3354 / float2(sp_0) ;
+            }
+            slip_1.xyz = float3(float2(_S3323, _S3324), _S3328);
+        }
+        else
+        {
+            float2 _S3355 = float2(_S3323, _S3324);
+            float2 _S3356 = float2(ks_2) ;
+            float2 t_42 = _S3356 * (_S3355 - slip_1.xy);
+            float size_1 = length(t_42);
+            float2 t_43;
+            if(size_1 > hold_0)
+            {
+                float2 t_44 = t_42 * float2((hold_0 / size_1)) ;
+                slip_1.xy = _S3355 - t_44 / _S3356;
+                t_43 = t_44;
+            }
+            else
+            {
+                t_43 = t_42;
+            }
+            float grip_0 = hold_0 * (_S3336 + _S3337) / 6.0f;
+            float ft_3 = kt_2 * (_S3328 - slip_1.z);
+            if((abs(ft_3)) > grip_0)
+            {
+                if(ft_3 < 0.0f)
+                {
+                    ft_2 = - grip_0;
+                }
+                else
+                {
+                    ft_2 = grip_0;
+                }
+                slip_1.z = _S3328 - ft_2 / kt_2;
+            }
+            else
+            {
+                ft_2 = ft_3;
+            }
+            f_25.xy = f_25.xy + float2(g_3)  * t_43;
+            c_41.z = c_41.z + g_3 * ft_2;
+        }
+        f_25.z = f_25.z + g_3 * _S3353;
+        c_41.xy = c_41.xy + float2(g_3)  * p_37.yz;
+    }
+    j_62->hist_0 = hist_1;
+    j_62->slip_0 = slip_1;
+    *force_6 = _S3308 * float3(f_25.x)  + _S3312 * float3(f_25.y)  + _S3314 * float3(f_25.z) ;
+    *couple_0 = _S3308 * float3(c_41.x)  + _S3312 * float3(c_41.y)  + _S3314 * float3(c_41.z) ;
+    return;
+}
+
+void sw_tie_pulls_0(const SwTile_0 thread* k_132, uint to_7, float3 f_26, float3 c_42, KernelContext_0 thread* kernelContext_413)
+{
+    if(to_7 < 384U)
+    {
+        uint _S3357 = 3U * to_7;
+        (*kernelContext_413->g_sw_pull_0)[_S3357] = uint2((as_type<uint>((f_26.x))), (as_type<uint>((f_26.y))));
+        (*kernelContext_413->g_sw_pull_0)[_S3357 + 1U] = uint2((as_type<uint>((f_26.z))), (as_type<uint>((c_42.x))));
+        (*kernelContext_413->g_sw_pull_0)[_S3357 + 2U] = uint2((as_type<uint>((c_42.y))), (as_type<uint>((c_42.z))));
+    }
+    else
+    {
+        if((to_7 & 536870912U) != 0U)
+        {
+            uint _S3358 = sw_side_at_0(k_132, to_7 & 3758096383U);
+            uint o_23 = _S3358 + 11U;
+            (*(kernelContext_413->sw_0+o_23)).xyz = f_26;
+            (*(kernelContext_413->sw_0+(o_23 + 1U))).xyz = c_42;
+        }
+    }
+    return;
+}
+
+SwPair_0 sw_pair_at_0(uint at_58, KernelContext_0 thread* kernelContext_414)
+{
+    return sw_pair_of_0(float4(*(kernelContext_414->sw_0+at_58)) , float4(*(kernelContext_414->sw_0+(at_58 + 1U))) );
+}
+
+uint2 sw_pair_sides_0(uint o_24, uint side_17, KernelContext_0 thread* kernelContext_415)
+{
+    float4 _S3359 = load_fixed_0(kernelContext_415->sw_0, o_24);
+    uint tag_2 = (as_type<uint>((_S3359.w)));
+    float4 _S3360 = load_fixed_0(kernelContext_415->sw_0, o_24 + 3U);
+    float near_3 = _S3360.x;
+    float touch_0 = (float4(*(kernelContext_415->sw_0+(o_24 + 5U))) ).x;
+    float _S3361;
+    if((tag_2 & 1610612736U) == 1610612736U)
+    {
+        _S3361 = near_3;
+    }
+    else
+    {
+        _S3361 = touch_0;
+    }
+    uint twin_2 = (as_type<uint>((_S3361)));
+    uint2 _S3362;
+    if((tag_2 & 2147483648U) != 0U)
+    {
+        _S3362 = uint2(side_17 + 1U, twin_2);
+    }
+    else
+    {
+        _S3362 = uint2(twin_2, side_17 + 1U);
+    }
+    return _S3362;
+}
+
+float sw_light_0(const Quat_0 thread* box_4, float inv_mass_18, float3 inv_inertia_5, float3 arm_1, float3 n_29)
+{
+    Quat_0 _S3363 = conj_0(box_4);
+    float3 _S3364 = cross(arm_1, n_29);
+    thread Quat_0 _S3365 = _S3363;
+    float3 _S3366 = rotate_0(&_S3365, _S3364);
+    return inv_mass_18 + dot(_S3366 * inv_inertia_5, _S3366);
+}
+
+void sw_meet_0(uint o_25, const SwPiece_0 thread* pa_2, const SwPiece_0 thread* pb_4, const SwMotion_0 thread* ma_2, const SwMotion_0 thread* mb_3, float h_22, float3 thread* force_7, float3 thread* from_a_1, float3 thread* from_b_1, float thread* room_5, float thread* reach_3, KernelContext_0 thread* kernelContext_416)
+{
+    float4 _S3367 = load_fixed_0(kernelContext_416->sw_0, o_25);
+    float4 _S3368 = load_fixed_0(kernelContext_416->sw_0, o_25 + 1U);
+    float4 _S3369 = load_fixed_0(kernelContext_416->sw_0, o_25 + 2U);
+    float4 _S3370 = load_fixed_0(kernelContext_416->sw_0, o_25 + 3U);
+    float3 n_30 = _S3370.xyz;
+    float3 _S3371 = _S3367.xyz;
+    float3 _S3372 = sw_turn_less_0(&ma_2->q_45, _S3371);
+    float3 _S3373 = _S3368.xyz;
+    float3 _S3374 = sw_turn_less_0(&mb_3->q_45, _S3373);
+    float3 gap_2 = _S3369.xyz + (mb_3->u_19 + _S3374 - (ma_2->u_19 + _S3372));
+    float3 _S3375 = float3(0.5f)  * gap_2;
+    *from_a_1 = _S3371 + _S3372 + _S3375;
+    *from_b_1 = _S3373 + _S3374 - _S3375;
+    *force_7 = float3(0.0f) ;
+    float _S3376 = dot(gap_2, n_30);
+    float _S3377 = max(- _S3376, 0.0f);
+    uint _S3378 = o_25 + 9U;
+    float _S3379 = min((float4(*(kernelContext_416->sw_0+_S3378)) ).x, _S3377);
+    (*(kernelContext_416->sw_0+_S3378))[int(0)] = _S3379;
+    float4 _S3380 = load_fixed_0(kernelContext_416->sw_0, o_25 + 4U);
+    float _S3381 = max(1.0f - length(gap_2 - n_30 * float3(_S3376) ) / _S3380.x, 0.0f);
+    *room_5 = _S3376 - 0.00009999999747379f;
+    *reach_3 = max(length(_S3371), length(_S3373));
+    bool _S3382;
+    if(_S3377 <= _S3379)
+    {
+        _S3382 = true;
+    }
+    else
+    {
+        _S3382 = _S3381 <= 0.0f;
+    }
+    if(_S3382)
+    {
+        return;
+    }
+    float3 rate_3 = mb_3->v_27 + cross(mb_3->w_22, *from_b_1) - (ma_2->v_27 + cross(ma_2->w_22, *from_a_1));
+    Quat_0 _S3383 = quat_mul_0(&ma_2->q_45, &pa_2->box_2);
+    thread Quat_0 _S3384 = _S3383;
+    float _S3385 = sw_light_0(&_S3384, pa_2->inv_mass_16, pa_2->inv_inertia_2, *from_a_1, n_30);
+    Quat_0 _S3386 = quat_mul_0(&mb_3->q_45, &pb_4->box_2);
+    thread Quat_0 _S3387 = _S3386;
+    float _S3388 = sw_light_0(&_S3387, pb_4->inv_mass_16, pb_4->inv_inertia_2, *from_b_1, n_30);
+    float light_3 = _S3385 + _S3388;
+    if(light_3 <= 0.0f)
+    {
+        return;
+    }
+    float split_2 = _S3385 * float(max((pa_2->sides_4) >> 16U, 4U)) + _S3388 * float(max((pb_4->sides_4) >> 16U, 4U));
+    float k_133 = _S3368.w * _S3381;
+    *force_7 = - sw_shove_0(k_133, 2.0f * kernelContext_416->params_0->sw_loose_0 * sqrt(k_133 * (1.0f / light_3)), _S3377 - _S3379, rate_3, n_30, split_2, 0.40000000596046448f / (h_22 * split_2), _S3369.w, h_22);
+    return;
+}
+
+void sw_pair_pulls_0(const SwTile_0 thread* k_134, uint side_18, uint end_8, float3 force_8, float3 couple_1, KernelContext_0 thread* kernelContext_417)
+{
+    bool _S3389;
+    if(side_18 == 0U)
+    {
+        _S3389 = true;
+    }
+    else
+    {
+        float3 _S3390 = float3(0.0f) ;
+        if(!any(force_8 != _S3390))
+        {
+            _S3389 = !any(couple_1 != _S3390);
+        }
+        else
+        {
+            _S3389 = false;
+        }
+    }
+    if(_S3389)
+    {
+        return;
+    }
+    uint e_28 = side_18 - 1U;
+    uint _S3391 = sw_side_at_0(k_134, e_28);
+    uint o_26 = _S3391 + 11U;
+    (*(kernelContext_417->sw_0+o_26)).xyz = force_8;
+    (*(kernelContext_417->sw_0+(o_26 + 1U))).xyz = couple_1;
+    uint i_70 = (end_8 >> 16U) - k_134->first_14;
+    uint bit_0 = (*kernelContext_417->g_sw_from_0)[i_70] + e_28 - 1048576U;
+    if(((*kernelContext_417->g_sw_from_0)[i_70]) != 4294967295U)
+    {
+        uint _S3392 = atomic_fetch_or_explicit(&(*kernelContext_417->g_sw_marks_0)[bit_0 >> 5U], 1U << (bit_0 & 31U), memory_order_relaxed);
+    }
+    else
+    {
+        uint _S3393 = atomic_fetch_or_explicit(kernelContext_417->atom_0+(k_134->pulls_0 + (e_28 >> 5U)), 1U << (e_28 & 31U), memory_order_relaxed);
+    }
+    atomic_store_explicit(&(*kernelContext_417->g_sw_pulled_0)[i_70], k_134->s_57 + 1U, memory_order_relaxed);
+    return;
+}
+
+void sw_pair_does_0(const SwTile_0 thread* k_135, uint2 sides_6, uint2 ends_0, float3 f_27, float3 couple_a_0, float3 couple_b_0, KernelContext_0 thread* kernelContext_418)
+{
+    sw_pair_pulls_0(k_135, sides_6.x, ends_0.x, f_27, couple_a_0, kernelContext_418);
+    sw_pair_pulls_0(k_135, sides_6.y, ends_0.y, - f_27, - couple_b_0, kernelContext_418);
+    return;
+}
+
+void sw_meet_now_0(const SwTile_0 thread* k_136, uint at_59, float h_23, KernelContext_0 thread* kernelContext_419)
+{
+    SwPair_0 _S3394 = sw_pair_at_0(at_59, kernelContext_419);
+    uint _S3395 = sw_side_at_0(k_136, _S3394.side_16);
+    uint2 _S3396 = sw_pair_sides_0(_S3395, _S3394.side_16, kernelContext_419);
+    SwMotion_0 _S3397 = sw_end_now_0(k_136, _S3394.a_24, kernelContext_419);
+    SwMotion_0 _S3398 = sw_end_now_0(k_136, _S3394.b_81, kernelContext_419);
+    SwPiece_0 _S3399 = sw_piece_of_0(sw_piece_0((_S3394.a_24) >> 16U), kernelContext_419);
+    SwPiece_0 _S3400 = sw_piece_of_0(sw_piece_0((_S3394.b_81) >> 16U), kernelContext_419);
+    thread SwPiece_0 _S3401 = _S3399;
+    thread SwPiece_0 _S3402 = _S3400;
+    thread SwMotion_0 _S3403 = _S3397;
+    thread SwMotion_0 _S3404 = _S3398;
+    thread float3 f_28;
+    thread float3 from_a_2;
+    thread float3 from_b_2;
+    thread float room_6;
+    thread float reach_4;
+    sw_meet_0(_S3395, &_S3401, &_S3402, &_S3403, &_S3404, h_23, &f_28, &from_a_2, &from_b_2, &room_6, &reach_4, kernelContext_419);
+    sw_pair_does_0(k_136, _S3396, uint2(_S3394.a_24, _S3394.b_81), f_28, cross(from_a_2, f_28), cross(from_b_2, f_28), kernelContext_419);
+    packed_float4 device* _S3405 = kernelContext_419->sw_0+at_59;
+    float3 _S3406 = _S3398.u_19 - _S3397.u_19;
+    float _S3407;
+    if(room_6 > 0.0f)
+    {
+        _S3407 = room_6 + (_S3397.far_0 + _S3398.far_0) * reach_4;
+    }
+    else
+    {
+        _S3407 = -1.0f;
+    }
+    *_S3405 = packed_float4(float4(_S3406, _S3407)) ;
+    (*(kernelContext_419->sw_0+(at_59 + 1U)))[int(0)] = reach_4;
+    return;
+}
+
+struct SwBump_0
+{
+    SwPiece_0 a_29;
+    SwPiece_0 b_83;
+    SwMotion_0 ma_3;
+    SwMotion_0 mb_4;
+    Quat_0 qa_0;
+    Quat_0 qb_1;
+    float3 ca_0;
+    float3 cb_0;
+    float3 ga_0;
+    float3 gb_0;
+};
+
+SwBump_0 sw_bump_of_0(const SwPiece_0 thread* a_30, const SwPiece_0 thread* b_84, const SwMotion_0 thread* ma_4, const SwMotion_0 thread* mb_5)
+{
+    thread SwBump_0 x_35;
+    (&x_35)->a_29 = *a_30;
+    (&x_35)->b_83 = *b_84;
+    (&x_35)->ma_3 = *ma_4;
+    (&x_35)->mb_4 = *mb_5;
+    float3 _S3408 = a_30->rest_1 + ma_4->u_19;
+    (&x_35)->ga_0 = _S3408;
+    float3 _S3409 = b_84->rest_1 + mb_5->u_19;
+    (&x_35)->gb_0 = _S3409;
+    float3 _S3410 = rotate_0(&ma_4->q_45, a_30->centre_7);
+    (&x_35)->ca_0 = _S3408 + _S3410;
+    float3 _S3411 = rotate_0(&mb_5->q_45, b_84->centre_7);
+    (&x_35)->cb_0 = _S3409 + _S3411;
+    Quat_0 _S3412 = quat_mul_0(&ma_4->q_45, &a_30->box_2);
+    (&x_35)->qa_0 = _S3412;
+    Quat_0 _S3413 = quat_mul_0(&mb_5->q_45, &b_84->box_2);
+    (&x_35)->qb_1 = _S3413;
+    return x_35;
+}
+
+uint sw_which_0(float4 out_by_0)
+{
+    uint _S3414;
+    if((out_by_0.x) < 0.00009999999747379f)
+    {
+        _S3414 = 1U;
+    }
+    else
+    {
+        _S3414 = 0U;
+    }
+    uint _S3415;
+    if((out_by_0.y) < 0.00009999999747379f)
+    {
+        _S3415 = 2U;
+    }
+    else
+    {
+        _S3415 = 0U;
+    }
+    uint _S3416 = _S3414 | _S3415;
+    if((out_by_0.z) < 0.00009999999747379f)
+    {
+        _S3414 = 4U;
+    }
+    else
+    {
+        _S3414 = 0U;
+    }
+    uint _S3417 = _S3416 | _S3414;
+    if((out_by_0.w) < 0.00009999999747379f)
+    {
+        _S3414 = 8U;
+    }
+    else
+    {
+        _S3414 = 0U;
+    }
+    return _S3417 | _S3414;
+}
+
+float sw_apart_0(const Quat_0 thread* r_49, float3 other_3, const Quat_0 thread* q_56, float3 half_12, float3 d_43, uint first_15, uint thread* near_4)
+{
+    Quat_0 _S3418 = conj_0(r_49);
+    thread Quat_0 _S3419 = _S3418;
+    Quat_0 _S3420 = quat_mul_0(&_S3419, q_56);
+    float3 _S3421 = float3(half_12.x, 0.0f, 0.0f);
+    thread Quat_0 _S3422 = _S3420;
+    float3 _S3423 = rotate_0(&_S3422, _S3421);
+    float3 _S3424 = float3(0.0f, half_12.y, 0.0f);
+    thread Quat_0 _S3425 = _S3420;
+    float3 _S3426 = rotate_0(&_S3425, _S3424);
+    float3 _S3427 = float3(0.0f, 0.0f, half_12.z);
+    thread Quat_0 _S3428 = _S3420;
+    float3 _S3429 = rotate_0(&_S3428, _S3427);
+    thread Quat_0 _S3430 = _S3418;
+    float3 _S3431 = rotate_0(&_S3430, d_43);
+    float4 _S3432 = float4(-1.00000001504746622e+30f) ;
+    float _S3433 = - _S3423[0U];
+    float _S3434 = - _S3426[0U];
+    float4 corner_0 = float4(_S3433, _S3423[0U], _S3433, _S3423[0U]) + float4(_S3434, _S3434, _S3426[0U], _S3426[0U]);
+    float4 _S3435 = float4(_S3429[0U]) ;
+    float4 _S3436 = float4(0.89999997615814209f) ;
+    float4 _S3437 = float4(_S3431[0U]) ;
+    float4 _S3438 = float4(other_3[0U]) ;
+    float _S3439 = - _S3423[1U];
+    float _S3440 = - _S3426[1U];
+    float4 corner_1 = float4(_S3439, _S3423[1U], _S3439, _S3423[1U]) + float4(_S3440, _S3440, _S3426[1U], _S3426[1U]);
+    float4 _S3441 = float4(_S3429[1U]) ;
+    float4 _S3442 = float4(_S3431[1U]) ;
+    float4 _S3443 = float4(other_3[1U]) ;
+    float _S3444 = - _S3423[2U];
+    float _S3445 = - _S3426[2U];
+    float4 corner_2 = float4(_S3444, _S3423[2U], _S3444, _S3423[2U]) + float4(_S3445, _S3445, _S3426[2U], _S3426[2U]);
+    float4 _S3446 = float4(_S3429[2U]) ;
+    float4 _S3447 = float4(_S3431[2U]) ;
+    float4 _S3448 = float4(other_3[2U]) ;
+    float4 out0_0 = max(max(max(_S3432, abs(_S3437 + _S3436 * (corner_0 - _S3435)) - _S3438), abs(_S3442 + _S3436 * (corner_1 - _S3441)) - _S3443), abs(_S3447 + _S3436 * (corner_2 - _S3446)) - _S3448);
+    float4 out1_0 = max(max(max(_S3432, abs(_S3437 + _S3436 * (corner_0 + _S3435)) - _S3438), abs(_S3442 + _S3436 * (corner_1 + _S3441)) - _S3443), abs(_S3447 + _S3436 * (corner_2 + _S3446)) - _S3448);
+    float4 out2_0 = max(max(max(_S3432, abs(_S3437 + float4(_S3433, _S3423[0U], _S3434, _S3426[0U])) - _S3438), abs(_S3442 + float4(_S3439, _S3423[1U], _S3440, _S3426[1U])) - _S3443), abs(_S3447 + float4(_S3444, _S3423[2U], _S3445, _S3426[2U])) - _S3448);
+    float2 out3_0 = max(max(max(float2(-1.00000001504746622e+30f) , abs(float2(_S3431[0U])  + float2(- _S3429[0U], _S3429[0U])) - float2(other_3[0U]) ), abs(float2(_S3431[1U])  + float2(- _S3429[1U], _S3429[1U])) - float2(other_3[1U]) ), abs(float2(_S3431[2U])  + float2(- _S3429[2U], _S3429[2U])) - float2(other_3[2U]) );
+    *near_4 = (*near_4) | (((((sw_which_0(out0_0)) | ((sw_which_0(out1_0)) << 4U)) | ((sw_which_0(out2_0)) << 8U)) | ((sw_which_0(float4(out3_0, 1.00000001504746622e+30f, 1.00000001504746622e+30f))) << 12U)) << first_15);
+    float4 least_3 = min(min(out0_0, out1_0), out2_0);
+    return min(min(min(least_3.x, least_3.y), min(least_3.z, least_3.w)), min(out3_0.x, out3_0.y));
+}
+
+float sw_radius_0(const SwPiece_0 thread* p_38)
+{
+    return length(p_38->half_8) + length(p_38->centre_7);
+}
+
+uint sw_bump_near_0(const SwBump_0 thread* b_85, float thread* room_7, float thread* reach_5)
+{
+    float3 d_44 = b_85->cb_0 - b_85->ca_0;
+    thread uint near_5 = 0U;
+    float _S3449 = sw_apart_0(&b_85->qb_1, (&b_85->b_83)->half_8, &b_85->qa_0, (&b_85->a_29)->half_8, - d_44, 0U, &near_5);
+    float _S3450 = sw_apart_0(&b_85->qa_0, (&b_85->a_29)->half_8, &b_85->qb_1, (&b_85->b_83)->half_8, d_44, 14U, &near_5);
+    *room_7 = max(min(_S3449, _S3450), length(d_44) - length((&b_85->a_29)->half_8) - length((&b_85->b_83)->half_8)) - 0.00009999999747379f;
+    float _S3451 = length(b_85->gb_0 - b_85->ga_0);
+    float _S3452 = sw_radius_0(&b_85->a_29);
+    float _S3453 = sw_radius_0(&b_85->b_83);
+    *reach_5 = _S3451 + max(_S3452, _S3453);
+    return near_5;
+}
+
+struct SwPoint_0
+{
+    float3 at_60;
+    float3 out_n_1;
+    float3 rate_4;
+    float depth_10;
+};
+
+SwPoint_0 sw_bump_point_0(const SwBump_0 thread* b_86, uint i_71)
+{
+    thread SwPoint_0 p_39;
+    float3 _S3454 = float3(0.0f) ;
+    (&p_39)->out_n_1 = _S3454;
+    (&p_39)->rate_4 = _S3454;
+    bool of_a_0 = i_71 < 14U;
+    float3 _S3455;
+    if(of_a_0)
+    {
+        float3 _S3456 = rotate_0(&b_86->qa_0, sw_sample_0((&b_86->a_29)->half_8, i_71));
+        _S3455 = b_86->ca_0 + _S3456;
+    }
+    else
+    {
+        float3 _S3457 = rotate_0(&b_86->qb_1, sw_sample_0((&b_86->b_83)->half_8, i_71 - 14U));
+        _S3455 = b_86->cb_0 + _S3457;
+    }
+    (&p_39)->at_60 = _S3455;
+    Quat_0 _S3458 = b_86->qa_0;
+    Quat_0 box_5;
+    if(of_a_0)
+    {
+        box_5 = b_86->qb_1;
+    }
+    else
+    {
+        box_5 = _S3458;
+    }
+    thread Quat_0 _S3459 = box_5;
+    Quat_0 _S3460 = conj_0(&_S3459);
+    float3 _S3461 = (&p_39)->at_60;
+    if(of_a_0)
+    {
+        _S3455 = b_86->cb_0;
+    }
+    else
+    {
+        _S3455 = b_86->ca_0;
+    }
+    float3 _S3462 = _S3461 - _S3455;
+    thread Quat_0 _S3463 = _S3460;
+    float3 _S3464 = rotate_0(&_S3463, _S3462);
+    if(of_a_0)
+    {
+        _S3455 = (&b_86->b_83)->half_8;
+    }
+    else
+    {
+        _S3455 = (&b_86->a_29)->half_8;
+    }
+    float3 room_8 = _S3455 - abs(_S3464);
+    float _S3465 = room_8.x;
+    float _S3466 = room_8.y;
+    float _S3467 = min(_S3465, min(_S3466, room_8.z));
+    (&p_39)->depth_10 = _S3467;
+    if(_S3467 <= 0.0f)
+    {
+        return p_39;
+    }
+    int _S3468;
+    if(_S3465 <= ((&p_39)->depth_10))
+    {
+        _S3468 = int(0);
+    }
+    else
+    {
+        if(_S3466 <= ((&p_39)->depth_10))
+        {
+            _S3468 = int(1);
+        }
+        else
+        {
+            _S3468 = int(2);
+        }
+    }
+    uint axis_6 = uint(_S3468);
+    float _S3469;
+    if(axis_6 == 0U)
+    {
+        _S3469 = float((int(sign((_S3464.x)))));
+    }
+    else
+    {
+        _S3469 = 0.0f;
+    }
+    float _S3470;
+    if(axis_6 == 1U)
+    {
+        _S3470 = float((int(sign((_S3464.y)))));
+    }
+    else
+    {
+        _S3470 = 0.0f;
+    }
+    float _S3471;
+    if(axis_6 == 2U)
+    {
+        _S3471 = float((int(sign((_S3464.z)))));
+    }
+    else
+    {
+        _S3471 = 0.0f;
+    }
+    float3 _S3472 = float3(_S3469, _S3470, _S3471);
+    thread Quat_0 _S3473 = box_5;
+    float3 _S3474 = rotate_0(&_S3473, _S3472);
+    if(of_a_0)
+    {
+        _S3469 = 1.0f;
+    }
+    else
+    {
+        _S3469 = -1.0f;
+    }
+    (&p_39)->out_n_1 = _S3474 * float3(_S3469) ;
+    (&p_39)->rate_4 = (&b_86->ma_3)->v_27 + cross((&b_86->ma_3)->w_22, (&p_39)->at_60 - b_86->ga_0) - ((&b_86->mb_4)->v_27 + cross((&b_86->mb_4)->w_22, (&p_39)->at_60 - b_86->gb_0));
+    return p_39;
+}
+
+float sw_bump_found_0(const SwPoint_0 thread* p_40, float h_24, bool held_4, float kept_4)
+{
+    float _S3475 = p_40->depth_10;
+    float found_2;
+    if((p_40->depth_10) > (2.0f * abs(dot(p_40->rate_4, p_40->out_n_1)) * h_24 + 9.99999997475242708e-07f))
+    {
+        found_2 = _S3475;
+    }
+    else
+    {
+        found_2 = 0.0f;
+    }
+    if(held_4)
+    {
+        found_2 = kept_4;
+    }
+    return min(found_2, _S3475);
+}
+
+bool sw_place_0(const SwPair_0 thread* p_41, uint push_1, uint from_9, uint room_9, KernelContext_0 thread* kernelContext_420)
+{
+    uint count_10 = ((uint)popcount((push_1)));
+    uint placed_0 = atomic_fetch_add_explicit(kernelContext_420->g_sw_placed_0, 65536U | count_10, memory_order_relaxed);
+    uint q_57 = placed_0 >> 16U;
+    uint first_16 = placed_0 & 65535U;
+    bool _S3476 = q_57 < 128U;
+    bool fits_3;
+    if(_S3476)
+    {
+        fits_3 = (first_16 + count_10) <= room_9;
+    }
+    else
+    {
+        fits_3 = false;
+    }
+    if(_S3476)
+    {
+        uint4 _S3477;
+        if(fits_3)
+        {
+            _S3477 = uint4(p_41->a_24, p_41->b_81, (p_41->side_16) | ((from_9 + first_16) << 18U), push_1);
+        }
+        else
+        {
+            _S3477 = uint4(int4(int(0)) );
+        }
+        (*kernelContext_420->g_sw_open_0)[q_57] = _S3477;
+    }
+    uint left_2 = push_1;
+    uint first_17 = first_16;
+    for(;;)
+    {
+        bool _S3478;
+        if(left_2 != 0U)
+        {
+            _S3478 = first_17 < room_9;
+        }
+        else
+        {
+            _S3478 = false;
+        }
+        if(_S3478)
+        {
+        }
+        else
+        {
+            break;
+        }
+        uint _S3479;
+        if(fits_3)
+        {
+            _S3479 = (q_57 << 8U) | (firstbitlow_0(left_2));
+        }
+        else
+        {
+            _S3479 = 4294967295U;
+        }
+        (*kernelContext_420->g_sw_pull_0)[3U * (from_9 + first_17)].x = _S3479;
+        uint _S3480 = first_17 + 1U;
+        left_2 = left_2 & (left_2 - 1U);
+        first_17 = _S3480;
+    }
+    return fits_3;
+}
+
+bool sw_near_now_0(const SwTile_0 thread* k_137, uint at_61, float h_25, uint from_10, uint room_for_0, KernelContext_0 thread* kernelContext_421)
+{
+    SwPair_0 _S3481 = sw_pair_at_0(at_61, kernelContext_421);
+    uint _S3482 = sw_side_at_0(k_137, _S3481.side_16);
+    thread array<float4, int(7)> kept_5;
+    uint i_72 = 0U;
+    for(;;)
+    {
+        if(i_72 < 7U)
+        {
+        }
+        else
+        {
+            break;
+        }
+        kept_5[i_72] = float4(*(kernelContext_421->sw_0+(_S3482 + 4U + i_72))) ;
+        i_72 = i_72 + 1U;
+    }
+    uint held_5 = (as_type<uint>(((float4(*(kernelContext_421->sw_0+_S3482)) ).z)));
+    SwMotion_0 _S3483 = sw_end_now_0(k_137, _S3481.a_24, kernelContext_421);
+    SwMotion_0 _S3484 = sw_end_now_0(k_137, _S3481.b_81, kernelContext_421);
+    SwPiece_0 _S3485 = sw_piece_of_0(sw_piece_0((_S3481.a_24) >> 16U), kernelContext_421);
+    SwPiece_0 _S3486 = sw_piece_of_0(sw_piece_0((_S3481.b_81) >> 16U), kernelContext_421);
+    thread SwPiece_0 _S3487 = _S3485;
+    thread SwPiece_0 _S3488 = _S3486;
+    thread SwMotion_0 _S3489 = _S3483;
+    thread SwMotion_0 _S3490 = _S3484;
+    SwBump_0 _S3491 = sw_bump_of_0(&_S3487, &_S3488, &_S3489, &_S3490);
+    thread SwBump_0 _S3492 = _S3491;
+    thread float room_10;
+    thread float reach_6;
+    uint _S3493 = sw_bump_near_0(&_S3492, &room_10, &reach_6);
+    uint left_3 = _S3493;
+    uint inside_1 = 0U;
+    uint push_2 = 0U;
+    for(;;)
+    {
+        if(left_3 != 0U)
+        {
+        }
+        else
+        {
+            break;
+        }
+        uint i_73 = firstbitlow_0(left_3);
+        thread SwBump_0 _S3494 = _S3491;
+        SwPoint_0 _S3495 = sw_bump_point_0(&_S3494, i_73);
+        if((_S3495.depth_10) <= 0.0f)
+        {
+            left_3 = left_3 & (left_3 - 1U);
+            continue;
+        }
+        bool _S3496 = ((held_5 >> i_73) & 1U) != 0U;
+        uint _S3497 = i_73 % 4U;
+        thread SwPoint_0 _S3498 = _S3495;
+        float _S3499 = sw_bump_found_0(&_S3498, h_25, _S3496, kept_5[i_73 / 4U][_S3497]);
+        (*(kernelContext_421->sw_0+(_S3482 + 4U + i_73 / 4U)))[_S3497] = _S3499;
+        uint _S3500 = 1U << i_73;
+        uint inside_2 = inside_1 | _S3500;
+        uint push_3;
+        if((_S3495.depth_10) > _S3499)
+        {
+            push_3 = push_2 | _S3500;
+        }
+        else
+        {
+            push_3 = push_2;
+        }
+        inside_1 = inside_2;
+        push_2 = push_3;
+        left_3 = left_3 & (left_3 - 1U);
+    }
+    if(inside_1 != held_5)
+    {
+        (*(kernelContext_421->sw_0+_S3482))[int(2)] = (as_type<float>((inside_1)));
+    }
+    packed_float4 device* _S3501 = kernelContext_421->sw_0+at_61;
+    float3 _S3502 = _S3484.u_19 - _S3483.u_19;
+    float _S3503;
+    if(room_10 > 0.0f)
+    {
+        _S3503 = room_10 + (_S3483.far_0 + _S3484.far_0) * reach_6;
+    }
+    else
+    {
+        _S3503 = -1.0f;
+    }
+    *_S3501 = packed_float4(float4(_S3502, _S3503)) ;
+    (*(kernelContext_421->sw_0+(at_61 + 1U)))[int(0)] = reach_6;
+    bool _S3504;
+    if(push_2 == 0U)
+    {
+        _S3504 = true;
+    }
+    else
+    {
+        thread SwPair_0 _S3505 = _S3481;
+        bool _S3506 = sw_place_0(&_S3505, push_2, from_10, room_for_0, kernelContext_421);
+        _S3504 = _S3506;
+    }
+    return _S3504;
+}
+
+void sw_tied_0(const SwTile_0 thread* k_138, uint first_18, uint count_11, uint to_8, float3 thread* force_9, float3 thread* couple_2, KernelContext_0 thread* kernelContext_422)
+{
+    uint i_74 = 0U;
+    for(;;)
+    {
+        if(i_74 < count_11)
+        {
+        }
+        else
+        {
+            break;
+        }
+        uint _S3507 = to_8 + i_74;
+        if(_S3507 < 384U)
+        {
+            uint _S3508 = 3U * _S3507;
+            uint2 w1_0 = (*kernelContext_422->g_sw_pull_0)[_S3508 + 1U];
+            uint2 w2_1 = (*kernelContext_422->g_sw_pull_0)[_S3508 + 2U];
+            *force_9 = *force_9 + float3((as_type<float>(((*kernelContext_422->g_sw_pull_0)[_S3508].x))), (as_type<float>(((*kernelContext_422->g_sw_pull_0)[_S3508].y))), (as_type<float>(((*kernelContext_422->g_sw_pull_0)[_S3508 + 1U].x))));
+            *couple_2 = *couple_2 + float3((as_type<float>((w1_0.y))), (as_type<float>((w2_1.x))), (as_type<float>((w2_1.y))));
+        }
+        else
+        {
+            uint _S3509 = sw_side_at_0(k_138, first_18 + i_74);
+            uint o_27 = _S3509 + 11U;
+            *force_9 = *force_9 + (float4(*(kernelContext_422->sw_0+o_27)) ).xyz;
+            *couple_2 = *couple_2 + (float4(*(kernelContext_422->sw_0+(o_27 + 1U))) ).xyz;
+        }
         i_74 = i_74 + 1U;
     }
     return;
 }
 
-float3 sw_bump_push_0(const SwBump_0 thread* b_84, const SwPoint_0 thread* p_44, float found_3, uint engaged_1, float mu_3, float h_26, KernelContext_0 thread* kernelContext_415)
+float3 sw_bump_push_0(const SwBump_0 thread* b_87, const SwPoint_0 thread* p_42, float found_3, uint engaged_1, float mu_3, float h_26, KernelContext_0 thread* kernelContext_423)
 {
-    float3 _S3458 = p_44->at_59;
-    float3 _S3459 = p_44->out_n_1;
-    float _S3460 = sw_light_0(&b_84->qa_0, (&b_84->a_25)->inv_mass_16, (&b_84->a_25)->inv_inertia_2, p_44->at_59 - b_84->ga_0, p_44->out_n_1);
-    float _S3461 = sw_light_0(&b_84->qb_1, (&b_84->b_80)->inv_mass_16, (&b_84->b_80)->inv_inertia_2, _S3458 - b_84->gb_0, _S3459);
-    float light_4 = _S3460 + _S3461;
+    float3 _S3510 = p_42->at_60;
+    float3 _S3511 = p_42->out_n_1;
+    float _S3512 = sw_light_0(&b_87->qa_0, (&b_87->a_29)->inv_mass_16, (&b_87->a_29)->inv_inertia_2, p_42->at_60 - b_87->ga_0, p_42->out_n_1);
+    float _S3513 = sw_light_0(&b_87->qb_1, (&b_87->b_83)->inv_mass_16, (&b_87->b_83)->inv_inertia_2, _S3510 - b_87->gb_0, _S3511);
+    float light_4 = _S3512 + _S3513;
     if(light_4 <= 0.0f)
     {
         return float3(0.0f) ;
     }
-    float3 d_45 = b_84->cb_0 - b_84->ca_0;
+    float3 d_45 = b_87->cb_0 - b_87->ca_0;
     float3 line_2 = d_45 / float3(max(length(d_45), 9.99999971718068537e-10f)) ;
-    float2 _S3462 = sw_face_0(&b_84->qa_0, (&b_84->a_25)->half_8, line_2);
-    float2 _S3463 = sw_face_0(&b_84->qb_1, (&b_84->b_80)->half_8, line_2);
+    float2 _S3514 = sw_face_0(&b_87->qa_0, (&b_87->a_29)->half_8, line_2);
+    float2 _S3515 = sw_face_0(&b_87->qb_1, (&b_87->b_83)->half_8, line_2);
     float many_0 = float(max(engaged_1, 10U));
-    float k_137 = min(_S3462.y, _S3463.y) / (_S3462.x / (&b_84->a_25)->modulus_3 + _S3463.x / (&b_84->b_80)->modulus_3) / many_0;
+    float k_139 = min(_S3514.y, _S3515.y) / (_S3514.x / (&b_87->a_29)->modulus_3 + _S3515.x / (&b_87->b_83)->modulus_3) / many_0;
     float split_3 = many_0 * light_4;
-    return sw_shove_0(k_137, 2.0f * kernelContext_415->params_0->sw_loose_0 * sqrt(k_137 / light_4), p_44->depth_8 - found_3, p_44->rate_3, _S3459, split_3, 0.40000000596046448f / (h_26 * split_3), mu_3, h_26);
+    return sw_shove_0(k_139, 2.0f * kernelContext_423->params_0->sw_loose_0 * sqrt(k_139 / light_4), p_42->depth_10 - found_3, p_42->rate_4, _S3511, split_3, 0.40000000596046448f / (h_26 * split_3), mu_3, h_26);
 }
 
-void sw_point_does_0(const SwTile_0 thread* k_138, uint n_28, float h_27, KernelContext_0 thread* kernelContext_416)
+void sw_point_does_0(const SwTile_0 thread* k_140, uint n_31, float h_27, KernelContext_0 thread* kernelContext_424)
 {
-    uint _S3464 = 3U * n_28;
-    uint what_0 = (*kernelContext_416->g_sw_pull_0)[_S3464].x;
+    uint _S3516 = 3U * n_31;
+    uint what_0 = (*kernelContext_424->g_sw_pull_0)[_S3516].x;
     if(what_0 == 4294967295U)
     {
         return;
     }
-    uint4 open_2 = (*kernelContext_416->g_sw_open_0)[what_0 >> 8U];
+    uint4 open_2 = (*kernelContext_424->g_sw_open_0)[what_0 >> 8U];
     uint i_75 = what_0 & 255U;
-    SwPair_0 _S3465 = sw_pair_at_0((*kernelContext_416->g_sw_open_0)[what_0 >> 8U].x, kernelContext_416);
-    uint _S3466 = sw_side_0(_S3465.side_16, kernelContext_416);
-    float4 _S3467 = load_fixed_0(kernelContext_416->sw_0, _S3466);
-    float mu_4 = _S3467.x;
-    float found_4 = (*(kernelContext_416->sw_0+(_S3466 + 4U + i_75 / 4U)))[i_75 % 4U];
-    SwPiece_0 _S3468 = sw_piece_of_0(sw_piece_0((_S3465.a_22) >> 16U), kernelContext_416);
-    SwPiece_0 _S3469 = sw_piece_of_0(sw_piece_0((_S3465.b_79) >> 16U), kernelContext_416);
-    SwMotion_0 _S3470 = sw_end_now_0(k_138, _S3465.a_22, kernelContext_416);
-    SwMotion_0 _S3471 = sw_end_now_0(k_138, _S3465.b_79, kernelContext_416);
-    thread SwPiece_0 _S3472 = _S3468;
-    thread SwPiece_0 _S3473 = _S3469;
-    thread SwMotion_0 _S3474 = _S3470;
-    thread SwMotion_0 _S3475 = _S3471;
-    SwBump_0 _S3476 = sw_bump_of_0(&_S3472, &_S3473, &_S3474, &_S3475);
-    thread SwBump_0 _S3477 = _S3476;
-    SwPoint_0 _S3478 = sw_bump_point_0(&_S3477, i_75);
-    uint _S3479 = ((uint)popcount((open_2.y)));
-    thread SwBump_0 _S3480 = _S3476;
-    thread SwPoint_0 _S3481 = _S3478;
-    float3 _S3482 = sw_bump_push_0(&_S3480, &_S3481, found_4, _S3479, mu_4, h_27, kernelContext_416);
-    (*kernelContext_416->g_sw_pull_0)[_S3464] = uint2((as_type<uint>((_S3478.at_59.x))), (as_type<uint>((_S3478.at_59.y))));
-    (*kernelContext_416->g_sw_pull_0)[_S3464 + 1U] = uint2((as_type<uint>((_S3478.at_59.z))), (as_type<uint>((_S3482.x))));
-    (*kernelContext_416->g_sw_pull_0)[_S3464 + 2U] = uint2((as_type<uint>((_S3482.y))), (as_type<uint>((_S3482.z))));
+    uint _S3517 = sw_side_at_0(k_140, ((*kernelContext_424->g_sw_open_0)[what_0 >> 8U].z) & 262143U);
+    float4 _S3518 = load_fixed_0(kernelContext_424->sw_0, _S3517);
+    float mu_4 = _S3518.x;
+    float found_4 = (*(kernelContext_424->sw_0+(_S3517 + 4U + i_75 / 4U)))[i_75 % 4U];
+    uint _S3519 = open_2.x;
+    SwPiece_0 _S3520 = sw_piece_of_0(sw_piece_0(_S3519 >> 16U), kernelContext_424);
+    uint _S3521 = open_2.y;
+    SwPiece_0 _S3522 = sw_piece_of_0(sw_piece_0(_S3521 >> 16U), kernelContext_424);
+    SwMotion_0 _S3523 = sw_end_now_0(k_140, _S3519, kernelContext_424);
+    SwMotion_0 _S3524 = sw_end_now_0(k_140, _S3521, kernelContext_424);
+    thread SwPiece_0 _S3525 = _S3520;
+    thread SwPiece_0 _S3526 = _S3522;
+    thread SwMotion_0 _S3527 = _S3523;
+    thread SwMotion_0 _S3528 = _S3524;
+    SwBump_0 _S3529 = sw_bump_of_0(&_S3525, &_S3526, &_S3527, &_S3528);
+    thread SwBump_0 _S3530 = _S3529;
+    SwPoint_0 _S3531 = sw_bump_point_0(&_S3530, i_75);
+    uint _S3532 = ((uint)popcount((open_2.w)));
+    thread SwBump_0 _S3533 = _S3529;
+    thread SwPoint_0 _S3534 = _S3531;
+    float3 _S3535 = sw_bump_push_0(&_S3533, &_S3534, found_4, _S3532, mu_4, h_27, kernelContext_424);
+    (*kernelContext_424->g_sw_pull_0)[_S3516] = uint2((as_type<uint>((_S3531.at_60.x))), (as_type<uint>((_S3531.at_60.y))));
+    (*kernelContext_424->g_sw_pull_0)[_S3516 + 1U] = uint2((as_type<uint>((_S3531.at_60.z))), (as_type<uint>((_S3535.x))));
+    (*kernelContext_424->g_sw_pull_0)[_S3516 + 2U] = uint2((as_type<uint>((_S3535.y))), (as_type<uint>((_S3535.z))));
     return;
 }
 
-void sw_near_sum_0(const SwTile_0 thread* k_139, uint q_58, KernelContext_0 thread* kernelContext_417)
+void sw_near_sum_0(const SwTile_0 thread* k_141, uint q_58, KernelContext_0 thread* kernelContext_425)
 {
-    uint4 open_3 = (*kernelContext_417->g_sw_open_0)[q_58];
-    uint _S3483 = (*kernelContext_417->g_sw_open_0)[q_58].y;
-    if(_S3483 == 0U)
+    uint4 open_3 = (*kernelContext_425->g_sw_open_0)[q_58];
+    uint _S3536 = (*kernelContext_425->g_sw_open_0)[q_58].w;
+    if(_S3536 == 0U)
     {
         return;
     }
-    SwPair_0 _S3484 = sw_pair_at_0(open_3.x, kernelContext_417);
-    float4 _S3485 = load_fixed_0(kernelContext_417->sw_0, sw_piece_0((_S3484.a_22) >> 16U));
-    float3 _S3486 = _S3485.xyz;
-    float4 _S3487 = sw_end_word_0(k_139, _S3484.a_22, 0U, kernelContext_417);
-    float3 _S3488 = _S3486 + _S3487.xyz;
-    float4 _S3489 = load_fixed_0(kernelContext_417->sw_0, sw_piece_0((_S3484.b_79) >> 16U));
-    float3 _S3490 = _S3489.xyz;
-    float4 _S3491 = sw_end_word_0(k_139, _S3484.b_79, 0U, kernelContext_417);
-    float3 _S3492 = _S3490 + _S3491.xyz;
-    float3 _S3493 = float3(0.0f) ;
-    uint _S3494 = open_3.z;
-    uint _S3495 = _S3494 + ((uint)popcount((_S3483)));
-    uint n_29 = _S3494;
-    float3 force_11 = _S3493;
-    float3 couple_a_1 = _S3493;
-    float3 couple_b_1 = _S3493;
+    uint _S3537 = open_3.z;
+    uint side_19 = _S3537 & 262143U;
+    uint _S3538 = sw_side_at_0(k_141, side_19);
+    uint2 _S3539 = sw_pair_sides_0(_S3538, side_19, kernelContext_425);
+    uint _S3540 = open_3.x;
+    float4 _S3541 = load_fixed_0(kernelContext_425->sw_0, sw_piece_0(_S3540 >> 16U));
+    float3 _S3542 = _S3541.xyz;
+    float4 _S3543 = sw_end_place_0(k_141, _S3540, kernelContext_425);
+    float3 _S3544 = _S3542 + _S3543.xyz;
+    uint _S3545 = open_3.y;
+    float4 _S3546 = load_fixed_0(kernelContext_425->sw_0, sw_piece_0(_S3545 >> 16U));
+    float3 _S3547 = _S3546.xyz;
+    float4 _S3548 = sw_end_place_0(k_141, _S3545, kernelContext_425);
+    float3 _S3549 = _S3547 + _S3548.xyz;
+    float3 _S3550 = float3(0.0f) ;
+    uint first_19 = _S3537 >> 18U;
+    uint n_32 = first_19;
+    float3 force_10 = _S3550;
+    float3 couple_a_1 = _S3550;
+    float3 couple_b_1 = _S3550;
     for(;;)
     {
-        if(n_29 < _S3495)
+        if(n_32 < (first_19 + ((uint)popcount((_S3536)))))
         {
         }
         else
         {
             break;
         }
-        uint _S3496 = 3U * n_29;
-        float3 at_64 = float3((as_type<float>(((*kernelContext_417->g_sw_pull_0)[_S3496].x))), (as_type<float>(((*kernelContext_417->g_sw_pull_0)[_S3496].y))), (as_type<float>(((*kernelContext_417->g_sw_pull_0)[_S3496 + 1U].x))));
-        float3 push_4 = float3((as_type<float>(((*kernelContext_417->g_sw_pull_0)[_S3496 + 1U].y))), (as_type<float>(((*kernelContext_417->g_sw_pull_0)[_S3496 + 2U].x))), (as_type<float>(((*kernelContext_417->g_sw_pull_0)[_S3496 + 2U].y))));
-        float3 force_12 = force_11 + push_4;
-        float3 couple_a_2 = couple_a_1 + cross(at_64 - _S3488, push_4);
-        float3 couple_b_2 = couple_b_1 + cross(at_64 - _S3492, push_4);
-        n_29 = n_29 + 1U;
-        force_11 = force_12;
+        uint _S3551 = 3U * n_32;
+        float3 at_62 = float3((as_type<float>(((*kernelContext_425->g_sw_pull_0)[_S3551].x))), (as_type<float>(((*kernelContext_425->g_sw_pull_0)[_S3551].y))), (as_type<float>(((*kernelContext_425->g_sw_pull_0)[_S3551 + 1U].x))));
+        float3 push_4 = float3((as_type<float>(((*kernelContext_425->g_sw_pull_0)[_S3551 + 1U].y))), (as_type<float>(((*kernelContext_425->g_sw_pull_0)[_S3551 + 2U].x))), (as_type<float>(((*kernelContext_425->g_sw_pull_0)[_S3551 + 2U].y))));
+        float3 force_11 = force_10 + push_4;
+        float3 couple_a_2 = couple_a_1 + cross(at_62 - _S3544, push_4);
+        float3 couple_b_2 = couple_b_1 + cross(at_62 - _S3549, push_4);
+        n_32 = n_32 + 1U;
+        force_10 = force_11;
         couple_a_1 = couple_a_2;
         couple_b_1 = couple_b_2;
     }
-    thread SwPair_0 _S3497 = _S3484;
-    sw_pair_does_0(k_139, &_S3497, force_11, couple_a_1, couple_b_1, kernelContext_417);
+    sw_pair_does_0(k_141, _S3539, open_3.xy, force_10, couple_a_1, couple_b_1, kernelContext_425);
     return;
 }
 
-uint sw_next_pull_0(uint word_0, uint thread* pulls_0, KernelContext_0 thread* kernelContext_418)
+uint sw_take_pulls_0(const SwTile_0 thread* k_142, bool here_0, uint word_0, uint first_20, uint end_9, KernelContext_0 thread* kernelContext_426)
 {
-    uint o_28;
-    if((*pulls_0) != 0U)
+    uint _S3552 = 32U * word_0;
+    uint own_3;
+    if(_S3552 < first_20)
     {
-        uint _S3498 = sw_side_1(32U * word_0 + firstbitlow_0(*pulls_0), kernelContext_418);
-        o_28 = _S3498 + 11U;
+        own_3 = 4294967295U << (first_20 & 31U);
+    }
+    else
+    {
+        own_3 = 4294967295U;
+    }
+    if((_S3552 + 32U) > end_9)
+    {
+        own_3 = own_3 & (~(4294967295U << (end_9 & 31U)));
+    }
+    if(!here_0)
+    {
+        uint _S3553 = atomic_fetch_and_explicit(kernelContext_426->atom_0+(k_142->pulls_0 + word_0), ~own_3, memory_order_relaxed);
+        return _S3553 & own_3;
+    }
+    uint _S3554 = atomic_load_explicit(&(*kernelContext_426->g_sw_marks_0)[word_0], memory_order_relaxed);
+    uint pulls_1 = _S3554 & own_3;
+    if(pulls_1 != 0U)
+    {
+        uint _S3555 = atomic_fetch_and_explicit(&(*kernelContext_426->g_sw_marks_0)[word_0], ~own_3, memory_order_relaxed);
+    }
+    return pulls_1;
+}
+
+struct SwPulls_0
+{
+    bool here_1;
+    uint first_21;
+    uint end_10;
+    uint side_20;
+    uint word_1;
+    uint left_4;
+};
+
+bool sw_more_pulls_0(SwPulls_0 thread* p_43, const SwTile_0 thread* k_143, KernelContext_0 thread* kernelContext_427)
+{
+    bool _S3556;
+    if((p_43->left_4) != 0U)
+    {
+        _S3556 = true;
+    }
+    else
+    {
+        _S3556 = (32U * p_43->word_1 + 32U) >= (p_43->end_10);
+    }
+    if(_S3556)
+    {
+        return false;
+    }
+    uint _S3557 = p_43->word_1 + 1U;
+    p_43->word_1 = _S3557;
+    uint _S3558 = sw_take_pulls_0(k_143, p_43->here_1, _S3557, p_43->first_21, p_43->end_10, kernelContext_427);
+    p_43->left_4 = _S3558;
+    return true;
+}
+
+uint sw_next_pull_0(SwPulls_0 thread* p_44, const SwTile_0 thread* k_144, KernelContext_0 thread* kernelContext_428)
+{
+    bool _S3559 = sw_more_pulls_0(p_44, k_144, kernelContext_428);
+    uint o_28;
+    if((p_44->left_4) != 0U)
+    {
+        o_28 = k_144->sides_5 + 13U * (p_44->side_20 + 32U * p_44->word_1 + firstbitlow_0(p_44->left_4)) + 11U;
     }
     else
     {
         o_28 = 2U;
     }
-    *pulls_0 = (*pulls_0) & (*pulls_0 - 1U);
+    p_44->left_4 = (p_44->left_4) & (p_44->left_4 - 1U);
     return o_28;
 }
 
-void sw_pulled_0(uint first_16, uint end_8, float3 thread* force_13, float3 thread* couple_4, KernelContext_0 thread* kernelContext_419)
+void sw_pulled_0(const SwTile_0 thread* k_145, uint i_76, uint first_22, uint count_12, float3 thread* force_12, float3 thread* couple_3, KernelContext_0 thread* kernelContext_429)
 {
-    uint word_1 = first_16 >> 5U;
+    uint from_11 = (*kernelContext_429->g_sw_from_0)[i_76];
+    thread SwPulls_0 p_45;
+    bool _S3560 = ((*kernelContext_429->g_sw_from_0)[i_76]) != 4294967295U;
+    (&p_45)->here_1 = _S3560;
+    uint _S3561;
+    if(_S3560)
+    {
+        _S3561 = from_11 + first_22 - 1048576U;
+    }
+    else
+    {
+        _S3561 = first_22;
+    }
+    (&p_45)->first_21 = _S3561;
+    uint _S3562 = _S3561 + count_12;
+    (&p_45)->end_10 = _S3562;
+    (&p_45)->side_20 = first_22 - _S3561;
+    uint _S3563 = _S3561 >> 5U;
+    (&p_45)->word_1 = _S3563;
+    uint _S3564 = sw_take_pulls_0(k_145, (&p_45)->here_1, _S3563, _S3561, _S3562, kernelContext_429);
+    (&p_45)->left_4 = _S3564;
     for(;;)
     {
-        uint _S3499 = 32U * word_1;
-        if(_S3499 < end_8)
-        {
-        }
-        else
-        {
-            break;
-        }
-        uint own_4;
-        if(_S3499 < first_16)
-        {
-            own_4 = 4294967295U << (first_16 & 31U);
-        }
-        else
-        {
-            own_4 = 4294967295U;
-        }
-        uint own_5;
-        if((_S3499 + 32U) > end_8)
-        {
-            own_5 = own_4 & (~(4294967295U << (end_8 & 31U)));
-        }
-        else
-        {
-            own_5 = own_4;
-        }
-        uint _S3500 = a_sw_pulls_0(_S3499, kernelContext_419);
-        uint _S3501 = atomic_fetch_and_explicit(kernelContext_419->atom_0+_S3500, ~own_5, memory_order_relaxed);
-        thread uint pulls_1 = _S3501 & own_5;
         for(;;)
         {
-            if(pulls_1 != 0U)
+            bool _S3565 = sw_more_pulls_0(&p_45, k_145, kernelContext_429);
+            if(_S3565)
             {
             }
             else
             {
                 break;
             }
-            uint _S3502 = sw_next_pull_0(word_1, &pulls_1, kernelContext_419);
-            uint _S3503 = sw_next_pull_0(word_1, &pulls_1, kernelContext_419);
-            uint _S3504 = sw_next_pull_0(word_1, &pulls_1, kernelContext_419);
-            uint _S3505 = sw_next_pull_0(word_1, &pulls_1, kernelContext_419);
-            uint _S3506 = sw_next_pull_0(word_1, &pulls_1, kernelContext_419);
-            uint _S3507 = sw_next_pull_0(word_1, &pulls_1, kernelContext_419);
-            uint _S3508 = sw_next_pull_0(word_1, &pulls_1, kernelContext_419);
-            uint _S3509 = sw_next_pull_0(word_1, &pulls_1, kernelContext_419);
-            float3 c0_1 = (float4(*(kernelContext_419->sw_0+(_S3502 + 1U))) ).xyz;
-            float3 c1_2 = (float4(*(kernelContext_419->sw_0+(_S3503 + 1U))) ).xyz;
-            float3 c2_4 = (float4(*(kernelContext_419->sw_0+(_S3504 + 1U))) ).xyz;
-            float3 c3_0 = (float4(*(kernelContext_419->sw_0+(_S3505 + 1U))) ).xyz;
-            float3 c4_0 = (float4(*(kernelContext_419->sw_0+(_S3506 + 1U))) ).xyz;
-            float3 c5_0 = (float4(*(kernelContext_419->sw_0+(_S3507 + 1U))) ).xyz;
-            float3 c6_0 = (float4(*(kernelContext_419->sw_0+(_S3508 + 1U))) ).xyz;
-            float3 c7_0 = (float4(*(kernelContext_419->sw_0+(_S3509 + 1U))) ).xyz;
-            *force_13 = *force_13 + (float4(*(kernelContext_419->sw_0+_S3502)) ).xyz + (float4(*(kernelContext_419->sw_0+_S3503)) ).xyz + (float4(*(kernelContext_419->sw_0+_S3504)) ).xyz + (float4(*(kernelContext_419->sw_0+_S3505)) ).xyz + (float4(*(kernelContext_419->sw_0+_S3506)) ).xyz + (float4(*(kernelContext_419->sw_0+_S3507)) ).xyz + (float4(*(kernelContext_419->sw_0+_S3508)) ).xyz + (float4(*(kernelContext_419->sw_0+_S3509)) ).xyz;
-            *couple_4 = *couple_4 + c0_1 + c1_2 + c2_4 + c3_0 + c4_0 + c5_0 + c6_0 + c7_0;
         }
-        word_1 = word_1 + 1U;
+        uint _S3566 = sw_next_pull_0(&p_45, k_145, kernelContext_429);
+        uint _S3567 = sw_next_pull_0(&p_45, k_145, kernelContext_429);
+        uint _S3568 = sw_next_pull_0(&p_45, k_145, kernelContext_429);
+        uint _S3569 = sw_next_pull_0(&p_45, k_145, kernelContext_429);
+        uint _S3570 = sw_next_pull_0(&p_45, k_145, kernelContext_429);
+        uint _S3571 = sw_next_pull_0(&p_45, k_145, kernelContext_429);
+        uint _S3572 = sw_next_pull_0(&p_45, k_145, kernelContext_429);
+        uint _S3573 = sw_next_pull_0(&p_45, k_145, kernelContext_429);
+        float3 c0_1 = (float4(*(kernelContext_429->sw_0+(_S3566 + 1U))) ).xyz;
+        float3 c1_2 = (float4(*(kernelContext_429->sw_0+(_S3567 + 1U))) ).xyz;
+        float3 c2_4 = (float4(*(kernelContext_429->sw_0+(_S3568 + 1U))) ).xyz;
+        float3 c3_0 = (float4(*(kernelContext_429->sw_0+(_S3569 + 1U))) ).xyz;
+        float3 c4_0 = (float4(*(kernelContext_429->sw_0+(_S3570 + 1U))) ).xyz;
+        float3 c5_0 = (float4(*(kernelContext_429->sw_0+(_S3571 + 1U))) ).xyz;
+        float3 c6_0 = (float4(*(kernelContext_429->sw_0+(_S3572 + 1U))) ).xyz;
+        float3 c7_0 = (float4(*(kernelContext_429->sw_0+(_S3573 + 1U))) ).xyz;
+        *force_12 = *force_12 + (float4(*(kernelContext_429->sw_0+_S3566)) ).xyz + (float4(*(kernelContext_429->sw_0+_S3567)) ).xyz + (float4(*(kernelContext_429->sw_0+_S3568)) ).xyz + (float4(*(kernelContext_429->sw_0+_S3569)) ).xyz + (float4(*(kernelContext_429->sw_0+_S3570)) ).xyz + (float4(*(kernelContext_429->sw_0+_S3571)) ).xyz + (float4(*(kernelContext_429->sw_0+_S3572)) ).xyz + (float4(*(kernelContext_429->sw_0+_S3573)) ).xyz;
+        *couple_3 = *couple_3 + c0_1 + c1_2 + c2_4 + c3_0 + c4_0 + c5_0 + c6_0 + c7_0;
+        bool _S3574;
+        if(((&p_45)->left_4) != 0U)
+        {
+            _S3574 = true;
+        }
+        else
+        {
+            _S3574 = (32U * (&p_45)->word_1 + 32U) < ((&p_45)->end_10);
+        }
+        if(!_S3574)
+        {
+            break;
+        }
     }
     return;
 }
 
-void sw_give_hits_0(uint at_65, uint mark_10, uint m_34, KernelContext_0 thread* kernelContext_420)
+void sw_give_hits_0(uint at_63, uint mark_10, uint m_35, KernelContext_0 thread* kernelContext_430)
 {
-    uint i_76 = 0U;
+    uint i_77 = 0U;
     uint tops_3 = 0U;
     for(;;)
     {
-        if(i_76 < 6U)
+        if(i_77 < 6U)
         {
         }
         else
         {
             break;
         }
-        uint x_27 = atomic_load_explicit(&(*kernelContext_420->g_sw_acc_0)[6U * m_34 + i_76], memory_order_relaxed);
-        uint _S3510 = atomic_exchange_explicit(kernelContext_420->atom_0+(at_65 + i_76), (x_27 & 2147483647U) | mark_10, memory_order_relaxed);
-        uint tops_4 = tops_3 | ((x_27 >> 31U) << i_76);
-        i_76 = i_76 + 1U;
+        uint x_36 = atomic_load_explicit(&(*kernelContext_430->g_sw_acc_0)[6U * m_35 + i_77], memory_order_relaxed);
+        uint _S3575 = atomic_exchange_explicit(kernelContext_430->atom_0+(at_63 + i_77), (x_36 & 2147483647U) | mark_10, memory_order_relaxed);
+        uint tops_4 = tops_3 | ((x_36 >> 31U) << i_77);
+        i_77 = i_77 + 1U;
         tops_3 = tops_4;
     }
-    uint _S3511 = atomic_exchange_explicit(kernelContext_420->atom_0+(at_65 + 6U), tops_3 | mark_10, memory_order_relaxed);
+    uint _S3576 = atomic_exchange_explicit(kernelContext_430->atom_0+(at_63 + 6U), tops_3 | mark_10, memory_order_relaxed);
     return;
 }
 
-uint a_sw_acc_0(uint m_35, KernelContext_0 thread* kernelContext_421)
+uint a_sw_acc_0(uint m_36, KernelContext_0 thread* kernelContext_431)
 {
-    uint _S3512 = a_sw_mu_1(kernelContext_421);
-    return _S3512 + 128U + 6U * m_35;
+    uint _S3577 = a_sw_mu_1(kernelContext_431);
+    return _S3577 + 128U + 6U * m_36;
 }
 
 struct SwWhole_0
 {
-    uint tiles_0;
-    uint per_1;
+    uint tiles_1;
     uint pieces_0;
     uint strikers_1;
     float h_28;
-    float end_9;
+    float end_11;
     float pass_1;
     uint patience_2;
     uint limit_0;
 };
 
-uint sw_tile_go_0(const SwWhole_0 thread* a_28, uint id_126, uint lane_0, KernelContext_0 thread* kernelContext_422)
+uint sw_tile_go_0(const SwWhole_0 thread* a_31, uint id_124, uint lane_0, KernelContext_0 thread* kernelContext_432)
 {
-    uint others_0;
-    uint w_29;
-    uint _S3513;
-    uint pulls_2;
+    uint others_1;
+    uint w_31;
+    uint _S3578;
     uint held_6;
-    uint n_30;
-    uint4 ends_0;
-    uint2 tos_0;
-    float3 pushed_0;
+    uint m_37;
     float deepest_0;
-    float3 pushed_1;
+    float3 pushed_0;
     float3 turned_0;
-    uint _S3514 = a_sw_tile_0(id_126, kernelContext_422);
-    uint _S3515 = atomic_load_explicit(kernelContext_422->atom_0+_S3514, memory_order_relaxed);
-    uint _S3516 = _S3514 + 1U;
-    uint _S3517 = atomic_load_explicit(kernelContext_422->atom_0+_S3516, memory_order_relaxed);
-    uint _S3518 = atomic_load_explicit(kernelContext_422->atom_0+(_S3514 + 2U), memory_order_relaxed);
-    uint _S3519 = atomic_load_explicit(kernelContext_422->atom_0+(_S3514 + 3U), memory_order_relaxed);
-    uint4 has_0 = group_uniform4_0(uint4(_S3515, _S3517, _S3518, _S3519), lane_0);
-    uint _S3520 = atomic_load_explicit(kernelContext_422->atom_0+(_S3514 + 4U), memory_order_relaxed);
-    uint _S3521 = atomic_load_explicit(kernelContext_422->atom_0+(_S3514 + 5U), memory_order_relaxed);
-    uint _S3522 = _S3514 + 6U;
-    uint _S3523 = atomic_load_explicit(kernelContext_422->atom_0+_S3522, memory_order_relaxed);
-    uint _S3524 = atomic_load_explicit(kernelContext_422->atom_0+(_S3514 + 7U), memory_order_relaxed);
-    uint4 lists_0 = group_uniform4_0(uint4(_S3520, _S3521, _S3523, _S3524), lane_0);
-    thread SwTile_0 k_140;
-    (&k_140)->id_125 = id_126;
-    uint _S3525 = id_126 * a_28->per_1;
-    (&k_140)->first_11 = _S3525;
-    uint _S3526 = a_28->pieces_0;
-    (&k_140)->count_8 = min(a_28->per_1, a_28->pieces_0 - _S3525);
-    uint _S3527 = has_0.z;
-    uint _S3528 = sw_beyond_0(_S3527, kernelContext_422);
-    (&k_140)->beyond_0 = _S3528;
-    (&k_140)->s_57 = has_0.x;
-    float _S3529 = (as_type<float>((has_0.y)));
-    (&k_140)->t_35 = _S3529;
-    float _S3530 = a_28->h_28;
-    float _S3531 = a_28->end_9;
-    if((_S3529 + a_28->h_28) > (a_28->end_9))
+    uint4 ends_1;
+    uint2 tos_0;
+    uint _S3579 = a_sw_tile_0(id_124, kernelContext_432);
+    uint _S3580 = atomic_load_explicit(kernelContext_432->atom_0+_S3579, memory_order_relaxed);
+    uint _S3581 = _S3579 + 1U;
+    uint _S3582 = atomic_load_explicit(kernelContext_432->atom_0+_S3581, memory_order_relaxed);
+    uint _S3583 = atomic_load_explicit(kernelContext_432->atom_0+(_S3579 + 2U), memory_order_relaxed);
+    uint _S3584 = atomic_load_explicit(kernelContext_432->atom_0+(_S3579 + 3U), memory_order_relaxed);
+    uint4 has_1 = group_uniform4_0(uint4(_S3580, _S3582, _S3583, _S3584), lane_0);
+    uint _S3585 = atomic_load_explicit(kernelContext_432->atom_0+(_S3579 + 4U), memory_order_relaxed);
+    uint _S3586 = atomic_load_explicit(kernelContext_432->atom_0+(_S3579 + 5U), memory_order_relaxed);
+    uint _S3587 = _S3579 + 6U;
+    uint _S3588 = atomic_load_explicit(kernelContext_432->atom_0+_S3587, memory_order_relaxed);
+    uint _S3589 = atomic_load_explicit(kernelContext_432->atom_0+(_S3579 + 7U), memory_order_relaxed);
+    uint4 lists_0 = group_uniform4_0(uint4(_S3585, _S3586, _S3588, _S3589), lane_0);
+    thread SwTile_0 k_146;
+    (&k_146)->id_123 = id_124;
+    uint _S3590 = lists_0.w;
+    (&k_146)->first_14 = _S3590 >> 8U;
+    (&k_146)->count_8 = (_S3590 >> 1U) & 127U;
+    uint _S3591 = has_1.z;
+    uint _S3592 = sw_beyond_0(_S3591, kernelContext_432);
+    (&k_146)->beyond_0 = _S3592;
+    uint _S3593 = sw_side_0(0U, kernelContext_432);
+    (&k_146)->sides_5 = _S3593;
+    uint _S3594 = a_sw_pulls_0(0U, kernelContext_432);
+    (&k_146)->pulls_0 = _S3594;
+    uint _S3595 = a_sw_other_0(_S3591, kernelContext_432);
+    (&k_146)->others_0 = _S3595;
+    uint _S3596 = a_sw_out_0(0U, 0U, kernelContext_432);
+    (&k_146)->outs_0 = _S3596;
+    uint _S3597 = a_sw_hits_0(0U, 0U, 0U, kernelContext_432);
+    (&k_146)->hits_0 = _S3597;
+    uint _S3598 = a_sw_tile_0(0U, kernelContext_432);
+    (&k_146)->tiles_0 = _S3598;
+    (&k_146)->s_57 = has_1.x;
+    float _S3599 = (as_type<float>((has_1.y)));
+    (&k_146)->t_36 = _S3599;
+    float _S3600 = a_31->h_28;
+    float _S3601 = a_31->end_11;
+    if((_S3599 + a_31->h_28) > (a_31->end_11))
     {
         return 0U;
     }
-    uint begin_0 = (&k_140)->s_57;
-    uint _S3532 = _S3527 + has_0.w - 1U;
-    uint _S3533 = sw_known_0(0U, kernelContext_422);
+    uint begin_0 = (&k_146)->s_57;
+    uint _S3602 = _S3591 + has_1.w - 1U;
+    uint _S3603 = sw_known_0(0U, kernelContext_432);
     uint joints_0 = lists_0.x;
-    uint _S3534 = lists_0.y;
-    uint _S3535 = lists_0.z;
+    uint _S3604 = lists_0.y;
+    uint _S3605 = lists_0.z;
     uint strikers_2;
-    if((lists_0.w) != 0U)
+    if((_S3590 & 1U) != 0U)
     {
-        strikers_2 = a_28->strikers_1;
+        strikers_2 = a_31->strikers_1;
     }
     else
     {
         strikers_2 = 0U;
     }
-    uint at_66 = sw_piece_0((&k_140)->first_11 + lane_0);
-    float4 _S3536 = float4(0.0f) ;
-    uint4 _S3537 = uint4(int4(int(0)) );
+    uint at_64 = sw_piece_0((&k_146)->first_14 + lane_0);
+    float4 _S3606 = float4(0.0f) ;
+    uint4 _S3607 = uint4(int4(int(0)) );
     uint ties_0;
     uint tie_0;
     bool still_1;
     float slack_2;
     SwPiece_0 piece_2;
-    uint4 shapes_0;
     float4 p5_0;
-    if(lane_0 < ((&k_140)->count_8))
+    uint4 shapes_0;
+    if(lane_0 < ((&k_146)->count_8))
     {
-        SwPiece_0 _S3538 = sw_piece_of_0(at_66, kernelContext_422);
-        float4 _S3539 = load_fixed_0(kernelContext_422->sw_0, at_66 + 5U);
-        uint _S3540 = a_sw_mask_0((as_type<uint>((_S3539.y))), kernelContext_422);
-        uint _S3541 = atomic_load_explicit(kernelContext_422->atom_0+_S3540, memory_order_relaxed);
-        uint _S3542 = atomic_load_explicit(kernelContext_422->atom_0+(_S3540 + 1U), memory_order_relaxed);
-        uint _S3543 = atomic_load_explicit(kernelContext_422->atom_0+(_S3540 + 2U), memory_order_relaxed);
-        uint _S3544 = atomic_load_explicit(kernelContext_422->atom_0+(_S3540 + 3U), memory_order_relaxed);
-        uint4 _S3545 = uint4(_S3541, _S3542, _S3543, _S3544);
-        SwMotion_0 _S3546 = sw_motion_0(at_66 + 6U, kernelContext_422);
-        thread SwMotion_0 _S3547 = _S3546;
-        sw_keep_0(lane_0, &_S3547, _S3546.far_0, kernelContext_422);
+        SwPiece_0 _S3608 = sw_piece_of_0(at_64, kernelContext_432);
+        float4 _S3609 = load_fixed_0(kernelContext_432->sw_0, at_64 + 5U);
+        uint _S3610 = a_sw_mask_0((as_type<uint>((_S3609.y))), kernelContext_432);
+        uint _S3611 = atomic_load_explicit(kernelContext_432->atom_0+_S3610, memory_order_relaxed);
+        uint _S3612 = atomic_load_explicit(kernelContext_432->atom_0+(_S3610 + 1U), memory_order_relaxed);
+        uint _S3613 = atomic_load_explicit(kernelContext_432->atom_0+(_S3610 + 2U), memory_order_relaxed);
+        uint _S3614 = atomic_load_explicit(kernelContext_432->atom_0+(_S3610 + 3U), memory_order_relaxed);
+        uint4 _S3615 = uint4(_S3611, _S3612, _S3613, _S3614);
+        SwMotion_0 _S3616 = sw_motion_0(at_64 + 6U, kernelContext_432);
+        thread SwMotion_0 _S3617 = _S3616;
+        sw_keep_0(lane_0, &_S3617, _S3616.far_0, kernelContext_432);
         if(begin_0 != 0U)
         {
-            float _S3548 = (float4(*(kernelContext_422->sw_0+(at_66 + 14U))) ).w;
-            uint _S3549 = a_sw_ties_0((&k_140)->first_11 + lane_0, kernelContext_422);
-            uint x_28 = atomic_load_explicit(kernelContext_422->atom_0+_S3549, memory_order_relaxed);
-            uint _S3550 = x_28 & 65535U;
-            uint _S3551 = x_28 >> 16U;
-            slack_2 = _S3548;
-            ties_0 = _S3550;
-            tie_0 = _S3551;
+            float _S3618 = (float4(*(kernelContext_432->sw_0+(at_64 + 14U))) ).w;
+            uint _S3619 = a_sw_ties_0((&k_146)->first_14 + lane_0, kernelContext_432);
+            uint x_37 = atomic_load_explicit(kernelContext_432->atom_0+_S3619, memory_order_relaxed);
+            uint _S3620 = x_37 >> 16U;
+            ties_0 = x_37 & 65535U;
+            slack_2 = _S3618;
+            tie_0 = _S3620;
         }
         else
         {
             ties_0 = 0U;
             for(;;)
             {
-                if(ties_0 < ((_S3538.sides_2) & 65535U))
+                if(ties_0 < ((_S3608.sides_4) & 65535U))
                 {
-                    uint _S3552 = sw_side_0(_S3538.first_10 + ties_0, kernelContext_422);
-                    float4 _S3553 = load_fixed_0(kernelContext_422->sw_0, _S3552);
-                    still_1 = ((as_type<uint>((_S3553.w))) & 536870912U) == 0U;
+                    uint _S3621 = sw_side_0(_S3608.first_13 + ties_0, kernelContext_432);
+                    float4 _S3622 = load_fixed_0(kernelContext_432->sw_0, _S3621);
+                    still_1 = ((as_type<uint>((_S3622.w))) & 536870912U) == 0U;
                 }
                 else
                 {
@@ -27672,23 +31140,23 @@ uint sw_tile_go_0(const SwWhole_0 thread* a_28, uint id_126, uint lane_0, Kernel
             slack_2 = 1.00000001504746622e+30f;
             tie_0 = 0U;
         }
-        atomic_store_explicit(&(*kernelContext_422->g_sw_pulled_0)[lane_0], ties_0, memory_order_relaxed);
-        piece_2 = _S3538;
-        shapes_0 = _S3545;
-        p5_0 = _S3539;
+        atomic_store_explicit(&(*kernelContext_432->g_sw_pulled_0)[lane_0], ties_0, memory_order_relaxed);
+        piece_2 = _S3608;
+        p5_0 = _S3609;
+        shapes_0 = _S3615;
     }
     else
     {
-        shapes_0 = _S3537;
-        slack_2 = 1.00000001504746622e+30f;
-        p5_0 = _S3536;
         tie_0 = 0U;
         ties_0 = 0U;
+        p5_0 = _S3606;
+        slack_2 = 1.00000001504746622e+30f;
+        shapes_0 = _S3607;
     }
-    uint m_36 = lane_0;
+    uint m_38 = lane_0;
     for(;;)
     {
-        if(m_36 < strikers_2)
+        if(m_38 < strikers_2)
         {
         }
         else
@@ -27697,456 +31165,504 @@ uint sw_tile_go_0(const SwWhole_0 thread* a_28, uint id_126, uint lane_0, Kernel
         }
         if(begin_0 == 0U)
         {
-            others_0 = sw_mover_0(m_36) + 4U;
+            others_1 = sw_mover_0(m_38) + 4U;
         }
         else
         {
-            uint _S3554 = sw_tile_mover_0(id_126, m_36, kernelContext_422);
-            others_0 = _S3554;
+            uint _S3623 = sw_tile_mover_0(id_124, m_38, kernelContext_432);
+            others_1 = _S3623;
         }
-        SwMotion_0 _S3555 = sw_motion_0(others_0, kernelContext_422);
-        uint _S3556 = (&k_140)->count_8 + m_36;
-        thread SwMotion_0 _S3557 = _S3555;
-        sw_keep_0(_S3556, &_S3557, _S3555.t_22, kernelContext_422);
-        w_29 = 0U;
+        SwMotion_0 _S3624 = sw_motion_0(others_1, kernelContext_432);
+        uint _S3625 = (&k_146)->count_8 + m_38;
+        thread SwMotion_0 _S3626 = _S3624;
+        sw_keep_0(_S3625, &_S3626, _S3624.t_22, kernelContext_432);
+        w_31 = 0U;
         for(;;)
         {
-            if(w_29 < 6U)
+            if(w_31 < 6U)
             {
             }
             else
             {
                 break;
             }
-            atomic_store_explicit(&(*kernelContext_422->g_sw_acc_0)[6U * m_36 + w_29], 0U, memory_order_relaxed);
-            w_29 = w_29 + 1U;
+            atomic_store_explicit(&(*kernelContext_432->g_sw_acc_0)[6U * m_38 + w_31], 0U, memory_order_relaxed);
+            w_31 = w_31 + 1U;
         }
         if(begin_0 != 0U)
         {
-            uint _S3558 = a_sw_hits_0(id_126, (begin_0 - 1U) & 1U, m_36, kernelContext_422);
-            sw_take_hits_0(_S3558, m_36, kernelContext_422);
+            uint _S3627 = a_sw_hits_0(id_124, (begin_0 - 1U) & 1U, m_38, kernelContext_432);
+            sw_take_hits_0(_S3627, m_38, kernelContext_432);
         }
-        m_36 = m_36 + 256U;
+        m_38 = m_38 + 256U;
     }
-    bool _S3559 = lane_0 == 0U;
-    if(_S3559)
+    bool _S3628 = lane_0 == 0U;
+    if(_S3628)
     {
-        atomic_store_explicit(kernelContext_422->g_sw_stuck_0, 0U, memory_order_relaxed);
-        atomic_store_explicit(kernelContext_422->g_sw_asked_0, 0U, memory_order_relaxed);
+        atomic_store_explicit(kernelContext_432->g_sw_stuck_0, 0U, memory_order_relaxed);
+        atomic_store_explicit(kernelContext_432->g_sw_asked_0, 0U, memory_order_relaxed);
     }
+    uint touches_1;
+    uint i_78;
+    uint from_bit_0;
     uint other_4;
-    uint i_77;
     uint held_7;
-    uint again_0;
-    uint held_8;
-    uint from_10;
+    uint from_12;
     uint open_4;
     if(begin_0 == 0U)
     {
-        uint many_1 = _S3526 / 32U + 1U;
-        uint mine_0 = (many_1 + 256U - 1U) / 256U;
-        uint _S3560 = lane_0 * mine_0;
-        others_0 = _S3560;
-        other_4 = 0U;
+        uint many_1 = a_31->pieces_0 / 32U + 1U;
+        uint mine_1 = (many_1 + 256U - 1U) / 256U;
+        uint _S3629 = lane_0 * mine_1;
+        others_1 = _S3629;
+        touches_1 = 0U;
         for(;;)
         {
-            uint _S3561 = min((lane_0 + 1U) * mine_0, many_1);
-            _S3513 = _S3561;
-            if(others_0 < _S3561)
+            uint _S3630 = min((lane_0 + 1U) * mine_1, many_1);
+            _S3578 = _S3630;
+            if(others_1 < _S3630)
             {
             }
             else
             {
                 break;
             }
-            uint _S3562 = a_sw_seen_0(id_126, 32U * others_0, kernelContext_422);
-            uint bits_1 = atomic_load_explicit(kernelContext_422->atom_0+_S3562, memory_order_relaxed);
-            (*kernelContext_422->g_sw_pull_0)[others_0].x = bits_1;
-            uint found_5 = other_4 + ((uint)popcount((bits_1)));
-            others_0 = others_0 + 1U;
-            other_4 = found_5;
+            uint _S3631 = a_sw_seen_0(id_124, 32U * others_1, kernelContext_432);
+            uint bits_1 = atomic_load_explicit(kernelContext_432->atom_0+_S3631, memory_order_relaxed);
+            (*kernelContext_432->g_sw_pull_0)[others_1].x = bits_1;
+            uint found_5 = touches_1 + ((uint)popcount((bits_1)));
+            others_1 = others_1 + 1U;
+            touches_1 = found_5;
         }
-        (*kernelContext_422->g_sw_work_0)[lane_0] = other_4;
+        (*kernelContext_432->g_sw_work_0)[lane_0] = touches_1;
         threadgroup_barrier(mem_flags::mem_threadgroup);
-        i_77 = 0U;
-        held_7 = 0U;
+        i_78 = 0U;
+        from_bit_0 = 0U;
         for(;;)
         {
-            if(i_77 < lane_0)
+            if(i_78 < lane_0)
             {
             }
             else
             {
                 break;
             }
-            uint before_4 = held_7 + (*kernelContext_422->g_sw_work_0)[i_77];
-            i_77 = i_77 + 1U;
-            held_7 = before_4;
+            uint before_8 = from_bit_0 + (*kernelContext_432->g_sw_work_0)[i_78];
+            i_78 = i_78 + 1U;
+            from_bit_0 = before_8;
         }
-        others_0 = _S3560;
+        others_1 = _S3629;
         for(;;)
         {
-            if(others_0 < _S3513)
+            if(others_1 < _S3578)
             {
             }
             else
             {
                 break;
             }
-            uint _S3563 = (*kernelContext_422->g_sw_pull_0)[others_0].x;
-            (*kernelContext_422->g_sw_pull_0)[others_0].y = held_7;
-            again_0 = _S3563;
+            uint _S3632 = (*kernelContext_432->g_sw_pull_0)[others_1].x;
+            (*kernelContext_432->g_sw_pull_0)[others_1].y = from_bit_0;
+            other_4 = _S3632;
             for(;;)
             {
-                if(again_0 != 0U)
+                if(other_4 != 0U)
                 {
                 }
                 else
                 {
                     break;
                 }
-                uint _S3564 = held_7 + 1U;
-                uint _S3565 = a_sw_other_0(_S3527 + held_7, kernelContext_422);
-                atomic_store_explicit(kernelContext_422->atom_0+_S3565, 32U * others_0 + firstbitlow_0(again_0), memory_order_relaxed);
-                again_0 = again_0 & (again_0 - 1U);
-                held_7 = _S3564;
+                uint _S3633 = from_bit_0 + 1U;
+                uint _S3634 = a_sw_other_0(_S3591 + from_bit_0, kernelContext_432);
+                atomic_store_explicit(kernelContext_432->atom_0+_S3634, 32U * others_1 + firstbitlow_0(other_4), memory_order_relaxed);
+                other_4 = other_4 & (other_4 - 1U);
+                from_bit_0 = _S3633;
             }
-            others_0 = others_0 + 1U;
+            others_1 = others_1 + 1U;
         }
         if(lane_0 == 255U)
         {
-            atomic_store_explicit(kernelContext_422->g_sw_stuck_0, held_7, memory_order_relaxed);
+            atomic_store_explicit(kernelContext_432->g_sw_stuck_0, from_bit_0, memory_order_relaxed);
         }
-        if(lane_0 < ((&k_140)->count_8))
+        if(lane_0 < ((&k_146)->count_8))
         {
-            i_77 = 0U;
+            i_78 = 0U;
             for(;;)
             {
-                if(i_77 < lane_0)
+                if(i_78 < lane_0)
                 {
                 }
                 else
                 {
                     break;
                 }
-                uint _S3566 = atomic_load_explicit(&(*kernelContext_422->g_sw_pulled_0)[i_77], memory_order_relaxed);
-                uint tie_1 = tie_0 + _S3566;
-                i_77 = i_77 + 1U;
+                uint _S3635 = atomic_load_explicit(&(*kernelContext_432->g_sw_pulled_0)[i_78], memory_order_relaxed);
+                uint tie_1 = tie_0 + _S3635;
+                i_78 = i_78 + 1U;
                 tie_0 = tie_1;
             }
-            uint _S3567 = a_sw_ties_0((&k_140)->first_11 + lane_0, kernelContext_422);
-            atomic_store_explicit(kernelContext_422->atom_0+_S3567, ties_0 | (tie_0 << 16U), memory_order_relaxed);
-            (*kernelContext_422->g_sw_open_0)[lane_0].x = tie_0 - piece_2.first_10;
+            uint _S3636 = a_sw_ties_0((&k_146)->first_14 + lane_0, kernelContext_432);
+            atomic_store_explicit(kernelContext_432->atom_0+_S3636, ties_0 | (tie_0 << 16U), memory_order_relaxed);
+            (*kernelContext_432->g_sw_open_0)[lane_0].x = tie_0 - piece_2.first_13;
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
-        again_0 = lane_0;
+        other_4 = lane_0;
         for(;;)
         {
-            if(again_0 < (joints_0 + _S3534))
+            if(other_4 < (joints_0 + _S3604))
             {
             }
             else
             {
                 break;
             }
-            bool joint_2 = again_0 < joints_0;
+            bool joint_2 = other_4 < joints_0;
             if(joint_2)
             {
-                held_8 = _S3527 + again_0;
+                held_7 = _S3591 + other_4;
             }
             else
             {
-                held_8 = _S3532 - (again_0 - joints_0);
+                held_7 = _S3602 - (other_4 - joints_0);
             }
-            uint _S3568 = a_sw_list_0(held_8, kernelContext_422);
-            uint e_28 = atomic_load_explicit(kernelContext_422->atom_0+_S3568, memory_order_relaxed);
-            uint _S3569 = sw_side_0(e_28, kernelContext_422);
-            uint tag_3 = (as_type<uint>(((float4(*(kernelContext_422->sw_0+_S3569)) ).w)));
-            uint own_6 = (as_type<uint>(((float4(*(kernelContext_422->sw_0+(_S3569 + 11U))) ).w)));
+            uint _S3637 = a_sw_list_0(held_7, kernelContext_432);
+            uint e_29 = atomic_load_explicit(kernelContext_432->atom_0+_S3637, memory_order_relaxed);
+            uint _S3638 = sw_side_0(e_29, kernelContext_432);
+            uint tag_3 = (as_type<uint>(((float4(*(kernelContext_432->sw_0+_S3638)) ).w)));
+            uint own_4 = (as_type<uint>(((float4(*(kernelContext_432->sw_0+(_S3638 + 11U))) ).w)));
             uint other_5 = tag_3 & 268435455U;
-            thread SwTile_0 _S3570 = k_140;
-            uint _S3571 = sw_end_of_0(&_S3570, own_6, strikers_2, kernelContext_422);
-            thread SwTile_0 _S3572 = k_140;
-            uint _S3573 = sw_end_of_0(&_S3572, other_5, strikers_2, kernelContext_422);
-            bool is_a_2 = (tag_3 & 2147483648U) != 0U;
-            uint at_known_0 = _S3533 + 2U * held_8;
+            thread SwTile_0 _S3639 = k_146;
+            uint _S3640 = sw_end_of_0(&_S3639, own_4, strikers_2, kernelContext_432);
+            thread SwTile_0 _S3641 = k_146;
+            uint _S3642 = sw_end_of_0(&_S3641, other_5, strikers_2, kernelContext_432);
+            bool is_a_1 = (tag_3 & 2147483648U) != 0U;
+            uint at_known_0 = _S3603 + 2U * held_7;
             if(!joint_2)
             {
-                *(kernelContext_422->sw_0+at_known_0) = packed_float4(float4(0.0f, 0.0f, 0.0f, -1.0f)) ;
-                packed_float4 device* _S3574 = kernelContext_422->sw_0+(at_known_0 + 1U);
-                if(is_a_2)
+                *(kernelContext_432->sw_0+at_known_0) = packed_float4(float4(0.0f, 0.0f, 0.0f, -1.0f)) ;
+                packed_float4 device* _S3643 = kernelContext_432->sw_0+(at_known_0 + 1U);
+                if(is_a_1)
                 {
-                    m_36 = _S3571;
+                    m_38 = _S3640;
                 }
                 else
                 {
-                    m_36 = _S3573;
+                    m_38 = _S3642;
                 }
-                float _S3575 = (as_type<float>((m_36)));
-                if(is_a_2)
+                float _S3644 = (as_type<float>((m_38)));
+                if(is_a_1)
                 {
-                    others_0 = _S3573;
+                    others_1 = _S3642;
                 }
                 else
                 {
-                    others_0 = _S3571;
+                    others_1 = _S3640;
                 }
-                float _S3576 = (as_type<float>((others_0)));
+                float _S3645 = (as_type<float>((others_1)));
                 if((tag_3 & 1610612736U) == 1610612736U)
                 {
-                    other_4 = 2147483648U;
+                    touches_1 = 2147483648U;
                 }
                 else
                 {
-                    other_4 = 0U;
+                    touches_1 = 0U;
                 }
-                *_S3574 = packed_float4(float4(0.0f, _S3575, _S3576, (as_type<float>((e_28 | other_4))))) ;
-                again_0 = again_0 + 256U;
+                *_S3643 = packed_float4(float4(0.0f, _S3644, _S3645, (as_type<float>((e_29 | touches_1))))) ;
+                other_4 = other_4 + 256U;
                 continue;
             }
-            uint _S3577 = sw_twin_0(_S3569, tag_3, kernelContext_422);
-            uint to_7 = (*kernelContext_422->g_sw_open_0)[own_6 - (&k_140)->first_11].x + e_28;
-            if(to_7 < 384U)
+            uint _S3646 = sw_twin_0(_S3638, tag_3, kernelContext_432);
+            uint to_9 = (*kernelContext_432->g_sw_open_0)[own_4 - (&k_146)->first_14].x + e_29;
+            if(to_9 < 384U)
             {
-                from_10 = to_7;
+                from_12 = to_9;
             }
             else
             {
-                from_10 = 536870912U | e_28;
+                from_12 = 536870912U | e_29;
             }
-            if(_S3577 != 0U)
+            if(_S3646 != 0U)
             {
-                uint _S3578 = _S3577 - 1U;
-                uint its_1 = (*kernelContext_422->g_sw_open_0)[other_5 - (&k_140)->first_11].x + _S3578;
+                uint _S3647 = _S3646 - 1U;
+                uint its_1 = (*kernelContext_432->g_sw_open_0)[other_5 - (&k_146)->first_14].x + _S3647;
                 if(its_1 < 384U)
                 {
-                    m_36 = its_1;
+                    m_38 = its_1;
                 }
                 else
                 {
-                    m_36 = 536870912U | _S3578;
+                    m_38 = 536870912U | _S3647;
                 }
-                open_4 = m_36;
+                open_4 = m_38;
             }
             else
             {
                 open_4 = 1073741824U;
             }
-            packed_float4 device* _S3579 = kernelContext_422->sw_0+at_known_0;
-            if(is_a_2)
+            packed_float4 device* _S3648 = kernelContext_432->sw_0+at_known_0;
+            if(is_a_1)
             {
-                m_36 = _S3571;
+                m_38 = _S3640;
             }
             else
             {
-                m_36 = _S3573;
+                m_38 = _S3642;
             }
-            if(is_a_2)
+            if(is_a_1)
             {
-                others_0 = _S3573;
+                others_1 = _S3642;
             }
             else
             {
-                others_0 = _S3571;
+                others_1 = _S3640;
             }
-            *_S3579 = packed_float4((as_type<float4>((uint4(e_28, m_36, others_0, 0U))))) ;
-            packed_float4 device* _S3580 = kernelContext_422->sw_0+(at_known_0 + 1U);
-            if(is_a_2)
+            *_S3648 = packed_float4((as_type<float4>((uint4(e_29, m_38, others_1, 0U))))) ;
+            packed_float4 device* _S3649 = kernelContext_432->sw_0+(at_known_0 + 1U);
+            if(is_a_1)
             {
-                other_4 = from_10;
+                touches_1 = from_12;
             }
             else
             {
-                other_4 = open_4;
+                touches_1 = open_4;
             }
-            if(is_a_2)
+            if(is_a_1)
             {
-                i_77 = open_4;
+                i_78 = open_4;
             }
             else
             {
-                i_77 = from_10;
+                i_78 = from_12;
             }
-            *_S3580 = packed_float4((as_type<float4>((uint4(other_4, i_77, 0U, 0U))))) ;
-            again_0 = again_0 + 256U;
+            *_S3649 = packed_float4((as_type<float4>((uint4(touches_1, i_78, 0U, 0U))))) ;
+            other_4 = other_4 + 256U;
         }
         threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
-        uint _S3581 = atomic_load_explicit(kernelContext_422->g_sw_stuck_0, memory_order_relaxed);
-        uint others_1 = group_uniform_0(_S3581, lane_0);
+        uint _S3650 = atomic_load_explicit(kernelContext_432->g_sw_stuck_0, memory_order_relaxed);
+        uint others_2 = group_uniform_0(_S3650, lane_0);
         threadgroup_barrier(mem_flags::mem_threadgroup);
-        if(_S3559)
+        if(_S3628)
         {
-            atomic_store_explicit(kernelContext_422->atom_0+_S3522, others_1, memory_order_relaxed);
-            atomic_store_explicit(kernelContext_422->g_sw_stuck_0, 0U, memory_order_relaxed);
+            atomic_store_explicit(kernelContext_432->atom_0+_S3587, others_2, memory_order_relaxed);
+            atomic_store_explicit(kernelContext_432->g_sw_stuck_0, 0U, memory_order_relaxed);
         }
-        others_0 = others_1;
+        others_1 = others_2;
     }
     else
     {
-        others_0 = _S3535;
+        others_1 = _S3605;
+    }
+    if(lane_0 < ((&k_146)->count_8))
+    {
+        touches_1 = ((piece_2.sides_4) & 65535U) - ties_0;
+    }
+    else
+    {
+        touches_1 = 0U;
+    }
+    atomic_store_explicit(&(*kernelContext_432->g_sw_marks_0)[lane_0], 0U, memory_order_relaxed);
+    if(lane_0 < ((&k_146)->count_8))
+    {
+        (*kernelContext_432->g_sw_from_0)[lane_0] = touches_1;
     }
     threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
-    if(lane_0 < ((&k_140)->count_8))
+    if(lane_0 < ((&k_146)->count_8))
     {
-        atomic_store_explicit(&(*kernelContext_422->g_sw_pulled_0)[lane_0], 0U, memory_order_relaxed);
+        atomic_store_explicit(&(*kernelContext_432->g_sw_pulled_0)[lane_0], 0U, memory_order_relaxed);
+        i_78 = 0U;
+        from_bit_0 = 0U;
+        for(;;)
+        {
+            if(i_78 < lane_0)
+            {
+            }
+            else
+            {
+                break;
+            }
+            uint from_bit_1 = from_bit_0 + (*kernelContext_432->g_sw_from_0)[i_78];
+            i_78 = i_78 + 1U;
+            from_bit_0 = from_bit_1;
+        }
     }
-    uint _S3582 = (&k_140)->count_8 + strikers_2;
+    else
+    {
+        from_bit_0 = 0U;
+    }
+    uint _S3651 = (&k_146)->count_8 + strikers_2;
+    i_78 = lane_0;
     other_4 = 0U;
     still_1 = true;
-    i_77 = lane_0;
     for(;;)
     {
-        if(i_77 < others_0)
+        if(i_78 < others_1)
         {
         }
         else
         {
             break;
         }
-        uint _S3583 = a_sw_other_0(_S3527 + i_77, kernelContext_422);
-        uint j_53 = atomic_load_explicit(kernelContext_422->atom_0+_S3583, memory_order_relaxed);
-        uint _S3584 = sw_piece_0(j_53);
-        float4 _S3585 = load_fixed_0(kernelContext_422->sw_0, _S3584);
-        bool stands_0 = (_S3585.w) == 0.0f;
+        uint _S3652 = a_sw_other_0(_S3591 + i_78, kernelContext_432);
+        uint j_63 = atomic_load_explicit(kernelContext_432->atom_0+_S3652, memory_order_relaxed);
+        uint _S3653 = sw_piece_0(j_63);
+        float4 _S3654 = load_fixed_0(kernelContext_432->sw_0, _S3653);
+        bool stands_0 = (_S3654.w) == 0.0f;
         if(stands_0)
         {
-            uint _S3586 = _S3582 + i_77;
-            SwMotion_0 _S3587 = sw_motion_0(_S3584 + 6U, kernelContext_422);
-            thread SwTile_0 _S3588 = k_140;
-            thread SwMotion_0 _S3589 = _S3587;
-            sw_keep_other_0(&_S3588, _S3586, &_S3589, kernelContext_422);
+            uint _S3655 = _S3651 + i_78;
+            SwMotion_0 _S3656 = sw_motion_0(_S3653 + 6U, kernelContext_432);
+            thread SwTile_0 _S3657 = k_146;
+            thread SwMotion_0 _S3658 = _S3656;
+            sw_keep_other_0(&_S3657, _S3655, &_S3658, kernelContext_432);
         }
-        if(i_77 == lane_0)
+        if(i_78 == lane_0)
         {
-            other_4 = j_53;
+            other_4 = j_63;
             still_1 = stands_0;
         }
-        i_77 = i_77 + 256U;
+        i_78 = i_78 + 256U;
     }
     uint back_2 = 255U - lane_0;
-    uint _S3590 = a_28->tiles_0;
-    uint _S3591 = strikers_2 * a_28->tiles_0;
-    bool _S3592;
-    if(back_2 < _S3591)
+    uint _S3659 = a_31->tiles_1;
+    uint _S3660 = strikers_2 * a_31->tiles_1;
+    bool _S3661;
+    if(back_2 < _S3660)
     {
-        uint _S3593 = back_2 % _S3590;
-        _S3592 = _S3593 != id_126;
+        uint _S3662 = back_2 % _S3659;
+        _S3661 = _S3662 != id_124;
     }
     else
     {
-        _S3592 = false;
+        _S3661 = false;
     }
-    if(_S3592)
+    if(_S3661)
     {
-        uint _S3594 = back_2 % _S3590;
-        uint _S3595 = a_sw_tile_0(_S3594, kernelContext_422);
-        uint _S3596 = atomic_load_explicit(kernelContext_422->atom_0+(_S3595 + 7U), memory_order_relaxed);
-        _S3592 = _S3596 != 0U;
+        uint _S3663 = back_2 % _S3659;
+        uint _S3664 = a_sw_tile_0(_S3663, kernelContext_432);
+        uint _S3665 = atomic_load_explicit(kernelContext_432->atom_0+(_S3664 + 7U), memory_order_relaxed);
+        _S3661 = (_S3665 % 2U) != 0U;
     }
     else
     {
-        _S3592 = false;
+        _S3661 = false;
     }
-    uint2 _S3597 = uint2(1073741824U) ;
+    uint after_0 = (lane_0 - (((&k_146)->count_8 + 31U) & 4294967264U)) & 255U;
+    uint2 _S3666 = uint2(1073741824U) ;
     thread SwJoint_0 joint_3;
-    bool _S3598 = lane_0 < joints_0;
-    uint4 ends_1;
+    bool _S3667 = after_0 < joints_0;
+    uint4 ends_2;
     uint2 tos_1;
-    if(_S3598)
+    if(_S3667)
     {
-        uint _S3599 = _S3533 + 2U * (_S3527 + lane_0);
-        uint4 ends_2 = (as_type<uint4>((float4(*(kernelContext_422->sw_0+_S3599)) )));
-        uint2 _S3600 = (as_type<uint4>((float4(*(kernelContext_422->sw_0+(_S3599 + 1U))) ))).xy;
-        uint _S3601 = sw_side_0(ends_2.x, kernelContext_422);
-        SwJoint_0 _S3602 = sw_joint_of_0(_S3601, kernelContext_422);
-        joint_3 = _S3602;
-        ends_1 = ends_2;
-        tos_1 = _S3600;
+        uint _S3668 = _S3603 + 2U * (_S3591 + after_0);
+        uint4 ends_3 = (as_type<uint4>((float4(*(kernelContext_432->sw_0+_S3668)) )));
+        uint2 _S3669 = (as_type<uint4>((float4(*(kernelContext_432->sw_0+(_S3668 + 1U))) ))).xy;
+        uint _S3670 = sw_side_0(ends_3.x, kernelContext_432);
+        SwJoint_0 _S3671 = sw_joint_of_0(_S3670, kernelContext_432);
+        joint_3 = _S3671;
+        ends_2 = ends_3;
+        tos_1 = _S3669;
     }
     else
     {
-        ends_1 = _S3537;
-        tos_1 = _S3597;
+        ends_2 = _S3607;
+        tos_1 = _S3666;
     }
     thread SwShape_0 shape_5;
     (&shape_5)->shape_3 = 4294967295U;
-    if(lane_0 == ((&k_140)->count_8 - 1U))
+    if(lane_0 == ((&k_146)->count_8 - 1U))
     {
-        *kernelContext_422->g_sw_tied_0 = min(tie_0 + ties_0, 384U);
+        *kernelContext_432->g_sw_tied_0 = min(tie_0 + ties_0, 384U);
     }
     threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
-    uint _S3603 = group_uniform_0(*kernelContext_422->g_sw_tied_0, lane_0);
-    held_7 = lane_0;
-    for(;;)
+    uint _S3672 = group_uniform_0(*kernelContext_432->g_sw_tied_0, lane_0);
+    if(lane_0 < ((&k_146)->count_8))
     {
-        bool _S3604;
-        if(((&k_140)->s_57) < (a_28->limit_0))
+        if((from_bit_0 + touches_1) <= 8192U)
         {
-            _S3604 = ((&k_140)->t_35 + _S3530) <= _S3531;
+            m_38 = from_bit_0 + 1048576U - (piece_2.first_13 + ties_0);
         }
         else
         {
-            _S3604 = false;
+            m_38 = 4294967295U;
         }
-        if(_S3604)
+        (*kernelContext_432->g_sw_from_0)[lane_0] = m_38;
+    }
+    float3 _S3673 = float3(p5_0.x)  * float3(kernelContext_432->params_0->gx_0, kernelContext_432->params_0->gy_0, kernelContext_432->params_0->gz_0);
+    bool _S3674 = (kernelContext_432->params_0->sw_film_0) != 0U;
+    held_7 = after_0;
+    for(;;)
+    {
+        bool _S3675;
+        if(((&k_146)->s_57) < (a_31->limit_0))
+        {
+            _S3675 = ((&k_146)->t_36 + _S3600) <= _S3601;
+        }
+        else
+        {
+            _S3675 = false;
+        }
+        if(_S3675)
         {
         }
         else
         {
             break;
         }
-        bool _S3605 = _S3590 > 1U;
+        bool _S3676 = _S3659 > 1U;
         bool fresh_0;
-        bool first_17;
-        if(_S3605)
+        bool first_23;
+        if(_S3676)
         {
-            i_77 = lane_0;
+            i_78 = lane_0;
             for(;;)
             {
-                if(i_77 < others_0)
+                if(i_78 < others_1)
                 {
                 }
                 else
                 {
                     break;
                 }
-                if(i_77 != lane_0)
+                if(i_78 != lane_0)
                 {
-                    uint _S3606 = a_sw_other_0(_S3527 + i_77, kernelContext_422);
-                    uint j_54 = atomic_load_explicit(kernelContext_422->atom_0+_S3606, memory_order_relaxed);
-                    float4 _S3607 = load_fixed_0(kernelContext_422->sw_0, sw_piece_0(j_54));
-                    fresh_0 = (_S3607.w) == 0.0f;
-                    again_0 = j_54;
+                    uint j_64 = atomic_load_explicit(kernelContext_432->atom_0+((&k_146)->others_0 + i_78), memory_order_relaxed);
+                    float4 _S3677 = load_fixed_0(kernelContext_432->sw_0, sw_piece_0(j_64));
+                    fresh_0 = (_S3677.w) == 0.0f;
+                    from_12 = j_64;
                 }
                 else
                 {
                     fresh_0 = still_1;
-                    again_0 = other_4;
+                    from_12 = other_4;
                 }
                 if(fresh_0)
                 {
-                    i_77 = i_77 + 256U;
+                    i_78 = i_78 + 256U;
                     continue;
                 }
-                uint _S3608 = a_sw_out_0(again_0, ((&k_140)->s_57) & 1U, kernelContext_422);
-                thread SwMotion_0 m_37;
-                bool _S3609 = sw_take_motion_0(_S3608, sw_parity_0((&k_140)->s_57), a_28->patience_2, (&k_140)->t_35, &m_37, kernelContext_422);
-                if(!_S3609)
+                uint _S3678 = ((&k_146)->s_57) & 1U;
+                thread SwTile_0 _S3679 = k_146;
+                uint _S3680 = a_sw_out_at_0(&_S3679, from_12, _S3678);
+                thread SwMotion_0 m_39;
+                bool _S3681 = sw_take_motion_0(_S3680, sw_parity_0((&k_146)->s_57), a_31->patience_2, (&k_146)->t_36, &m_39, kernelContext_432);
+                if(!_S3681)
                 {
-                    atomic_store_explicit(kernelContext_422->g_sw_stuck_0, 1U, memory_order_relaxed);
+                    atomic_store_explicit(kernelContext_432->g_sw_stuck_0, 1U, memory_order_relaxed);
                 }
-                uint _S3610 = _S3582 + i_77;
-                thread SwTile_0 _S3611 = k_140;
-                thread SwMotion_0 _S3612 = m_37;
-                sw_keep_other_0(&_S3611, _S3610, &_S3612, kernelContext_422);
-                i_77 = i_77 + 256U;
+                uint _S3682 = _S3651 + i_78;
+                thread SwTile_0 _S3683 = k_146;
+                thread SwMotion_0 _S3684 = m_39;
+                sw_keep_other_0(&_S3683, _S3682, &_S3684, kernelContext_432);
+                i_78 = i_78 + 256U;
             }
-            again_0 = back_2;
+            from_12 = back_2;
             for(;;)
             {
-                if(((&k_140)->s_57) != 0U)
+                if(((&k_146)->s_57) != 0U)
                 {
-                    fresh_0 = again_0 < _S3591;
+                    fresh_0 = from_12 < _S3660;
                 }
                 else
                 {
@@ -28159,55 +31675,56 @@ uint sw_tile_go_0(const SwWhole_0 thread* a_28, uint id_126, uint lane_0, Kernel
                 {
                     break;
                 }
-                uint t_43 = again_0 % _S3590;
-                if(again_0 == back_2)
+                uint t_45 = from_12 % _S3659;
+                if(from_12 == back_2)
                 {
-                    first_17 = _S3592;
+                    first_23 = _S3661;
                 }
                 else
                 {
-                    if(t_43 != id_126)
+                    if(t_45 != id_124)
                     {
-                        uint _S3613 = a_sw_tile_0(t_43, kernelContext_422);
-                        uint _S3614 = atomic_load_explicit(kernelContext_422->atom_0+(_S3613 + 7U), memory_order_relaxed);
-                        first_17 = _S3614 != 0U;
+                        uint _S3685 = atomic_load_explicit(kernelContext_432->atom_0+((&k_146)->tiles_0 + 8U * t_45 + 7U), memory_order_relaxed);
+                        first_23 = (_S3685 % 2U) != 0U;
                     }
                     else
                     {
-                        first_17 = false;
+                        first_23 = false;
                     }
                 }
-                if(!first_17)
+                if(!first_23)
                 {
-                    again_0 = again_0 + 256U;
+                    from_12 = from_12 + 256U;
                     continue;
                 }
-                uint _S3615 = ((&k_140)->s_57 - 1U) & 1U;
-                uint _S3616 = again_0 / _S3590;
-                uint _S3617 = a_sw_hits_0(t_43, _S3615, _S3616, kernelContext_422);
-                bool _S3618 = sw_await_0(_S3617, 7U, sw_parity_0((&k_140)->s_57 - 1U), a_28->patience_2, kernelContext_422);
-                if(_S3618)
+                SwTile_0 _S3686 = k_146;
+                uint _S3687 = ((&k_146)->s_57 - 1U) & 1U;
+                uint _S3688 = from_12 / _S3659;
+                thread SwTile_0 _S3689 = _S3686;
+                uint _S3690 = a_sw_hits_at_0(&_S3689, t_45, _S3687, _S3688);
+                bool _S3691 = sw_await_0(_S3690, 7U, sw_parity_0((&k_146)->s_57 - 1U), a_31->patience_2, kernelContext_432);
+                if(_S3691)
                 {
-                    uint _S3619 = again_0 / _S3590;
-                    sw_take_hits_0(_S3617, _S3619, kernelContext_422);
+                    uint _S3692 = from_12 / _S3659;
+                    sw_take_hits_0(_S3690, _S3692, kernelContext_432);
                 }
                 else
                 {
-                    atomic_store_explicit(kernelContext_422->g_sw_stuck_0, 1U, memory_order_relaxed);
+                    atomic_store_explicit(kernelContext_432->g_sw_stuck_0, 1U, memory_order_relaxed);
                 }
-                again_0 = again_0 + 256U;
+                from_12 = from_12 + 256U;
             }
             threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
-            uint _S3620 = atomic_load_explicit(kernelContext_422->g_sw_stuck_0, memory_order_relaxed);
-            if((group_uniform_0(_S3620, lane_0)) != 0U)
+            uint _S3693 = atomic_load_explicit(kernelContext_432->g_sw_stuck_0, memory_order_relaxed);
+            if((group_uniform_0(_S3693, lane_0)) != 0U)
             {
                 break;
             }
         }
-        m_36 = back_2;
+        m_38 = back_2;
         for(;;)
         {
-            if(m_36 < strikers_2)
+            if(m_38 < strikers_2)
             {
             }
             else
@@ -28216,110 +31733,502 @@ uint sw_tile_go_0(const SwWhole_0 thread* a_28, uint id_126, uint lane_0, Kernel
             }
             thread float3 dv_6;
             thread float3 dw_3;
-            sw_struck_0(m_36, &dv_6, &dw_3, kernelContext_422);
-            SwMotion_0 _S3621 = sw_striker_now_0((&k_140)->count_8 + m_36, kernelContext_422);
-            thread SwMotion_0 _S3622 = _S3621;
-            SwMotion_0 _S3623 = sw_carried_0(&_S3622, dv_6, dw_3, _S3530);
-            uint _S3624 = (&k_140)->count_8 + m_36;
-            thread SwMotion_0 _S3625 = _S3623;
-            sw_keep_0(_S3624, &_S3625, _S3623.t_22, kernelContext_422);
-            w_29 = 0U;
+            sw_struck_0(m_38, &dv_6, &dw_3, kernelContext_432);
+            SwMotion_0 _S3694 = sw_striker_now_0((&k_146)->count_8 + m_38, kernelContext_432);
+            thread SwMotion_0 _S3695 = _S3694;
+            SwMotion_0 _S3696 = sw_carried_0(&_S3695, dv_6, dw_3, _S3600);
+            uint _S3697 = (&k_146)->count_8 + m_38;
+            thread SwMotion_0 _S3698 = _S3696;
+            sw_keep_0(_S3697, &_S3698, _S3696.t_22, kernelContext_432);
+            w_31 = 0U;
             for(;;)
             {
-                if(w_29 < 6U)
+                if(w_31 < 6U)
                 {
                 }
                 else
                 {
                     break;
                 }
-                atomic_store_explicit(&(*kernelContext_422->g_sw_acc_0)[6U * m_36 + w_29], 0U, memory_order_relaxed);
-                w_29 = w_29 + 1U;
+                atomic_store_explicit(&(*kernelContext_432->g_sw_acc_0)[6U * m_38 + w_31], 0U, memory_order_relaxed);
+                w_31 = w_31 + 1U;
             }
-            if(id_126 == 0U)
+            if(id_124 == 0U)
             {
-                uint _S3626 = sw_mover_0(m_36) + 12U;
-                float _S3627 = _S3623.t_22 - _S3530;
-                thread SwMotion_0 _S3628 = _S3623;
-                sw_pass_0(_S3626, &_S3628, _S3627, a_28->pass_1, kernelContext_422);
+                uint _S3699 = sw_mover_0(m_38) + 12U;
+                float _S3700 = _S3696.t_22 - _S3600;
+                thread SwMotion_0 _S3701 = _S3696;
+                sw_pass_0(_S3699, &_S3701, _S3700, a_31->pass_1, kernelContext_432);
             }
-            m_36 = m_36 + 256U;
+            m_38 = m_38 + 256U;
         }
-        float3 _S3629 = float3(0.0f) ;
-        thread float3 force_14 = _S3629;
-        thread float3 couple_5 = _S3629;
+        float3 _S3702 = float3(0.0f) ;
+        thread float3 force_13 = _S3702;
+        thread float3 couple_4 = _S3702;
         fresh_0 = true;
-        again_0 = 4294967295U;
-        first_17 = true;
-        held_8 = held_7;
-        uint4 ends_3 = ends_1;
-        uint2 tos_2 = tos_1;
-        float deepest_1 = 0.0f;
-        from_10 = 0U;
+        from_12 = 0U;
         open_4 = 0U;
-        uint near_5 = 0U;
-        float3 pushed_2 = _S3629;
-        float3 turned_1 = _S3629;
+        uint near_6 = 0U;
+        uint again_0 = 4294967295U;
+        first_23 = true;
+        float deepest_1 = 0.0f;
+        float3 pushed_1 = _S3702;
+        float3 turned_1 = _S3702;
+        uint held_8 = held_7;
+        uint4 ends_4 = ends_2;
+        uint2 tos_2 = tos_1;
         for(;;)
         {
-            if(_S3559)
+            if(_S3628)
             {
-                atomic_store_explicit(kernelContext_422->g_sw_placed_0, 0U, memory_order_relaxed);
+                atomic_store_explicit(kernelContext_432->g_sw_placed_0, 0U, memory_order_relaxed);
             }
             uint again_1;
             uint open_5;
-            uint near_6;
-            bool _S3630;
+            uint near_7;
+            uint left_5;
+            uint pulls_2;
+            uint open_6;
+            bool _S3703;
+            bool _S3704;
+            bool _S3705;
+            bool beyond_1;
             if(fresh_0)
             {
                 again_1 = 0U;
                 open_5 = 0U;
-                near_6 = 0U;
+                near_7 = 0U;
                 for(;;)
                 {
                     if(again_1 < 32U)
                     {
-                        _S3630 = (from_10 + back_2 + 256U * again_1) < _S3534;
+                        _S3703 = (from_12 + back_2 + 256U * again_1) < _S3604;
                     }
                     else
                     {
-                        _S3630 = false;
+                        _S3703 = false;
                     }
-                    if(_S3630)
+                    if(_S3703)
                     {
                     }
                     else
                     {
                         break;
                     }
-                    uint at_67 = _S3533 + 2U * (_S3532 - (from_10 + back_2 + 256U * again_1));
-                    SwPair_0 _S3631 = sw_pair_at_0(at_67, kernelContext_422);
-                    thread SwTile_0 _S3632 = k_140;
-                    thread SwPair_0 _S3633 = _S3631;
-                    bool _S3634 = sw_clear_of_0(&_S3632, &_S3633, kernelContext_422);
-                    if(!_S3634)
+                    thread array<float4, int(4)> x_38;
+                    thread array<float4, int(4)> y_11;
+                    uint _S3706 = from_12 + back_2;
+                    uint _S3707 = _S3706 + 256U * again_1;
+                    uint _S3708 = _S3604 - 1U;
+                    uint at_65 = _S3603 + 2U * (_S3602 - min(_S3707, _S3708));
+                    x_38[0U] = float4(*(kernelContext_432->sw_0+at_65)) ;
+                    float4 _S3709 = float4(*(kernelContext_432->sw_0+(at_65 + 1U))) ;
+                    y_11[0U] = _S3709;
+                    uint _S3710 = again_1 + 1U;
+                    uint _S3711 = _S3706 + 256U * _S3710;
+                    uint at_66 = _S3603 + 2U * (_S3602 - min(_S3711, _S3708));
+                    x_38[1U] = float4(*(kernelContext_432->sw_0+at_66)) ;
+                    float4 _S3712 = float4(*(kernelContext_432->sw_0+(at_66 + 1U))) ;
+                    y_11[1U] = _S3712;
+                    uint _S3713 = again_1 + 2U;
+                    uint _S3714 = _S3706 + 256U * _S3713;
+                    uint at_67 = _S3603 + 2U * (_S3602 - min(_S3714, _S3708));
+                    x_38[2U] = float4(*(kernelContext_432->sw_0+at_67)) ;
+                    y_11[2U] = float4(*(kernelContext_432->sw_0+(at_67 + 1U))) ;
+                    uint _S3715 = again_1 + 3U;
+                    uint _S3716 = _S3706 + 256U * _S3715;
+                    uint at_68 = _S3603 + 2U * (_S3602 - min(_S3716, _S3708));
+                    x_38[3U] = float4(*(kernelContext_432->sw_0+at_68)) ;
+                    y_11[3U] = float4(*(kernelContext_432->sw_0+(at_68 + 1U))) ;
+                    uint2 _S3717 = uint2(65535U) ;
+                    uint2 ends_5 = (as_type<uint2>((_S3709.yz))) & _S3717;
+                    thread array<float4, int(4)> u_25;
+                    uint _S3718 = ends_5.x;
+                    u_25[0U] = (*kernelContext_432->g_sw_place_0)[min(_S3718, 367U)];
+                    thread array<float4, int(4)> v_41;
+                    uint _S3719 = ends_5.y;
+                    v_41[0U] = (*kernelContext_432->g_sw_place_0)[min(_S3719, 367U)];
+                    bool _S3720 = (max(_S3718, _S3719)) >= 368U;
+                    uint2 ends_6 = (as_type<uint2>((_S3712.yz))) & _S3717;
+                    uint _S3721 = ends_6.x;
+                    u_25[1U] = (*kernelContext_432->g_sw_place_0)[min(_S3721, 367U)];
+                    uint _S3722 = ends_6.y;
+                    v_41[1U] = (*kernelContext_432->g_sw_place_0)[min(_S3722, 367U)];
+                    if(_S3720)
                     {
-                        open_5 = open_5 | (1U << again_1);
+                        _S3704 = true;
                     }
-                    if(((as_type<uint>(((float4(*(kernelContext_422->sw_0+(at_67 + 1U))) ).w))) & 2147483648U) != 0U)
+                    else
                     {
-                        near_6 = near_6 | (1U << again_1);
+                        _S3704 = (max(_S3721, _S3722)) >= 368U;
                     }
-                    again_1 = again_1 + 1U;
+                    uint2 ends_7 = (as_type<uint2>((y_11[2U].yz))) & _S3717;
+                    uint _S3723 = ends_7.x;
+                    u_25[2U] = (*kernelContext_432->g_sw_place_0)[min(_S3723, 367U)];
+                    uint _S3724 = ends_7.y;
+                    v_41[2U] = (*kernelContext_432->g_sw_place_0)[min(_S3724, 367U)];
+                    if(_S3704)
+                    {
+                        _S3705 = true;
+                    }
+                    else
+                    {
+                        _S3705 = (max(_S3723, _S3724)) >= 368U;
+                    }
+                    uint2 ends_8 = (as_type<uint2>((y_11[3U].yz))) & _S3717;
+                    uint _S3725 = ends_8.x;
+                    u_25[3U] = (*kernelContext_432->g_sw_place_0)[min(_S3725, 367U)];
+                    uint _S3726 = ends_8.y;
+                    v_41[3U] = (*kernelContext_432->g_sw_place_0)[min(_S3726, 367U)];
+                    if(_S3705)
+                    {
+                        beyond_1 = true;
+                    }
+                    else
+                    {
+                        beyond_1 = (max(_S3725, _S3726)) >= 368U;
+                    }
+                    if(beyond_1)
+                    {
+                        uint2 ends_9 = (as_type<uint2>((y_11[0U].yz))) & _S3717;
+                        uint _S3727 = ends_9.x;
+                        bool _S3728 = _S3727 < 368U;
+                        if(_S3728)
+                        {
+                            i_78 = 2U;
+                        }
+                        else
+                        {
+                            thread SwTile_0 _S3729 = k_146;
+                            uint _S3730 = sw_beyond_at_0(&_S3729, _S3727);
+                            i_78 = _S3730;
+                        }
+                        float4 _S3731 = float4(*(kernelContext_432->sw_0+i_78)) ;
+                        uint _S3732 = ends_9.y;
+                        bool _S3733 = _S3732 < 368U;
+                        if(_S3733)
+                        {
+                            from_bit_0 = 2U;
+                        }
+                        else
+                        {
+                            thread SwTile_0 _S3734 = k_146;
+                            uint _S3735 = sw_beyond_at_0(&_S3734, _S3732);
+                            from_bit_0 = _S3735;
+                        }
+                        float4 _S3736 = float4(*(kernelContext_432->sw_0+from_bit_0)) ;
+                        if(_S3728)
+                        {
+                            p5_0 = u_25[0U];
+                        }
+                        else
+                        {
+                            p5_0 = _S3731;
+                        }
+                        u_25[0U] = p5_0;
+                        float4 _S3737;
+                        if(_S3733)
+                        {
+                            _S3737 = v_41[0U];
+                        }
+                        else
+                        {
+                            _S3737 = _S3736;
+                        }
+                        v_41[0U] = _S3737;
+                        uint2 ends_10 = (as_type<uint2>((y_11[1U].yz))) & _S3717;
+                        uint _S3738 = ends_10.x;
+                        bool _S3739 = _S3738 < 368U;
+                        if(_S3739)
+                        {
+                            left_5 = 2U;
+                        }
+                        else
+                        {
+                            thread SwTile_0 _S3740 = k_146;
+                            uint _S3741 = sw_beyond_at_0(&_S3740, _S3738);
+                            left_5 = _S3741;
+                        }
+                        float4 _S3742 = float4(*(kernelContext_432->sw_0+left_5)) ;
+                        uint _S3743 = ends_10.y;
+                        bool _S3744 = _S3743 < 368U;
+                        if(_S3744)
+                        {
+                            pulls_2 = 2U;
+                        }
+                        else
+                        {
+                            thread SwTile_0 _S3745 = k_146;
+                            uint _S3746 = sw_beyond_at_0(&_S3745, _S3743);
+                            pulls_2 = _S3746;
+                        }
+                        float4 _S3747 = float4(*(kernelContext_432->sw_0+pulls_2)) ;
+                        float4 _S3748;
+                        if(_S3739)
+                        {
+                            _S3748 = u_25[1U];
+                        }
+                        else
+                        {
+                            _S3748 = _S3742;
+                        }
+                        u_25[1U] = _S3748;
+                        float4 _S3749;
+                        if(_S3744)
+                        {
+                            _S3749 = v_41[1U];
+                        }
+                        else
+                        {
+                            _S3749 = _S3747;
+                        }
+                        v_41[1U] = _S3749;
+                        uint2 ends_11 = (as_type<uint2>((y_11[2U].yz))) & _S3717;
+                        uint _S3750 = ends_11.x;
+                        bool _S3751 = _S3750 < 368U;
+                        if(_S3751)
+                        {
+                            open_6 = 2U;
+                        }
+                        else
+                        {
+                            thread SwTile_0 _S3752 = k_146;
+                            uint _S3753 = sw_beyond_at_0(&_S3752, _S3750);
+                            open_6 = _S3753;
+                        }
+                        float4 _S3754 = float4(*(kernelContext_432->sw_0+open_6)) ;
+                        uint _S3755 = ends_11.y;
+                        bool _S3756 = _S3755 < 368U;
+                        if(_S3756)
+                        {
+                            w_31 = 2U;
+                        }
+                        else
+                        {
+                            thread SwTile_0 _S3757 = k_146;
+                            uint _S3758 = sw_beyond_at_0(&_S3757, _S3755);
+                            w_31 = _S3758;
+                        }
+                        float4 _S3759 = float4(*(kernelContext_432->sw_0+w_31)) ;
+                        float4 _S3760;
+                        if(_S3751)
+                        {
+                            _S3760 = u_25[2U];
+                        }
+                        else
+                        {
+                            _S3760 = _S3754;
+                        }
+                        u_25[2U] = _S3760;
+                        float4 _S3761;
+                        if(_S3756)
+                        {
+                            _S3761 = v_41[2U];
+                        }
+                        else
+                        {
+                            _S3761 = _S3759;
+                        }
+                        v_41[2U] = _S3761;
+                        uint2 ends_12 = (as_type<uint2>((y_11[3U].yz))) & _S3717;
+                        uint _S3762 = ends_12.x;
+                        bool _S3763 = _S3762 < 368U;
+                        if(_S3763)
+                        {
+                            held_6 = 2U;
+                        }
+                        else
+                        {
+                            thread SwTile_0 _S3764 = k_146;
+                            uint _S3765 = sw_beyond_at_0(&_S3764, _S3762);
+                            held_6 = _S3765;
+                        }
+                        float4 _S3766 = float4(*(kernelContext_432->sw_0+held_6)) ;
+                        uint _S3767 = ends_12.y;
+                        bool _S3768 = _S3767 < 368U;
+                        if(_S3768)
+                        {
+                            m_37 = 2U;
+                        }
+                        else
+                        {
+                            thread SwTile_0 _S3769 = k_146;
+                            uint _S3770 = sw_beyond_at_0(&_S3769, _S3767);
+                            m_37 = _S3770;
+                        }
+                        float4 _S3771 = float4(*(kernelContext_432->sw_0+m_37)) ;
+                        float4 _S3772;
+                        if(_S3763)
+                        {
+                            _S3772 = u_25[3U];
+                        }
+                        else
+                        {
+                            _S3772 = _S3766;
+                        }
+                        u_25[3U] = _S3772;
+                        float4 _S3773;
+                        if(_S3768)
+                        {
+                            _S3773 = v_41[3U];
+                        }
+                        else
+                        {
+                            _S3773 = _S3771;
+                        }
+                        v_41[3U] = _S3773;
+                    }
+                    for(;;)
+                    {
+                        for(;;)
+                        {
+                            for(;;)
+                            {
+                                if(_S3707 >= _S3604)
+                                {
+                                    left_5 = open_5;
+                                    pulls_2 = near_7;
+                                    break;
+                                }
+                                thread SwPair_0 _S3774 = sw_pair_of_0(x_38[0U], y_11[0U]);
+                                bool _S3775 = sw_clear_of_0(&_S3774, u_25[0U], v_41[0U]);
+                                if(!_S3775)
+                                {
+                                    left_5 = open_5 | (1U << again_1);
+                                }
+                                else
+                                {
+                                    left_5 = open_5;
+                                }
+                                if(((as_type<uint>((y_11[0U].w))) & 2147483648U) != 0U)
+                                {
+                                    pulls_2 = near_7 | (1U << again_1);
+                                }
+                                else
+                                {
+                                    pulls_2 = near_7;
+                                }
+                                break;
+                            }
+                            break;
+                        }
+                        for(;;)
+                        {
+                            for(;;)
+                            {
+                                if(_S3711 >= _S3604)
+                                {
+                                    open_6 = left_5;
+                                    w_31 = pulls_2;
+                                    break;
+                                }
+                                thread SwPair_0 _S3776 = sw_pair_of_0(x_38[1U], y_11[1U]);
+                                bool _S3777 = sw_clear_of_0(&_S3776, u_25[1U], v_41[1U]);
+                                if(!_S3777)
+                                {
+                                    open_6 = left_5 | (1U << _S3710);
+                                }
+                                else
+                                {
+                                    open_6 = left_5;
+                                }
+                                if(((as_type<uint>((y_11[1U].w))) & 2147483648U) != 0U)
+                                {
+                                    w_31 = pulls_2 | (1U << _S3710);
+                                }
+                                else
+                                {
+                                    w_31 = pulls_2;
+                                }
+                                break;
+                            }
+                            break;
+                        }
+                        for(;;)
+                        {
+                            for(;;)
+                            {
+                                if(_S3714 >= _S3604)
+                                {
+                                    held_6 = open_6;
+                                    m_37 = w_31;
+                                    break;
+                                }
+                                thread SwPair_0 _S3778 = sw_pair_of_0(x_38[2U], y_11[2U]);
+                                bool _S3779 = sw_clear_of_0(&_S3778, u_25[2U], v_41[2U]);
+                                if(!_S3779)
+                                {
+                                    held_6 = open_6 | (1U << _S3713);
+                                }
+                                else
+                                {
+                                    held_6 = open_6;
+                                }
+                                if(((as_type<uint>((y_11[2U].w))) & 2147483648U) != 0U)
+                                {
+                                    m_37 = w_31 | (1U << _S3713);
+                                }
+                                else
+                                {
+                                    m_37 = w_31;
+                                }
+                                break;
+                            }
+                            break;
+                        }
+                        for(;;)
+                        {
+                            for(;;)
+                            {
+                                if(_S3716 >= _S3604)
+                                {
+                                    open_5 = held_6;
+                                    near_7 = m_37;
+                                    break;
+                                }
+                                thread SwPair_0 _S3780 = sw_pair_of_0(x_38[3U], y_11[3U]);
+                                bool _S3781 = sw_clear_of_0(&_S3780, u_25[3U], v_41[3U]);
+                                uint open_7;
+                                if(!_S3781)
+                                {
+                                    open_7 = held_6 | (1U << _S3715);
+                                }
+                                else
+                                {
+                                    open_7 = held_6;
+                                }
+                                uint near_8;
+                                if(((as_type<uint>((y_11[3U].w))) & 2147483648U) != 0U)
+                                {
+                                    near_8 = m_37 | (1U << _S3715);
+                                }
+                                else
+                                {
+                                    near_8 = m_37;
+                                }
+                                open_5 = open_7;
+                                near_7 = near_8;
+                                break;
+                            }
+                            break;
+                        }
+                        break;
+                    }
+                    again_1 = again_1 + 4U;
                 }
             }
             else
             {
                 open_5 = open_4;
-                near_6 = near_5;
+                near_7 = near_6;
             }
             if(again_0 != 4294967295U)
             {
-                uint _S3635 = atomic_fetch_add_explicit(kernelContext_422->g_sw_asked_0, 65536U, memory_order_relaxed);
-                uint n_31 = _S3635 >> 16U;
-                if(n_31 < 128U)
+                uint _S3782 = atomic_fetch_add_explicit(kernelContext_432->g_sw_asked_0, 65536U, memory_order_relaxed);
+                uint n_33 = _S3782 >> 16U;
+                if(n_33 < 128U)
                 {
-                    (*kernelContext_422->g_sw_work_0)[256U + n_31] = again_0;
+                    (*kernelContext_432->g_sw_work_0)[256U + n_33] = again_0;
                     again_1 = 4294967295U;
                 }
                 else
@@ -28331,194 +32240,291 @@ uint sw_tile_go_0(const SwWhole_0 thread* a_28, uint id_126, uint lane_0, Kernel
             {
                 again_1 = again_0;
             }
-            uint left_4 = open_5;
-            uint open_6 = open_5;
+            left_5 = open_5;
+            open_6 = open_5;
             for(;;)
             {
-                if(left_4 != 0U)
+                if(left_5 != 0U)
                 {
                 }
                 else
                 {
                     break;
                 }
-                uint r_50 = firstbitlow_0(left_4);
-                bool points_0 = ((near_6 >> r_50) & 1U) != 0U;
+                uint r_50 = firstbitlow_0(left_5);
+                bool points_0 = ((near_7 >> r_50) & 1U) != 0U;
                 if(points_0)
                 {
-                    i_77 = 65536U;
+                    i_78 = 65536U;
                 }
                 else
                 {
-                    i_77 = 1U;
+                    i_78 = 1U;
                 }
-                uint n_32 = atomic_fetch_add_explicit(kernelContext_422->g_sw_asked_0, i_77, memory_order_relaxed);
+                uint n_34 = atomic_fetch_add_explicit(kernelContext_432->g_sw_asked_0, i_78, memory_order_relaxed);
                 if(points_0)
                 {
-                    n_30 = n_32 >> 16U;
+                    w_31 = n_34 >> 16U;
                 }
                 else
                 {
-                    n_30 = n_32 & 65535U;
+                    w_31 = n_34 & 65535U;
                 }
                 if(points_0)
                 {
-                    pulls_2 = 128U;
+                    from_bit_0 = 128U;
                 }
                 else
                 {
-                    pulls_2 = 256U;
+                    from_bit_0 = 256U;
                 }
-                if(n_30 < pulls_2)
+                if(w_31 < from_bit_0)
                 {
                     if(points_0)
                     {
-                        held_6 = 256U + n_30;
+                        pulls_2 = 256U + w_31;
                     }
                     else
                     {
-                        held_6 = n_30;
+                        pulls_2 = w_31;
                     }
-                    (*kernelContext_422->g_sw_work_0)[held_6] = from_10 + back_2 + 256U * r_50;
+                    (*kernelContext_432->g_sw_work_0)[pulls_2] = from_12 + back_2 + 256U * r_50;
                     open_6 = open_6 & (~(1U << r_50));
                 }
-                left_4 = left_4 & (left_4 - 1U);
+                left_5 = left_5 & (left_5 - 1U);
             }
             threadgroup_barrier(mem_flags::mem_threadgroup);
-            uint _S3636 = atomic_load_explicit(kernelContext_422->g_sw_asked_0, memory_order_relaxed);
-            uint asked_0 = group_uniform_0(_S3636, lane_0);
-            uint _S3637 = asked_0 & 65535U;
-            uint _S3638 = min(_S3637, 256U);
-            uint _S3639 = asked_0 >> 16U;
-            uint _S3640 = min(_S3639, 128U);
-            if(first_17)
+            uint _S3783 = atomic_load_explicit(kernelContext_432->g_sw_asked_0, memory_order_relaxed);
+            uint asked_0 = group_uniform_0(_S3783, lane_0);
+            uint _S3784 = asked_0 & 65535U;
+            uint _S3785 = min(_S3784, 256U);
+            uint _S3786 = asked_0 >> 16U;
+            uint _S3787 = min(_S3786, 128U);
+            if(first_23)
             {
-                pulls_2 = _S3603;
+                pulls_2 = _S3672;
             }
             else
             {
                 pulls_2 = 0U;
             }
-            uint _S3641 = min(384U - pulls_2, 256U);
+            uint _S3788 = min(384U - pulls_2, 256U);
+            if(first_23)
+            {
+                _S3703 = lane_0 < ((&k_146)->count_8);
+            }
+            else
+            {
+                _S3703 = false;
+            }
+            float3 pushed_2;
+            if(_S3703)
+            {
+                SwMotion_0 _S3789 = sw_kept_0(lane_0, (&k_146)->t_36, kernelContext_432);
+                w_31 = 0U;
+                deepest_0 = deepest_1;
+                pushed_2 = pushed_1;
+                float3 turned_2 = turned_1;
+                for(;;)
+                {
+                    if(w_31 < 4U)
+                    {
+                    }
+                    else
+                    {
+                        break;
+                    }
+                    held_6 = shapes_0[w_31];
+                    pushed_0 = pushed_2;
+                    turned_0 = turned_2;
+                    for(;;)
+                    {
+                        if(held_6 != 0U)
+                        {
+                        }
+                        else
+                        {
+                            break;
+                        }
+                        uint one_0 = 32U * w_31 + firstbitlow_0(held_6);
+                        if(one_0 != ((&shape_5)->shape_3))
+                        {
+                            SwShape_0 _S3790 = sw_shape_of_0(one_0, kernelContext_432);
+                            shape_5 = _S3790;
+                        }
+                        SwMotion_0 _S3791 = sw_striker_now_0((&k_146)->count_8 + (&shape_5)->mover_3, kernelContext_432);
+                        thread SwPiece_0 _S3792 = piece_2;
+                        thread SwMotion_0 _S3793 = _S3789;
+                        thread SwShape_0 _S3794 = shape_5;
+                        thread SwMotion_0 _S3795 = _S3791;
+                        thread float3 f_29;
+                        thread float3 on_p_0;
+                        thread float3 on_m_0;
+                        thread float depth_11;
+                        bool _S3796 = sw_press_0(&_S3792, &_S3793, &_S3794, &_S3795, _S3600, slack_2, &f_29, &on_p_0, &on_m_0, &depth_11, kernelContext_432);
+                        float _S3797 = max(deepest_0, depth_11);
+                        if(!_S3796)
+                        {
+                            held_6 = held_6 & (held_6 - 1U);
+                            deepest_0 = _S3797;
+                            continue;
+                        }
+                        float3 pushed_3 = pushed_0 + f_29;
+                        float3 turned_3 = turned_0 + on_p_0;
+                        sw_react_0(6U * (&shape_5)->mover_3, - f_29 * float3((_S3600 * (&(&shape_5)->striker_0)->inv_mass_17)) , 4.194304e+06f, kernelContext_432);
+                        uint _S3798 = 6U * (&shape_5)->mover_3 + 3U;
+                        thread Quat_0 _S3799 = (&(&shape_5)->striker_0)->own_1;
+                        thread Quat_0 _S3800 = _S3791.q_45;
+                        float3 _S3801 = sw_spin_0(&_S3799, (&(&shape_5)->striker_0)->inv_inertia_3, &_S3800, on_m_0);
+                        sw_react_0(_S3798, - _S3801 * float3(_S3600) , 1.048576e+06f, kernelContext_432);
+                        pushed_0 = pushed_3;
+                        turned_0 = turned_3;
+                        held_6 = held_6 & (held_6 - 1U);
+                        deepest_0 = _S3797;
+                    }
+                    w_31 = w_31 + 1U;
+                    pushed_2 = pushed_0;
+                    turned_2 = turned_0;
+                }
+                pushed_0 = pushed_2;
+                turned_0 = turned_2;
+            }
+            else
+            {
+                pushed_0 = pushed_1;
+                turned_0 = turned_1;
+                deepest_0 = deepest_1;
+            }
+            w_31 = after_0;
             held_6 = held_8;
-            ends_0 = ends_3;
+            ends_1 = ends_4;
             tos_0 = tos_2;
-            n_30 = lane_0;
             for(;;)
             {
-                if(first_17)
+                if(first_23)
                 {
-                    _S3630 = n_30 < joints_0;
+                    _S3704 = w_31 < joints_0;
                 }
                 else
                 {
-                    _S3630 = false;
+                    _S3704 = false;
                 }
-                if(_S3630)
+                if(_S3704)
                 {
                 }
                 else
                 {
                     break;
                 }
-                if(n_30 != held_6)
+                if(w_31 != held_6)
                 {
-                    uint _S3642 = sw_side_0(ends_0.x, kernelContext_422);
-                    thread SwJoint_0 _S3643 = joint_3;
-                    sw_joint_keep_0(_S3642, &_S3643, kernelContext_422);
-                    uint _S3644 = _S3533 + 2U * (_S3527 + n_30);
-                    uint4 ends_4 = (as_type<uint4>((float4(*(kernelContext_422->sw_0+_S3644)) )));
-                    uint2 _S3645 = (as_type<uint4>((float4(*(kernelContext_422->sw_0+(_S3644 + 1U))) ))).xy;
-                    uint _S3646 = sw_side_0(ends_4.x, kernelContext_422);
-                    SwJoint_0 _S3647 = sw_joint_of_0(_S3646, kernelContext_422);
-                    joint_3 = _S3647;
-                    ends_0 = ends_4;
-                    tos_0 = _S3645;
-                    held_6 = n_30;
+                    uint _S3802 = ends_1.x;
+                    thread SwTile_0 _S3803 = k_146;
+                    uint _S3804 = sw_side_at_0(&_S3803, _S3802);
+                    thread SwJoint_0 _S3805 = joint_3;
+                    sw_joint_keep_0(_S3804, &_S3805, kernelContext_432);
+                    uint _S3806 = _S3603 + 2U * (_S3591 + w_31);
+                    uint4 ends_13 = (as_type<uint4>((float4(*(kernelContext_432->sw_0+_S3806)) )));
+                    uint2 _S3807 = (as_type<uint4>((float4(*(kernelContext_432->sw_0+(_S3806 + 1U))) ))).xy;
+                    uint _S3808 = ends_13.x;
+                    thread SwTile_0 _S3809 = k_146;
+                    uint _S3810 = sw_side_at_0(&_S3809, _S3808);
+                    SwJoint_0 _S3811 = sw_joint_of_0(_S3810, kernelContext_432);
+                    joint_3 = _S3811;
+                    ends_1 = ends_13;
+                    tos_0 = _S3807;
+                    held_6 = w_31;
                 }
-                uint _S3648 = ends_0.y;
-                thread SwTile_0 _S3649 = k_140;
-                SwMotion_0 _S3650 = sw_end_now_0(&_S3649, _S3648, kernelContext_422);
-                uint _S3651 = ends_0.z;
-                thread SwTile_0 _S3652 = k_140;
-                SwMotion_0 _S3653 = sw_end_now_0(&_S3652, _S3651, kernelContext_422);
-                thread SwMotion_0 _S3654 = _S3650;
-                thread SwMotion_0 _S3655 = _S3653;
-                thread float3 f_29;
-                thread float3 c_42;
+                uint _S3812 = ends_1.y;
+                thread SwTile_0 _S3813 = k_146;
+                SwMotion_0 _S3814 = sw_end_now_0(&_S3813, _S3812, kernelContext_432);
+                uint _S3815 = ends_1.z;
+                thread SwTile_0 _S3816 = k_146;
+                SwMotion_0 _S3817 = sw_end_now_0(&_S3816, _S3815, kernelContext_432);
+                thread SwMotion_0 _S3818 = _S3814;
+                thread SwMotion_0 _S3819 = _S3817;
+                thread float3 f_30;
+                thread float3 c_43;
                 thread float3 from_a_3;
                 thread float3 from_b_3;
-                sw_pull_0(&joint_3, &_S3654, &_S3655, _S3530, &f_29, &c_42, &from_a_3, &from_b_3, kernelContext_422);
-                sw_tie_pulls_0(tos_0.x, f_29, c_42 + cross(from_a_3, f_29), kernelContext_422);
-                sw_tie_pulls_0(tos_0.y, - f_29, - (c_42 + cross(from_b_3, f_29)), kernelContext_422);
-                if((kernelContext_422->params_0->sw_film_0) != 0U)
+                sw_pull_0(&joint_3, &_S3818, &_S3819, _S3600, &f_30, &c_43, &from_a_3, &from_b_3, kernelContext_432);
+                uint _S3820 = tos_0.x;
+                float3 _S3821 = c_43 + cross(from_a_3, f_30);
+                thread SwTile_0 _S3822 = k_146;
+                sw_tie_pulls_0(&_S3822, _S3820, f_30, _S3821, kernelContext_432);
+                uint _S3823 = tos_0.y;
+                float3 _S3824 = - f_30;
+                float3 _S3825 = - (c_43 + cross(from_b_3, f_30));
+                thread SwTile_0 _S3826 = k_146;
+                sw_tie_pulls_0(&_S3826, _S3823, _S3824, _S3825, kernelContext_432);
+                if(_S3674)
                 {
-                    uint _S3656 = sw_side_0(ends_0.x, kernelContext_422);
-                    uint _S3657 = _S3656 + 11U;
+                    uint _S3827 = ends_1.x;
+                    thread SwTile_0 _S3828 = k_146;
+                    uint _S3829 = sw_side_at_0(&_S3828, _S3827);
+                    uint _S3830 = _S3829 + 11U;
                     if(((as_type<uint>(((&joint_3)->r0_1.w))) & 2147483648U) != 0U)
                     {
-                        pushed_0 = f_29;
+                        pushed_2 = f_30;
                     }
                     else
                     {
-                        pushed_0 = - f_29;
+                        pushed_2 = - f_30;
                     }
-                    (*(kernelContext_422->sw_0+_S3657)).xyz = pushed_0;
+                    (*(kernelContext_432->sw_0+_S3830)).xyz = pushed_2;
                 }
-                n_30 = n_30 + 256U;
+                w_31 = w_31 + 256U;
             }
-            if(back_2 < _S3638)
+            if(back_2 < _S3785)
             {
-                uint _S3658 = _S3533 + 2U * (_S3532 - (*kernelContext_422->g_sw_work_0)[back_2]);
-                thread SwTile_0 _S3659 = k_140;
-                sw_meet_now_0(&_S3659, _S3658, _S3530, kernelContext_422);
+                uint _S3831 = _S3603 + 2U * (_S3602 - (*kernelContext_432->g_sw_work_0)[back_2]);
+                thread SwTile_0 _S3832 = k_146;
+                sw_meet_now_0(&_S3832, _S3831, _S3600, kernelContext_432);
             }
-            uint its_2 = (back_2 - ((_S3638 + 31U) & 4294967264U)) & 255U;
-            if(its_2 < _S3640)
+            uint its_2 = (back_2 - ((_S3785 + 31U) & 4294967264U)) & 255U;
+            if(its_2 < _S3787)
             {
-                uint n_33 = (*kernelContext_422->g_sw_work_0)[256U + its_2];
-                uint _S3660 = _S3533 + 2U * (_S3532 - (*kernelContext_422->g_sw_work_0)[256U + its_2]);
-                thread SwTile_0 _S3661 = k_140;
-                bool _S3662 = sw_near_now_0(&_S3661, _S3660, _S3530, pulls_2, _S3641, kernelContext_422);
-                if(!_S3662)
+                uint n_35 = (*kernelContext_432->g_sw_work_0)[256U + its_2];
+                uint _S3833 = _S3603 + 2U * (_S3602 - (*kernelContext_432->g_sw_work_0)[256U + its_2]);
+                thread SwTile_0 _S3834 = k_146;
+                bool _S3835 = sw_near_now_0(&_S3834, _S3833, _S3600, pulls_2, _S3788, kernelContext_432);
+                if(!_S3835)
                 {
-                    w_29 = n_33;
+                    m_37 = n_35;
                 }
                 else
                 {
-                    w_29 = again_1;
+                    m_37 = again_1;
                 }
-                again_0 = w_29;
+                again_0 = m_37;
             }
             else
             {
                 again_0 = again_1;
             }
             threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
-            uint _S3663 = atomic_load_explicit(kernelContext_422->g_sw_placed_0, memory_order_relaxed);
-            uint placed_1 = group_uniform_0(_S3663, lane_0);
-            uint _S3664 = placed_1 & 65535U;
-            uint _S3665 = min(_S3664, _S3641);
-            bool _S3666;
-            if(_S3637 > 256U)
+            uint _S3836 = atomic_load_explicit(kernelContext_432->g_sw_placed_0, memory_order_relaxed);
+            uint placed_1 = group_uniform_0(_S3836, lane_0);
+            uint _S3837 = placed_1 & 65535U;
+            uint _S3838 = min(_S3837, _S3788);
+            if(_S3784 > 256U)
             {
-                _S3666 = true;
+                _S3705 = true;
             }
             else
             {
-                _S3666 = _S3639 > 128U;
+                _S3705 = _S3786 > 128U;
             }
-            bool _S3667;
-            if(_S3666)
+            if(_S3705)
             {
-                _S3667 = true;
+                beyond_1 = true;
             }
             else
             {
-                _S3667 = _S3664 > _S3641;
+                beyond_1 = _S3837 > _S3788;
             }
             bool over_0;
-            if(_S3667)
+            if(beyond_1)
             {
                 over_0 = true;
             }
@@ -28526,273 +32532,210 @@ uint sw_tile_go_0(const SwWhole_0 thread* a_28, uint id_126, uint lane_0, Kernel
             {
                 over_0 = (placed_1 >> 16U) > 128U;
             }
-            if(_S3559)
+            if(_S3628)
             {
-                atomic_store_explicit(kernelContext_422->g_sw_asked_0, 0U, memory_order_relaxed);
+                atomic_store_explicit(kernelContext_432->g_sw_asked_0, 0U, memory_order_relaxed);
             }
-            bool _S3668;
-            if(first_17)
+            bool _S3839;
+            if(first_23)
             {
-                _S3668 = lane_0 < ((&k_140)->count_8);
-            }
-            else
-            {
-                _S3668 = false;
-            }
-            if(_S3668)
-            {
-                sw_tied_0(piece_2.first_10, ties_0, tie_0, &force_14, &couple_5, kernelContext_422);
-                SwMotion_0 _S3669 = sw_kept_0(lane_0, (&k_140)->t_35, kernelContext_422);
-                deepest_0 = deepest_1;
-                w_29 = 0U;
-                pushed_0 = pushed_2;
-                float3 turned_2 = turned_1;
-                for(;;)
-                {
-                    if(w_29 < 4U)
-                    {
-                    }
-                    else
-                    {
-                        break;
-                    }
-                    uint bits_2 = shapes_0[w_29];
-                    pushed_1 = pushed_0;
-                    turned_0 = turned_2;
-                    for(;;)
-                    {
-                        if(bits_2 != 0U)
-                        {
-                        }
-                        else
-                        {
-                            break;
-                        }
-                        uint one_0 = 32U * w_29 + firstbitlow_0(bits_2);
-                        if(one_0 != ((&shape_5)->shape_3))
-                        {
-                            SwShape_0 _S3670 = sw_shape_of_0(one_0, kernelContext_422);
-                            shape_5 = _S3670;
-                        }
-                        SwMotion_0 _S3671 = sw_striker_now_0((&k_140)->count_8 + (&shape_5)->mover_3, kernelContext_422);
-                        thread SwPiece_0 _S3672 = piece_2;
-                        thread SwMotion_0 _S3673 = _S3669;
-                        thread SwShape_0 _S3674 = shape_5;
-                        thread SwMotion_0 _S3675 = _S3671;
-                        thread float3 f_30;
-                        thread float3 on_p_0;
-                        thread float3 on_m_0;
-                        thread float depth_11;
-                        bool _S3676 = sw_press_0(&_S3672, &_S3673, &_S3674, &_S3675, _S3530, slack_2, &f_30, &on_p_0, &on_m_0, &depth_11, kernelContext_422);
-                        float _S3677 = max(deepest_0, depth_11);
-                        if(!_S3676)
-                        {
-                            uint bits_3 = bits_2 & (bits_2 - 1U);
-                            deepest_0 = _S3677;
-                            bits_2 = bits_3;
-                            continue;
-                        }
-                        float3 pushed_3 = pushed_1 + f_30;
-                        float3 turned_3 = turned_0 + on_p_0;
-                        sw_react_0(6U * (&shape_5)->mover_3, - f_30 * float3((_S3530 * (&(&shape_5)->striker_0)->inv_mass_18)) , 4.194304e+06f, kernelContext_422);
-                        uint _S3678 = 6U * (&shape_5)->mover_3 + 3U;
-                        thread Quat_0 _S3679 = (&(&shape_5)->striker_0)->own_2;
-                        thread Quat_0 _S3680 = _S3671.q_45;
-                        float3 _S3681 = sw_spin_0(&_S3679, (&(&shape_5)->striker_0)->inv_inertia_4, &_S3680, on_m_0);
-                        sw_react_0(_S3678, - _S3681 * float3(_S3530) , 1.048576e+06f, kernelContext_422);
-                        pushed_1 = pushed_3;
-                        turned_0 = turned_3;
-                        uint bits_3 = bits_2 & (bits_2 - 1U);
-                        deepest_0 = _S3677;
-                        bits_2 = bits_3;
-                    }
-                    w_29 = w_29 + 1U;
-                    pushed_0 = pushed_1;
-                    turned_2 = turned_0;
-                }
-                pushed_1 = pushed_0;
-                turned_0 = turned_2;
+                _S3839 = lane_0 < ((&k_146)->count_8);
             }
             else
             {
-                deepest_0 = deepest_1;
-                pushed_1 = pushed_2;
-                turned_0 = turned_1;
+                _S3839 = false;
             }
-            if(_S3665 != 0U)
+            if(_S3839)
             {
-                if(back_2 < _S3665)
+                thread SwTile_0 _S3840 = k_146;
+                sw_tied_0(&_S3840, piece_2.first_13, ties_0, tie_0, &force_13, &couple_4, kernelContext_432);
+            }
+            if(_S3838 != 0U)
+            {
+                if(back_2 < _S3838)
                 {
-                    uint _S3682 = pulls_2 + back_2;
-                    thread SwTile_0 _S3683 = k_140;
-                    sw_point_does_0(&_S3683, _S3682, _S3530, kernelContext_422);
+                    uint _S3841 = pulls_2 + back_2;
+                    thread SwTile_0 _S3842 = k_146;
+                    sw_point_does_0(&_S3842, _S3841, _S3600, kernelContext_432);
                 }
                 threadgroup_barrier(mem_flags::mem_threadgroup);
                 if(back_2 < (min(placed_1 >> 16U, 128U)))
                 {
-                    thread SwTile_0 _S3684 = k_140;
-                    sw_near_sum_0(&_S3684, back_2, kernelContext_422);
+                    thread SwTile_0 _S3843 = k_146;
+                    sw_near_sum_0(&_S3843, back_2, kernelContext_432);
                 }
                 threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
             }
             bool fresh_1 = !over_0;
             if(fresh_1)
             {
-                from_10 = from_10 + 8192U;
+                from_12 = from_12 + 8192U;
             }
-            bool _S3685;
+            bool _S3844;
             if(fresh_1)
             {
-                _S3685 = from_10 >= _S3534;
+                _S3844 = from_12 >= _S3604;
             }
             else
             {
-                _S3685 = false;
+                _S3844 = false;
             }
-            if(_S3685)
+            if(_S3844)
             {
                 break;
             }
             threadgroup_barrier(mem_flags::mem_threadgroup);
             fresh_0 = fresh_1;
-            first_17 = false;
-            held_8 = held_6;
-            ends_3 = ends_0;
-            tos_2 = tos_0;
-            deepest_1 = deepest_0;
             open_4 = open_6;
-            near_5 = near_6;
-            pushed_2 = pushed_1;
+            near_6 = near_7;
+            first_23 = false;
+            deepest_1 = deepest_0;
+            pushed_1 = pushed_0;
             turned_1 = turned_0;
+            held_8 = held_6;
+            ends_4 = ends_1;
+            tos_2 = tos_0;
         }
-        if(lane_0 < ((&k_140)->count_8))
+        if(lane_0 < ((&k_146)->count_8))
         {
-            SwMotion_0 _S3686 = sw_kept_0(lane_0, (&k_140)->t_35, kernelContext_422);
-            thread SwMotion_0 m_38 = _S3686;
-            uint _S3687 = atomic_load_explicit(&(*kernelContext_422->g_sw_pulled_0)[lane_0], memory_order_relaxed);
-            if(_S3687 == ((&k_140)->s_57 + 1U))
+            SwMotion_0 _S3845 = sw_kept_0(lane_0, (&k_146)->t_36, kernelContext_432);
+            thread SwMotion_0 m_40 = _S3845;
+            uint _S3846 = atomic_load_explicit(&(*kernelContext_432->g_sw_pulled_0)[lane_0], memory_order_relaxed);
+            if(_S3846 == ((&k_146)->s_57 + 1U))
             {
-                sw_pulled_0(piece_2.first_10 + ties_0, piece_2.first_10 + ((piece_2.sides_2) & 65535U), &force_14, &couple_5, kernelContext_422);
+                uint _S3847 = piece_2.first_13 + ties_0;
+                thread SwTile_0 _S3848 = k_146;
+                sw_pulled_0(&_S3848, lane_0, _S3847, touches_1, &force_13, &couple_4, kernelContext_432);
             }
-            force_14 = force_14 + pushed_1;
-            couple_5 = couple_5 + turned_0;
-            float _S3688 = min(slack_2, deepest_0);
-            SwPiece_0 _S3689 = piece_2;
+            force_13 = force_13 + pushed_0;
+            couple_4 = couple_4 + turned_0;
+            float _S3849 = min(slack_2, deepest_0);
+            SwPiece_0 _S3850 = piece_2;
             if((piece_2.inv_mass_16) > 0.0f)
             {
-                float3 _S3690 = float3(_S3530) ;
-                float3 _S3691 = (&m_38)->v_27 + (force_14 * float3(_S3689.inv_mass_16)  + float3(p5_0.x)  * float3(kernelContext_422->params_0->gx_0, kernelContext_422->params_0->gy_0, kernelContext_422->params_0->gz_0)) * _S3690;
-                (&m_38)->v_27 = _S3691;
-                thread Quat_0 _S3692 = (&m_38)->q_45;
-                thread Quat_0 _S3693 = piece_2.box_2;
-                Quat_0 _S3694 = quat_mul_0(&_S3692, &_S3693);
-                thread Quat_0 _S3695 = _S3694;
-                Quat_0 _S3696 = conj_0(&_S3695);
-                thread Quat_0 _S3697 = _S3696;
-                float3 _S3698 = rotate_0(&_S3697, couple_5);
-                float3 _S3699 = piece_2.inv_inertia_2 * _S3698;
-                thread Quat_0 _S3700 = _S3694;
-                float3 _S3701 = rotate_0(&_S3700, _S3699);
-                float3 _S3702 = (&m_38)->w_22 + _S3701 * _S3690;
-                (&m_38)->w_22 = _S3702;
-                (&m_38)->u_19 = (&m_38)->u_19 + _S3691 * _S3690;
-                thread Quat_0 _S3703 = sw_small_turn_0(_S3702 * _S3690);
-                thread Quat_0 _S3704 = (&m_38)->q_45;
-                Quat_0 _S3705 = quat_mul_0(&_S3703, &_S3704);
-                thread Quat_0 _S3706 = _S3705;
-                Quat_0 _S3707 = normalized_0(&_S3706);
-                (&m_38)->q_45 = _S3707;
-                float _S3708 = (&m_38)->far_0 + (length(_S3702) * _S3530 * 1.00010001659393311f + 1.00000001168609742e-07f);
-                (&m_38)->far_0 = _S3708;
-                (&m_38)->t_22 = (&m_38)->t_22 + _S3530;
-                thread SwMotion_0 _S3709 = m_38;
-                sw_keep_0(lane_0, &_S3709, _S3708, kernelContext_422);
-                if(_S3605)
+                float3 _S3851 = float3(_S3600) ;
+                float3 _S3852 = (&m_40)->v_27 + (force_13 * float3(_S3850.inv_mass_16)  + _S3673) * _S3851;
+                (&m_40)->v_27 = _S3852;
+                thread Quat_0 _S3853 = (&m_40)->q_45;
+                thread Quat_0 _S3854 = piece_2.box_2;
+                Quat_0 _S3855 = quat_mul_0(&_S3853, &_S3854);
+                thread Quat_0 _S3856 = _S3855;
+                Quat_0 _S3857 = conj_0(&_S3856);
+                thread Quat_0 _S3858 = _S3857;
+                float3 _S3859 = rotate_0(&_S3858, couple_4);
+                float3 _S3860 = piece_2.inv_inertia_2 * _S3859;
+                thread Quat_0 _S3861 = _S3855;
+                float3 _S3862 = rotate_0(&_S3861, _S3860);
+                float3 _S3863 = (&m_40)->w_22 + _S3862 * _S3851;
+                (&m_40)->w_22 = _S3863;
+                (&m_40)->u_19 = (&m_40)->u_19 + _S3852 * _S3851;
+                thread Quat_0 _S3864 = sw_small_turn_0(_S3863 * _S3851);
+                thread Quat_0 _S3865 = (&m_40)->q_45;
+                Quat_0 _S3866 = quat_mul_0(&_S3864, &_S3865);
+                thread Quat_0 _S3867 = _S3866;
+                Quat_0 _S3868 = normalized_0(&_S3867);
+                (&m_40)->q_45 = _S3868;
+                float _S3869 = (&m_40)->far_0 + (length(_S3863) * _S3600 * 1.00010001659393311f + 1.00000001168609742e-07f);
+                (&m_40)->far_0 = _S3869;
+                (&m_40)->t_22 = (&m_40)->t_22 + _S3600;
+                thread SwMotion_0 _S3870 = m_40;
+                sw_keep_0(lane_0, &_S3870, _S3869, kernelContext_432);
+                if(_S3676)
                 {
-                    uint _S3710 = a_sw_out_0((&k_140)->first_11 + lane_0, ((&k_140)->s_57 + 1U) & 1U, kernelContext_422);
-                    uint _S3711 = sw_parity_0((&k_140)->s_57 + 1U);
-                    thread SwMotion_0 _S3712 = m_38;
-                    sw_give_0(_S3710, _S3711, &_S3712, kernelContext_422);
+                    uint _S3871 = (&k_146)->first_14 + lane_0;
+                    uint _S3872 = ((&k_146)->s_57 + 1U) & 1U;
+                    thread SwTile_0 _S3873 = k_146;
+                    uint _S3874 = a_sw_out_at_0(&_S3873, _S3871, _S3872);
+                    uint _S3875 = sw_parity_0((&k_146)->s_57 + 1U);
+                    thread SwMotion_0 _S3876 = m_40;
+                    sw_give_0(_S3874, _S3875, &_S3876, kernelContext_432);
                 }
-                uint _S3713 = at_66 + 14U;
-                float _S3714 = (&m_38)->t_22 - _S3530;
-                thread SwMotion_0 _S3715 = m_38;
-                sw_pass_0(_S3713, &_S3715, _S3714, a_28->pass_1, kernelContext_422);
+                uint _S3877 = at_64 + 14U;
+                float _S3878 = (&m_40)->t_22 - _S3600;
+                thread SwMotion_0 _S3879 = m_40;
+                sw_pass_0(_S3877, &_S3879, _S3878, a_31->pass_1, kernelContext_432);
             }
-            slack_2 = _S3688;
+            slack_2 = _S3849;
         }
-        threadgroup_barrier(mem_flags::mem_threadgroup);
-        bool _S3716;
-        if(_S3605)
+        m_37 = back_2;
+        for(;;)
         {
-            _S3716 = true;
-        }
-        else
-        {
-            _S3716 = (kernelContext_422->params_0->sw_film_0) != 0U;
-        }
-        if(_S3716)
-        {
-            w_29 = back_2;
-            for(;;)
+            bool _S3880;
+            if(_S3676)
             {
-                if(w_29 < strikers_2)
-                {
-                }
-                else
-                {
-                    break;
-                }
-                uint _S3717 = a_sw_hits_0(id_126, ((&k_140)->s_57) & 1U, w_29, kernelContext_422);
-                sw_give_hits_0(_S3717, sw_parity_0((&k_140)->s_57), w_29, kernelContext_422);
-                w_29 = w_29 + 256U;
+                _S3880 = true;
             }
-            threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
+            else
+            {
+                _S3880 = _S3674;
+            }
+            bool _S3881;
+            if(_S3880)
+            {
+                _S3881 = m_37 < strikers_2;
+            }
+            else
+            {
+                _S3881 = false;
+            }
+            if(_S3881)
+            {
+            }
+            else
+            {
+                break;
+            }
+            uint _S3882 = ((&k_146)->s_57) & 1U;
+            thread SwTile_0 _S3883 = k_146;
+            uint _S3884 = a_sw_hits_at_0(&_S3883, id_124, _S3882, m_37);
+            sw_give_hits_0(_S3884, sw_parity_0((&k_146)->s_57), m_37, kernelContext_432);
+            m_37 = m_37 + 256U;
         }
-        (&k_140)->s_57 = (&k_140)->s_57 + 1U;
-        (&k_140)->t_35 = (&k_140)->t_35 + _S3530;
+        threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
+        (&k_146)->s_57 = (&k_146)->s_57 + 1U;
+        (&k_146)->t_36 = (&k_146)->t_36 + _S3600;
         held_7 = held_6;
-        ends_1 = ends_0;
+        ends_2 = ends_1;
         tos_1 = tos_0;
     }
-    bool done_0 = ((&k_140)->t_35 + _S3530) > _S3531;
-    if(lane_0 < ((&k_140)->count_8))
+    bool done_0 = ((&k_146)->t_36 + _S3600) > _S3601;
+    if(lane_0 < ((&k_146)->count_8))
     {
         if((piece_2.inv_mass_16) != 0.0f)
         {
-            uint _S3718 = at_66 + 6U;
-            SwMotion_0 _S3719 = sw_kept_0(lane_0, (&k_140)->t_35, kernelContext_422);
-            thread SwMotion_0 _S3720 = _S3719;
-            sw_store_0(_S3718, &_S3720, kernelContext_422);
+            uint _S3885 = at_64 + 6U;
+            SwMotion_0 _S3886 = sw_kept_0(lane_0, (&k_146)->t_36, kernelContext_432);
+            thread SwMotion_0 _S3887 = _S3886;
+            sw_store_0(_S3885, &_S3887, kernelContext_432);
         }
-        (*(kernelContext_422->sw_0+(at_66 + 14U)))[int(3)] = slack_2;
+        (*(kernelContext_432->sw_0+(at_64 + 14U)))[int(3)] = slack_2;
     }
-    if(_S3598)
+    if(_S3667)
     {
-        uint _S3721 = sw_side_0(ends_1.x, kernelContext_422);
-        thread SwJoint_0 _S3722 = joint_3;
-        sw_joint_keep_0(_S3721, &_S3722, kernelContext_422);
+        uint _S3888 = sw_side_0(ends_2.x, kernelContext_432);
+        thread SwJoint_0 _S3889 = joint_3;
+        sw_joint_keep_0(_S3888, &_S3889, kernelContext_432);
     }
-    m_36 = lane_0;
+    m_38 = lane_0;
     for(;;)
     {
-        if(m_36 < strikers_2)
+        if(m_38 < strikers_2)
         {
         }
         else
         {
             break;
         }
-        uint _S3723 = sw_tile_mover_0(id_126, m_36, kernelContext_422);
-        SwMotion_0 _S3724 = sw_striker_now_0((&k_140)->count_8 + m_36, kernelContext_422);
-        thread SwMotion_0 _S3725 = _S3724;
-        sw_store_0(_S3723, &_S3725, kernelContext_422);
-        w_29 = 0U;
+        uint _S3890 = sw_tile_mover_0(id_124, m_38, kernelContext_432);
+        SwMotion_0 _S3891 = sw_striker_now_0((&k_146)->count_8 + m_38, kernelContext_432);
+        thread SwMotion_0 _S3892 = _S3891;
+        sw_store_0(_S3890, &_S3892, kernelContext_432);
+        w_31 = 0U;
         for(;;)
         {
             if(done_0)
             {
-                still_1 = w_29 < 6U;
+                still_1 = w_31 < 6U;
             }
             else
             {
@@ -28805,18 +32748,18 @@ uint sw_tile_go_0(const SwWhole_0 thread* a_28, uint id_126, uint lane_0, Kernel
             {
                 break;
             }
-            uint _S3726 = a_sw_acc_0(m_36, kernelContext_422);
-            atomic<uint> device* _S3727 = kernelContext_422->atom_0+(_S3726 + w_29);
-            uint _S3728 = atomic_load_explicit(&(*kernelContext_422->g_sw_acc_0)[6U * m_36 + w_29], memory_order_relaxed);
-            uint _S3729 = atomic_fetch_add_explicit(_S3727, _S3728, memory_order_relaxed);
-            w_29 = w_29 + 1U;
+            uint _S3893 = a_sw_acc_0(m_38, kernelContext_432);
+            atomic<uint> device* _S3894 = kernelContext_432->atom_0+(_S3893 + w_31);
+            uint _S3895 = atomic_load_explicit(&(*kernelContext_432->g_sw_acc_0)[6U * m_38 + w_31], memory_order_relaxed);
+            uint _S3896 = atomic_fetch_add_explicit(_S3894, _S3895, memory_order_relaxed);
+            w_31 = w_31 + 1U;
         }
-        m_36 = m_36 + 256U;
+        m_38 = m_38 + 256U;
     }
-    if(_S3559)
+    if(_S3628)
     {
-        atomic_store_explicit(kernelContext_422->atom_0+_S3514, (&k_140)->s_57, memory_order_relaxed);
-        atomic_store_explicit(kernelContext_422->atom_0+_S3516, (as_type<uint>(((&k_140)->t_35))), memory_order_relaxed);
+        atomic_store_explicit(kernelContext_432->atom_0+_S3579, (&k_146)->s_57, memory_order_relaxed);
+        atomic_store_explicit(kernelContext_432->atom_0+_S3581, (as_type<uint>(((&k_146)->t_36))), memory_order_relaxed);
     }
     threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
     if(done_0)
@@ -28827,7 +32770,7 @@ uint sw_tile_go_0(const SwWhole_0 thread* a_28, uint id_126, uint lane_0, Kernel
     {
         strikers_2 = 1U;
     }
-    if(((&k_140)->s_57) != begin_0)
+    if(((&k_146)->s_57) != begin_0)
     {
         ties_0 = 2U;
     }
@@ -28838,580 +32781,658 @@ uint sw_tile_go_0(const SwWhole_0 thread* a_28, uint id_126, uint lane_0, Kernel
     return strikers_2 | ties_0;
 }
 
-void sw_go_0(uint group_5, uint groups_0, uint lane_1, KernelContext_0 thread* kernelContext_423)
+void sw_go_0(uint group_8, uint groups_0, uint lane_1, KernelContext_0 thread* kernelContext_433)
 {
-    uint _S3730 = sw_tiles_0(kernelContext_423);
-    uint _S3731 = sw_tile_pieces_0(kernelContext_423);
-    uint _S3732 = sw_pieces_1(kernelContext_423);
-    uint _S3733 = sw_movers_0(kernelContext_423);
-    uint4 of_0 = group_uniform4_0(uint4(_S3730, _S3731, _S3732, _S3733), lane_1);
-    uint _S3734 = of_0.x;
-    if(group_5 >= _S3734)
+    uint _S3897 = sw_tiles_0(kernelContext_433);
+    uint _S3898 = sw_pieces_1(kernelContext_433);
+    uint _S3899 = sw_movers_0(kernelContext_433);
+    uint4 of_0 = group_uniform4_0(uint4(_S3897, _S3898, _S3899, 0U), lane_1);
+    uint _S3900 = of_0.x;
+    if(group_8 >= _S3900)
     {
         return;
     }
-    uint4 when_1 = group_uniform4_0((as_type<uint4>((float4(*(kernelContext_423->sw_0+int(0))) ))), lane_1);
-    thread SwWhole_0 a_29;
-    (&a_29)->tiles_0 = _S3734;
-    (&a_29)->per_1 = of_0.y;
-    (&a_29)->pieces_0 = of_0.z;
-    (&a_29)->strikers_1 = of_0.w;
-    float _S3735 = (as_type<float>((when_1.x)));
-    (&a_29)->h_28 = _S3735;
-    (&a_29)->end_9 = (as_type<float>((when_1.z))) + 0.5f * _S3735;
-    (&a_29)->pass_1 = (as_type<float>((when_1.w)));
-    bool alone_0 = (group_5 + groups_0) >= _S3734;
-    uint round_0;
+    uint4 when_1 = group_uniform4_0((as_type<uint4>((float4(*(kernelContext_433->sw_0+int(0))) ))), lane_1);
+    thread SwWhole_0 a_32;
+    (&a_32)->tiles_1 = _S3900;
+    (&a_32)->pieces_0 = of_0.y;
+    (&a_32)->strikers_1 = of_0.z;
+    float _S3901 = (as_type<float>((when_1.x)));
+    (&a_32)->h_28 = _S3901;
+    (&a_32)->end_11 = (as_type<float>((when_1.z))) + 0.5f * _S3901;
+    (&a_32)->pass_1 = (as_type<float>((when_1.w)));
+    bool alone_0 = (group_8 + groups_0) >= _S3900;
+    uint round_1;
     if(alone_0)
     {
-        round_0 = kernelContext_423->params_0->sw_wait_0;
+        round_1 = kernelContext_433->params_0->sw_wait_0;
     }
     else
     {
-        round_0 = 1U;
+        round_1 = 1U;
     }
-    (&a_29)->patience_2 = round_0;
-    uint _S3736 = a_sw_tile_0(0U, kernelContext_423);
-    uint _S3737 = atomic_load_explicit(kernelContext_423->atom_0+_S3736, memory_order_relaxed);
-    uint begin_1 = group_uniform_0(_S3737, lane_1);
-    if((kernelContext_423->params_0->sw_film_0) != 0U)
+    (&a_32)->patience_2 = round_1;
+    uint _S3902 = a_sw_tile_0(0U, kernelContext_433);
+    uint _S3903 = atomic_load_explicit(kernelContext_433->atom_0+_S3902, memory_order_relaxed);
+    uint begin_1 = group_uniform_0(_S3903, lane_1);
+    if((kernelContext_433->params_0->sw_film_0) != 0U)
     {
-        uint _S3738 = begin_1 / kernelContext_423->params_0->sw_film_0;
-        round_0 = (_S3738 + 1U) * kernelContext_423->params_0->sw_film_0;
+        uint _S3904 = begin_1 / kernelContext_433->params_0->sw_film_0;
+        round_1 = (_S3904 + 1U) * kernelContext_433->params_0->sw_film_0;
     }
     else
     {
-        round_0 = kernelContext_423->params_0->sw_steps_0;
+        round_1 = kernelContext_433->params_0->sw_steps_0;
     }
-    (&a_29)->limit_0 = round_0;
-    round_0 = 0U;
+    (&a_32)->limit_0 = round_1;
+    round_1 = 0U;
     for(;;)
     {
-        if(round_0 <= (kernelContext_423->params_0->sw_steps_0))
+        if(round_1 <= (kernelContext_433->params_0->sw_steps_0))
         {
         }
         else
         {
             break;
         }
-        uint t_44 = group_5;
+        uint t_46 = group_8;
         uint all_3 = 0U;
         for(;;)
         {
-            if(t_44 < ((&a_29)->tiles_0))
+            if(t_46 < ((&a_32)->tiles_1))
             {
             }
             else
             {
                 break;
             }
-            thread SwWhole_0 _S3739 = a_29;
-            uint _S3740 = sw_tile_go_0(&_S3739, t_44, lane_1, kernelContext_423);
-            uint all_4 = all_3 | _S3740;
-            t_44 = t_44 + groups_0;
+            thread SwWhole_0 _S3905 = a_32;
+            uint _S3906 = sw_tile_go_0(&_S3905, t_46, lane_1, kernelContext_433);
+            uint all_4 = all_3 | _S3906;
+            t_46 = t_46 + groups_0;
             all_3 = all_4;
         }
-        bool _S3741;
+        bool _S3907;
         if(alone_0)
         {
-            _S3741 = true;
+            _S3907 = true;
         }
         else
         {
-            _S3741 = all_3 != 3U;
+            _S3907 = all_3 != 3U;
         }
-        if(_S3741)
+        if(_S3907)
         {
             break;
         }
-        round_0 = round_0 + 1U;
+        round_1 = round_1 + 1U;
     }
     return;
 }
 
-[[kernel]] void fr_sw_run(uint3 sv_groupthreadid_1 [[thread_position_in_threadgroup]], uint3 group_6 [[threadgroup_position_in_grid]], FractureParams_0 constant* params_132 [[buffer(0)]], atomic<uint> device* atom_132 [[buffer(5)]], uint device* work_132 [[buffer(4)]], uint device* sort_132 [[buffer(11)]], packed_float4 device* loads_132 [[buffer(12)]], packed_float4 device* frames_132 [[buffer(6)]], packed_float4 device* bodies_132 [[buffer(7)]], packed_float4 device* chunks_132 [[buffer(1)]], Record_natural_0 device* manifolds_132 [[buffer(10)]], packed_uint4 device* bonds_133 [[buffer(2)]], uint device* args_132 [[buffer(13)]], uint device* info_132 [[buffer(15)]], ScanParams_0 constant* scan_132 [[buffer(14)]], packed_float4 device* parts_132 [[buffer(3)]], packed_float4 device* colliders_132 [[buffer(8)]], packed_uint4 device* collider_info_132 [[buffer(9)]], packed_float4 device* view_chunks_132 [[buffer(17)]], ViewParams_0 constant* view_132 [[buffer(16)]], packed_float4 device* objects_132 [[buffer(18)]], uint device* shot_bodies_132 [[buffer(20)]], float device* lines_132 [[buffer(19)]], packed_float4 device* geometry_132 [[buffer(21)]], packed_float4 device* shots_132 [[buffer(22)]], packed_float4 device* lp_132 [[buffer(24)]], packed_float4 device* ext_135 [[buffer(23)]], packed_float4 device* sw_132 [[buffer(29)]], packed_float4 device* engine_contacts_132 [[buffer(25)]], CrushParams_0 constant* crush_132 [[buffer(28)]], packed_float4 device* crush_rw_132 [[buffer(27)]], packed_float4 device* crush_tab_132 [[buffer(26)]], uint device* engine_scratch_132 [[buffer(30)]])
+[[kernel]] void fr_sw_run(uint3 sv_groupthreadid_4 [[thread_position_in_threadgroup]], uint3 group_9 [[threadgroup_position_in_grid]], FractureParams_0 constant* params_133 [[buffer(0)]], atomic<uint> device* atom_133 [[buffer(5)]], uint device* work_133 [[buffer(4)]], uint device* sort_133 [[buffer(11)]], packed_float4 device* loads_133 [[buffer(12)]], packed_float4 device* frames_133 [[buffer(6)]], packed_float4 device* bodies_133 [[buffer(7)]], packed_float4 device* chunks_133 [[buffer(1)]], Record_natural_0 device* manifolds_133 [[buffer(10)]], packed_uint4 device* bonds_134 [[buffer(2)]], uint device* args_133 [[buffer(13)]], uint device* info_133 [[buffer(15)]], ScanParams_0 constant* scan_133 [[buffer(14)]], packed_float4 device* parts_133 [[buffer(3)]], packed_float4 device* colliders_133 [[buffer(8)]], packed_uint4 device* collider_info_133 [[buffer(9)]], packed_float4 device* view_chunks_133 [[buffer(17)]], ViewParams_0 constant* view_133 [[buffer(16)]], packed_float4 device* objects_133 [[buffer(18)]], uint device* shot_bodies_133 [[buffer(20)]], float device* lines_133 [[buffer(19)]], packed_float4 device* geometry_133 [[buffer(21)]], packed_float4 device* shots_133 [[buffer(22)]], packed_float4 device* lp_133 [[buffer(24)]], packed_float4 device* ext_136 [[buffer(23)]], packed_float4 device* sw_133 [[buffer(29)]], packed_float4 device* engine_contacts_133 [[buffer(25)]], CrushParams_0 constant* crush_133 [[buffer(28)]], packed_float4 device* crush_rw_133 [[buffer(27)]], packed_float4 device* crush_tab_133 [[buffer(26)]], uint device* engine_scratch_133 [[buffer(30)]])
 {
-    thread KernelContext_0 kernelContext_424;
-    (&kernelContext_424)->params_0 = params_132;
-    (&kernelContext_424)->atom_0 = atom_132;
-    (&kernelContext_424)->work_0 = work_132;
-    (&kernelContext_424)->sort_0 = sort_132;
-    (&kernelContext_424)->loads_0 = loads_132;
-    (&kernelContext_424)->frames_0 = frames_132;
-    (&kernelContext_424)->bodies_0 = bodies_132;
-    (&kernelContext_424)->chunks_0 = chunks_132;
-    (&kernelContext_424)->manifolds_0 = manifolds_132;
-    (&kernelContext_424)->bonds_0 = bonds_133;
-    (&kernelContext_424)->args_0 = args_132;
-    (&kernelContext_424)->info_0 = info_132;
-    (&kernelContext_424)->scan_0 = scan_132;
-    (&kernelContext_424)->parts_0 = parts_132;
-    (&kernelContext_424)->colliders_0 = colliders_132;
-    (&kernelContext_424)->collider_info_0 = collider_info_132;
-    (&kernelContext_424)->view_chunks_0 = view_chunks_132;
-    (&kernelContext_424)->view_0 = view_132;
-    (&kernelContext_424)->objects_0 = objects_132;
-    (&kernelContext_424)->shot_bodies_0 = shot_bodies_132;
-    (&kernelContext_424)->lines_0 = lines_132;
-    (&kernelContext_424)->geometry_0 = geometry_132;
-    (&kernelContext_424)->shots_0 = shots_132;
-    (&kernelContext_424)->lp_0 = lp_132;
-    (&kernelContext_424)->ext_0 = ext_135;
-    (&kernelContext_424)->sw_0 = sw_132;
-    (&kernelContext_424)->engine_contacts_0 = engine_contacts_132;
-    (&kernelContext_424)->crush_0 = crush_132;
-    (&kernelContext_424)->crush_rw_0 = crush_rw_132;
-    (&kernelContext_424)->crush_tab_0 = crush_tab_132;
-    (&kernelContext_424)->engine_scratch_0 = engine_scratch_132;
-    threadgroup array<uint, int(1024)> g_scan_132;
-    (&kernelContext_424)->g_scan_0 = &g_scan_132;
-    threadgroup array<float, int(64)> g_il_best_132;
-    (&kernelContext_424)->g_il_best_0 = &g_il_best_132;
-    threadgroup array<float, int(256)> g_gi_x_132;
-    (&kernelContext_424)->g_gi_x_0 = &g_gi_x_132;
-    threadgroup array<float, int(256)> g_gi_m_132;
-    (&kernelContext_424)->g_gi_m_0 = &g_gi_m_132;
-    threadgroup array<uint, int(1280)> g_gi_lo_132;
-    (&kernelContext_424)->g_gi_lo_0 = &g_gi_lo_132;
-    threadgroup array<uint, int(1280)> g_gi_hi_132;
-    (&kernelContext_424)->g_gi_hi_0 = &g_gi_hi_132;
-    threadgroup array<uint, int(352)> g_sw_sides_132;
-    (&kernelContext_424)->g_sw_sides_0 = &g_sw_sides_132;
-    threadgroup array<float4, int(896)> g_sw_pool_132;
-    (&kernelContext_424)->g_sw_pool_0 = &g_sw_pool_132;
-    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_132;
-    (&kernelContext_424)->g_sw_pulled_0 = &g_sw_pulled_132;
-    threadgroup array<atomic<uint>, int(768)> g_sw_acc_132;
-    (&kernelContext_424)->g_sw_acc_0 = &g_sw_acc_132;
-    threadgroup atomic<uint> g_sw_stuck_132;
-    (&kernelContext_424)->g_sw_stuck_0 = &g_sw_stuck_132;
-    threadgroup atomic<uint> g_sw_asked_132;
-    (&kernelContext_424)->g_sw_asked_0 = &g_sw_asked_132;
-    threadgroup array<uint2, int(1152)> g_sw_pull_132;
-    (&kernelContext_424)->g_sw_pull_0 = &g_sw_pull_132;
-    threadgroup array<uint, int(384)> g_sw_work_132;
-    (&kernelContext_424)->g_sw_work_0 = &g_sw_work_132;
-    threadgroup array<uint4, int(128)> g_sw_open_132;
-    (&kernelContext_424)->g_sw_open_0 = &g_sw_open_132;
-    threadgroup uint g_sw_tied_132;
-    (&kernelContext_424)->g_sw_tied_0 = &g_sw_tied_132;
-    threadgroup atomic<uint> g_sw_placed_132;
-    (&kernelContext_424)->g_sw_placed_0 = &g_sw_placed_132;
-    uint sv_groupindex_1 = (sv_groupthreadid_1[int(2)] + sv_groupthreadid_1[int(1)]) * 256U + sv_groupthreadid_1[int(0)];
-    uint _S3742 = a_sw_0(13U, &kernelContext_424);
-    uint _S3743 = atomic_load_explicit((&kernelContext_424)->atom_0+_S3742, memory_order_relaxed);
-    uint _S3744;
-    if(_S3743 >= 4U)
+    thread KernelContext_0 kernelContext_434;
+    (&kernelContext_434)->params_0 = params_133;
+    (&kernelContext_434)->atom_0 = atom_133;
+    (&kernelContext_434)->work_0 = work_133;
+    (&kernelContext_434)->sort_0 = sort_133;
+    (&kernelContext_434)->loads_0 = loads_133;
+    (&kernelContext_434)->frames_0 = frames_133;
+    (&kernelContext_434)->bodies_0 = bodies_133;
+    (&kernelContext_434)->chunks_0 = chunks_133;
+    (&kernelContext_434)->manifolds_0 = manifolds_133;
+    (&kernelContext_434)->bonds_0 = bonds_134;
+    (&kernelContext_434)->args_0 = args_133;
+    (&kernelContext_434)->info_0 = info_133;
+    (&kernelContext_434)->scan_0 = scan_133;
+    (&kernelContext_434)->parts_0 = parts_133;
+    (&kernelContext_434)->colliders_0 = colliders_133;
+    (&kernelContext_434)->collider_info_0 = collider_info_133;
+    (&kernelContext_434)->view_chunks_0 = view_chunks_133;
+    (&kernelContext_434)->view_0 = view_133;
+    (&kernelContext_434)->objects_0 = objects_133;
+    (&kernelContext_434)->shot_bodies_0 = shot_bodies_133;
+    (&kernelContext_434)->lines_0 = lines_133;
+    (&kernelContext_434)->geometry_0 = geometry_133;
+    (&kernelContext_434)->shots_0 = shots_133;
+    (&kernelContext_434)->lp_0 = lp_133;
+    (&kernelContext_434)->ext_0 = ext_136;
+    (&kernelContext_434)->sw_0 = sw_133;
+    (&kernelContext_434)->engine_contacts_0 = engine_contacts_133;
+    (&kernelContext_434)->crush_0 = crush_133;
+    (&kernelContext_434)->crush_rw_0 = crush_rw_133;
+    (&kernelContext_434)->crush_tab_0 = crush_tab_133;
+    (&kernelContext_434)->engine_scratch_0 = engine_scratch_133;
+    threadgroup array<uint, int(1024)> g_scan_133;
+    (&kernelContext_434)->g_scan_0 = &g_scan_133;
+    threadgroup array<float, int(64)> g_il_best_133;
+    (&kernelContext_434)->g_il_best_0 = &g_il_best_133;
+    threadgroup array<float, int(256)> g_gi_x_133;
+    (&kernelContext_434)->g_gi_x_0 = &g_gi_x_133;
+    threadgroup array<float, int(256)> g_gi_m_133;
+    (&kernelContext_434)->g_gi_m_0 = &g_gi_m_133;
+    threadgroup array<uint, int(1280)> g_gi_lo_133;
+    (&kernelContext_434)->g_gi_lo_0 = &g_gi_lo_133;
+    threadgroup array<uint, int(1280)> g_gi_hi_133;
+    (&kernelContext_434)->g_gi_hi_0 = &g_gi_hi_133;
+    threadgroup atomic<uint> g_sw_met_133;
+    (&kernelContext_434)->g_sw_met_0 = &g_sw_met_133;
+    threadgroup array<uint2, int(1024)> g_sw_key_133;
+    (&kernelContext_434)->g_sw_key_0 = &g_sw_key_133;
+    threadgroup array<uint, int(1024)> g_sw_next_133;
+    (&kernelContext_434)->g_sw_next_0 = &g_sw_next_133;
+    threadgroup array<uint, int(256)> g_sw_share_133;
+    (&kernelContext_434)->g_sw_share_0 = &g_sw_share_133;
+    threadgroup array<uint, int(353)> g_sw_first_133;
+    (&kernelContext_434)->g_sw_first_0 = &g_sw_first_133;
+    threadgroup array<uint, int(352)> g_sw_sides_133;
+    (&kernelContext_434)->g_sw_sides_0 = &g_sw_sides_133;
+    threadgroup array<float4, int(368)> g_sw_place_133;
+    (&kernelContext_434)->g_sw_place_0 = &g_sw_place_133;
+    threadgroup array<float4, int(224)> g_sw_turn_133;
+    (&kernelContext_434)->g_sw_turn_0 = &g_sw_turn_133;
+    threadgroup array<float4, int(224)> g_sw_going_133;
+    (&kernelContext_434)->g_sw_going_0 = &g_sw_going_133;
+    threadgroup array<float2, int(224)> g_sw_spin_133;
+    (&kernelContext_434)->g_sw_spin_0 = &g_sw_spin_133;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_133;
+    (&kernelContext_434)->g_sw_pulled_0 = &g_sw_pulled_133;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_133;
+    (&kernelContext_434)->g_sw_acc_0 = &g_sw_acc_133;
+    threadgroup atomic<uint> g_sw_stuck_133;
+    (&kernelContext_434)->g_sw_stuck_0 = &g_sw_stuck_133;
+    threadgroup atomic<uint> g_sw_asked_133;
+    (&kernelContext_434)->g_sw_asked_0 = &g_sw_asked_133;
+    threadgroup array<uint2, int(1152)> g_sw_pull_133;
+    (&kernelContext_434)->g_sw_pull_0 = &g_sw_pull_133;
+    threadgroup array<uint, int(384)> g_sw_work_133;
+    (&kernelContext_434)->g_sw_work_0 = &g_sw_work_133;
+    threadgroup array<uint4, int(128)> g_sw_open_133;
+    (&kernelContext_434)->g_sw_open_0 = &g_sw_open_133;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_133;
+    (&kernelContext_434)->g_sw_marks_0 = &g_sw_marks_133;
+    threadgroup array<uint, int(96)> g_sw_from_133;
+    (&kernelContext_434)->g_sw_from_0 = &g_sw_from_133;
+    threadgroup uint g_sw_tied_133;
+    (&kernelContext_434)->g_sw_tied_0 = &g_sw_tied_133;
+    threadgroup atomic<uint> g_sw_placed_133;
+    (&kernelContext_434)->g_sw_placed_0 = &g_sw_placed_133;
+    uint sv_groupindex_4 = (sv_groupthreadid_4[int(2)] + sv_groupthreadid_4[int(1)]) * 256U + sv_groupthreadid_4[int(0)];
+    uint _S3908 = a_sw_0(13U, &kernelContext_434);
+    uint _S3909 = atomic_load_explicit((&kernelContext_434)->atom_0+_S3908, memory_order_relaxed);
+    uint _S3910;
+    if(_S3909 >= 4U)
     {
-        _S3744 = 1U;
+        _S3910 = 1U;
     }
     else
     {
-        if(((&kernelContext_424)->params_0->sw_film_0) != 0U)
+        if(((&kernelContext_434)->params_0->sw_film_0) != 0U)
         {
-            _S3744 = 0U;
+            _S3910 = 0U;
         }
         else
         {
-            uint _S3745 = sw_beside_1(&kernelContext_424);
-            _S3744 = _S3745;
+            uint _S3911 = sw_beside_1(&kernelContext_434);
+            _S3910 = _S3911;
         }
     }
-    uint groups_1 = group_uniform_0(_S3744, sv_groupindex_1);
-    uint _S3746 = group_6.x;
-    if(_S3746 < groups_1)
+    uint groups_1 = group_uniform_0(_S3910, sv_groupindex_4);
+    uint _S3912 = group_9.x;
+    if(_S3912 < groups_1)
     {
-        sw_go_0(_S3746, groups_1, sv_groupindex_1, &kernelContext_424);
+        sw_go_0(_S3912, groups_1, sv_groupindex_4, &kernelContext_434);
     }
     return;
 }
 
-[[kernel]] void fr_sw_breaks(uint3 id_127 [[thread_position_in_grid]], FractureParams_0 constant* params_133 [[buffer(0)]], atomic<uint> device* atom_133 [[buffer(5)]], uint device* work_133 [[buffer(4)]], uint device* sort_133 [[buffer(11)]], packed_float4 device* loads_133 [[buffer(12)]], packed_float4 device* frames_133 [[buffer(6)]], packed_float4 device* bodies_133 [[buffer(7)]], packed_float4 device* chunks_133 [[buffer(1)]], Record_natural_0 device* manifolds_133 [[buffer(10)]], packed_uint4 device* bonds_134 [[buffer(2)]], uint device* args_133 [[buffer(13)]], uint device* info_133 [[buffer(15)]], ScanParams_0 constant* scan_133 [[buffer(14)]], packed_float4 device* parts_133 [[buffer(3)]], packed_float4 device* colliders_133 [[buffer(8)]], packed_uint4 device* collider_info_133 [[buffer(9)]], packed_float4 device* view_chunks_133 [[buffer(17)]], ViewParams_0 constant* view_133 [[buffer(16)]], packed_float4 device* objects_133 [[buffer(18)]], uint device* shot_bodies_133 [[buffer(20)]], float device* lines_133 [[buffer(19)]], packed_float4 device* geometry_133 [[buffer(21)]], packed_float4 device* shots_133 [[buffer(22)]], packed_float4 device* lp_133 [[buffer(24)]], packed_float4 device* ext_136 [[buffer(23)]], packed_float4 device* sw_133 [[buffer(29)]], packed_float4 device* engine_contacts_133 [[buffer(25)]], CrushParams_0 constant* crush_133 [[buffer(28)]], packed_float4 device* crush_rw_133 [[buffer(27)]], packed_float4 device* crush_tab_133 [[buffer(26)]], uint device* engine_scratch_133 [[buffer(30)]])
+[[kernel]] void fr_sw_breaks(uint3 id_125 [[thread_position_in_grid]], FractureParams_0 constant* params_134 [[buffer(0)]], atomic<uint> device* atom_134 [[buffer(5)]], uint device* work_134 [[buffer(4)]], uint device* sort_134 [[buffer(11)]], packed_float4 device* loads_134 [[buffer(12)]], packed_float4 device* frames_134 [[buffer(6)]], packed_float4 device* bodies_134 [[buffer(7)]], packed_float4 device* chunks_134 [[buffer(1)]], Record_natural_0 device* manifolds_134 [[buffer(10)]], packed_uint4 device* bonds_135 [[buffer(2)]], uint device* args_134 [[buffer(13)]], uint device* info_134 [[buffer(15)]], ScanParams_0 constant* scan_134 [[buffer(14)]], packed_float4 device* parts_134 [[buffer(3)]], packed_float4 device* colliders_134 [[buffer(8)]], packed_uint4 device* collider_info_134 [[buffer(9)]], packed_float4 device* view_chunks_134 [[buffer(17)]], ViewParams_0 constant* view_134 [[buffer(16)]], packed_float4 device* objects_134 [[buffer(18)]], uint device* shot_bodies_134 [[buffer(20)]], float device* lines_134 [[buffer(19)]], packed_float4 device* geometry_134 [[buffer(21)]], packed_float4 device* shots_134 [[buffer(22)]], packed_float4 device* lp_134 [[buffer(24)]], packed_float4 device* ext_137 [[buffer(23)]], packed_float4 device* sw_134 [[buffer(29)]], packed_float4 device* engine_contacts_134 [[buffer(25)]], CrushParams_0 constant* crush_134 [[buffer(28)]], packed_float4 device* crush_rw_134 [[buffer(27)]], packed_float4 device* crush_tab_134 [[buffer(26)]], uint device* engine_scratch_134 [[buffer(30)]])
 {
-    thread KernelContext_0 kernelContext_425;
-    (&kernelContext_425)->params_0 = params_133;
-    (&kernelContext_425)->atom_0 = atom_133;
-    (&kernelContext_425)->work_0 = work_133;
-    (&kernelContext_425)->sort_0 = sort_133;
-    (&kernelContext_425)->loads_0 = loads_133;
-    (&kernelContext_425)->frames_0 = frames_133;
-    (&kernelContext_425)->bodies_0 = bodies_133;
-    (&kernelContext_425)->chunks_0 = chunks_133;
-    (&kernelContext_425)->manifolds_0 = manifolds_133;
-    (&kernelContext_425)->bonds_0 = bonds_134;
-    (&kernelContext_425)->args_0 = args_133;
-    (&kernelContext_425)->info_0 = info_133;
-    (&kernelContext_425)->scan_0 = scan_133;
-    (&kernelContext_425)->parts_0 = parts_133;
-    (&kernelContext_425)->colliders_0 = colliders_133;
-    (&kernelContext_425)->collider_info_0 = collider_info_133;
-    (&kernelContext_425)->view_chunks_0 = view_chunks_133;
-    (&kernelContext_425)->view_0 = view_133;
-    (&kernelContext_425)->objects_0 = objects_133;
-    (&kernelContext_425)->shot_bodies_0 = shot_bodies_133;
-    (&kernelContext_425)->lines_0 = lines_133;
-    (&kernelContext_425)->geometry_0 = geometry_133;
-    (&kernelContext_425)->shots_0 = shots_133;
-    (&kernelContext_425)->lp_0 = lp_133;
-    (&kernelContext_425)->ext_0 = ext_136;
-    (&kernelContext_425)->sw_0 = sw_133;
-    (&kernelContext_425)->engine_contacts_0 = engine_contacts_133;
-    (&kernelContext_425)->crush_0 = crush_133;
-    (&kernelContext_425)->crush_rw_0 = crush_rw_133;
-    (&kernelContext_425)->crush_tab_0 = crush_tab_133;
-    (&kernelContext_425)->engine_scratch_0 = engine_scratch_133;
-    threadgroup array<uint, int(1024)> g_scan_133;
-    (&kernelContext_425)->g_scan_0 = &g_scan_133;
-    threadgroup array<float, int(64)> g_il_best_133;
-    (&kernelContext_425)->g_il_best_0 = &g_il_best_133;
-    threadgroup array<float, int(256)> g_gi_x_133;
-    (&kernelContext_425)->g_gi_x_0 = &g_gi_x_133;
-    threadgroup array<float, int(256)> g_gi_m_133;
-    (&kernelContext_425)->g_gi_m_0 = &g_gi_m_133;
-    threadgroup array<uint, int(1280)> g_gi_lo_133;
-    (&kernelContext_425)->g_gi_lo_0 = &g_gi_lo_133;
-    threadgroup array<uint, int(1280)> g_gi_hi_133;
-    (&kernelContext_425)->g_gi_hi_0 = &g_gi_hi_133;
-    threadgroup array<uint, int(352)> g_sw_sides_133;
-    (&kernelContext_425)->g_sw_sides_0 = &g_sw_sides_133;
-    threadgroup array<float4, int(896)> g_sw_pool_133;
-    (&kernelContext_425)->g_sw_pool_0 = &g_sw_pool_133;
-    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_133;
-    (&kernelContext_425)->g_sw_pulled_0 = &g_sw_pulled_133;
-    threadgroup array<atomic<uint>, int(768)> g_sw_acc_133;
-    (&kernelContext_425)->g_sw_acc_0 = &g_sw_acc_133;
-    threadgroup atomic<uint> g_sw_stuck_133;
-    (&kernelContext_425)->g_sw_stuck_0 = &g_sw_stuck_133;
-    threadgroup atomic<uint> g_sw_asked_133;
-    (&kernelContext_425)->g_sw_asked_0 = &g_sw_asked_133;
-    threadgroup array<uint2, int(1152)> g_sw_pull_133;
-    (&kernelContext_425)->g_sw_pull_0 = &g_sw_pull_133;
-    threadgroup array<uint, int(384)> g_sw_work_133;
-    (&kernelContext_425)->g_sw_work_0 = &g_sw_work_133;
-    threadgroup array<uint4, int(128)> g_sw_open_133;
-    (&kernelContext_425)->g_sw_open_0 = &g_sw_open_133;
-    threadgroup uint g_sw_tied_133;
-    (&kernelContext_425)->g_sw_tied_0 = &g_sw_tied_133;
-    threadgroup atomic<uint> g_sw_placed_133;
-    (&kernelContext_425)->g_sw_placed_0 = &g_sw_placed_133;
-    uint j_55 = id_127.x;
-    uint _S3747 = sw_pieces_1(&kernelContext_425);
-    if(j_55 >= _S3747)
+    thread KernelContext_0 kernelContext_435;
+    (&kernelContext_435)->params_0 = params_134;
+    (&kernelContext_435)->atom_0 = atom_134;
+    (&kernelContext_435)->work_0 = work_134;
+    (&kernelContext_435)->sort_0 = sort_134;
+    (&kernelContext_435)->loads_0 = loads_134;
+    (&kernelContext_435)->frames_0 = frames_134;
+    (&kernelContext_435)->bodies_0 = bodies_134;
+    (&kernelContext_435)->chunks_0 = chunks_134;
+    (&kernelContext_435)->manifolds_0 = manifolds_134;
+    (&kernelContext_435)->bonds_0 = bonds_135;
+    (&kernelContext_435)->args_0 = args_134;
+    (&kernelContext_435)->info_0 = info_134;
+    (&kernelContext_435)->scan_0 = scan_134;
+    (&kernelContext_435)->parts_0 = parts_134;
+    (&kernelContext_435)->colliders_0 = colliders_134;
+    (&kernelContext_435)->collider_info_0 = collider_info_134;
+    (&kernelContext_435)->view_chunks_0 = view_chunks_134;
+    (&kernelContext_435)->view_0 = view_134;
+    (&kernelContext_435)->objects_0 = objects_134;
+    (&kernelContext_435)->shot_bodies_0 = shot_bodies_134;
+    (&kernelContext_435)->lines_0 = lines_134;
+    (&kernelContext_435)->geometry_0 = geometry_134;
+    (&kernelContext_435)->shots_0 = shots_134;
+    (&kernelContext_435)->lp_0 = lp_134;
+    (&kernelContext_435)->ext_0 = ext_137;
+    (&kernelContext_435)->sw_0 = sw_134;
+    (&kernelContext_435)->engine_contacts_0 = engine_contacts_134;
+    (&kernelContext_435)->crush_0 = crush_134;
+    (&kernelContext_435)->crush_rw_0 = crush_rw_134;
+    (&kernelContext_435)->crush_tab_0 = crush_tab_134;
+    (&kernelContext_435)->engine_scratch_0 = engine_scratch_134;
+    threadgroup array<uint, int(1024)> g_scan_134;
+    (&kernelContext_435)->g_scan_0 = &g_scan_134;
+    threadgroup array<float, int(64)> g_il_best_134;
+    (&kernelContext_435)->g_il_best_0 = &g_il_best_134;
+    threadgroup array<float, int(256)> g_gi_x_134;
+    (&kernelContext_435)->g_gi_x_0 = &g_gi_x_134;
+    threadgroup array<float, int(256)> g_gi_m_134;
+    (&kernelContext_435)->g_gi_m_0 = &g_gi_m_134;
+    threadgroup array<uint, int(1280)> g_gi_lo_134;
+    (&kernelContext_435)->g_gi_lo_0 = &g_gi_lo_134;
+    threadgroup array<uint, int(1280)> g_gi_hi_134;
+    (&kernelContext_435)->g_gi_hi_0 = &g_gi_hi_134;
+    threadgroup atomic<uint> g_sw_met_134;
+    (&kernelContext_435)->g_sw_met_0 = &g_sw_met_134;
+    threadgroup array<uint2, int(1024)> g_sw_key_134;
+    (&kernelContext_435)->g_sw_key_0 = &g_sw_key_134;
+    threadgroup array<uint, int(1024)> g_sw_next_134;
+    (&kernelContext_435)->g_sw_next_0 = &g_sw_next_134;
+    threadgroup array<uint, int(256)> g_sw_share_134;
+    (&kernelContext_435)->g_sw_share_0 = &g_sw_share_134;
+    threadgroup array<uint, int(353)> g_sw_first_134;
+    (&kernelContext_435)->g_sw_first_0 = &g_sw_first_134;
+    threadgroup array<uint, int(352)> g_sw_sides_134;
+    (&kernelContext_435)->g_sw_sides_0 = &g_sw_sides_134;
+    threadgroup array<float4, int(368)> g_sw_place_134;
+    (&kernelContext_435)->g_sw_place_0 = &g_sw_place_134;
+    threadgroup array<float4, int(224)> g_sw_turn_134;
+    (&kernelContext_435)->g_sw_turn_0 = &g_sw_turn_134;
+    threadgroup array<float4, int(224)> g_sw_going_134;
+    (&kernelContext_435)->g_sw_going_0 = &g_sw_going_134;
+    threadgroup array<float2, int(224)> g_sw_spin_134;
+    (&kernelContext_435)->g_sw_spin_0 = &g_sw_spin_134;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_134;
+    (&kernelContext_435)->g_sw_pulled_0 = &g_sw_pulled_134;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_134;
+    (&kernelContext_435)->g_sw_acc_0 = &g_sw_acc_134;
+    threadgroup atomic<uint> g_sw_stuck_134;
+    (&kernelContext_435)->g_sw_stuck_0 = &g_sw_stuck_134;
+    threadgroup atomic<uint> g_sw_asked_134;
+    (&kernelContext_435)->g_sw_asked_0 = &g_sw_asked_134;
+    threadgroup array<uint2, int(1152)> g_sw_pull_134;
+    (&kernelContext_435)->g_sw_pull_0 = &g_sw_pull_134;
+    threadgroup array<uint, int(384)> g_sw_work_134;
+    (&kernelContext_435)->g_sw_work_0 = &g_sw_work_134;
+    threadgroup array<uint4, int(128)> g_sw_open_134;
+    (&kernelContext_435)->g_sw_open_0 = &g_sw_open_134;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_134;
+    (&kernelContext_435)->g_sw_marks_0 = &g_sw_marks_134;
+    threadgroup array<uint, int(96)> g_sw_from_134;
+    (&kernelContext_435)->g_sw_from_0 = &g_sw_from_134;
+    threadgroup uint g_sw_tied_134;
+    (&kernelContext_435)->g_sw_tied_0 = &g_sw_tied_134;
+    threadgroup atomic<uint> g_sw_placed_134;
+    (&kernelContext_435)->g_sw_placed_0 = &g_sw_placed_134;
+    uint j_65 = id_125.x;
+    uint _S3913 = sw_pieces_1(&kernelContext_435);
+    if(j_65 >= _S3913)
     {
         return;
     }
-    uint at_68 = sw_piece_0(j_55);
-    if(((float4(*((&kernelContext_425)->sw_0+at_68)) ).w) == 0.0f)
+    uint at_69 = sw_piece_0(j_65);
+    if(((float4(*((&kernelContext_435)->sw_0+at_69)) ).w) == 0.0f)
     {
         return;
     }
-    if(((float4(*((&kernelContext_425)->sw_0+(at_68 + 6U))) ).w + (float4(*((&kernelContext_425)->sw_0+int(0))) ).x) <= ((float4(*((&kernelContext_425)->sw_0+int(0))) ).z + 0.5f * (float4(*((&kernelContext_425)->sw_0+int(0))) ).x))
+    if(((float4(*((&kernelContext_435)->sw_0+(at_69 + 6U))) ).w + (float4(*((&kernelContext_435)->sw_0+int(0))) ).x) <= ((float4(*((&kernelContext_435)->sw_0+int(0))) ).z + 0.5f * (float4(*((&kernelContext_435)->sw_0+int(0))) ).x))
     {
-        uint _S3748 = a_counters_1(&kernelContext_425);
-        uint _S3749 = atomic_fetch_or_explicit((&kernelContext_425)->atom_0+(_S3748 + 3U), 512U, memory_order_relaxed);
+        uint _S3914 = a_counters_1(&kernelContext_435);
+        uint _S3915 = atomic_fetch_or_explicit((&kernelContext_435)->atom_0+(_S3914 + 3U), 512U, memory_order_relaxed);
     }
-    uint _S3750 = (as_type<uint>(((float4(*((&kernelContext_425)->sw_0+(at_68 + 5U))) ).z)));
-    uint first_18 = (as_type<uint>(((float4(*((&kernelContext_425)->sw_0+(at_68 + 2U))) ).w)));
-    uint _S3751 = sw_sides_1(at_68, &kernelContext_425);
-    uint e_29 = first_18;
+    uint _S3916 = (as_type<uint>(((float4(*((&kernelContext_435)->sw_0+(at_69 + 5U))) ).z)));
+    uint first_24 = (as_type<uint>(((float4(*((&kernelContext_435)->sw_0+(at_69 + 2U))) ).w)));
+    uint _S3917 = sw_sides_1(at_69, &kernelContext_435);
+    uint e_30 = first_24;
     for(;;)
     {
-        if(e_29 < (first_18 + _S3751))
+        if(e_30 < (first_24 + _S3917))
         {
         }
         else
         {
             break;
         }
-        uint _S3752 = sw_side_0(e_29, &kernelContext_425);
-        uint tag_4 = (as_type<uint>(((float4(*((&kernelContext_425)->sw_0+_S3752)) ).w)));
-        bool _S3753;
+        uint _S3918 = sw_side_0(e_30, &kernelContext_435);
+        uint tag_4 = (as_type<uint>(((float4(*((&kernelContext_435)->sw_0+_S3918)) ).w)));
+        bool _S3919;
         if((tag_4 & 536870912U) != 0U)
         {
-            _S3753 = true;
+            _S3919 = true;
         }
         else
         {
-            _S3753 = ((float4(*((&kernelContext_425)->sw_0+(_S3752 + 9U))) ).x) < 1.0f;
+            _S3919 = ((float4(*((&kernelContext_435)->sw_0+(_S3918 + 9U))) ).x) < 1.0f;
         }
-        if(_S3753)
+        if(_S3919)
         {
-            e_29 = e_29 + 1U;
+            e_30 = e_30 + 1U;
             continue;
         }
-        bool _S3754;
+        bool _S3920;
         if((tag_4 & 2147483648U) == 0U)
         {
-            _S3754 = ((float4(*((&kernelContext_425)->sw_0+sw_piece_0(tag_4 & 268435455U))) ).w) > 0.0f;
+            _S3920 = ((float4(*((&kernelContext_435)->sw_0+sw_piece_0(tag_4 & 268435455U))) ).w) > 0.0f;
         }
         else
         {
-            _S3754 = false;
+            _S3920 = false;
         }
-        if(_S3754)
+        if(_S3920)
         {
-            e_29 = e_29 + 1U;
+            e_30 = e_30 + 1U;
             continue;
         }
-        uint i_78 = (as_type<uint>(((float4(*((&kernelContext_425)->sw_0+(_S3752 + 3U))) ).w)));
-        uint _S3755 = w_alive_0(&kernelContext_425);
-        uint _S3756 = _S3755 + i_78;
-        if((*((&kernelContext_425)->work_0+_S3756)) == 0U)
+        uint i_79 = (as_type<uint>(((float4(*((&kernelContext_435)->sw_0+(_S3918 + 3U))) ).w)));
+        uint _S3921 = w_alive_0(&kernelContext_435);
+        uint _S3922 = _S3921 + i_79;
+        if((*((&kernelContext_435)->work_0+_S3922)) == 0U)
         {
-            e_29 = e_29 + 1U;
+            e_30 = e_30 + 1U;
             continue;
         }
-        *((&kernelContext_425)->work_0+_S3756) = 0U;
-        uint _S3757 = a_dirty_0(&kernelContext_425);
-        uint _S3758 = atomic_fetch_or_explicit((&kernelContext_425)->atom_0+(_S3757 + _S3750), 1U, memory_order_relaxed);
-        uint _S3759 = a_counters_1(&kernelContext_425);
-        uint _S3760 = atomic_fetch_add_explicit((&kernelContext_425)->atom_0+_S3759, 1U, memory_order_relaxed);
-        uint _S3761 = atomic_fetch_add_explicit((&kernelContext_425)->atom_0+(_S3759 + 1U), 1U, memory_order_relaxed);
-        uint _S3762 = atomic_fetch_add_explicit((&kernelContext_425)->atom_0+(_S3759 + 17U), 1U, memory_order_relaxed);
-        event_broken_0(i_78, &kernelContext_425);
-        e_29 = e_29 + 1U;
+        *((&kernelContext_435)->work_0+_S3922) = 0U;
+        uint _S3923 = a_dirty_0(&kernelContext_435);
+        uint _S3924 = atomic_fetch_or_explicit((&kernelContext_435)->atom_0+(_S3923 + _S3916), 1U, memory_order_relaxed);
+        uint _S3925 = a_counters_1(&kernelContext_435);
+        uint _S3926 = atomic_fetch_add_explicit((&kernelContext_435)->atom_0+_S3925, 1U, memory_order_relaxed);
+        uint _S3927 = atomic_fetch_add_explicit((&kernelContext_435)->atom_0+(_S3925 + 1U), 1U, memory_order_relaxed);
+        uint _S3928 = atomic_fetch_add_explicit((&kernelContext_435)->atom_0+(_S3925 + 17U), 1U, memory_order_relaxed);
+        event_broken_0(i_79, &kernelContext_435);
+        e_30 = e_30 + 1U;
     }
     return;
 }
 
-bool sw_row_0(uint r_51, uint thread* row_5, uint4 thread* ids_6, KernelContext_0 thread* kernelContext_426)
+bool sw_row_0(uint r_51, uint thread* row_5, uint4 thread* ids_6, KernelContext_0 thread* kernelContext_436)
 {
-    uint _S3763 = cs_row_0(r_51, kernelContext_426);
-    *row_5 = _S3763;
+    uint _S3929 = cs_row_0(r_51, kernelContext_436);
+    *row_5 = _S3929;
     *ids_6 = uint4(int4(int(0)) );
-    uint _S3764 = cs_rows_0(kernelContext_426);
-    if(r_51 >= _S3764)
+    uint _S3930 = cs_rows_0(kernelContext_436);
+    if(r_51 >= _S3930)
     {
         return false;
     }
-    uint4 _S3765 = (as_type<uint4>((float4(*(kernelContext_426->engine_contacts_0+*row_5)) )));
-    *ids_6 = _S3765;
-    bool _S3766;
-    if((_S3765.w) != 0U)
+    uint4 _S3931 = (as_type<uint4>((float4(*(kernelContext_436->engine_contacts_0+*row_5)) )));
+    *ids_6 = _S3931;
+    bool _S3932;
+    if((_S3931.w) != 0U)
     {
-        _S3766 = (as_type<uint>(((float4(*(kernelContext_426->colliders_0+4U * (*ids_6).x)) ).x))) < (kernelContext_426->params_0->max_bodies_0);
+        _S3932 = (as_type<uint>(((float4(*(kernelContext_436->colliders_0+4U * (*ids_6).x)) ).x))) < (kernelContext_436->params_0->max_bodies_0);
     }
     else
     {
-        _S3766 = false;
+        _S3932 = false;
     }
-    if(_S3766)
+    if(_S3932)
     {
-        _S3766 = (as_type<uint>(((float4(*(kernelContext_426->colliders_0+4U * (*ids_6).y)) ).x))) < (kernelContext_426->params_0->max_bodies_0);
+        _S3932 = (as_type<uint>(((float4(*(kernelContext_436->colliders_0+4U * (*ids_6).y)) ).x))) < (kernelContext_436->params_0->max_bodies_0);
     }
     else
     {
-        _S3766 = false;
+        _S3932 = false;
     }
-    return _S3766;
+    return _S3932;
 }
 
-float3 sw_row_gap_0(uint row_6, uint4 ids_7, KernelContext_0 thread* kernelContext_427)
+float3 sw_row_gap_0(uint row_6, uint4 ids_7, KernelContext_0 thread* kernelContext_437)
 {
-    uint a_30 = 7U * (as_type<uint>(((float4(*(kernelContext_427->colliders_0+4U * ids_7.x)) ).x)));
-    uint b_85 = 7U * (as_type<uint>(((float4(*(kernelContext_427->colliders_0+4U * ids_7.y)) ).x)));
-    float3 _S3767 = (float4(*(kernelContext_427->bodies_0+b_85)) ).xyz;
-    float3 _S3768 = (float4(*(kernelContext_427->engine_contacts_0+(row_6 + 3U))) ).xyz;
-    thread Quat_0 _S3769 = quat_of_0(float4(*(kernelContext_427->bodies_0+(b_85 + 1U))) );
-    float3 _S3770 = rotate_0(&_S3769, _S3768);
-    float3 _S3771 = _S3767 + _S3770;
-    float3 _S3772 = (float4(*(kernelContext_427->bodies_0+a_30)) ).xyz;
-    float3 _S3773 = (float4(*(kernelContext_427->engine_contacts_0+(row_6 + 2U))) ).xyz;
-    thread Quat_0 _S3774 = quat_of_0(float4(*(kernelContext_427->bodies_0+(a_30 + 1U))) );
-    float3 _S3775 = rotate_0(&_S3774, _S3773);
-    return _S3771 - (_S3772 + _S3775);
+    uint a_33 = 7U * (as_type<uint>(((float4(*(kernelContext_437->colliders_0+4U * ids_7.x)) ).x)));
+    uint b_88 = 7U * (as_type<uint>(((float4(*(kernelContext_437->colliders_0+4U * ids_7.y)) ).x)));
+    float3 _S3933 = (float4(*(kernelContext_437->bodies_0+b_88)) ).xyz;
+    float3 _S3934 = (float4(*(kernelContext_437->engine_contacts_0+(row_6 + 3U))) ).xyz;
+    thread Quat_0 _S3935 = quat_of_0(float4(*(kernelContext_437->bodies_0+(b_88 + 1U))) );
+    float3 _S3936 = rotate_0(&_S3935, _S3934);
+    float3 _S3937 = _S3933 + _S3936;
+    float3 _S3938 = (float4(*(kernelContext_437->bodies_0+a_33)) ).xyz;
+    float3 _S3939 = (float4(*(kernelContext_437->engine_contacts_0+(row_6 + 2U))) ).xyz;
+    thread Quat_0 _S3940 = quat_of_0(float4(*(kernelContext_437->bodies_0+(a_33 + 1U))) );
+    float3 _S3941 = rotate_0(&_S3940, _S3939);
+    return _S3937 - (_S3938 + _S3941);
 }
 
-[[kernel]] void fr_sw_rows_a(uint3 id_128 [[thread_position_in_grid]], FractureParams_0 constant* params_134 [[buffer(0)]], atomic<uint> device* atom_134 [[buffer(5)]], uint device* work_134 [[buffer(4)]], uint device* sort_134 [[buffer(11)]], packed_float4 device* loads_134 [[buffer(12)]], packed_float4 device* frames_134 [[buffer(6)]], packed_float4 device* bodies_134 [[buffer(7)]], packed_float4 device* chunks_134 [[buffer(1)]], Record_natural_0 device* manifolds_134 [[buffer(10)]], packed_uint4 device* bonds_135 [[buffer(2)]], uint device* args_134 [[buffer(13)]], uint device* info_134 [[buffer(15)]], ScanParams_0 constant* scan_134 [[buffer(14)]], packed_float4 device* parts_134 [[buffer(3)]], packed_float4 device* colliders_134 [[buffer(8)]], packed_uint4 device* collider_info_134 [[buffer(9)]], packed_float4 device* view_chunks_134 [[buffer(17)]], ViewParams_0 constant* view_134 [[buffer(16)]], packed_float4 device* objects_134 [[buffer(18)]], uint device* shot_bodies_134 [[buffer(20)]], float device* lines_134 [[buffer(19)]], packed_float4 device* geometry_134 [[buffer(21)]], packed_float4 device* shots_134 [[buffer(22)]], packed_float4 device* lp_134 [[buffer(24)]], packed_float4 device* ext_137 [[buffer(23)]], packed_float4 device* sw_134 [[buffer(29)]], packed_float4 device* engine_contacts_134 [[buffer(25)]], CrushParams_0 constant* crush_134 [[buffer(28)]], packed_float4 device* crush_rw_134 [[buffer(27)]], packed_float4 device* crush_tab_134 [[buffer(26)]], uint device* engine_scratch_134 [[buffer(30)]])
+[[kernel]] void fr_sw_rows_a(uint3 id_126 [[thread_position_in_grid]], FractureParams_0 constant* params_135 [[buffer(0)]], atomic<uint> device* atom_135 [[buffer(5)]], uint device* work_135 [[buffer(4)]], uint device* sort_135 [[buffer(11)]], packed_float4 device* loads_135 [[buffer(12)]], packed_float4 device* frames_135 [[buffer(6)]], packed_float4 device* bodies_135 [[buffer(7)]], packed_float4 device* chunks_135 [[buffer(1)]], Record_natural_0 device* manifolds_135 [[buffer(10)]], packed_uint4 device* bonds_136 [[buffer(2)]], uint device* args_135 [[buffer(13)]], uint device* info_135 [[buffer(15)]], ScanParams_0 constant* scan_135 [[buffer(14)]], packed_float4 device* parts_135 [[buffer(3)]], packed_float4 device* colliders_135 [[buffer(8)]], packed_uint4 device* collider_info_135 [[buffer(9)]], packed_float4 device* view_chunks_135 [[buffer(17)]], ViewParams_0 constant* view_135 [[buffer(16)]], packed_float4 device* objects_135 [[buffer(18)]], uint device* shot_bodies_135 [[buffer(20)]], float device* lines_135 [[buffer(19)]], packed_float4 device* geometry_135 [[buffer(21)]], packed_float4 device* shots_135 [[buffer(22)]], packed_float4 device* lp_135 [[buffer(24)]], packed_float4 device* ext_138 [[buffer(23)]], packed_float4 device* sw_135 [[buffer(29)]], packed_float4 device* engine_contacts_135 [[buffer(25)]], CrushParams_0 constant* crush_135 [[buffer(28)]], packed_float4 device* crush_rw_135 [[buffer(27)]], packed_float4 device* crush_tab_135 [[buffer(26)]], uint device* engine_scratch_135 [[buffer(30)]])
 {
-    thread KernelContext_0 kernelContext_428;
-    (&kernelContext_428)->params_0 = params_134;
-    (&kernelContext_428)->atom_0 = atom_134;
-    (&kernelContext_428)->work_0 = work_134;
-    (&kernelContext_428)->sort_0 = sort_134;
-    (&kernelContext_428)->loads_0 = loads_134;
-    (&kernelContext_428)->frames_0 = frames_134;
-    (&kernelContext_428)->bodies_0 = bodies_134;
-    (&kernelContext_428)->chunks_0 = chunks_134;
-    (&kernelContext_428)->manifolds_0 = manifolds_134;
-    (&kernelContext_428)->bonds_0 = bonds_135;
-    (&kernelContext_428)->args_0 = args_134;
-    (&kernelContext_428)->info_0 = info_134;
-    (&kernelContext_428)->scan_0 = scan_134;
-    (&kernelContext_428)->parts_0 = parts_134;
-    (&kernelContext_428)->colliders_0 = colliders_134;
-    (&kernelContext_428)->collider_info_0 = collider_info_134;
-    (&kernelContext_428)->view_chunks_0 = view_chunks_134;
-    (&kernelContext_428)->view_0 = view_134;
-    (&kernelContext_428)->objects_0 = objects_134;
-    (&kernelContext_428)->shot_bodies_0 = shot_bodies_134;
-    (&kernelContext_428)->lines_0 = lines_134;
-    (&kernelContext_428)->geometry_0 = geometry_134;
-    (&kernelContext_428)->shots_0 = shots_134;
-    (&kernelContext_428)->lp_0 = lp_134;
-    (&kernelContext_428)->ext_0 = ext_137;
-    (&kernelContext_428)->sw_0 = sw_134;
-    (&kernelContext_428)->engine_contacts_0 = engine_contacts_134;
-    (&kernelContext_428)->crush_0 = crush_134;
-    (&kernelContext_428)->crush_rw_0 = crush_rw_134;
-    (&kernelContext_428)->crush_tab_0 = crush_tab_134;
-    (&kernelContext_428)->engine_scratch_0 = engine_scratch_134;
-    threadgroup array<uint, int(1024)> g_scan_134;
-    (&kernelContext_428)->g_scan_0 = &g_scan_134;
-    threadgroup array<float, int(64)> g_il_best_134;
-    (&kernelContext_428)->g_il_best_0 = &g_il_best_134;
-    threadgroup array<float, int(256)> g_gi_x_134;
-    (&kernelContext_428)->g_gi_x_0 = &g_gi_x_134;
-    threadgroup array<float, int(256)> g_gi_m_134;
-    (&kernelContext_428)->g_gi_m_0 = &g_gi_m_134;
-    threadgroup array<uint, int(1280)> g_gi_lo_134;
-    (&kernelContext_428)->g_gi_lo_0 = &g_gi_lo_134;
-    threadgroup array<uint, int(1280)> g_gi_hi_134;
-    (&kernelContext_428)->g_gi_hi_0 = &g_gi_hi_134;
-    threadgroup array<uint, int(352)> g_sw_sides_134;
-    (&kernelContext_428)->g_sw_sides_0 = &g_sw_sides_134;
-    threadgroup array<float4, int(896)> g_sw_pool_134;
-    (&kernelContext_428)->g_sw_pool_0 = &g_sw_pool_134;
-    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_134;
-    (&kernelContext_428)->g_sw_pulled_0 = &g_sw_pulled_134;
-    threadgroup array<atomic<uint>, int(768)> g_sw_acc_134;
-    (&kernelContext_428)->g_sw_acc_0 = &g_sw_acc_134;
-    threadgroup atomic<uint> g_sw_stuck_134;
-    (&kernelContext_428)->g_sw_stuck_0 = &g_sw_stuck_134;
-    threadgroup atomic<uint> g_sw_asked_134;
-    (&kernelContext_428)->g_sw_asked_0 = &g_sw_asked_134;
-    threadgroup array<uint2, int(1152)> g_sw_pull_134;
-    (&kernelContext_428)->g_sw_pull_0 = &g_sw_pull_134;
-    threadgroup array<uint, int(384)> g_sw_work_134;
-    (&kernelContext_428)->g_sw_work_0 = &g_sw_work_134;
-    threadgroup array<uint4, int(128)> g_sw_open_134;
-    (&kernelContext_428)->g_sw_open_0 = &g_sw_open_134;
-    threadgroup uint g_sw_tied_134;
-    (&kernelContext_428)->g_sw_tied_0 = &g_sw_tied_134;
-    threadgroup atomic<uint> g_sw_placed_134;
-    (&kernelContext_428)->g_sw_placed_0 = &g_sw_placed_134;
-    uint _S3776 = id_128.x;
+    thread KernelContext_0 kernelContext_438;
+    (&kernelContext_438)->params_0 = params_135;
+    (&kernelContext_438)->atom_0 = atom_135;
+    (&kernelContext_438)->work_0 = work_135;
+    (&kernelContext_438)->sort_0 = sort_135;
+    (&kernelContext_438)->loads_0 = loads_135;
+    (&kernelContext_438)->frames_0 = frames_135;
+    (&kernelContext_438)->bodies_0 = bodies_135;
+    (&kernelContext_438)->chunks_0 = chunks_135;
+    (&kernelContext_438)->manifolds_0 = manifolds_135;
+    (&kernelContext_438)->bonds_0 = bonds_136;
+    (&kernelContext_438)->args_0 = args_135;
+    (&kernelContext_438)->info_0 = info_135;
+    (&kernelContext_438)->scan_0 = scan_135;
+    (&kernelContext_438)->parts_0 = parts_135;
+    (&kernelContext_438)->colliders_0 = colliders_135;
+    (&kernelContext_438)->collider_info_0 = collider_info_135;
+    (&kernelContext_438)->view_chunks_0 = view_chunks_135;
+    (&kernelContext_438)->view_0 = view_135;
+    (&kernelContext_438)->objects_0 = objects_135;
+    (&kernelContext_438)->shot_bodies_0 = shot_bodies_135;
+    (&kernelContext_438)->lines_0 = lines_135;
+    (&kernelContext_438)->geometry_0 = geometry_135;
+    (&kernelContext_438)->shots_0 = shots_135;
+    (&kernelContext_438)->lp_0 = lp_135;
+    (&kernelContext_438)->ext_0 = ext_138;
+    (&kernelContext_438)->sw_0 = sw_135;
+    (&kernelContext_438)->engine_contacts_0 = engine_contacts_135;
+    (&kernelContext_438)->crush_0 = crush_135;
+    (&kernelContext_438)->crush_rw_0 = crush_rw_135;
+    (&kernelContext_438)->crush_tab_0 = crush_tab_135;
+    (&kernelContext_438)->engine_scratch_0 = engine_scratch_135;
+    threadgroup array<uint, int(1024)> g_scan_135;
+    (&kernelContext_438)->g_scan_0 = &g_scan_135;
+    threadgroup array<float, int(64)> g_il_best_135;
+    (&kernelContext_438)->g_il_best_0 = &g_il_best_135;
+    threadgroup array<float, int(256)> g_gi_x_135;
+    (&kernelContext_438)->g_gi_x_0 = &g_gi_x_135;
+    threadgroup array<float, int(256)> g_gi_m_135;
+    (&kernelContext_438)->g_gi_m_0 = &g_gi_m_135;
+    threadgroup array<uint, int(1280)> g_gi_lo_135;
+    (&kernelContext_438)->g_gi_lo_0 = &g_gi_lo_135;
+    threadgroup array<uint, int(1280)> g_gi_hi_135;
+    (&kernelContext_438)->g_gi_hi_0 = &g_gi_hi_135;
+    threadgroup atomic<uint> g_sw_met_135;
+    (&kernelContext_438)->g_sw_met_0 = &g_sw_met_135;
+    threadgroup array<uint2, int(1024)> g_sw_key_135;
+    (&kernelContext_438)->g_sw_key_0 = &g_sw_key_135;
+    threadgroup array<uint, int(1024)> g_sw_next_135;
+    (&kernelContext_438)->g_sw_next_0 = &g_sw_next_135;
+    threadgroup array<uint, int(256)> g_sw_share_135;
+    (&kernelContext_438)->g_sw_share_0 = &g_sw_share_135;
+    threadgroup array<uint, int(353)> g_sw_first_135;
+    (&kernelContext_438)->g_sw_first_0 = &g_sw_first_135;
+    threadgroup array<uint, int(352)> g_sw_sides_135;
+    (&kernelContext_438)->g_sw_sides_0 = &g_sw_sides_135;
+    threadgroup array<float4, int(368)> g_sw_place_135;
+    (&kernelContext_438)->g_sw_place_0 = &g_sw_place_135;
+    threadgroup array<float4, int(224)> g_sw_turn_135;
+    (&kernelContext_438)->g_sw_turn_0 = &g_sw_turn_135;
+    threadgroup array<float4, int(224)> g_sw_going_135;
+    (&kernelContext_438)->g_sw_going_0 = &g_sw_going_135;
+    threadgroup array<float2, int(224)> g_sw_spin_135;
+    (&kernelContext_438)->g_sw_spin_0 = &g_sw_spin_135;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_135;
+    (&kernelContext_438)->g_sw_pulled_0 = &g_sw_pulled_135;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_135;
+    (&kernelContext_438)->g_sw_acc_0 = &g_sw_acc_135;
+    threadgroup atomic<uint> g_sw_stuck_135;
+    (&kernelContext_438)->g_sw_stuck_0 = &g_sw_stuck_135;
+    threadgroup atomic<uint> g_sw_asked_135;
+    (&kernelContext_438)->g_sw_asked_0 = &g_sw_asked_135;
+    threadgroup array<uint2, int(1152)> g_sw_pull_135;
+    (&kernelContext_438)->g_sw_pull_0 = &g_sw_pull_135;
+    threadgroup array<uint, int(384)> g_sw_work_135;
+    (&kernelContext_438)->g_sw_work_0 = &g_sw_work_135;
+    threadgroup array<uint4, int(128)> g_sw_open_135;
+    (&kernelContext_438)->g_sw_open_0 = &g_sw_open_135;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_135;
+    (&kernelContext_438)->g_sw_marks_0 = &g_sw_marks_135;
+    threadgroup array<uint, int(96)> g_sw_from_135;
+    (&kernelContext_438)->g_sw_from_0 = &g_sw_from_135;
+    threadgroup uint g_sw_tied_135;
+    (&kernelContext_438)->g_sw_tied_0 = &g_sw_tied_135;
+    threadgroup atomic<uint> g_sw_placed_135;
+    (&kernelContext_438)->g_sw_placed_0 = &g_sw_placed_135;
+    uint _S3942 = id_126.x;
     thread uint row_7;
     thread uint4 ids_8;
-    bool _S3777 = sw_row_0(_S3776, &row_7, &ids_8, &kernelContext_428);
-    if(_S3777)
+    bool _S3943 = sw_row_0(_S3942, &row_7, &ids_8, &kernelContext_438);
+    if(_S3943)
     {
-        uint _S3778 = lp_anchor_0(_S3776, 0U, &kernelContext_428);
-        packed_float4 device* _S3779 = (&kernelContext_428)->lp_0+_S3778;
-        float3 _S3780 = sw_row_gap_0(row_7, ids_8, &kernelContext_428);
-        *_S3779 = packed_float4(float4(_S3780, 0.0f)) ;
+        uint _S3944 = lp_anchor_0(_S3942, 0U, &kernelContext_438);
+        packed_float4 device* _S3945 = (&kernelContext_438)->lp_0+_S3944;
+        float3 _S3946 = sw_row_gap_0(row_7, ids_8, &kernelContext_438);
+        *_S3945 = packed_float4(float4(_S3946, 0.0f)) ;
     }
     return;
 }
 
-bool sw_within_0(uint c_43, KernelContext_0 thread* kernelContext_429)
+bool sw_within_0(uint c_44, KernelContext_0 thread* kernelContext_439)
 {
-    uint k_141 = (uint4(*(kernelContext_429->collider_info_0+2U * c_43)) ).x;
-    bool _S3781;
-    if(k_141 < (kernelContext_429->params_0->chunk_count_0))
+    uint k_147 = (uint4(*(kernelContext_439->collider_info_0+2U * c_44)) ).x;
+    bool _S3947;
+    if(k_147 < (kernelContext_439->params_0->chunk_count_0))
     {
-        uint _S3782 = w_carry_0(kernelContext_429);
-        _S3781 = (*(kernelContext_429->work_0+(_S3782 + k_141))) != 0U;
+        uint _S3948 = w_carry_0(kernelContext_439);
+        _S3947 = (*(kernelContext_439->work_0+(_S3948 + k_147))) != 0U;
     }
     else
     {
-        uint _S3783 = a_sw_mover_0((as_type<uint>(((float4(*(kernelContext_429->colliders_0+4U * c_43)) ).x))), kernelContext_429);
-        uint _S3784 = atomic_load_explicit(kernelContext_429->atom_0+_S3783, memory_order_relaxed);
-        _S3781 = _S3784 != 0U;
+        uint _S3949 = a_sw_mover_0((as_type<uint>(((float4(*(kernelContext_439->colliders_0+4U * c_44)) ).x))), kernelContext_439);
+        uint _S3950 = atomic_load_explicit(kernelContext_439->atom_0+_S3949, memory_order_relaxed);
+        _S3947 = _S3950 != 0U;
     }
-    return _S3781;
+    return _S3947;
 }
 
-bool sw_striker_0(uint collider_0, KernelContext_0 thread* kernelContext_430)
+bool sw_striker_0(uint collider_0, KernelContext_0 thread* kernelContext_440)
 {
-    return ((uint4(*(kernelContext_430->collider_info_0+2U * collider_0)) ).x) >= (kernelContext_430->params_0->chunk_count_0);
+    return ((uint4(*(kernelContext_440->collider_info_0+2U * collider_0)) ).x) >= (kernelContext_440->params_0->chunk_count_0);
 }
 
-[[kernel]] void fr_sw_rows_b(uint3 id_129 [[thread_position_in_grid]], FractureParams_0 constant* params_135 [[buffer(0)]], atomic<uint> device* atom_135 [[buffer(5)]], uint device* work_135 [[buffer(4)]], uint device* sort_135 [[buffer(11)]], packed_float4 device* loads_135 [[buffer(12)]], packed_float4 device* frames_135 [[buffer(6)]], packed_float4 device* bodies_135 [[buffer(7)]], packed_float4 device* chunks_135 [[buffer(1)]], Record_natural_0 device* manifolds_135 [[buffer(10)]], packed_uint4 device* bonds_136 [[buffer(2)]], uint device* args_135 [[buffer(13)]], uint device* info_135 [[buffer(15)]], ScanParams_0 constant* scan_135 [[buffer(14)]], packed_float4 device* parts_135 [[buffer(3)]], packed_float4 device* colliders_135 [[buffer(8)]], packed_uint4 device* collider_info_135 [[buffer(9)]], packed_float4 device* view_chunks_135 [[buffer(17)]], ViewParams_0 constant* view_135 [[buffer(16)]], packed_float4 device* objects_135 [[buffer(18)]], uint device* shot_bodies_135 [[buffer(20)]], float device* lines_135 [[buffer(19)]], packed_float4 device* geometry_135 [[buffer(21)]], packed_float4 device* shots_135 [[buffer(22)]], packed_float4 device* lp_135 [[buffer(24)]], packed_float4 device* ext_138 [[buffer(23)]], packed_float4 device* sw_135 [[buffer(29)]], packed_float4 device* engine_contacts_135 [[buffer(25)]], CrushParams_0 constant* crush_135 [[buffer(28)]], packed_float4 device* crush_rw_135 [[buffer(27)]], packed_float4 device* crush_tab_135 [[buffer(26)]], uint device* engine_scratch_135 [[buffer(30)]])
+[[kernel]] void fr_sw_rows_b(uint3 id_127 [[thread_position_in_grid]], FractureParams_0 constant* params_136 [[buffer(0)]], atomic<uint> device* atom_136 [[buffer(5)]], uint device* work_136 [[buffer(4)]], uint device* sort_136 [[buffer(11)]], packed_float4 device* loads_136 [[buffer(12)]], packed_float4 device* frames_136 [[buffer(6)]], packed_float4 device* bodies_136 [[buffer(7)]], packed_float4 device* chunks_136 [[buffer(1)]], Record_natural_0 device* manifolds_136 [[buffer(10)]], packed_uint4 device* bonds_137 [[buffer(2)]], uint device* args_136 [[buffer(13)]], uint device* info_136 [[buffer(15)]], ScanParams_0 constant* scan_136 [[buffer(14)]], packed_float4 device* parts_136 [[buffer(3)]], packed_float4 device* colliders_136 [[buffer(8)]], packed_uint4 device* collider_info_136 [[buffer(9)]], packed_float4 device* view_chunks_136 [[buffer(17)]], ViewParams_0 constant* view_136 [[buffer(16)]], packed_float4 device* objects_136 [[buffer(18)]], uint device* shot_bodies_136 [[buffer(20)]], float device* lines_136 [[buffer(19)]], packed_float4 device* geometry_136 [[buffer(21)]], packed_float4 device* shots_136 [[buffer(22)]], packed_float4 device* lp_136 [[buffer(24)]], packed_float4 device* ext_139 [[buffer(23)]], packed_float4 device* sw_136 [[buffer(29)]], packed_float4 device* engine_contacts_136 [[buffer(25)]], CrushParams_0 constant* crush_136 [[buffer(28)]], packed_float4 device* crush_rw_136 [[buffer(27)]], packed_float4 device* crush_tab_136 [[buffer(26)]], uint device* engine_scratch_136 [[buffer(30)]])
 {
-    thread KernelContext_0 kernelContext_431;
-    (&kernelContext_431)->params_0 = params_135;
-    (&kernelContext_431)->atom_0 = atom_135;
-    (&kernelContext_431)->work_0 = work_135;
-    (&kernelContext_431)->sort_0 = sort_135;
-    (&kernelContext_431)->loads_0 = loads_135;
-    (&kernelContext_431)->frames_0 = frames_135;
-    (&kernelContext_431)->bodies_0 = bodies_135;
-    (&kernelContext_431)->chunks_0 = chunks_135;
-    (&kernelContext_431)->manifolds_0 = manifolds_135;
-    (&kernelContext_431)->bonds_0 = bonds_136;
-    (&kernelContext_431)->args_0 = args_135;
-    (&kernelContext_431)->info_0 = info_135;
-    (&kernelContext_431)->scan_0 = scan_135;
-    (&kernelContext_431)->parts_0 = parts_135;
-    (&kernelContext_431)->colliders_0 = colliders_135;
-    (&kernelContext_431)->collider_info_0 = collider_info_135;
-    (&kernelContext_431)->view_chunks_0 = view_chunks_135;
-    (&kernelContext_431)->view_0 = view_135;
-    (&kernelContext_431)->objects_0 = objects_135;
-    (&kernelContext_431)->shot_bodies_0 = shot_bodies_135;
-    (&kernelContext_431)->lines_0 = lines_135;
-    (&kernelContext_431)->geometry_0 = geometry_135;
-    (&kernelContext_431)->shots_0 = shots_135;
-    (&kernelContext_431)->lp_0 = lp_135;
-    (&kernelContext_431)->ext_0 = ext_138;
-    (&kernelContext_431)->sw_0 = sw_135;
-    (&kernelContext_431)->engine_contacts_0 = engine_contacts_135;
-    (&kernelContext_431)->crush_0 = crush_135;
-    (&kernelContext_431)->crush_rw_0 = crush_rw_135;
-    (&kernelContext_431)->crush_tab_0 = crush_tab_135;
-    (&kernelContext_431)->engine_scratch_0 = engine_scratch_135;
-    threadgroup array<uint, int(1024)> g_scan_135;
-    (&kernelContext_431)->g_scan_0 = &g_scan_135;
-    threadgroup array<float, int(64)> g_il_best_135;
-    (&kernelContext_431)->g_il_best_0 = &g_il_best_135;
-    threadgroup array<float, int(256)> g_gi_x_135;
-    (&kernelContext_431)->g_gi_x_0 = &g_gi_x_135;
-    threadgroup array<float, int(256)> g_gi_m_135;
-    (&kernelContext_431)->g_gi_m_0 = &g_gi_m_135;
-    threadgroup array<uint, int(1280)> g_gi_lo_135;
-    (&kernelContext_431)->g_gi_lo_0 = &g_gi_lo_135;
-    threadgroup array<uint, int(1280)> g_gi_hi_135;
-    (&kernelContext_431)->g_gi_hi_0 = &g_gi_hi_135;
-    threadgroup array<uint, int(352)> g_sw_sides_135;
-    (&kernelContext_431)->g_sw_sides_0 = &g_sw_sides_135;
-    threadgroup array<float4, int(896)> g_sw_pool_135;
-    (&kernelContext_431)->g_sw_pool_0 = &g_sw_pool_135;
-    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_135;
-    (&kernelContext_431)->g_sw_pulled_0 = &g_sw_pulled_135;
-    threadgroup array<atomic<uint>, int(768)> g_sw_acc_135;
-    (&kernelContext_431)->g_sw_acc_0 = &g_sw_acc_135;
-    threadgroup atomic<uint> g_sw_stuck_135;
-    (&kernelContext_431)->g_sw_stuck_0 = &g_sw_stuck_135;
-    threadgroup atomic<uint> g_sw_asked_135;
-    (&kernelContext_431)->g_sw_asked_0 = &g_sw_asked_135;
-    threadgroup array<uint2, int(1152)> g_sw_pull_135;
-    (&kernelContext_431)->g_sw_pull_0 = &g_sw_pull_135;
-    threadgroup array<uint, int(384)> g_sw_work_135;
-    (&kernelContext_431)->g_sw_work_0 = &g_sw_work_135;
-    threadgroup array<uint4, int(128)> g_sw_open_135;
-    (&kernelContext_431)->g_sw_open_0 = &g_sw_open_135;
-    threadgroup uint g_sw_tied_135;
-    (&kernelContext_431)->g_sw_tied_0 = &g_sw_tied_135;
-    threadgroup atomic<uint> g_sw_placed_135;
-    (&kernelContext_431)->g_sw_placed_0 = &g_sw_placed_135;
-    uint _S3785 = id_129.x;
+    thread KernelContext_0 kernelContext_441;
+    (&kernelContext_441)->params_0 = params_136;
+    (&kernelContext_441)->atom_0 = atom_136;
+    (&kernelContext_441)->work_0 = work_136;
+    (&kernelContext_441)->sort_0 = sort_136;
+    (&kernelContext_441)->loads_0 = loads_136;
+    (&kernelContext_441)->frames_0 = frames_136;
+    (&kernelContext_441)->bodies_0 = bodies_136;
+    (&kernelContext_441)->chunks_0 = chunks_136;
+    (&kernelContext_441)->manifolds_0 = manifolds_136;
+    (&kernelContext_441)->bonds_0 = bonds_137;
+    (&kernelContext_441)->args_0 = args_136;
+    (&kernelContext_441)->info_0 = info_136;
+    (&kernelContext_441)->scan_0 = scan_136;
+    (&kernelContext_441)->parts_0 = parts_136;
+    (&kernelContext_441)->colliders_0 = colliders_136;
+    (&kernelContext_441)->collider_info_0 = collider_info_136;
+    (&kernelContext_441)->view_chunks_0 = view_chunks_136;
+    (&kernelContext_441)->view_0 = view_136;
+    (&kernelContext_441)->objects_0 = objects_136;
+    (&kernelContext_441)->shot_bodies_0 = shot_bodies_136;
+    (&kernelContext_441)->lines_0 = lines_136;
+    (&kernelContext_441)->geometry_0 = geometry_136;
+    (&kernelContext_441)->shots_0 = shots_136;
+    (&kernelContext_441)->lp_0 = lp_136;
+    (&kernelContext_441)->ext_0 = ext_139;
+    (&kernelContext_441)->sw_0 = sw_136;
+    (&kernelContext_441)->engine_contacts_0 = engine_contacts_136;
+    (&kernelContext_441)->crush_0 = crush_136;
+    (&kernelContext_441)->crush_rw_0 = crush_rw_136;
+    (&kernelContext_441)->crush_tab_0 = crush_tab_136;
+    (&kernelContext_441)->engine_scratch_0 = engine_scratch_136;
+    threadgroup array<uint, int(1024)> g_scan_136;
+    (&kernelContext_441)->g_scan_0 = &g_scan_136;
+    threadgroup array<float, int(64)> g_il_best_136;
+    (&kernelContext_441)->g_il_best_0 = &g_il_best_136;
+    threadgroup array<float, int(256)> g_gi_x_136;
+    (&kernelContext_441)->g_gi_x_0 = &g_gi_x_136;
+    threadgroup array<float, int(256)> g_gi_m_136;
+    (&kernelContext_441)->g_gi_m_0 = &g_gi_m_136;
+    threadgroup array<uint, int(1280)> g_gi_lo_136;
+    (&kernelContext_441)->g_gi_lo_0 = &g_gi_lo_136;
+    threadgroup array<uint, int(1280)> g_gi_hi_136;
+    (&kernelContext_441)->g_gi_hi_0 = &g_gi_hi_136;
+    threadgroup atomic<uint> g_sw_met_136;
+    (&kernelContext_441)->g_sw_met_0 = &g_sw_met_136;
+    threadgroup array<uint2, int(1024)> g_sw_key_136;
+    (&kernelContext_441)->g_sw_key_0 = &g_sw_key_136;
+    threadgroup array<uint, int(1024)> g_sw_next_136;
+    (&kernelContext_441)->g_sw_next_0 = &g_sw_next_136;
+    threadgroup array<uint, int(256)> g_sw_share_136;
+    (&kernelContext_441)->g_sw_share_0 = &g_sw_share_136;
+    threadgroup array<uint, int(353)> g_sw_first_136;
+    (&kernelContext_441)->g_sw_first_0 = &g_sw_first_136;
+    threadgroup array<uint, int(352)> g_sw_sides_136;
+    (&kernelContext_441)->g_sw_sides_0 = &g_sw_sides_136;
+    threadgroup array<float4, int(368)> g_sw_place_136;
+    (&kernelContext_441)->g_sw_place_0 = &g_sw_place_136;
+    threadgroup array<float4, int(224)> g_sw_turn_136;
+    (&kernelContext_441)->g_sw_turn_0 = &g_sw_turn_136;
+    threadgroup array<float4, int(224)> g_sw_going_136;
+    (&kernelContext_441)->g_sw_going_0 = &g_sw_going_136;
+    threadgroup array<float2, int(224)> g_sw_spin_136;
+    (&kernelContext_441)->g_sw_spin_0 = &g_sw_spin_136;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_136;
+    (&kernelContext_441)->g_sw_pulled_0 = &g_sw_pulled_136;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_136;
+    (&kernelContext_441)->g_sw_acc_0 = &g_sw_acc_136;
+    threadgroup atomic<uint> g_sw_stuck_136;
+    (&kernelContext_441)->g_sw_stuck_0 = &g_sw_stuck_136;
+    threadgroup atomic<uint> g_sw_asked_136;
+    (&kernelContext_441)->g_sw_asked_0 = &g_sw_asked_136;
+    threadgroup array<uint2, int(1152)> g_sw_pull_136;
+    (&kernelContext_441)->g_sw_pull_0 = &g_sw_pull_136;
+    threadgroup array<uint, int(384)> g_sw_work_136;
+    (&kernelContext_441)->g_sw_work_0 = &g_sw_work_136;
+    threadgroup array<uint4, int(128)> g_sw_open_136;
+    (&kernelContext_441)->g_sw_open_0 = &g_sw_open_136;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_136;
+    (&kernelContext_441)->g_sw_marks_0 = &g_sw_marks_136;
+    threadgroup array<uint, int(96)> g_sw_from_136;
+    (&kernelContext_441)->g_sw_from_0 = &g_sw_from_136;
+    threadgroup uint g_sw_tied_136;
+    (&kernelContext_441)->g_sw_tied_0 = &g_sw_tied_136;
+    threadgroup atomic<uint> g_sw_placed_136;
+    (&kernelContext_441)->g_sw_placed_0 = &g_sw_placed_136;
+    uint _S3951 = id_127.x;
     thread uint row_8;
     thread uint4 ids_9;
-    bool _S3786 = sw_row_0(_S3785, &row_8, &ids_9, &kernelContext_431);
-    if(!_S3786)
+    bool _S3952 = sw_row_0(_S3951, &row_8, &ids_9, &kernelContext_441);
+    if(!_S3952)
     {
         return;
     }
-    float3 _S3787 = sw_row_gap_0(row_8, ids_9, &kernelContext_431);
-    uint _S3788 = lp_anchor_0(_S3785, 0U, &kernelContext_431);
-    float3 moved_1 = _S3787 - (float4(*((&kernelContext_431)->lp_0+_S3788)) ).xyz;
-    bool _S3789 = sw_within_0(ids_9.x, &kernelContext_431);
+    float3 _S3953 = sw_row_gap_0(row_8, ids_9, &kernelContext_441);
+    uint _S3954 = lp_anchor_0(_S3951, 0U, &kernelContext_441);
+    float3 moved_1 = _S3953 - (float4(*((&kernelContext_441)->lp_0+_S3954)) ).xyz;
+    bool _S3955 = sw_within_0(ids_9.x, &kernelContext_441);
     bool done_1;
-    if(_S3789)
+    if(_S3955)
     {
-        bool _S3790 = sw_within_0(ids_9.y, &kernelContext_431);
-        done_1 = _S3790;
+        bool _S3956 = sw_within_0(ids_9.y, &kernelContext_441);
+        done_1 = _S3956;
     }
     else
     {
@@ -29419,11 +33440,11 @@ bool sw_striker_0(uint collider_0, KernelContext_0 thread* kernelContext_430)
     }
     if(done_1)
     {
-        bool _S3791 = sw_striker_0(ids_9.x, &kernelContext_431);
-        if(_S3791)
+        bool _S3957 = sw_striker_0(ids_9.x, &kernelContext_441);
+        if(_S3957)
         {
-            bool _S3792 = sw_striker_0(ids_9.y, &kernelContext_431);
-            done_1 = _S3792;
+            bool _S3958 = sw_striker_0(ids_9.y, &kernelContext_441);
+            done_1 = _S3958;
         }
         else
         {
@@ -29435,320 +33456,360 @@ bool sw_striker_0(uint collider_0, KernelContext_0 thread* kernelContext_430)
     {
         done_1 = false;
     }
-    bool _S3793;
+    bool _S3959;
     if((dot(moved_1, moved_1)) == 0.0f)
     {
-        _S3793 = !done_1;
+        _S3959 = !done_1;
     }
     else
     {
-        _S3793 = false;
+        _S3959 = false;
     }
-    if(_S3793)
+    if(_S3959)
     {
         return;
     }
-    float _S3794 = dot((float4(*((&kernelContext_431)->engine_contacts_0+(row_8 + 1U))) ).xyz, moved_1);
-    float _S3795;
+    float _S3960 = dot((float4(*((&kernelContext_441)->engine_contacts_0+(row_8 + 1U))) ).xyz, moved_1);
+    float _S3961;
     if(done_1)
     {
-        _S3795 = 1000.0f;
+        _S3961 = 1000.0f;
     }
     else
     {
-        _S3795 = 0.0f;
+        _S3961 = 0.0f;
     }
-    float by_0 = _S3794 + _S3795;
-    (*((&kernelContext_431)->engine_contacts_0+(row_8 + 1U)))[int(3)] = (*((&kernelContext_431)->engine_contacts_0+(row_8 + 1U)))[int(3)] + by_0;
-    (*((&kernelContext_431)->engine_contacts_0+(row_8 + 2U)))[int(3)] = (*((&kernelContext_431)->engine_contacts_0+(row_8 + 2U)))[int(3)] + by_0;
-    (*((&kernelContext_431)->engine_contacts_0+(row_8 + 4U)))[int(3)] = 0.0f;
-    (*((&kernelContext_431)->engine_contacts_0+(row_8 + 5U)))[int(3)] = 0.0f;
-    *((&kernelContext_431)->engine_contacts_0+(row_8 + 6U)) = packed_float4(float4(1.0f, 1.0f, 0.0f, (float4(*((&kernelContext_431)->engine_contacts_0+(row_8 + 6U))) ).w + dot((float4(*((&kernelContext_431)->engine_contacts_0+(row_8 + 4U))) ).xyz, moved_1))) ;
-    (*((&kernelContext_431)->engine_contacts_0+(row_8 + 7U)))[int(0)] = (*((&kernelContext_431)->engine_contacts_0+(row_8 + 7U)))[int(0)] + dot((float4(*((&kernelContext_431)->engine_contacts_0+(row_8 + 5U))) ).xyz, moved_1);
-    (*((&kernelContext_431)->engine_contacts_0+(row_8 + 7U)))[int(1)] = 0.0f;
+    float by_0 = _S3960 + _S3961;
+    (*((&kernelContext_441)->engine_contacts_0+(row_8 + 1U)))[int(3)] = (*((&kernelContext_441)->engine_contacts_0+(row_8 + 1U)))[int(3)] + by_0;
+    (*((&kernelContext_441)->engine_contacts_0+(row_8 + 2U)))[int(3)] = (*((&kernelContext_441)->engine_contacts_0+(row_8 + 2U)))[int(3)] + by_0;
+    (*((&kernelContext_441)->engine_contacts_0+(row_8 + 4U)))[int(3)] = 0.0f;
+    (*((&kernelContext_441)->engine_contacts_0+(row_8 + 5U)))[int(3)] = 0.0f;
+    *((&kernelContext_441)->engine_contacts_0+(row_8 + 6U)) = packed_float4(float4(1.0f, 1.0f, 0.0f, (float4(*((&kernelContext_441)->engine_contacts_0+(row_8 + 6U))) ).w + dot((float4(*((&kernelContext_441)->engine_contacts_0+(row_8 + 4U))) ).xyz, moved_1))) ;
+    (*((&kernelContext_441)->engine_contacts_0+(row_8 + 7U)))[int(0)] = (*((&kernelContext_441)->engine_contacts_0+(row_8 + 7U)))[int(0)] + dot((float4(*((&kernelContext_441)->engine_contacts_0+(row_8 + 5U))) ).xyz, moved_1);
+    (*((&kernelContext_441)->engine_contacts_0+(row_8 + 7U)))[int(1)] = 0.0f;
     return;
 }
 
-[[kernel]] void fr_sw_rep(uint3 id_130 [[thread_position_in_grid]], FractureParams_0 constant* params_136 [[buffer(0)]], atomic<uint> device* atom_136 [[buffer(5)]], uint device* work_136 [[buffer(4)]], uint device* sort_136 [[buffer(11)]], packed_float4 device* loads_136 [[buffer(12)]], packed_float4 device* frames_136 [[buffer(6)]], packed_float4 device* bodies_136 [[buffer(7)]], packed_float4 device* chunks_136 [[buffer(1)]], Record_natural_0 device* manifolds_136 [[buffer(10)]], packed_uint4 device* bonds_137 [[buffer(2)]], uint device* args_136 [[buffer(13)]], uint device* info_136 [[buffer(15)]], ScanParams_0 constant* scan_136 [[buffer(14)]], packed_float4 device* parts_136 [[buffer(3)]], packed_float4 device* colliders_136 [[buffer(8)]], packed_uint4 device* collider_info_136 [[buffer(9)]], packed_float4 device* view_chunks_136 [[buffer(17)]], ViewParams_0 constant* view_136 [[buffer(16)]], packed_float4 device* objects_136 [[buffer(18)]], uint device* shot_bodies_136 [[buffer(20)]], float device* lines_136 [[buffer(19)]], packed_float4 device* geometry_136 [[buffer(21)]], packed_float4 device* shots_136 [[buffer(22)]], packed_float4 device* lp_136 [[buffer(24)]], packed_float4 device* ext_139 [[buffer(23)]], packed_float4 device* sw_136 [[buffer(29)]], packed_float4 device* engine_contacts_136 [[buffer(25)]], CrushParams_0 constant* crush_136 [[buffer(28)]], packed_float4 device* crush_rw_136 [[buffer(27)]], packed_float4 device* crush_tab_136 [[buffer(26)]], uint device* engine_scratch_136 [[buffer(30)]])
+[[kernel]] void fr_sw_rep(uint3 id_128 [[thread_position_in_grid]], FractureParams_0 constant* params_137 [[buffer(0)]], atomic<uint> device* atom_137 [[buffer(5)]], uint device* work_137 [[buffer(4)]], uint device* sort_137 [[buffer(11)]], packed_float4 device* loads_137 [[buffer(12)]], packed_float4 device* frames_137 [[buffer(6)]], packed_float4 device* bodies_137 [[buffer(7)]], packed_float4 device* chunks_137 [[buffer(1)]], Record_natural_0 device* manifolds_137 [[buffer(10)]], packed_uint4 device* bonds_138 [[buffer(2)]], uint device* args_137 [[buffer(13)]], uint device* info_137 [[buffer(15)]], ScanParams_0 constant* scan_137 [[buffer(14)]], packed_float4 device* parts_137 [[buffer(3)]], packed_float4 device* colliders_137 [[buffer(8)]], packed_uint4 device* collider_info_137 [[buffer(9)]], packed_float4 device* view_chunks_137 [[buffer(17)]], ViewParams_0 constant* view_137 [[buffer(16)]], packed_float4 device* objects_137 [[buffer(18)]], uint device* shot_bodies_137 [[buffer(20)]], float device* lines_137 [[buffer(19)]], packed_float4 device* geometry_137 [[buffer(21)]], packed_float4 device* shots_137 [[buffer(22)]], packed_float4 device* lp_137 [[buffer(24)]], packed_float4 device* ext_140 [[buffer(23)]], packed_float4 device* sw_137 [[buffer(29)]], packed_float4 device* engine_contacts_137 [[buffer(25)]], CrushParams_0 constant* crush_137 [[buffer(28)]], packed_float4 device* crush_rw_137 [[buffer(27)]], packed_float4 device* crush_tab_137 [[buffer(26)]], uint device* engine_scratch_137 [[buffer(30)]])
 {
-    thread KernelContext_0 kernelContext_432;
-    (&kernelContext_432)->params_0 = params_136;
-    (&kernelContext_432)->atom_0 = atom_136;
-    (&kernelContext_432)->work_0 = work_136;
-    (&kernelContext_432)->sort_0 = sort_136;
-    (&kernelContext_432)->loads_0 = loads_136;
-    (&kernelContext_432)->frames_0 = frames_136;
-    (&kernelContext_432)->bodies_0 = bodies_136;
-    (&kernelContext_432)->chunks_0 = chunks_136;
-    (&kernelContext_432)->manifolds_0 = manifolds_136;
-    (&kernelContext_432)->bonds_0 = bonds_137;
-    (&kernelContext_432)->args_0 = args_136;
-    (&kernelContext_432)->info_0 = info_136;
-    (&kernelContext_432)->scan_0 = scan_136;
-    (&kernelContext_432)->parts_0 = parts_136;
-    (&kernelContext_432)->colliders_0 = colliders_136;
-    (&kernelContext_432)->collider_info_0 = collider_info_136;
-    (&kernelContext_432)->view_chunks_0 = view_chunks_136;
-    (&kernelContext_432)->view_0 = view_136;
-    (&kernelContext_432)->objects_0 = objects_136;
-    (&kernelContext_432)->shot_bodies_0 = shot_bodies_136;
-    (&kernelContext_432)->lines_0 = lines_136;
-    (&kernelContext_432)->geometry_0 = geometry_136;
-    (&kernelContext_432)->shots_0 = shots_136;
-    (&kernelContext_432)->lp_0 = lp_136;
-    (&kernelContext_432)->ext_0 = ext_139;
-    (&kernelContext_432)->sw_0 = sw_136;
-    (&kernelContext_432)->engine_contacts_0 = engine_contacts_136;
-    (&kernelContext_432)->crush_0 = crush_136;
-    (&kernelContext_432)->crush_rw_0 = crush_rw_136;
-    (&kernelContext_432)->crush_tab_0 = crush_tab_136;
-    (&kernelContext_432)->engine_scratch_0 = engine_scratch_136;
-    threadgroup array<uint, int(1024)> g_scan_136;
-    (&kernelContext_432)->g_scan_0 = &g_scan_136;
-    threadgroup array<float, int(64)> g_il_best_136;
-    (&kernelContext_432)->g_il_best_0 = &g_il_best_136;
-    threadgroup array<float, int(256)> g_gi_x_136;
-    (&kernelContext_432)->g_gi_x_0 = &g_gi_x_136;
-    threadgroup array<float, int(256)> g_gi_m_136;
-    (&kernelContext_432)->g_gi_m_0 = &g_gi_m_136;
-    threadgroup array<uint, int(1280)> g_gi_lo_136;
-    (&kernelContext_432)->g_gi_lo_0 = &g_gi_lo_136;
-    threadgroup array<uint, int(1280)> g_gi_hi_136;
-    (&kernelContext_432)->g_gi_hi_0 = &g_gi_hi_136;
-    threadgroup array<uint, int(352)> g_sw_sides_136;
-    (&kernelContext_432)->g_sw_sides_0 = &g_sw_sides_136;
-    threadgroup array<float4, int(896)> g_sw_pool_136;
-    (&kernelContext_432)->g_sw_pool_0 = &g_sw_pool_136;
-    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_136;
-    (&kernelContext_432)->g_sw_pulled_0 = &g_sw_pulled_136;
-    threadgroup array<atomic<uint>, int(768)> g_sw_acc_136;
-    (&kernelContext_432)->g_sw_acc_0 = &g_sw_acc_136;
-    threadgroup atomic<uint> g_sw_stuck_136;
-    (&kernelContext_432)->g_sw_stuck_0 = &g_sw_stuck_136;
-    threadgroup atomic<uint> g_sw_asked_136;
-    (&kernelContext_432)->g_sw_asked_0 = &g_sw_asked_136;
-    threadgroup array<uint2, int(1152)> g_sw_pull_136;
-    (&kernelContext_432)->g_sw_pull_0 = &g_sw_pull_136;
-    threadgroup array<uint, int(384)> g_sw_work_136;
-    (&kernelContext_432)->g_sw_work_0 = &g_sw_work_136;
-    threadgroup array<uint4, int(128)> g_sw_open_136;
-    (&kernelContext_432)->g_sw_open_0 = &g_sw_open_136;
-    threadgroup uint g_sw_tied_136;
-    (&kernelContext_432)->g_sw_tied_0 = &g_sw_tied_136;
-    threadgroup atomic<uint> g_sw_placed_136;
-    (&kernelContext_432)->g_sw_placed_0 = &g_sw_placed_136;
-    uint j_56 = id_130.x;
-    uint _S3796 = sw_pieces_1(&kernelContext_432);
-    if(j_56 < _S3796)
+    thread KernelContext_0 kernelContext_442;
+    (&kernelContext_442)->params_0 = params_137;
+    (&kernelContext_442)->atom_0 = atom_137;
+    (&kernelContext_442)->work_0 = work_137;
+    (&kernelContext_442)->sort_0 = sort_137;
+    (&kernelContext_442)->loads_0 = loads_137;
+    (&kernelContext_442)->frames_0 = frames_137;
+    (&kernelContext_442)->bodies_0 = bodies_137;
+    (&kernelContext_442)->chunks_0 = chunks_137;
+    (&kernelContext_442)->manifolds_0 = manifolds_137;
+    (&kernelContext_442)->bonds_0 = bonds_138;
+    (&kernelContext_442)->args_0 = args_137;
+    (&kernelContext_442)->info_0 = info_137;
+    (&kernelContext_442)->scan_0 = scan_137;
+    (&kernelContext_442)->parts_0 = parts_137;
+    (&kernelContext_442)->colliders_0 = colliders_137;
+    (&kernelContext_442)->collider_info_0 = collider_info_137;
+    (&kernelContext_442)->view_chunks_0 = view_chunks_137;
+    (&kernelContext_442)->view_0 = view_137;
+    (&kernelContext_442)->objects_0 = objects_137;
+    (&kernelContext_442)->shot_bodies_0 = shot_bodies_137;
+    (&kernelContext_442)->lines_0 = lines_137;
+    (&kernelContext_442)->geometry_0 = geometry_137;
+    (&kernelContext_442)->shots_0 = shots_137;
+    (&kernelContext_442)->lp_0 = lp_137;
+    (&kernelContext_442)->ext_0 = ext_140;
+    (&kernelContext_442)->sw_0 = sw_137;
+    (&kernelContext_442)->engine_contacts_0 = engine_contacts_137;
+    (&kernelContext_442)->crush_0 = crush_137;
+    (&kernelContext_442)->crush_rw_0 = crush_rw_137;
+    (&kernelContext_442)->crush_tab_0 = crush_tab_137;
+    (&kernelContext_442)->engine_scratch_0 = engine_scratch_137;
+    threadgroup array<uint, int(1024)> g_scan_137;
+    (&kernelContext_442)->g_scan_0 = &g_scan_137;
+    threadgroup array<float, int(64)> g_il_best_137;
+    (&kernelContext_442)->g_il_best_0 = &g_il_best_137;
+    threadgroup array<float, int(256)> g_gi_x_137;
+    (&kernelContext_442)->g_gi_x_0 = &g_gi_x_137;
+    threadgroup array<float, int(256)> g_gi_m_137;
+    (&kernelContext_442)->g_gi_m_0 = &g_gi_m_137;
+    threadgroup array<uint, int(1280)> g_gi_lo_137;
+    (&kernelContext_442)->g_gi_lo_0 = &g_gi_lo_137;
+    threadgroup array<uint, int(1280)> g_gi_hi_137;
+    (&kernelContext_442)->g_gi_hi_0 = &g_gi_hi_137;
+    threadgroup atomic<uint> g_sw_met_137;
+    (&kernelContext_442)->g_sw_met_0 = &g_sw_met_137;
+    threadgroup array<uint2, int(1024)> g_sw_key_137;
+    (&kernelContext_442)->g_sw_key_0 = &g_sw_key_137;
+    threadgroup array<uint, int(1024)> g_sw_next_137;
+    (&kernelContext_442)->g_sw_next_0 = &g_sw_next_137;
+    threadgroup array<uint, int(256)> g_sw_share_137;
+    (&kernelContext_442)->g_sw_share_0 = &g_sw_share_137;
+    threadgroup array<uint, int(353)> g_sw_first_137;
+    (&kernelContext_442)->g_sw_first_0 = &g_sw_first_137;
+    threadgroup array<uint, int(352)> g_sw_sides_137;
+    (&kernelContext_442)->g_sw_sides_0 = &g_sw_sides_137;
+    threadgroup array<float4, int(368)> g_sw_place_137;
+    (&kernelContext_442)->g_sw_place_0 = &g_sw_place_137;
+    threadgroup array<float4, int(224)> g_sw_turn_137;
+    (&kernelContext_442)->g_sw_turn_0 = &g_sw_turn_137;
+    threadgroup array<float4, int(224)> g_sw_going_137;
+    (&kernelContext_442)->g_sw_going_0 = &g_sw_going_137;
+    threadgroup array<float2, int(224)> g_sw_spin_137;
+    (&kernelContext_442)->g_sw_spin_0 = &g_sw_spin_137;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_137;
+    (&kernelContext_442)->g_sw_pulled_0 = &g_sw_pulled_137;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_137;
+    (&kernelContext_442)->g_sw_acc_0 = &g_sw_acc_137;
+    threadgroup atomic<uint> g_sw_stuck_137;
+    (&kernelContext_442)->g_sw_stuck_0 = &g_sw_stuck_137;
+    threadgroup atomic<uint> g_sw_asked_137;
+    (&kernelContext_442)->g_sw_asked_0 = &g_sw_asked_137;
+    threadgroup array<uint2, int(1152)> g_sw_pull_137;
+    (&kernelContext_442)->g_sw_pull_0 = &g_sw_pull_137;
+    threadgroup array<uint, int(384)> g_sw_work_137;
+    (&kernelContext_442)->g_sw_work_0 = &g_sw_work_137;
+    threadgroup array<uint4, int(128)> g_sw_open_137;
+    (&kernelContext_442)->g_sw_open_0 = &g_sw_open_137;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_137;
+    (&kernelContext_442)->g_sw_marks_0 = &g_sw_marks_137;
+    threadgroup array<uint, int(96)> g_sw_from_137;
+    (&kernelContext_442)->g_sw_from_0 = &g_sw_from_137;
+    threadgroup uint g_sw_tied_137;
+    (&kernelContext_442)->g_sw_tied_0 = &g_sw_tied_137;
+    threadgroup atomic<uint> g_sw_placed_137;
+    (&kernelContext_442)->g_sw_placed_0 = &g_sw_placed_137;
+    uint j_66 = id_128.x;
+    uint _S3962 = sw_pieces_1(&kernelContext_442);
+    if(j_66 < _S3962)
     {
-        uint _S3797 = body_of_0((as_type<uint>(((float4(*((&kernelContext_432)->sw_0+(sw_piece_0(j_56) + 5U))) ).w))), &kernelContext_432);
-        uint _S3798 = a_sw_rep_0(_S3797, &kernelContext_432);
-        uint _S3799 = atomic_fetch_max_explicit((&kernelContext_432)->atom_0+_S3798, ~j_56, memory_order_relaxed);
+        uint _S3963 = body_of_0((as_type<uint>(((float4(*((&kernelContext_442)->sw_0+(sw_piece_0(j_66) + 5U))) ).w))), &kernelContext_442);
+        uint _S3964 = a_sw_rep_0(_S3963, &kernelContext_442);
+        uint _S3965 = atomic_fetch_max_explicit((&kernelContext_442)->atom_0+_S3964, ~j_66, memory_order_relaxed);
     }
     return;
 }
 
 float3 sw_angle_0(const Quat_0 thread* q_59)
 {
-    float3 u_25 = float3(q_59->x_0, q_59->y_0, q_59->z_0);
-    float s_65 = length(u_25);
-    float _S3800 = q_59->w_0;
-    float3 u_26;
-    float w_30;
+    float3 u_26 = float3(q_59->x_0, q_59->y_0, q_59->z_0);
+    float s_65 = length(u_26);
+    float _S3966 = q_59->w_0;
+    float3 u_27;
+    float w_32;
     if((q_59->w_0) < 0.0f)
     {
-        float _S3801 = - _S3800;
-        u_26 = - u_25;
-        w_30 = _S3801;
+        float _S3967 = - _S3966;
+        u_27 = - u_26;
+        w_32 = _S3967;
     }
     else
     {
-        u_26 = u_25;
-        w_30 = _S3800;
+        u_27 = u_26;
+        w_32 = _S3966;
     }
     if(s_65 < 9.99999997475242708e-07f)
     {
-        u_26 = float3(2.0f)  * u_26;
+        u_27 = float3(2.0f)  * u_27;
     }
     else
     {
-        u_26 = u_26 * float3((2.0f * atan2(s_65, w_30) / s_65)) ;
+        u_27 = u_27 * float3((2.0f * atan2(s_65, w_32) / s_65)) ;
     }
-    return u_26;
+    return u_27;
 }
 
-uint sw_first_0(uint slot_13, KernelContext_0 thread* kernelContext_433)
+uint sw_first_0(uint slot_13, KernelContext_0 thread* kernelContext_443)
 {
-    uint _S3802 = a_sw_rep_0(slot_13, kernelContext_433);
-    uint _S3803 = atomic_load_explicit(kernelContext_433->atom_0+_S3802, memory_order_relaxed);
-    return ~_S3803;
+    uint _S3968 = a_sw_rep_0(slot_13, kernelContext_443);
+    uint _S3969 = atomic_load_explicit(kernelContext_443->atom_0+_S3968, memory_order_relaxed);
+    return ~_S3969;
 }
 
-void sw_add3_0(uint at_69, float3 x_29, float scale_18, KernelContext_0 thread* kernelContext_434)
+void sw_add3_0(uint at_70, float3 x_39, float scale_18, KernelContext_0 thread* kernelContext_444)
 {
-    add64w_1(at_69, x_29.x, scale_18, kernelContext_434);
-    add64w_1(at_69 + 2U, x_29.y, scale_18, kernelContext_434);
-    add64w_1(at_69 + 4U, x_29.z, scale_18, kernelContext_434);
+    add64w_1(at_70, x_39.x, scale_18, kernelContext_444);
+    add64w_1(at_70 + 2U, x_39.y, scale_18, kernelContext_444);
+    add64w_1(at_70 + 4U, x_39.z, scale_18, kernelContext_444);
     return;
 }
 
-[[kernel]] void fr_sw_sum(uint3 id_131 [[thread_position_in_grid]], FractureParams_0 constant* params_137 [[buffer(0)]], atomic<uint> device* atom_137 [[buffer(5)]], uint device* work_137 [[buffer(4)]], uint device* sort_137 [[buffer(11)]], packed_float4 device* loads_137 [[buffer(12)]], packed_float4 device* frames_137 [[buffer(6)]], packed_float4 device* bodies_137 [[buffer(7)]], packed_float4 device* chunks_137 [[buffer(1)]], Record_natural_0 device* manifolds_137 [[buffer(10)]], packed_uint4 device* bonds_138 [[buffer(2)]], uint device* args_137 [[buffer(13)]], uint device* info_137 [[buffer(15)]], ScanParams_0 constant* scan_137 [[buffer(14)]], packed_float4 device* parts_137 [[buffer(3)]], packed_float4 device* colliders_137 [[buffer(8)]], packed_uint4 device* collider_info_137 [[buffer(9)]], packed_float4 device* view_chunks_137 [[buffer(17)]], ViewParams_0 constant* view_137 [[buffer(16)]], packed_float4 device* objects_137 [[buffer(18)]], uint device* shot_bodies_137 [[buffer(20)]], float device* lines_137 [[buffer(19)]], packed_float4 device* geometry_137 [[buffer(21)]], packed_float4 device* shots_137 [[buffer(22)]], packed_float4 device* lp_137 [[buffer(24)]], packed_float4 device* ext_140 [[buffer(23)]], packed_float4 device* sw_137 [[buffer(29)]], packed_float4 device* engine_contacts_137 [[buffer(25)]], CrushParams_0 constant* crush_137 [[buffer(28)]], packed_float4 device* crush_rw_137 [[buffer(27)]], packed_float4 device* crush_tab_137 [[buffer(26)]], uint device* engine_scratch_137 [[buffer(30)]])
+[[kernel]] void fr_sw_sum(uint3 id_129 [[thread_position_in_grid]], FractureParams_0 constant* params_138 [[buffer(0)]], atomic<uint> device* atom_138 [[buffer(5)]], uint device* work_138 [[buffer(4)]], uint device* sort_138 [[buffer(11)]], packed_float4 device* loads_138 [[buffer(12)]], packed_float4 device* frames_138 [[buffer(6)]], packed_float4 device* bodies_138 [[buffer(7)]], packed_float4 device* chunks_138 [[buffer(1)]], Record_natural_0 device* manifolds_138 [[buffer(10)]], packed_uint4 device* bonds_139 [[buffer(2)]], uint device* args_138 [[buffer(13)]], uint device* info_138 [[buffer(15)]], ScanParams_0 constant* scan_138 [[buffer(14)]], packed_float4 device* parts_138 [[buffer(3)]], packed_float4 device* colliders_138 [[buffer(8)]], packed_uint4 device* collider_info_138 [[buffer(9)]], packed_float4 device* view_chunks_138 [[buffer(17)]], ViewParams_0 constant* view_138 [[buffer(16)]], packed_float4 device* objects_138 [[buffer(18)]], uint device* shot_bodies_138 [[buffer(20)]], float device* lines_138 [[buffer(19)]], packed_float4 device* geometry_138 [[buffer(21)]], packed_float4 device* shots_138 [[buffer(22)]], packed_float4 device* lp_138 [[buffer(24)]], packed_float4 device* ext_141 [[buffer(23)]], packed_float4 device* sw_138 [[buffer(29)]], packed_float4 device* engine_contacts_138 [[buffer(25)]], CrushParams_0 constant* crush_138 [[buffer(28)]], packed_float4 device* crush_rw_138 [[buffer(27)]], packed_float4 device* crush_tab_138 [[buffer(26)]], uint device* engine_scratch_138 [[buffer(30)]])
 {
-    thread KernelContext_0 kernelContext_435;
-    (&kernelContext_435)->params_0 = params_137;
-    (&kernelContext_435)->atom_0 = atom_137;
-    (&kernelContext_435)->work_0 = work_137;
-    (&kernelContext_435)->sort_0 = sort_137;
-    (&kernelContext_435)->loads_0 = loads_137;
-    (&kernelContext_435)->frames_0 = frames_137;
-    (&kernelContext_435)->bodies_0 = bodies_137;
-    (&kernelContext_435)->chunks_0 = chunks_137;
-    (&kernelContext_435)->manifolds_0 = manifolds_137;
-    (&kernelContext_435)->bonds_0 = bonds_138;
-    (&kernelContext_435)->args_0 = args_137;
-    (&kernelContext_435)->info_0 = info_137;
-    (&kernelContext_435)->scan_0 = scan_137;
-    (&kernelContext_435)->parts_0 = parts_137;
-    (&kernelContext_435)->colliders_0 = colliders_137;
-    (&kernelContext_435)->collider_info_0 = collider_info_137;
-    (&kernelContext_435)->view_chunks_0 = view_chunks_137;
-    (&kernelContext_435)->view_0 = view_137;
-    (&kernelContext_435)->objects_0 = objects_137;
-    (&kernelContext_435)->shot_bodies_0 = shot_bodies_137;
-    (&kernelContext_435)->lines_0 = lines_137;
-    (&kernelContext_435)->geometry_0 = geometry_137;
-    (&kernelContext_435)->shots_0 = shots_137;
-    (&kernelContext_435)->lp_0 = lp_137;
-    (&kernelContext_435)->ext_0 = ext_140;
-    (&kernelContext_435)->sw_0 = sw_137;
-    (&kernelContext_435)->engine_contacts_0 = engine_contacts_137;
-    (&kernelContext_435)->crush_0 = crush_137;
-    (&kernelContext_435)->crush_rw_0 = crush_rw_137;
-    (&kernelContext_435)->crush_tab_0 = crush_tab_137;
-    (&kernelContext_435)->engine_scratch_0 = engine_scratch_137;
-    threadgroup array<uint, int(1024)> g_scan_137;
-    (&kernelContext_435)->g_scan_0 = &g_scan_137;
-    threadgroup array<float, int(64)> g_il_best_137;
-    (&kernelContext_435)->g_il_best_0 = &g_il_best_137;
-    threadgroup array<float, int(256)> g_gi_x_137;
-    (&kernelContext_435)->g_gi_x_0 = &g_gi_x_137;
-    threadgroup array<float, int(256)> g_gi_m_137;
-    (&kernelContext_435)->g_gi_m_0 = &g_gi_m_137;
-    threadgroup array<uint, int(1280)> g_gi_lo_137;
-    (&kernelContext_435)->g_gi_lo_0 = &g_gi_lo_137;
-    threadgroup array<uint, int(1280)> g_gi_hi_137;
-    (&kernelContext_435)->g_gi_hi_0 = &g_gi_hi_137;
-    threadgroup array<uint, int(352)> g_sw_sides_137;
-    (&kernelContext_435)->g_sw_sides_0 = &g_sw_sides_137;
-    threadgroup array<float4, int(896)> g_sw_pool_137;
-    (&kernelContext_435)->g_sw_pool_0 = &g_sw_pool_137;
-    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_137;
-    (&kernelContext_435)->g_sw_pulled_0 = &g_sw_pulled_137;
-    threadgroup array<atomic<uint>, int(768)> g_sw_acc_137;
-    (&kernelContext_435)->g_sw_acc_0 = &g_sw_acc_137;
-    threadgroup atomic<uint> g_sw_stuck_137;
-    (&kernelContext_435)->g_sw_stuck_0 = &g_sw_stuck_137;
-    threadgroup atomic<uint> g_sw_asked_137;
-    (&kernelContext_435)->g_sw_asked_0 = &g_sw_asked_137;
-    threadgroup array<uint2, int(1152)> g_sw_pull_137;
-    (&kernelContext_435)->g_sw_pull_0 = &g_sw_pull_137;
-    threadgroup array<uint, int(384)> g_sw_work_137;
-    (&kernelContext_435)->g_sw_work_0 = &g_sw_work_137;
-    threadgroup array<uint4, int(128)> g_sw_open_137;
-    (&kernelContext_435)->g_sw_open_0 = &g_sw_open_137;
-    threadgroup uint g_sw_tied_137;
-    (&kernelContext_435)->g_sw_tied_0 = &g_sw_tied_137;
-    threadgroup atomic<uint> g_sw_placed_137;
-    (&kernelContext_435)->g_sw_placed_0 = &g_sw_placed_137;
-    uint j_57 = id_131.x;
-    uint _S3804 = sw_pieces_1(&kernelContext_435);
-    if(j_57 >= _S3804)
+    thread KernelContext_0 kernelContext_445;
+    (&kernelContext_445)->params_0 = params_138;
+    (&kernelContext_445)->atom_0 = atom_138;
+    (&kernelContext_445)->work_0 = work_138;
+    (&kernelContext_445)->sort_0 = sort_138;
+    (&kernelContext_445)->loads_0 = loads_138;
+    (&kernelContext_445)->frames_0 = frames_138;
+    (&kernelContext_445)->bodies_0 = bodies_138;
+    (&kernelContext_445)->chunks_0 = chunks_138;
+    (&kernelContext_445)->manifolds_0 = manifolds_138;
+    (&kernelContext_445)->bonds_0 = bonds_139;
+    (&kernelContext_445)->args_0 = args_138;
+    (&kernelContext_445)->info_0 = info_138;
+    (&kernelContext_445)->scan_0 = scan_138;
+    (&kernelContext_445)->parts_0 = parts_138;
+    (&kernelContext_445)->colliders_0 = colliders_138;
+    (&kernelContext_445)->collider_info_0 = collider_info_138;
+    (&kernelContext_445)->view_chunks_0 = view_chunks_138;
+    (&kernelContext_445)->view_0 = view_138;
+    (&kernelContext_445)->objects_0 = objects_138;
+    (&kernelContext_445)->shot_bodies_0 = shot_bodies_138;
+    (&kernelContext_445)->lines_0 = lines_138;
+    (&kernelContext_445)->geometry_0 = geometry_138;
+    (&kernelContext_445)->shots_0 = shots_138;
+    (&kernelContext_445)->lp_0 = lp_138;
+    (&kernelContext_445)->ext_0 = ext_141;
+    (&kernelContext_445)->sw_0 = sw_138;
+    (&kernelContext_445)->engine_contacts_0 = engine_contacts_138;
+    (&kernelContext_445)->crush_0 = crush_138;
+    (&kernelContext_445)->crush_rw_0 = crush_rw_138;
+    (&kernelContext_445)->crush_tab_0 = crush_tab_138;
+    (&kernelContext_445)->engine_scratch_0 = engine_scratch_138;
+    threadgroup array<uint, int(1024)> g_scan_138;
+    (&kernelContext_445)->g_scan_0 = &g_scan_138;
+    threadgroup array<float, int(64)> g_il_best_138;
+    (&kernelContext_445)->g_il_best_0 = &g_il_best_138;
+    threadgroup array<float, int(256)> g_gi_x_138;
+    (&kernelContext_445)->g_gi_x_0 = &g_gi_x_138;
+    threadgroup array<float, int(256)> g_gi_m_138;
+    (&kernelContext_445)->g_gi_m_0 = &g_gi_m_138;
+    threadgroup array<uint, int(1280)> g_gi_lo_138;
+    (&kernelContext_445)->g_gi_lo_0 = &g_gi_lo_138;
+    threadgroup array<uint, int(1280)> g_gi_hi_138;
+    (&kernelContext_445)->g_gi_hi_0 = &g_gi_hi_138;
+    threadgroup atomic<uint> g_sw_met_138;
+    (&kernelContext_445)->g_sw_met_0 = &g_sw_met_138;
+    threadgroup array<uint2, int(1024)> g_sw_key_138;
+    (&kernelContext_445)->g_sw_key_0 = &g_sw_key_138;
+    threadgroup array<uint, int(1024)> g_sw_next_138;
+    (&kernelContext_445)->g_sw_next_0 = &g_sw_next_138;
+    threadgroup array<uint, int(256)> g_sw_share_138;
+    (&kernelContext_445)->g_sw_share_0 = &g_sw_share_138;
+    threadgroup array<uint, int(353)> g_sw_first_138;
+    (&kernelContext_445)->g_sw_first_0 = &g_sw_first_138;
+    threadgroup array<uint, int(352)> g_sw_sides_138;
+    (&kernelContext_445)->g_sw_sides_0 = &g_sw_sides_138;
+    threadgroup array<float4, int(368)> g_sw_place_138;
+    (&kernelContext_445)->g_sw_place_0 = &g_sw_place_138;
+    threadgroup array<float4, int(224)> g_sw_turn_138;
+    (&kernelContext_445)->g_sw_turn_0 = &g_sw_turn_138;
+    threadgroup array<float4, int(224)> g_sw_going_138;
+    (&kernelContext_445)->g_sw_going_0 = &g_sw_going_138;
+    threadgroup array<float2, int(224)> g_sw_spin_138;
+    (&kernelContext_445)->g_sw_spin_0 = &g_sw_spin_138;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_138;
+    (&kernelContext_445)->g_sw_pulled_0 = &g_sw_pulled_138;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_138;
+    (&kernelContext_445)->g_sw_acc_0 = &g_sw_acc_138;
+    threadgroup atomic<uint> g_sw_stuck_138;
+    (&kernelContext_445)->g_sw_stuck_0 = &g_sw_stuck_138;
+    threadgroup atomic<uint> g_sw_asked_138;
+    (&kernelContext_445)->g_sw_asked_0 = &g_sw_asked_138;
+    threadgroup array<uint2, int(1152)> g_sw_pull_138;
+    (&kernelContext_445)->g_sw_pull_0 = &g_sw_pull_138;
+    threadgroup array<uint, int(384)> g_sw_work_138;
+    (&kernelContext_445)->g_sw_work_0 = &g_sw_work_138;
+    threadgroup array<uint4, int(128)> g_sw_open_138;
+    (&kernelContext_445)->g_sw_open_0 = &g_sw_open_138;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_138;
+    (&kernelContext_445)->g_sw_marks_0 = &g_sw_marks_138;
+    threadgroup array<uint, int(96)> g_sw_from_138;
+    (&kernelContext_445)->g_sw_from_0 = &g_sw_from_138;
+    threadgroup uint g_sw_tied_138;
+    (&kernelContext_445)->g_sw_tied_0 = &g_sw_tied_138;
+    threadgroup atomic<uint> g_sw_placed_138;
+    (&kernelContext_445)->g_sw_placed_0 = &g_sw_placed_138;
+    uint j_67 = id_129.x;
+    uint _S3970 = sw_pieces_1(&kernelContext_445);
+    if(j_67 >= _S3970)
     {
         return;
     }
-    uint at_70 = sw_piece_0(j_57);
-    uint _S3805 = body_of_0((as_type<uint>(((float4(*((&kernelContext_435)->sw_0+(at_70 + 5U))) ).w))), &kernelContext_435);
-    uint b_86 = 7U * _S3805;
-    bool _S3806;
-    if(((float4(*((&kernelContext_435)->bodies_0+b_86)) ).w) == 0.0f)
+    uint at_71 = sw_piece_0(j_67);
+    uint _S3971 = body_of_0((as_type<uint>(((float4(*((&kernelContext_445)->sw_0+(at_71 + 5U))) ).w))), &kernelContext_445);
+    uint b_89 = 7U * _S3971;
+    bool _S3972;
+    if(((float4(*((&kernelContext_445)->bodies_0+b_89)) ).w) == 0.0f)
     {
-        _S3806 = true;
+        _S3972 = true;
     }
     else
     {
-        _S3806 = ((float4(*((&kernelContext_435)->sw_0+at_70)) ).w) == 0.0f;
+        _S3972 = ((float4(*((&kernelContext_445)->sw_0+at_71)) ).w) == 0.0f;
     }
-    if(_S3806)
+    if(_S3972)
     {
         return;
     }
-    SwMotion_0 _S3807 = sw_motion_0(at_70 + 6U, &kernelContext_435);
-    float mass_2 = 1.0f / (float4(*((&kernelContext_435)->sw_0+at_70)) ).w;
-    float3 d_46 = (float4(*((&kernelContext_435)->sw_0+at_70)) ).xyz - from_rubble_0((float4(*((&kernelContext_435)->bodies_0+b_86)) ).xyz);
-    uint _S3808 = at_70 + 3U;
-    Quat_0 _S3809 = quat_of_0(float4(*((&kernelContext_435)->sw_0+_S3808)) );
-    thread Quat_0 _S3810 = _S3807.q_45;
-    thread Quat_0 _S3811 = _S3809;
-    Quat_0 _S3812 = quat_mul_0(&_S3810, &_S3811);
-    Quat_0 rest_3 = quat_of_0(float4(*((&kernelContext_435)->sw_0+_S3808)) );
-    float3 inertia_4 = float3(1.0f)  / (float4(*((&kernelContext_435)->sw_0+(at_70 + 2U))) ).xyz;
-    thread Quat_0 _S3813 = _S3812;
-    Quat_0 _S3814 = conj_0(&_S3813);
-    thread Quat_0 _S3815 = _S3814;
-    float3 _S3816 = rotate_0(&_S3815, _S3807.w_22);
-    float3 _S3817 = inertia_4 * _S3816;
-    thread Quat_0 _S3818 = _S3812;
-    float3 _S3819 = rotate_0(&_S3818, _S3817);
-    thread Quat_0 _S3820 = rest_3;
-    Quat_0 _S3821 = conj_0(&_S3820);
-    thread Quat_0 _S3822 = quat_of_0(float4(*((&kernelContext_435)->sw_0+(at_70 + 15U))) );
-    float3 _S3823 = sw_angle_0(&_S3822);
-    thread Quat_0 _S3824 = _S3821;
-    float3 _S3825 = rotate_0(&_S3824, _S3823);
-    float3 _S3826 = inertia_4 * _S3825;
-    thread Quat_0 _S3827 = rest_3;
-    float3 _S3828 = rotate_0(&_S3827, _S3826);
-    float3 place_7 = (float4(*((&kernelContext_435)->sw_0+(at_70 + 14U))) ).xyz;
-    uint _S3829 = sw_first_0(_S3805, &kernelContext_435);
-    uint _S3830 = a_sw_sum_0(_S3829, &kernelContext_435);
-    add64w_0(_S3830, mass_2, (&kernelContext_435)->params_0->scale_m_0, &kernelContext_435);
-    float3 _S3831 = float3(mass_2) ;
-    sw_add3_0(_S3830 + 2U, _S3831 * place_7, (&kernelContext_435)->params_0->scale_m_0 * 6.5536e+04f, &kernelContext_435);
-    sw_add3_0(_S3830 + 8U, _S3831 * _S3807.v_27, (&kernelContext_435)->params_0->scale_m_0 * 4096.0f, &kernelContext_435);
-    sw_add3_0(_S3830 + 14U, _S3831 * cross(d_46 + _S3807.u_19, _S3807.v_27) + _S3819, (&kernelContext_435)->params_0->scale_s_0 * 1024.0f, &kernelContext_435);
-    sw_add3_0(_S3830 + 20U, _S3831 * cross(d_46, place_7) + _S3828, (&kernelContext_435)->params_0->scale_s_0 * 6.5536e+04f, &kernelContext_435);
-    sw_add3_0(_S3830 + 26U, _S3831 * _S3807.u_19, (&kernelContext_435)->params_0->scale_m_0 * 6.5536e+04f, &kernelContext_435);
+    SwMotion_0 _S3973 = sw_motion_0(at_71 + 6U, &kernelContext_445);
+    float mass_2 = 1.0f / (float4(*((&kernelContext_445)->sw_0+at_71)) ).w;
+    float3 d_46 = (float4(*((&kernelContext_445)->sw_0+at_71)) ).xyz - from_rubble_0((float4(*((&kernelContext_445)->bodies_0+b_89)) ).xyz);
+    uint _S3974 = at_71 + 3U;
+    Quat_0 _S3975 = quat_of_0(float4(*((&kernelContext_445)->sw_0+_S3974)) );
+    thread Quat_0 _S3976 = _S3973.q_45;
+    thread Quat_0 _S3977 = _S3975;
+    Quat_0 _S3978 = quat_mul_0(&_S3976, &_S3977);
+    Quat_0 rest_3 = quat_of_0(float4(*((&kernelContext_445)->sw_0+_S3974)) );
+    float3 inertia_4 = float3(1.0f)  / (float4(*((&kernelContext_445)->sw_0+(at_71 + 2U))) ).xyz;
+    thread Quat_0 _S3979 = _S3978;
+    Quat_0 _S3980 = conj_0(&_S3979);
+    thread Quat_0 _S3981 = _S3980;
+    float3 _S3982 = rotate_0(&_S3981, _S3973.w_22);
+    float3 _S3983 = inertia_4 * _S3982;
+    thread Quat_0 _S3984 = _S3978;
+    float3 _S3985 = rotate_0(&_S3984, _S3983);
+    thread Quat_0 _S3986 = rest_3;
+    Quat_0 _S3987 = conj_0(&_S3986);
+    thread Quat_0 _S3988 = quat_of_0(float4(*((&kernelContext_445)->sw_0+(at_71 + 15U))) );
+    float3 _S3989 = sw_angle_0(&_S3988);
+    thread Quat_0 _S3990 = _S3987;
+    float3 _S3991 = rotate_0(&_S3990, _S3989);
+    float3 _S3992 = inertia_4 * _S3991;
+    thread Quat_0 _S3993 = rest_3;
+    float3 _S3994 = rotate_0(&_S3993, _S3992);
+    float3 place_9 = (float4(*((&kernelContext_445)->sw_0+(at_71 + 14U))) ).xyz;
+    uint _S3995 = sw_first_0(_S3971, &kernelContext_445);
+    uint _S3996 = a_sw_sum_0(_S3995, &kernelContext_445);
+    add64w_0(_S3996, mass_2, (&kernelContext_445)->params_0->scale_m_0, &kernelContext_445);
+    float3 _S3997 = float3(mass_2) ;
+    sw_add3_0(_S3996 + 2U, _S3997 * place_9, (&kernelContext_445)->params_0->scale_m_0 * 6.5536e+04f, &kernelContext_445);
+    sw_add3_0(_S3996 + 8U, _S3997 * _S3973.v_27, (&kernelContext_445)->params_0->scale_m_0 * 4096.0f, &kernelContext_445);
+    sw_add3_0(_S3996 + 14U, _S3997 * cross(d_46 + _S3973.u_19, _S3973.v_27) + _S3985, (&kernelContext_445)->params_0->scale_s_0 * 1024.0f, &kernelContext_445);
+    sw_add3_0(_S3996 + 20U, _S3997 * cross(d_46, place_9) + _S3994, (&kernelContext_445)->params_0->scale_s_0 * 6.5536e+04f, &kernelContext_445);
+    sw_add3_0(_S3996 + 26U, _S3997 * _S3973.u_19, (&kernelContext_445)->params_0->scale_m_0 * 6.5536e+04f, &kernelContext_445);
     return;
 }
 
-void sw_mark_0(uint slot_14, KernelContext_0 thread* kernelContext_436)
+void sw_mark_0(uint slot_14, KernelContext_0 thread* kernelContext_446)
 {
-    uint at_71 = 7U * slot_14 + 2U;
-    (*(kernelContext_436->bodies_0+at_71))[int(3)] = (as_type<float>(((as_type<uint>(((float4(*(kernelContext_436->bodies_0+at_71)) ).w))) | 65536U)));
+    uint at_72 = 7U * slot_14 + 2U;
+    (*(kernelContext_446->bodies_0+at_72))[int(3)] = (as_type<float>(((as_type<uint>(((float4(*(kernelContext_446->bodies_0+at_72)) ).w))) | 65536U)));
     return;
 }
 
-float3 sw_read3_0(uint at_72, float scale_19, KernelContext_0 thread* kernelContext_437)
+float3 sw_read3_0(uint at_73, float scale_19, KernelContext_0 thread* kernelContext_447)
 {
-    float _S3832 = read64_1(at_72, scale_19, kernelContext_437);
-    float _S3833 = read64_1(at_72 + 2U, scale_19, kernelContext_437);
-    float _S3834 = read64_1(at_72 + 4U, scale_19, kernelContext_437);
-    return float3(_S3832, _S3833, _S3834);
+    float _S3998 = read64_1(at_73, scale_19, kernelContext_447);
+    float _S3999 = read64_1(at_73 + 2U, scale_19, kernelContext_447);
+    float _S4000 = read64_1(at_73 + 4U, scale_19, kernelContext_447);
+    return float3(_S3998, _S3999, _S4000);
 }
 
-float3 sw_body_spin_0(uint b_87, const Quat_0 thread* turn_0, float3 x_30, KernelContext_0 thread* kernelContext_438)
+float3 sw_body_spin_0(uint b_90, const Quat_0 thread* turn_0, float3 x_40, KernelContext_0 thread* kernelContext_448)
 {
-    thread Quat_0 _S3835 = quat_of_0(float4(*(kernelContext_438->bodies_0+(b_87 + 1U))) );
-    Quat_0 _S3836 = quat_mul_0(turn_0, &_S3835);
-    float3 _S3837 = (float4(*(kernelContext_438->bodies_0+(b_87 + 2U))) ).xyz;
-    thread Quat_0 _S3838 = _S3836;
-    Quat_0 _S3839 = conj_0(&_S3838);
-    thread Quat_0 _S3840 = _S3839;
-    float3 _S3841 = rotate_0(&_S3840, x_30);
-    float3 _S3842 = _S3837 * _S3841;
-    thread Quat_0 _S3843 = _S3836;
-    float3 _S3844 = rotate_0(&_S3843, _S3842);
-    return _S3844;
+    thread Quat_0 _S4001 = quat_of_0(float4(*(kernelContext_448->bodies_0+(b_90 + 1U))) );
+    Quat_0 _S4002 = quat_mul_0(turn_0, &_S4001);
+    float3 _S4003 = (float4(*(kernelContext_448->bodies_0+(b_90 + 2U))) ).xyz;
+    thread Quat_0 _S4004 = _S4002;
+    Quat_0 _S4005 = conj_0(&_S4004);
+    thread Quat_0 _S4006 = _S4005;
+    float3 _S4007 = rotate_0(&_S4006, x_40);
+    float3 _S4008 = _S4003 * _S4007;
+    thread Quat_0 _S4009 = _S4002;
+    float3 _S4010 = rotate_0(&_S4009, _S4008);
+    return _S4010;
 }
 
 Quat_0 sw_turn_to_rubble_0(const Quat_0 thread* q_60)
@@ -29756,35 +33817,35 @@ Quat_0 sw_turn_to_rubble_0(const Quat_0 thread* q_60)
     return quat_of_0(float4(to_rubble_0(float3(q_60->x_0, q_60->y_0, q_60->z_0)), q_60->w_0));
 }
 
-void sw_leave_0(uint slot_15, float3 u_27, float3 angle_0, float3 v_39, float3 w_31, float3 v_engine_0, KernelContext_0 thread* kernelContext_439)
+void sw_leave_0(uint slot_15, float3 u_28, float3 angle_0, float3 v_42, float3 w_33, float3 v_engine_0, KernelContext_0 thread* kernelContext_449)
 {
-    float _S3845 = min((float4(*(kernelContext_439->sw_0+int(0))) ).z, kernelContext_439->params_0->dt_0);
-    sw_mark_0(slot_15, kernelContext_439);
-    float a_31 = length(angle_0);
-    float3 _S3846;
-    if(a_31 > 9.99999971718068537e-10f)
+    float _S4011 = min((float4(*(kernelContext_449->sw_0+int(0))) ).z, kernelContext_449->params_0->dt_0);
+    sw_mark_0(slot_15, kernelContext_449);
+    float a_34 = length(angle_0);
+    float3 _S4012;
+    if(a_34 > 9.99999971718068537e-10f)
     {
-        _S3846 = angle_0 * float3((sin(0.5f * a_31) / a_31)) ;
+        _S4012 = angle_0 * float3((sin(0.5f * a_34) / a_34)) ;
     }
     else
     {
-        _S3846 = float3(0.5f)  * angle_0;
+        _S4012 = float3(0.5f)  * angle_0;
     }
-    Quat_0 q_61 = quat_of_0(float4(_S3846, cos(0.5f * a_31)));
-    float3 _S3847 = float3(_S3845) ;
-    uint b_88 = 7U * slot_15;
-    float3 _S3848 = (float4(*(kernelContext_439->bodies_0+b_88)) ).xyz + to_rubble_0(u_27 - v_39 * _S3847);
-    thread Quat_0 _S3849 = sw_small_turn_0(- w_31 * _S3847);
-    thread Quat_0 _S3850 = q_61;
-    Quat_0 _S3851 = quat_mul_0(&_S3849, &_S3850);
-    thread Quat_0 _S3852 = _S3851;
-    Quat_0 _S3853 = sw_turn_to_rubble_0(&_S3852);
-    Quat_0 _S3854 = quat_of_0(float4(*(kernelContext_439->bodies_0+(b_88 + 1U))) );
-    thread Quat_0 _S3855 = _S3853;
-    thread Quat_0 _S3856 = _S3854;
-    Quat_0 _S3857 = quat_mul_0(&_S3855, &_S3856);
-    thread Quat_0 _S3858 = _S3857;
-    Quat_0 _S3859 = normalized_0(&_S3858);
+    Quat_0 q_61 = quat_of_0(float4(_S4012, cos(0.5f * a_34)));
+    float3 _S4013 = float3(_S4011) ;
+    uint b_91 = 7U * slot_15;
+    float3 _S4014 = (float4(*(kernelContext_449->bodies_0+b_91)) ).xyz + to_rubble_0(u_28 - v_42 * _S4013);
+    thread Quat_0 _S4015 = sw_small_turn_0(- w_33 * _S4013);
+    thread Quat_0 _S4016 = q_61;
+    Quat_0 _S4017 = quat_mul_0(&_S4015, &_S4016);
+    thread Quat_0 _S4018 = _S4017;
+    Quat_0 _S4019 = sw_turn_to_rubble_0(&_S4018);
+    Quat_0 _S4020 = quat_of_0(float4(*(kernelContext_449->bodies_0+(b_91 + 1U))) );
+    thread Quat_0 _S4021 = _S4019;
+    thread Quat_0 _S4022 = _S4020;
+    Quat_0 _S4023 = quat_mul_0(&_S4021, &_S4022);
+    thread Quat_0 _S4024 = _S4023;
+    Quat_0 _S4025 = normalized_0(&_S4024);
     uint region_12 = 0U;
     for(;;)
     {
@@ -29795,380 +33856,440 @@ void sw_leave_0(uint slot_15, float3 u_27, float3 angle_0, float3 v_39, float3 w
         {
             break;
         }
-        uint to_8 = 7U * (slot_15 + region_12 * kernelContext_439->params_0->max_bodies_0);
-        *(kernelContext_439->bodies_0+to_8) = packed_float4(float4(_S3848, (float4(*(kernelContext_439->bodies_0+to_8)) ).w)) ;
-        packed_float4 device* _S3860 = kernelContext_439->bodies_0+(to_8 + 1U);
-        thread Quat_0 _S3861 = _S3859;
-        float4 _S3862 = quat_vec_0(&_S3861);
-        *_S3860 = packed_float4(_S3862) ;
-        uint _S3863 = to_8 + 3U;
-        *(kernelContext_439->bodies_0+_S3863) = packed_float4(float4(to_rubble_0(v_engine_0), (float4(*(kernelContext_439->bodies_0+_S3863)) ).w)) ;
-        uint _S3864 = to_8 + 4U;
-        *(kernelContext_439->bodies_0+_S3864) = packed_float4(float4(to_rubble_0(w_31), (float4(*(kernelContext_439->bodies_0+_S3864)) ).w)) ;
+        uint to_10 = 7U * (slot_15 + region_12 * kernelContext_449->params_0->max_bodies_0);
+        *(kernelContext_449->bodies_0+to_10) = packed_float4(float4(_S4014, (float4(*(kernelContext_449->bodies_0+to_10)) ).w)) ;
+        packed_float4 device* _S4026 = kernelContext_449->bodies_0+(to_10 + 1U);
+        thread Quat_0 _S4027 = _S4025;
+        float4 _S4028 = quat_vec_0(&_S4027);
+        *_S4026 = packed_float4(_S4028) ;
+        uint _S4029 = to_10 + 3U;
+        *(kernelContext_449->bodies_0+_S4029) = packed_float4(float4(to_rubble_0(v_engine_0), (float4(*(kernelContext_449->bodies_0+_S4029)) ).w)) ;
+        uint _S4030 = to_10 + 4U;
+        *(kernelContext_449->bodies_0+_S4030) = packed_float4(float4(to_rubble_0(w_33), (float4(*(kernelContext_449->bodies_0+_S4030)) ).w)) ;
         region_12 = region_12 + 1U;
     }
     return;
 }
 
-[[kernel]] void fr_sw_apply(uint3 id_132 [[thread_position_in_grid]], FractureParams_0 constant* params_138 [[buffer(0)]], atomic<uint> device* atom_138 [[buffer(5)]], uint device* work_138 [[buffer(4)]], uint device* sort_138 [[buffer(11)]], packed_float4 device* loads_138 [[buffer(12)]], packed_float4 device* frames_138 [[buffer(6)]], packed_float4 device* bodies_138 [[buffer(7)]], packed_float4 device* chunks_138 [[buffer(1)]], Record_natural_0 device* manifolds_138 [[buffer(10)]], packed_uint4 device* bonds_139 [[buffer(2)]], uint device* args_138 [[buffer(13)]], uint device* info_138 [[buffer(15)]], ScanParams_0 constant* scan_138 [[buffer(14)]], packed_float4 device* parts_138 [[buffer(3)]], packed_float4 device* colliders_138 [[buffer(8)]], packed_uint4 device* collider_info_138 [[buffer(9)]], packed_float4 device* view_chunks_138 [[buffer(17)]], ViewParams_0 constant* view_138 [[buffer(16)]], packed_float4 device* objects_138 [[buffer(18)]], uint device* shot_bodies_138 [[buffer(20)]], float device* lines_138 [[buffer(19)]], packed_float4 device* geometry_138 [[buffer(21)]], packed_float4 device* shots_138 [[buffer(22)]], packed_float4 device* lp_138 [[buffer(24)]], packed_float4 device* ext_141 [[buffer(23)]], packed_float4 device* sw_138 [[buffer(29)]], packed_float4 device* engine_contacts_138 [[buffer(25)]], CrushParams_0 constant* crush_138 [[buffer(28)]], packed_float4 device* crush_rw_138 [[buffer(27)]], packed_float4 device* crush_tab_138 [[buffer(26)]], uint device* engine_scratch_138 [[buffer(30)]])
+[[kernel]] void fr_sw_apply(uint3 id_130 [[thread_position_in_grid]], FractureParams_0 constant* params_139 [[buffer(0)]], atomic<uint> device* atom_139 [[buffer(5)]], uint device* work_139 [[buffer(4)]], uint device* sort_139 [[buffer(11)]], packed_float4 device* loads_139 [[buffer(12)]], packed_float4 device* frames_139 [[buffer(6)]], packed_float4 device* bodies_139 [[buffer(7)]], packed_float4 device* chunks_139 [[buffer(1)]], Record_natural_0 device* manifolds_139 [[buffer(10)]], packed_uint4 device* bonds_140 [[buffer(2)]], uint device* args_139 [[buffer(13)]], uint device* info_139 [[buffer(15)]], ScanParams_0 constant* scan_139 [[buffer(14)]], packed_float4 device* parts_139 [[buffer(3)]], packed_float4 device* colliders_139 [[buffer(8)]], packed_uint4 device* collider_info_139 [[buffer(9)]], packed_float4 device* view_chunks_139 [[buffer(17)]], ViewParams_0 constant* view_139 [[buffer(16)]], packed_float4 device* objects_139 [[buffer(18)]], uint device* shot_bodies_139 [[buffer(20)]], float device* lines_139 [[buffer(19)]], packed_float4 device* geometry_139 [[buffer(21)]], packed_float4 device* shots_139 [[buffer(22)]], packed_float4 device* lp_139 [[buffer(24)]], packed_float4 device* ext_142 [[buffer(23)]], packed_float4 device* sw_139 [[buffer(29)]], packed_float4 device* engine_contacts_139 [[buffer(25)]], CrushParams_0 constant* crush_139 [[buffer(28)]], packed_float4 device* crush_rw_139 [[buffer(27)]], packed_float4 device* crush_tab_139 [[buffer(26)]], uint device* engine_scratch_139 [[buffer(30)]])
 {
-    thread KernelContext_0 kernelContext_440;
-    (&kernelContext_440)->params_0 = params_138;
-    (&kernelContext_440)->atom_0 = atom_138;
-    (&kernelContext_440)->work_0 = work_138;
-    (&kernelContext_440)->sort_0 = sort_138;
-    (&kernelContext_440)->loads_0 = loads_138;
-    (&kernelContext_440)->frames_0 = frames_138;
-    (&kernelContext_440)->bodies_0 = bodies_138;
-    (&kernelContext_440)->chunks_0 = chunks_138;
-    (&kernelContext_440)->manifolds_0 = manifolds_138;
-    (&kernelContext_440)->bonds_0 = bonds_139;
-    (&kernelContext_440)->args_0 = args_138;
-    (&kernelContext_440)->info_0 = info_138;
-    (&kernelContext_440)->scan_0 = scan_138;
-    (&kernelContext_440)->parts_0 = parts_138;
-    (&kernelContext_440)->colliders_0 = colliders_138;
-    (&kernelContext_440)->collider_info_0 = collider_info_138;
-    (&kernelContext_440)->view_chunks_0 = view_chunks_138;
-    (&kernelContext_440)->view_0 = view_138;
-    (&kernelContext_440)->objects_0 = objects_138;
-    (&kernelContext_440)->shot_bodies_0 = shot_bodies_138;
-    (&kernelContext_440)->lines_0 = lines_138;
-    (&kernelContext_440)->geometry_0 = geometry_138;
-    (&kernelContext_440)->shots_0 = shots_138;
-    (&kernelContext_440)->lp_0 = lp_138;
-    (&kernelContext_440)->ext_0 = ext_141;
-    (&kernelContext_440)->sw_0 = sw_138;
-    (&kernelContext_440)->engine_contacts_0 = engine_contacts_138;
-    (&kernelContext_440)->crush_0 = crush_138;
-    (&kernelContext_440)->crush_rw_0 = crush_rw_138;
-    (&kernelContext_440)->crush_tab_0 = crush_tab_138;
-    (&kernelContext_440)->engine_scratch_0 = engine_scratch_138;
-    threadgroup array<uint, int(1024)> g_scan_138;
-    (&kernelContext_440)->g_scan_0 = &g_scan_138;
-    threadgroup array<float, int(64)> g_il_best_138;
-    (&kernelContext_440)->g_il_best_0 = &g_il_best_138;
-    threadgroup array<float, int(256)> g_gi_x_138;
-    (&kernelContext_440)->g_gi_x_0 = &g_gi_x_138;
-    threadgroup array<float, int(256)> g_gi_m_138;
-    (&kernelContext_440)->g_gi_m_0 = &g_gi_m_138;
-    threadgroup array<uint, int(1280)> g_gi_lo_138;
-    (&kernelContext_440)->g_gi_lo_0 = &g_gi_lo_138;
-    threadgroup array<uint, int(1280)> g_gi_hi_138;
-    (&kernelContext_440)->g_gi_hi_0 = &g_gi_hi_138;
-    threadgroup array<uint, int(352)> g_sw_sides_138;
-    (&kernelContext_440)->g_sw_sides_0 = &g_sw_sides_138;
-    threadgroup array<float4, int(896)> g_sw_pool_138;
-    (&kernelContext_440)->g_sw_pool_0 = &g_sw_pool_138;
-    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_138;
-    (&kernelContext_440)->g_sw_pulled_0 = &g_sw_pulled_138;
-    threadgroup array<atomic<uint>, int(768)> g_sw_acc_138;
-    (&kernelContext_440)->g_sw_acc_0 = &g_sw_acc_138;
-    threadgroup atomic<uint> g_sw_stuck_138;
-    (&kernelContext_440)->g_sw_stuck_0 = &g_sw_stuck_138;
-    threadgroup atomic<uint> g_sw_asked_138;
-    (&kernelContext_440)->g_sw_asked_0 = &g_sw_asked_138;
-    threadgroup array<uint2, int(1152)> g_sw_pull_138;
-    (&kernelContext_440)->g_sw_pull_0 = &g_sw_pull_138;
-    threadgroup array<uint, int(384)> g_sw_work_138;
-    (&kernelContext_440)->g_sw_work_0 = &g_sw_work_138;
-    threadgroup array<uint4, int(128)> g_sw_open_138;
-    (&kernelContext_440)->g_sw_open_0 = &g_sw_open_138;
-    threadgroup uint g_sw_tied_138;
-    (&kernelContext_440)->g_sw_tied_0 = &g_sw_tied_138;
-    threadgroup atomic<uint> g_sw_placed_138;
-    (&kernelContext_440)->g_sw_placed_0 = &g_sw_placed_138;
-    uint j_58 = id_132.x;
-    uint _S3865 = sw_pieces_1(&kernelContext_440);
-    if(j_58 >= _S3865)
+    thread KernelContext_0 kernelContext_450;
+    (&kernelContext_450)->params_0 = params_139;
+    (&kernelContext_450)->atom_0 = atom_139;
+    (&kernelContext_450)->work_0 = work_139;
+    (&kernelContext_450)->sort_0 = sort_139;
+    (&kernelContext_450)->loads_0 = loads_139;
+    (&kernelContext_450)->frames_0 = frames_139;
+    (&kernelContext_450)->bodies_0 = bodies_139;
+    (&kernelContext_450)->chunks_0 = chunks_139;
+    (&kernelContext_450)->manifolds_0 = manifolds_139;
+    (&kernelContext_450)->bonds_0 = bonds_140;
+    (&kernelContext_450)->args_0 = args_139;
+    (&kernelContext_450)->info_0 = info_139;
+    (&kernelContext_450)->scan_0 = scan_139;
+    (&kernelContext_450)->parts_0 = parts_139;
+    (&kernelContext_450)->colliders_0 = colliders_139;
+    (&kernelContext_450)->collider_info_0 = collider_info_139;
+    (&kernelContext_450)->view_chunks_0 = view_chunks_139;
+    (&kernelContext_450)->view_0 = view_139;
+    (&kernelContext_450)->objects_0 = objects_139;
+    (&kernelContext_450)->shot_bodies_0 = shot_bodies_139;
+    (&kernelContext_450)->lines_0 = lines_139;
+    (&kernelContext_450)->geometry_0 = geometry_139;
+    (&kernelContext_450)->shots_0 = shots_139;
+    (&kernelContext_450)->lp_0 = lp_139;
+    (&kernelContext_450)->ext_0 = ext_142;
+    (&kernelContext_450)->sw_0 = sw_139;
+    (&kernelContext_450)->engine_contacts_0 = engine_contacts_139;
+    (&kernelContext_450)->crush_0 = crush_139;
+    (&kernelContext_450)->crush_rw_0 = crush_rw_139;
+    (&kernelContext_450)->crush_tab_0 = crush_tab_139;
+    (&kernelContext_450)->engine_scratch_0 = engine_scratch_139;
+    threadgroup array<uint, int(1024)> g_scan_139;
+    (&kernelContext_450)->g_scan_0 = &g_scan_139;
+    threadgroup array<float, int(64)> g_il_best_139;
+    (&kernelContext_450)->g_il_best_0 = &g_il_best_139;
+    threadgroup array<float, int(256)> g_gi_x_139;
+    (&kernelContext_450)->g_gi_x_0 = &g_gi_x_139;
+    threadgroup array<float, int(256)> g_gi_m_139;
+    (&kernelContext_450)->g_gi_m_0 = &g_gi_m_139;
+    threadgroup array<uint, int(1280)> g_gi_lo_139;
+    (&kernelContext_450)->g_gi_lo_0 = &g_gi_lo_139;
+    threadgroup array<uint, int(1280)> g_gi_hi_139;
+    (&kernelContext_450)->g_gi_hi_0 = &g_gi_hi_139;
+    threadgroup atomic<uint> g_sw_met_139;
+    (&kernelContext_450)->g_sw_met_0 = &g_sw_met_139;
+    threadgroup array<uint2, int(1024)> g_sw_key_139;
+    (&kernelContext_450)->g_sw_key_0 = &g_sw_key_139;
+    threadgroup array<uint, int(1024)> g_sw_next_139;
+    (&kernelContext_450)->g_sw_next_0 = &g_sw_next_139;
+    threadgroup array<uint, int(256)> g_sw_share_139;
+    (&kernelContext_450)->g_sw_share_0 = &g_sw_share_139;
+    threadgroup array<uint, int(353)> g_sw_first_139;
+    (&kernelContext_450)->g_sw_first_0 = &g_sw_first_139;
+    threadgroup array<uint, int(352)> g_sw_sides_139;
+    (&kernelContext_450)->g_sw_sides_0 = &g_sw_sides_139;
+    threadgroup array<float4, int(368)> g_sw_place_139;
+    (&kernelContext_450)->g_sw_place_0 = &g_sw_place_139;
+    threadgroup array<float4, int(224)> g_sw_turn_139;
+    (&kernelContext_450)->g_sw_turn_0 = &g_sw_turn_139;
+    threadgroup array<float4, int(224)> g_sw_going_139;
+    (&kernelContext_450)->g_sw_going_0 = &g_sw_going_139;
+    threadgroup array<float2, int(224)> g_sw_spin_139;
+    (&kernelContext_450)->g_sw_spin_0 = &g_sw_spin_139;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_139;
+    (&kernelContext_450)->g_sw_pulled_0 = &g_sw_pulled_139;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_139;
+    (&kernelContext_450)->g_sw_acc_0 = &g_sw_acc_139;
+    threadgroup atomic<uint> g_sw_stuck_139;
+    (&kernelContext_450)->g_sw_stuck_0 = &g_sw_stuck_139;
+    threadgroup atomic<uint> g_sw_asked_139;
+    (&kernelContext_450)->g_sw_asked_0 = &g_sw_asked_139;
+    threadgroup array<uint2, int(1152)> g_sw_pull_139;
+    (&kernelContext_450)->g_sw_pull_0 = &g_sw_pull_139;
+    threadgroup array<uint, int(384)> g_sw_work_139;
+    (&kernelContext_450)->g_sw_work_0 = &g_sw_work_139;
+    threadgroup array<uint4, int(128)> g_sw_open_139;
+    (&kernelContext_450)->g_sw_open_0 = &g_sw_open_139;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_139;
+    (&kernelContext_450)->g_sw_marks_0 = &g_sw_marks_139;
+    threadgroup array<uint, int(96)> g_sw_from_139;
+    (&kernelContext_450)->g_sw_from_0 = &g_sw_from_139;
+    threadgroup uint g_sw_tied_139;
+    (&kernelContext_450)->g_sw_tied_0 = &g_sw_tied_139;
+    threadgroup atomic<uint> g_sw_placed_139;
+    (&kernelContext_450)->g_sw_placed_0 = &g_sw_placed_139;
+    uint j_68 = id_130.x;
+    uint _S4031 = sw_pieces_1(&kernelContext_450);
+    if(j_68 >= _S4031)
     {
         return;
     }
-    uint _S3866 = sw_piece_0(j_58) + 5U;
-    uint _S3867 = body_of_0((as_type<uint>(((float4(*((&kernelContext_440)->sw_0+_S3866)) ).w))), &kernelContext_440);
-    uint b_89 = 7U * _S3867;
-    uint _S3868 = sw_first_0(_S3867, &kernelContext_440);
-    if(_S3868 != j_58)
+    uint _S4032 = sw_piece_0(j_68) + 5U;
+    uint _S4033 = body_of_0((as_type<uint>(((float4(*((&kernelContext_450)->sw_0+_S4032)) ).w))), &kernelContext_450);
+    uint b_92 = 7U * _S4033;
+    uint _S4034 = sw_first_0(_S4033, &kernelContext_450);
+    if(_S4034 != j_68)
     {
         return;
     }
-    if(((float4(*((&kernelContext_440)->bodies_0+b_89)) ).w) == 0.0f)
+    if(((float4(*((&kernelContext_450)->bodies_0+b_92)) ).w) == 0.0f)
     {
-        uint _S3869 = a_sw_0(5U, &kernelContext_440);
-        uint i_79 = atomic_fetch_add_explicit((&kernelContext_440)->atom_0+_S3869, 1U, memory_order_relaxed);
-        if(i_79 >= 4096U)
+        uint _S4035 = a_sw_0(5U, &kernelContext_450);
+        uint i_80 = atomic_fetch_add_explicit((&kernelContext_450)->atom_0+_S4035, 1U, memory_order_relaxed);
+        if(i_80 >= 4096U)
         {
-            uint _S3870 = a_counters_1(&kernelContext_440);
-            uint _S3871 = atomic_fetch_or_explicit((&kernelContext_440)->atom_0+(_S3870 + 3U), 512U, memory_order_relaxed);
+            uint _S4036 = a_counters_1(&kernelContext_450);
+            uint _S4037 = atomic_fetch_or_explicit((&kernelContext_450)->atom_0+(_S4036 + 3U), 512U, memory_order_relaxed);
         }
         else
         {
-            sw_mark_0(_S3867, &kernelContext_440);
-            uint _S3872 = a_sw_still_0(i_79, &kernelContext_440);
-            atomic_store_explicit((&kernelContext_440)->atom_0+_S3872, _S3867 + 1U, memory_order_relaxed);
+            sw_mark_0(_S4033, &kernelContext_450);
+            uint _S4038 = a_sw_still_0(i_80, &kernelContext_450);
+            atomic_store_explicit((&kernelContext_450)->atom_0+_S4038, _S4033 + 1U, memory_order_relaxed);
         }
         return;
     }
-    uint _S3873 = a_sw_sum_0(j_58, &kernelContext_440);
-    float _S3874 = read64_0(_S3873, (&kernelContext_440)->params_0->scale_m_0, &kernelContext_440);
-    if(!(_S3874 > 0.0f))
+    uint _S4039 = a_sw_sum_0(j_68, &kernelContext_450);
+    float _S4040 = read64_0(_S4039, (&kernelContext_450)->params_0->scale_m_0, &kernelContext_450);
+    if(!(_S4040 > 0.0f))
     {
         return;
     }
-    float3 _S3875 = sw_read3_0(_S3873 + 2U, (&kernelContext_440)->params_0->scale_m_0 * 6.5536e+04f, &kernelContext_440);
-    float3 _S3876 = float3(_S3874) ;
-    float3 u_28 = _S3875 / _S3876;
-    float3 _S3877 = sw_read3_0(_S3873 + 8U, (&kernelContext_440)->params_0->scale_m_0 * 4096.0f, &kernelContext_440);
-    float3 v_40 = _S3877 / _S3876;
-    float _S3878 = min(1.0f / (_S3874 * (float4(*((&kernelContext_440)->bodies_0+b_89)) ).w), 1.0f);
-    float3 _S3879 = sw_read3_0(_S3873 + 14U, (&kernelContext_440)->params_0->scale_s_0 * 1024.0f, &kernelContext_440);
-    float3 _S3880 = sw_read3_0(_S3873 + 26U, (&kernelContext_440)->params_0->scale_m_0 * 6.5536e+04f, &kernelContext_440);
-    float3 _S3881 = float3(_S3878) ;
-    float3 l_13 = (_S3879 - cross(_S3880, v_40)) * _S3881;
-    float3 _S3882 = sw_read3_0(_S3873 + 20U, (&kernelContext_440)->params_0->scale_s_0 * 6.5536e+04f, &kernelContext_440);
-    float3 _S3883 = to_rubble_0(_S3882 * _S3881);
-    thread Quat_0 _S3884 = quat_of_0(float4(0.0f, 0.0f, 0.0f, 1.0f));
-    float3 _S3885 = sw_body_spin_0(b_89, &_S3884, _S3883, &kernelContext_440);
-    float3 angle_1 = from_rubble_0(_S3885);
-    thread Quat_0 _S3886 = sw_small_turn_0(angle_1);
-    Quat_0 _S3887 = sw_turn_to_rubble_0(&_S3886);
-    float3 _S3888 = to_rubble_0(l_13);
-    thread Quat_0 _S3889 = _S3887;
-    float3 _S3890 = sw_body_spin_0(b_89, &_S3889, _S3888, &kernelContext_440);
-    sw_leave_0(_S3867, u_28, angle_1, v_40, from_rubble_0(_S3890), v_40 - float3((float4(*((&kernelContext_440)->sw_0+_S3866)) ).x)  * float3((&kernelContext_440)->params_0->gx_0, (&kernelContext_440)->params_0->gy_0, (&kernelContext_440)->params_0->gz_0) * float3((float4(*((&kernelContext_440)->sw_0+int(0))) ).z) , &kernelContext_440);
+    float3 _S4041 = sw_read3_0(_S4039 + 2U, (&kernelContext_450)->params_0->scale_m_0 * 6.5536e+04f, &kernelContext_450);
+    float3 _S4042 = float3(_S4040) ;
+    float3 u_29 = _S4041 / _S4042;
+    float3 _S4043 = sw_read3_0(_S4039 + 8U, (&kernelContext_450)->params_0->scale_m_0 * 4096.0f, &kernelContext_450);
+    float3 v_43 = _S4043 / _S4042;
+    float _S4044 = min(1.0f / (_S4040 * (float4(*((&kernelContext_450)->bodies_0+b_92)) ).w), 1.0f);
+    float3 _S4045 = sw_read3_0(_S4039 + 14U, (&kernelContext_450)->params_0->scale_s_0 * 1024.0f, &kernelContext_450);
+    float3 _S4046 = sw_read3_0(_S4039 + 26U, (&kernelContext_450)->params_0->scale_m_0 * 6.5536e+04f, &kernelContext_450);
+    float3 _S4047 = float3(_S4044) ;
+    float3 l_14 = (_S4045 - cross(_S4046, v_43)) * _S4047;
+    float3 _S4048 = sw_read3_0(_S4039 + 20U, (&kernelContext_450)->params_0->scale_s_0 * 6.5536e+04f, &kernelContext_450);
+    float3 _S4049 = to_rubble_0(_S4048 * _S4047);
+    thread Quat_0 _S4050 = quat_of_0(float4(0.0f, 0.0f, 0.0f, 1.0f));
+    float3 _S4051 = sw_body_spin_0(b_92, &_S4050, _S4049, &kernelContext_450);
+    float3 angle_1 = from_rubble_0(_S4051);
+    thread Quat_0 _S4052 = sw_small_turn_0(angle_1);
+    Quat_0 _S4053 = sw_turn_to_rubble_0(&_S4052);
+    float3 _S4054 = to_rubble_0(l_14);
+    thread Quat_0 _S4055 = _S4053;
+    float3 _S4056 = sw_body_spin_0(b_92, &_S4055, _S4054, &kernelContext_450);
+    sw_leave_0(_S4033, u_29, angle_1, v_43, from_rubble_0(_S4056), v_43 - float3((float4(*((&kernelContext_450)->sw_0+_S4032)) ).x)  * float3((&kernelContext_450)->params_0->gx_0, (&kernelContext_450)->params_0->gy_0, (&kernelContext_450)->params_0->gz_0) * float3((float4(*((&kernelContext_450)->sw_0+int(0))) ).z) , &kernelContext_450);
     return;
 }
 
-SwMotion_0 sw_carry_0(uint mover_4, float h_29, KernelContext_0 thread* kernelContext_441)
+SwMotion_0 sw_carry_0(uint mover_4, float h_29, KernelContext_0 thread* kernelContext_451)
 {
-    uint _S3891 = a_sw_acc_0(mover_4, kernelContext_441);
-    uint _S3892 = atomic_load_explicit(kernelContext_441->atom_0+_S3891, memory_order_relaxed);
-    float _S3893 = float((as_type<int>((_S3892))));
-    uint _S3894 = atomic_load_explicit(kernelContext_441->atom_0+(_S3891 + 1U), memory_order_relaxed);
-    float _S3895 = float((as_type<int>((_S3894))));
-    uint _S3896 = atomic_load_explicit(kernelContext_441->atom_0+(_S3891 + 2U), memory_order_relaxed);
-    float3 dv_7 = float3(_S3893, _S3895, float((as_type<int>((_S3896))))) / float3(4.194304e+06f) ;
-    uint _S3897 = atomic_load_explicit(kernelContext_441->atom_0+(_S3891 + 3U), memory_order_relaxed);
-    float _S3898 = float((as_type<int>((_S3897))));
-    uint _S3899 = atomic_load_explicit(kernelContext_441->atom_0+(_S3891 + 4U), memory_order_relaxed);
-    float _S3900 = float((as_type<int>((_S3899))));
-    uint _S3901 = atomic_load_explicit(kernelContext_441->atom_0+(_S3891 + 5U), memory_order_relaxed);
-    float3 dw_4 = float3(_S3898, _S3900, float((as_type<int>((_S3901))))) / float3(1.048576e+06f) ;
-    SwMotion_0 _S3902 = sw_motion_0(sw_mover_0(mover_4) + 8U, kernelContext_441);
-    thread SwMotion_0 _S3903 = _S3902;
-    SwMotion_0 _S3904 = sw_carried_0(&_S3903, dv_7, dw_4, h_29);
-    return _S3904;
+    uint _S4057 = a_sw_acc_0(mover_4, kernelContext_451);
+    uint _S4058 = atomic_load_explicit(kernelContext_451->atom_0+_S4057, memory_order_relaxed);
+    float _S4059 = float((as_type<int>((_S4058))));
+    uint _S4060 = atomic_load_explicit(kernelContext_451->atom_0+(_S4057 + 1U), memory_order_relaxed);
+    float _S4061 = float((as_type<int>((_S4060))));
+    uint _S4062 = atomic_load_explicit(kernelContext_451->atom_0+(_S4057 + 2U), memory_order_relaxed);
+    float3 dv_7 = float3(_S4059, _S4061, float((as_type<int>((_S4062))))) / float3(4.194304e+06f) ;
+    uint _S4063 = atomic_load_explicit(kernelContext_451->atom_0+(_S4057 + 3U), memory_order_relaxed);
+    float _S4064 = float((as_type<int>((_S4063))));
+    uint _S4065 = atomic_load_explicit(kernelContext_451->atom_0+(_S4057 + 4U), memory_order_relaxed);
+    float _S4066 = float((as_type<int>((_S4065))));
+    uint _S4067 = atomic_load_explicit(kernelContext_451->atom_0+(_S4057 + 5U), memory_order_relaxed);
+    float3 dw_4 = float3(_S4064, _S4066, float((as_type<int>((_S4067))))) / float3(1.048576e+06f) ;
+    SwMotion_0 _S4068 = sw_motion_0(sw_mover_0(mover_4) + 8U, kernelContext_451);
+    thread SwMotion_0 _S4069 = _S4068;
+    SwMotion_0 _S4070 = sw_carried_0(&_S4069, dv_7, dw_4, h_29);
+    return _S4070;
 }
 
-[[kernel]] void fr_sw_leave(uint3 id_133 [[thread_position_in_grid]], FractureParams_0 constant* params_139 [[buffer(0)]], atomic<uint> device* atom_139 [[buffer(5)]], uint device* work_139 [[buffer(4)]], uint device* sort_139 [[buffer(11)]], packed_float4 device* loads_139 [[buffer(12)]], packed_float4 device* frames_139 [[buffer(6)]], packed_float4 device* bodies_139 [[buffer(7)]], packed_float4 device* chunks_139 [[buffer(1)]], Record_natural_0 device* manifolds_139 [[buffer(10)]], packed_uint4 device* bonds_140 [[buffer(2)]], uint device* args_139 [[buffer(13)]], uint device* info_139 [[buffer(15)]], ScanParams_0 constant* scan_139 [[buffer(14)]], packed_float4 device* parts_139 [[buffer(3)]], packed_float4 device* colliders_139 [[buffer(8)]], packed_uint4 device* collider_info_139 [[buffer(9)]], packed_float4 device* view_chunks_139 [[buffer(17)]], ViewParams_0 constant* view_139 [[buffer(16)]], packed_float4 device* objects_139 [[buffer(18)]], uint device* shot_bodies_139 [[buffer(20)]], float device* lines_139 [[buffer(19)]], packed_float4 device* geometry_139 [[buffer(21)]], packed_float4 device* shots_139 [[buffer(22)]], packed_float4 device* lp_139 [[buffer(24)]], packed_float4 device* ext_142 [[buffer(23)]], packed_float4 device* sw_139 [[buffer(29)]], packed_float4 device* engine_contacts_139 [[buffer(25)]], CrushParams_0 constant* crush_139 [[buffer(28)]], packed_float4 device* crush_rw_139 [[buffer(27)]], packed_float4 device* crush_tab_139 [[buffer(26)]], uint device* engine_scratch_139 [[buffer(30)]])
+[[kernel]] void fr_sw_leave(uint3 id_131 [[thread_position_in_grid]], FractureParams_0 constant* params_140 [[buffer(0)]], atomic<uint> device* atom_140 [[buffer(5)]], uint device* work_140 [[buffer(4)]], uint device* sort_140 [[buffer(11)]], packed_float4 device* loads_140 [[buffer(12)]], packed_float4 device* frames_140 [[buffer(6)]], packed_float4 device* bodies_140 [[buffer(7)]], packed_float4 device* chunks_140 [[buffer(1)]], Record_natural_0 device* manifolds_140 [[buffer(10)]], packed_uint4 device* bonds_141 [[buffer(2)]], uint device* args_140 [[buffer(13)]], uint device* info_140 [[buffer(15)]], ScanParams_0 constant* scan_140 [[buffer(14)]], packed_float4 device* parts_140 [[buffer(3)]], packed_float4 device* colliders_140 [[buffer(8)]], packed_uint4 device* collider_info_140 [[buffer(9)]], packed_float4 device* view_chunks_140 [[buffer(17)]], ViewParams_0 constant* view_140 [[buffer(16)]], packed_float4 device* objects_140 [[buffer(18)]], uint device* shot_bodies_140 [[buffer(20)]], float device* lines_140 [[buffer(19)]], packed_float4 device* geometry_140 [[buffer(21)]], packed_float4 device* shots_140 [[buffer(22)]], packed_float4 device* lp_140 [[buffer(24)]], packed_float4 device* ext_143 [[buffer(23)]], packed_float4 device* sw_140 [[buffer(29)]], packed_float4 device* engine_contacts_140 [[buffer(25)]], CrushParams_0 constant* crush_140 [[buffer(28)]], packed_float4 device* crush_rw_140 [[buffer(27)]], packed_float4 device* crush_tab_140 [[buffer(26)]], uint device* engine_scratch_140 [[buffer(30)]])
 {
-    thread KernelContext_0 kernelContext_442;
-    (&kernelContext_442)->params_0 = params_139;
-    (&kernelContext_442)->atom_0 = atom_139;
-    (&kernelContext_442)->work_0 = work_139;
-    (&kernelContext_442)->sort_0 = sort_139;
-    (&kernelContext_442)->loads_0 = loads_139;
-    (&kernelContext_442)->frames_0 = frames_139;
-    (&kernelContext_442)->bodies_0 = bodies_139;
-    (&kernelContext_442)->chunks_0 = chunks_139;
-    (&kernelContext_442)->manifolds_0 = manifolds_139;
-    (&kernelContext_442)->bonds_0 = bonds_140;
-    (&kernelContext_442)->args_0 = args_139;
-    (&kernelContext_442)->info_0 = info_139;
-    (&kernelContext_442)->scan_0 = scan_139;
-    (&kernelContext_442)->parts_0 = parts_139;
-    (&kernelContext_442)->colliders_0 = colliders_139;
-    (&kernelContext_442)->collider_info_0 = collider_info_139;
-    (&kernelContext_442)->view_chunks_0 = view_chunks_139;
-    (&kernelContext_442)->view_0 = view_139;
-    (&kernelContext_442)->objects_0 = objects_139;
-    (&kernelContext_442)->shot_bodies_0 = shot_bodies_139;
-    (&kernelContext_442)->lines_0 = lines_139;
-    (&kernelContext_442)->geometry_0 = geometry_139;
-    (&kernelContext_442)->shots_0 = shots_139;
-    (&kernelContext_442)->lp_0 = lp_139;
-    (&kernelContext_442)->ext_0 = ext_142;
-    (&kernelContext_442)->sw_0 = sw_139;
-    (&kernelContext_442)->engine_contacts_0 = engine_contacts_139;
-    (&kernelContext_442)->crush_0 = crush_139;
-    (&kernelContext_442)->crush_rw_0 = crush_rw_139;
-    (&kernelContext_442)->crush_tab_0 = crush_tab_139;
-    (&kernelContext_442)->engine_scratch_0 = engine_scratch_139;
-    threadgroup array<uint, int(1024)> g_scan_139;
-    (&kernelContext_442)->g_scan_0 = &g_scan_139;
-    threadgroup array<float, int(64)> g_il_best_139;
-    (&kernelContext_442)->g_il_best_0 = &g_il_best_139;
-    threadgroup array<float, int(256)> g_gi_x_139;
-    (&kernelContext_442)->g_gi_x_0 = &g_gi_x_139;
-    threadgroup array<float, int(256)> g_gi_m_139;
-    (&kernelContext_442)->g_gi_m_0 = &g_gi_m_139;
-    threadgroup array<uint, int(1280)> g_gi_lo_139;
-    (&kernelContext_442)->g_gi_lo_0 = &g_gi_lo_139;
-    threadgroup array<uint, int(1280)> g_gi_hi_139;
-    (&kernelContext_442)->g_gi_hi_0 = &g_gi_hi_139;
-    threadgroup array<uint, int(352)> g_sw_sides_139;
-    (&kernelContext_442)->g_sw_sides_0 = &g_sw_sides_139;
-    threadgroup array<float4, int(896)> g_sw_pool_139;
-    (&kernelContext_442)->g_sw_pool_0 = &g_sw_pool_139;
-    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_139;
-    (&kernelContext_442)->g_sw_pulled_0 = &g_sw_pulled_139;
-    threadgroup array<atomic<uint>, int(768)> g_sw_acc_139;
-    (&kernelContext_442)->g_sw_acc_0 = &g_sw_acc_139;
-    threadgroup atomic<uint> g_sw_stuck_139;
-    (&kernelContext_442)->g_sw_stuck_0 = &g_sw_stuck_139;
-    threadgroup atomic<uint> g_sw_asked_139;
-    (&kernelContext_442)->g_sw_asked_0 = &g_sw_asked_139;
-    threadgroup array<uint2, int(1152)> g_sw_pull_139;
-    (&kernelContext_442)->g_sw_pull_0 = &g_sw_pull_139;
-    threadgroup array<uint, int(384)> g_sw_work_139;
-    (&kernelContext_442)->g_sw_work_0 = &g_sw_work_139;
-    threadgroup array<uint4, int(128)> g_sw_open_139;
-    (&kernelContext_442)->g_sw_open_0 = &g_sw_open_139;
-    threadgroup uint g_sw_tied_139;
-    (&kernelContext_442)->g_sw_tied_0 = &g_sw_tied_139;
-    threadgroup atomic<uint> g_sw_placed_139;
-    (&kernelContext_442)->g_sw_placed_0 = &g_sw_placed_139;
-    uint mover_5 = id_133.x;
-    uint _S3905 = sw_movers_0(&kernelContext_442);
-    bool _S3906;
-    if(mover_5 >= _S3905)
+    thread KernelContext_0 kernelContext_452;
+    (&kernelContext_452)->params_0 = params_140;
+    (&kernelContext_452)->atom_0 = atom_140;
+    (&kernelContext_452)->work_0 = work_140;
+    (&kernelContext_452)->sort_0 = sort_140;
+    (&kernelContext_452)->loads_0 = loads_140;
+    (&kernelContext_452)->frames_0 = frames_140;
+    (&kernelContext_452)->bodies_0 = bodies_140;
+    (&kernelContext_452)->chunks_0 = chunks_140;
+    (&kernelContext_452)->manifolds_0 = manifolds_140;
+    (&kernelContext_452)->bonds_0 = bonds_141;
+    (&kernelContext_452)->args_0 = args_140;
+    (&kernelContext_452)->info_0 = info_140;
+    (&kernelContext_452)->scan_0 = scan_140;
+    (&kernelContext_452)->parts_0 = parts_140;
+    (&kernelContext_452)->colliders_0 = colliders_140;
+    (&kernelContext_452)->collider_info_0 = collider_info_140;
+    (&kernelContext_452)->view_chunks_0 = view_chunks_140;
+    (&kernelContext_452)->view_0 = view_140;
+    (&kernelContext_452)->objects_0 = objects_140;
+    (&kernelContext_452)->shot_bodies_0 = shot_bodies_140;
+    (&kernelContext_452)->lines_0 = lines_140;
+    (&kernelContext_452)->geometry_0 = geometry_140;
+    (&kernelContext_452)->shots_0 = shots_140;
+    (&kernelContext_452)->lp_0 = lp_140;
+    (&kernelContext_452)->ext_0 = ext_143;
+    (&kernelContext_452)->sw_0 = sw_140;
+    (&kernelContext_452)->engine_contacts_0 = engine_contacts_140;
+    (&kernelContext_452)->crush_0 = crush_140;
+    (&kernelContext_452)->crush_rw_0 = crush_rw_140;
+    (&kernelContext_452)->crush_tab_0 = crush_tab_140;
+    (&kernelContext_452)->engine_scratch_0 = engine_scratch_140;
+    threadgroup array<uint, int(1024)> g_scan_140;
+    (&kernelContext_452)->g_scan_0 = &g_scan_140;
+    threadgroup array<float, int(64)> g_il_best_140;
+    (&kernelContext_452)->g_il_best_0 = &g_il_best_140;
+    threadgroup array<float, int(256)> g_gi_x_140;
+    (&kernelContext_452)->g_gi_x_0 = &g_gi_x_140;
+    threadgroup array<float, int(256)> g_gi_m_140;
+    (&kernelContext_452)->g_gi_m_0 = &g_gi_m_140;
+    threadgroup array<uint, int(1280)> g_gi_lo_140;
+    (&kernelContext_452)->g_gi_lo_0 = &g_gi_lo_140;
+    threadgroup array<uint, int(1280)> g_gi_hi_140;
+    (&kernelContext_452)->g_gi_hi_0 = &g_gi_hi_140;
+    threadgroup atomic<uint> g_sw_met_140;
+    (&kernelContext_452)->g_sw_met_0 = &g_sw_met_140;
+    threadgroup array<uint2, int(1024)> g_sw_key_140;
+    (&kernelContext_452)->g_sw_key_0 = &g_sw_key_140;
+    threadgroup array<uint, int(1024)> g_sw_next_140;
+    (&kernelContext_452)->g_sw_next_0 = &g_sw_next_140;
+    threadgroup array<uint, int(256)> g_sw_share_140;
+    (&kernelContext_452)->g_sw_share_0 = &g_sw_share_140;
+    threadgroup array<uint, int(353)> g_sw_first_140;
+    (&kernelContext_452)->g_sw_first_0 = &g_sw_first_140;
+    threadgroup array<uint, int(352)> g_sw_sides_140;
+    (&kernelContext_452)->g_sw_sides_0 = &g_sw_sides_140;
+    threadgroup array<float4, int(368)> g_sw_place_140;
+    (&kernelContext_452)->g_sw_place_0 = &g_sw_place_140;
+    threadgroup array<float4, int(224)> g_sw_turn_140;
+    (&kernelContext_452)->g_sw_turn_0 = &g_sw_turn_140;
+    threadgroup array<float4, int(224)> g_sw_going_140;
+    (&kernelContext_452)->g_sw_going_0 = &g_sw_going_140;
+    threadgroup array<float2, int(224)> g_sw_spin_140;
+    (&kernelContext_452)->g_sw_spin_0 = &g_sw_spin_140;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_140;
+    (&kernelContext_452)->g_sw_pulled_0 = &g_sw_pulled_140;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_140;
+    (&kernelContext_452)->g_sw_acc_0 = &g_sw_acc_140;
+    threadgroup atomic<uint> g_sw_stuck_140;
+    (&kernelContext_452)->g_sw_stuck_0 = &g_sw_stuck_140;
+    threadgroup atomic<uint> g_sw_asked_140;
+    (&kernelContext_452)->g_sw_asked_0 = &g_sw_asked_140;
+    threadgroup array<uint2, int(1152)> g_sw_pull_140;
+    (&kernelContext_452)->g_sw_pull_0 = &g_sw_pull_140;
+    threadgroup array<uint, int(384)> g_sw_work_140;
+    (&kernelContext_452)->g_sw_work_0 = &g_sw_work_140;
+    threadgroup array<uint4, int(128)> g_sw_open_140;
+    (&kernelContext_452)->g_sw_open_0 = &g_sw_open_140;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_140;
+    (&kernelContext_452)->g_sw_marks_0 = &g_sw_marks_140;
+    threadgroup array<uint, int(96)> g_sw_from_140;
+    (&kernelContext_452)->g_sw_from_0 = &g_sw_from_140;
+    threadgroup uint g_sw_tied_140;
+    (&kernelContext_452)->g_sw_tied_0 = &g_sw_tied_140;
+    threadgroup atomic<uint> g_sw_placed_140;
+    (&kernelContext_452)->g_sw_placed_0 = &g_sw_placed_140;
+    uint mover_5 = id_131.x;
+    uint _S4071 = sw_movers_0(&kernelContext_452);
+    bool _S4072;
+    if(mover_5 >= _S4071)
     {
-        _S3906 = true;
+        _S4072 = true;
     }
     else
     {
-        uint _S3907 = sw_pieces_1(&kernelContext_442);
-        _S3906 = _S3907 == 0U;
+        uint _S4073 = sw_pieces_1(&kernelContext_452);
+        _S4072 = _S4073 == 0U;
     }
-    if(_S3906)
+    if(_S4072)
     {
         return;
     }
-    SwMotion_0 _S3908 = sw_carry_0(mover_5, (float4(*((&kernelContext_442)->sw_0+int(0))) ).x, &kernelContext_442);
-    uint at_73 = sw_mover_0(mover_5);
-    uint _S3909 = at_73 + 12U;
-    float _S3910 = _S3908.t_22 - (float4(*((&kernelContext_442)->sw_0+int(0))) ).x;
-    float _S3911 = (float4(*((&kernelContext_442)->sw_0+int(0))) ).w;
-    thread SwMotion_0 _S3912 = _S3908;
-    sw_pass_0(_S3909, &_S3912, _S3910, _S3911, &kernelContext_442);
-    uint _S3913 = at_73 + 4U;
-    thread SwMotion_0 _S3914 = _S3908;
-    sw_store_0(_S3913, &_S3914, &kernelContext_442);
-    uint _S3915 = (as_type<uint>(((float4(*((&kernelContext_442)->sw_0+(at_73 + 1U))) ).w)));
-    float3 _S3916 = (float4(*((&kernelContext_442)->sw_0+_S3909)) ).xyz;
-    thread Quat_0 _S3917 = quat_of_0(float4(*((&kernelContext_442)->sw_0+(at_73 + 13U))) );
-    float3 _S3918 = sw_angle_0(&_S3917);
-    sw_leave_0(_S3915, _S3916, _S3918, _S3908.v_27, _S3908.w_22, _S3908.v_27, &kernelContext_442);
+    SwMotion_0 _S4074 = sw_carry_0(mover_5, (float4(*((&kernelContext_452)->sw_0+int(0))) ).x, &kernelContext_452);
+    uint at_74 = sw_mover_0(mover_5);
+    uint _S4075 = at_74 + 12U;
+    float _S4076 = _S4074.t_22 - (float4(*((&kernelContext_452)->sw_0+int(0))) ).x;
+    float _S4077 = (float4(*((&kernelContext_452)->sw_0+int(0))) ).w;
+    thread SwMotion_0 _S4078 = _S4074;
+    sw_pass_0(_S4075, &_S4078, _S4076, _S4077, &kernelContext_452);
+    uint _S4079 = at_74 + 4U;
+    thread SwMotion_0 _S4080 = _S4074;
+    sw_store_0(_S4079, &_S4080, &kernelContext_452);
+    uint _S4081 = (as_type<uint>(((float4(*((&kernelContext_452)->sw_0+(at_74 + 1U))) ).w)));
+    float3 _S4082 = (float4(*((&kernelContext_452)->sw_0+_S4075)) ).xyz;
+    thread Quat_0 _S4083 = quat_of_0(float4(*((&kernelContext_452)->sw_0+(at_74 + 13U))) );
+    float3 _S4084 = sw_angle_0(&_S4083);
+    sw_leave_0(_S4081, _S4082, _S4084, _S4074.v_27, _S4074.w_22, _S4074.v_27, &kernelContext_452);
     return;
 }
 
-[[kernel]] void fr_sw_clean(uint3 id_134 [[thread_position_in_grid]], FractureParams_0 constant* params_140 [[buffer(0)]], atomic<uint> device* atom_140 [[buffer(5)]], uint device* work_140 [[buffer(4)]], uint device* sort_140 [[buffer(11)]], packed_float4 device* loads_140 [[buffer(12)]], packed_float4 device* frames_140 [[buffer(6)]], packed_float4 device* bodies_140 [[buffer(7)]], packed_float4 device* chunks_140 [[buffer(1)]], Record_natural_0 device* manifolds_140 [[buffer(10)]], packed_uint4 device* bonds_141 [[buffer(2)]], uint device* args_140 [[buffer(13)]], uint device* info_140 [[buffer(15)]], ScanParams_0 constant* scan_140 [[buffer(14)]], packed_float4 device* parts_140 [[buffer(3)]], packed_float4 device* colliders_140 [[buffer(8)]], packed_uint4 device* collider_info_140 [[buffer(9)]], packed_float4 device* view_chunks_140 [[buffer(17)]], ViewParams_0 constant* view_140 [[buffer(16)]], packed_float4 device* objects_140 [[buffer(18)]], uint device* shot_bodies_140 [[buffer(20)]], float device* lines_140 [[buffer(19)]], packed_float4 device* geometry_140 [[buffer(21)]], packed_float4 device* shots_140 [[buffer(22)]], packed_float4 device* lp_140 [[buffer(24)]], packed_float4 device* ext_143 [[buffer(23)]], packed_float4 device* sw_140 [[buffer(29)]], packed_float4 device* engine_contacts_140 [[buffer(25)]], CrushParams_0 constant* crush_140 [[buffer(28)]], packed_float4 device* crush_rw_140 [[buffer(27)]], packed_float4 device* crush_tab_140 [[buffer(26)]], uint device* engine_scratch_140 [[buffer(30)]])
+[[kernel]] void fr_sw_clean(uint3 id_132 [[thread_position_in_grid]], FractureParams_0 constant* params_141 [[buffer(0)]], atomic<uint> device* atom_141 [[buffer(5)]], uint device* work_141 [[buffer(4)]], uint device* sort_141 [[buffer(11)]], packed_float4 device* loads_141 [[buffer(12)]], packed_float4 device* frames_141 [[buffer(6)]], packed_float4 device* bodies_141 [[buffer(7)]], packed_float4 device* chunks_141 [[buffer(1)]], Record_natural_0 device* manifolds_141 [[buffer(10)]], packed_uint4 device* bonds_142 [[buffer(2)]], uint device* args_141 [[buffer(13)]], uint device* info_141 [[buffer(15)]], ScanParams_0 constant* scan_141 [[buffer(14)]], packed_float4 device* parts_141 [[buffer(3)]], packed_float4 device* colliders_141 [[buffer(8)]], packed_uint4 device* collider_info_141 [[buffer(9)]], packed_float4 device* view_chunks_141 [[buffer(17)]], ViewParams_0 constant* view_141 [[buffer(16)]], packed_float4 device* objects_141 [[buffer(18)]], uint device* shot_bodies_141 [[buffer(20)]], float device* lines_141 [[buffer(19)]], packed_float4 device* geometry_141 [[buffer(21)]], packed_float4 device* shots_141 [[buffer(22)]], packed_float4 device* lp_141 [[buffer(24)]], packed_float4 device* ext_144 [[buffer(23)]], packed_float4 device* sw_141 [[buffer(29)]], packed_float4 device* engine_contacts_141 [[buffer(25)]], CrushParams_0 constant* crush_141 [[buffer(28)]], packed_float4 device* crush_rw_141 [[buffer(27)]], packed_float4 device* crush_tab_141 [[buffer(26)]], uint device* engine_scratch_141 [[buffer(30)]])
 {
-    thread KernelContext_0 kernelContext_443;
-    (&kernelContext_443)->params_0 = params_140;
-    (&kernelContext_443)->atom_0 = atom_140;
-    (&kernelContext_443)->work_0 = work_140;
-    (&kernelContext_443)->sort_0 = sort_140;
-    (&kernelContext_443)->loads_0 = loads_140;
-    (&kernelContext_443)->frames_0 = frames_140;
-    (&kernelContext_443)->bodies_0 = bodies_140;
-    (&kernelContext_443)->chunks_0 = chunks_140;
-    (&kernelContext_443)->manifolds_0 = manifolds_140;
-    (&kernelContext_443)->bonds_0 = bonds_141;
-    (&kernelContext_443)->args_0 = args_140;
-    (&kernelContext_443)->info_0 = info_140;
-    (&kernelContext_443)->scan_0 = scan_140;
-    (&kernelContext_443)->parts_0 = parts_140;
-    (&kernelContext_443)->colliders_0 = colliders_140;
-    (&kernelContext_443)->collider_info_0 = collider_info_140;
-    (&kernelContext_443)->view_chunks_0 = view_chunks_140;
-    (&kernelContext_443)->view_0 = view_140;
-    (&kernelContext_443)->objects_0 = objects_140;
-    (&kernelContext_443)->shot_bodies_0 = shot_bodies_140;
-    (&kernelContext_443)->lines_0 = lines_140;
-    (&kernelContext_443)->geometry_0 = geometry_140;
-    (&kernelContext_443)->shots_0 = shots_140;
-    (&kernelContext_443)->lp_0 = lp_140;
-    (&kernelContext_443)->ext_0 = ext_143;
-    (&kernelContext_443)->sw_0 = sw_140;
-    (&kernelContext_443)->engine_contacts_0 = engine_contacts_140;
-    (&kernelContext_443)->crush_0 = crush_140;
-    (&kernelContext_443)->crush_rw_0 = crush_rw_140;
-    (&kernelContext_443)->crush_tab_0 = crush_tab_140;
-    (&kernelContext_443)->engine_scratch_0 = engine_scratch_140;
-    threadgroup array<uint, int(1024)> g_scan_140;
-    (&kernelContext_443)->g_scan_0 = &g_scan_140;
-    threadgroup array<float, int(64)> g_il_best_140;
-    (&kernelContext_443)->g_il_best_0 = &g_il_best_140;
-    threadgroup array<float, int(256)> g_gi_x_140;
-    (&kernelContext_443)->g_gi_x_0 = &g_gi_x_140;
-    threadgroup array<float, int(256)> g_gi_m_140;
-    (&kernelContext_443)->g_gi_m_0 = &g_gi_m_140;
-    threadgroup array<uint, int(1280)> g_gi_lo_140;
-    (&kernelContext_443)->g_gi_lo_0 = &g_gi_lo_140;
-    threadgroup array<uint, int(1280)> g_gi_hi_140;
-    (&kernelContext_443)->g_gi_hi_0 = &g_gi_hi_140;
-    threadgroup array<uint, int(352)> g_sw_sides_140;
-    (&kernelContext_443)->g_sw_sides_0 = &g_sw_sides_140;
-    threadgroup array<float4, int(896)> g_sw_pool_140;
-    (&kernelContext_443)->g_sw_pool_0 = &g_sw_pool_140;
-    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_140;
-    (&kernelContext_443)->g_sw_pulled_0 = &g_sw_pulled_140;
-    threadgroup array<atomic<uint>, int(768)> g_sw_acc_140;
-    (&kernelContext_443)->g_sw_acc_0 = &g_sw_acc_140;
-    threadgroup atomic<uint> g_sw_stuck_140;
-    (&kernelContext_443)->g_sw_stuck_0 = &g_sw_stuck_140;
-    threadgroup atomic<uint> g_sw_asked_140;
-    (&kernelContext_443)->g_sw_asked_0 = &g_sw_asked_140;
-    threadgroup array<uint2, int(1152)> g_sw_pull_140;
-    (&kernelContext_443)->g_sw_pull_0 = &g_sw_pull_140;
-    threadgroup array<uint, int(384)> g_sw_work_140;
-    (&kernelContext_443)->g_sw_work_0 = &g_sw_work_140;
-    threadgroup array<uint4, int(128)> g_sw_open_140;
-    (&kernelContext_443)->g_sw_open_0 = &g_sw_open_140;
-    threadgroup uint g_sw_tied_140;
-    (&kernelContext_443)->g_sw_tied_0 = &g_sw_tied_140;
-    threadgroup atomic<uint> g_sw_placed_140;
-    (&kernelContext_443)->g_sw_placed_0 = &g_sw_placed_140;
-    uint j_59 = id_134.x;
-    uint _S3919 = a_counters_1(&kernelContext_443);
-    uint _S3920 = atomic_load_explicit((&kernelContext_443)->atom_0+(_S3919 + 18U), memory_order_relaxed);
-    if(j_59 < _S3920)
+    thread KernelContext_0 kernelContext_453;
+    (&kernelContext_453)->params_0 = params_141;
+    (&kernelContext_453)->atom_0 = atom_141;
+    (&kernelContext_453)->work_0 = work_141;
+    (&kernelContext_453)->sort_0 = sort_141;
+    (&kernelContext_453)->loads_0 = loads_141;
+    (&kernelContext_453)->frames_0 = frames_141;
+    (&kernelContext_453)->bodies_0 = bodies_141;
+    (&kernelContext_453)->chunks_0 = chunks_141;
+    (&kernelContext_453)->manifolds_0 = manifolds_141;
+    (&kernelContext_453)->bonds_0 = bonds_142;
+    (&kernelContext_453)->args_0 = args_141;
+    (&kernelContext_453)->info_0 = info_141;
+    (&kernelContext_453)->scan_0 = scan_141;
+    (&kernelContext_453)->parts_0 = parts_141;
+    (&kernelContext_453)->colliders_0 = colliders_141;
+    (&kernelContext_453)->collider_info_0 = collider_info_141;
+    (&kernelContext_453)->view_chunks_0 = view_chunks_141;
+    (&kernelContext_453)->view_0 = view_141;
+    (&kernelContext_453)->objects_0 = objects_141;
+    (&kernelContext_453)->shot_bodies_0 = shot_bodies_141;
+    (&kernelContext_453)->lines_0 = lines_141;
+    (&kernelContext_453)->geometry_0 = geometry_141;
+    (&kernelContext_453)->shots_0 = shots_141;
+    (&kernelContext_453)->lp_0 = lp_141;
+    (&kernelContext_453)->ext_0 = ext_144;
+    (&kernelContext_453)->sw_0 = sw_141;
+    (&kernelContext_453)->engine_contacts_0 = engine_contacts_141;
+    (&kernelContext_453)->crush_0 = crush_141;
+    (&kernelContext_453)->crush_rw_0 = crush_rw_141;
+    (&kernelContext_453)->crush_tab_0 = crush_tab_141;
+    (&kernelContext_453)->engine_scratch_0 = engine_scratch_141;
+    threadgroup array<uint, int(1024)> g_scan_141;
+    (&kernelContext_453)->g_scan_0 = &g_scan_141;
+    threadgroup array<float, int(64)> g_il_best_141;
+    (&kernelContext_453)->g_il_best_0 = &g_il_best_141;
+    threadgroup array<float, int(256)> g_gi_x_141;
+    (&kernelContext_453)->g_gi_x_0 = &g_gi_x_141;
+    threadgroup array<float, int(256)> g_gi_m_141;
+    (&kernelContext_453)->g_gi_m_0 = &g_gi_m_141;
+    threadgroup array<uint, int(1280)> g_gi_lo_141;
+    (&kernelContext_453)->g_gi_lo_0 = &g_gi_lo_141;
+    threadgroup array<uint, int(1280)> g_gi_hi_141;
+    (&kernelContext_453)->g_gi_hi_0 = &g_gi_hi_141;
+    threadgroup atomic<uint> g_sw_met_141;
+    (&kernelContext_453)->g_sw_met_0 = &g_sw_met_141;
+    threadgroup array<uint2, int(1024)> g_sw_key_141;
+    (&kernelContext_453)->g_sw_key_0 = &g_sw_key_141;
+    threadgroup array<uint, int(1024)> g_sw_next_141;
+    (&kernelContext_453)->g_sw_next_0 = &g_sw_next_141;
+    threadgroup array<uint, int(256)> g_sw_share_141;
+    (&kernelContext_453)->g_sw_share_0 = &g_sw_share_141;
+    threadgroup array<uint, int(353)> g_sw_first_141;
+    (&kernelContext_453)->g_sw_first_0 = &g_sw_first_141;
+    threadgroup array<uint, int(352)> g_sw_sides_141;
+    (&kernelContext_453)->g_sw_sides_0 = &g_sw_sides_141;
+    threadgroup array<float4, int(368)> g_sw_place_141;
+    (&kernelContext_453)->g_sw_place_0 = &g_sw_place_141;
+    threadgroup array<float4, int(224)> g_sw_turn_141;
+    (&kernelContext_453)->g_sw_turn_0 = &g_sw_turn_141;
+    threadgroup array<float4, int(224)> g_sw_going_141;
+    (&kernelContext_453)->g_sw_going_0 = &g_sw_going_141;
+    threadgroup array<float2, int(224)> g_sw_spin_141;
+    (&kernelContext_453)->g_sw_spin_0 = &g_sw_spin_141;
+    threadgroup array<atomic<uint>, int(96)> g_sw_pulled_141;
+    (&kernelContext_453)->g_sw_pulled_0 = &g_sw_pulled_141;
+    threadgroup array<atomic<uint>, int(768)> g_sw_acc_141;
+    (&kernelContext_453)->g_sw_acc_0 = &g_sw_acc_141;
+    threadgroup atomic<uint> g_sw_stuck_141;
+    (&kernelContext_453)->g_sw_stuck_0 = &g_sw_stuck_141;
+    threadgroup atomic<uint> g_sw_asked_141;
+    (&kernelContext_453)->g_sw_asked_0 = &g_sw_asked_141;
+    threadgroup array<uint2, int(1152)> g_sw_pull_141;
+    (&kernelContext_453)->g_sw_pull_0 = &g_sw_pull_141;
+    threadgroup array<uint, int(384)> g_sw_work_141;
+    (&kernelContext_453)->g_sw_work_0 = &g_sw_work_141;
+    threadgroup array<uint4, int(128)> g_sw_open_141;
+    (&kernelContext_453)->g_sw_open_0 = &g_sw_open_141;
+    threadgroup array<atomic<uint>, int(256)> g_sw_marks_141;
+    (&kernelContext_453)->g_sw_marks_0 = &g_sw_marks_141;
+    threadgroup array<uint, int(96)> g_sw_from_141;
+    (&kernelContext_453)->g_sw_from_0 = &g_sw_from_141;
+    threadgroup uint g_sw_tied_141;
+    (&kernelContext_453)->g_sw_tied_0 = &g_sw_tied_141;
+    threadgroup atomic<uint> g_sw_placed_141;
+    (&kernelContext_453)->g_sw_placed_0 = &g_sw_placed_141;
+    uint j_69 = id_132.x;
+    uint _S4085 = a_counters_1(&kernelContext_453);
+    uint _S4086 = atomic_load_explicit((&kernelContext_453)->atom_0+(_S4085 + 18U), memory_order_relaxed);
+    if(j_69 < _S4086)
     {
-        uint _S3921 = w_cs_bodies_0(&kernelContext_443);
-        uint _S3922 = a_sw_slot_0(*((&kernelContext_443)->work_0+(_S3921 + j_59)), &kernelContext_443);
-        atomic_store_explicit((&kernelContext_443)->atom_0+_S3922, 0U, memory_order_relaxed);
+        uint _S4087 = w_cs_bodies_0(&kernelContext_453);
+        uint _S4088 = a_sw_slot_0(*((&kernelContext_453)->work_0+(_S4087 + j_69)), &kernelContext_453);
+        atomic_store_explicit((&kernelContext_453)->atom_0+_S4088, 0U, memory_order_relaxed);
     }
-    uint _S3923 = atomic_load_explicit((&kernelContext_443)->atom_0+(_S3919 + 19U), memory_order_relaxed);
-    if(j_59 >= _S3923)
+    uint _S4089 = atomic_load_explicit((&kernelContext_453)->atom_0+(_S4085 + 19U), memory_order_relaxed);
+    if(j_69 >= _S4089)
     {
         return;
     }
-    uint _S3924 = w_cs_list_0(&kernelContext_443);
-    uint device* _S3925 = (&kernelContext_443)->work_0+(_S3924 + j_59);
-    uint k_142 = *_S3925;
-    uint _S3926 = body_of_0(*_S3925, &kernelContext_443);
-    uint _S3927 = a_sw_rep_0(_S3926, &kernelContext_443);
-    atomic_store_explicit((&kernelContext_443)->atom_0+_S3927, 0U, memory_order_relaxed);
-    uint _S3928 = w_carry_0(&kernelContext_443);
-    *((&kernelContext_443)->work_0+(_S3928 + k_142)) = 0U;
-    if(j_59 >= ((&kernelContext_443)->params_0->sw_pieces_0))
+    uint _S4090 = w_cs_list_0(&kernelContext_453);
+    uint device* _S4091 = (&kernelContext_453)->work_0+(_S4090 + j_69);
+    uint k_148 = *_S4091;
+    uint _S4092 = body_of_0(*_S4091, &kernelContext_453);
+    uint _S4093 = a_sw_rep_0(_S4092, &kernelContext_453);
+    atomic_store_explicit((&kernelContext_453)->atom_0+_S4093, 0U, memory_order_relaxed);
+    uint _S4094 = w_carry_0(&kernelContext_453);
+    *((&kernelContext_453)->work_0+(_S4094 + k_148)) = 0U;
+    if(j_69 >= ((&kernelContext_453)->params_0->sw_pieces_0))
     {
         return;
     }
-    uint w_32 = 0U;
+    uint w_34 = 0U;
     for(;;)
     {
-        if(w_32 < 36U)
+        if(w_34 < 36U)
         {
         }
         else
         {
             break;
         }
-        uint _S3929 = a_sw_sum_0(j_59, &kernelContext_443);
-        atomic_store_explicit((&kernelContext_443)->atom_0+(_S3929 + w_32), 0U, memory_order_relaxed);
-        w_32 = w_32 + 1U;
+        uint _S4095 = a_sw_sum_0(j_69, &kernelContext_453);
+        atomic_store_explicit((&kernelContext_453)->atom_0+(_S4095 + w_34), 0U, memory_order_relaxed);
+        w_34 = w_34 + 1U;
     }
     return;
 }

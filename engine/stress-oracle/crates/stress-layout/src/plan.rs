@@ -97,6 +97,8 @@ pub mod arg {
     /// its pieces, the step's contact rows.
     pub const SW_FIXED: u64 = 34;
     pub const SW_LIST: u64 = 35;
+    /// A group for each of its pieces (`fr_sw_index`).
+    pub const SW_EACH: u64 = 36;
     pub const SW_PIECES: u64 = 37;
     pub const SW_ROWS: u64 = 38;
     /// The pairs of the engine's sweep list (`fr_sw_strikers`).
@@ -698,15 +700,18 @@ fn window(out: &mut Vec<Cmd>, o: &ContactOpts, stage: impl Fn(&mut Vec<Cmd>, u32
     indirect(out, "fr_cs_count", arg::CS_CHUNKS);
     indirect(out, "fr_cs_base", arg::CS_LIST);
     indirect(out, "fr_cs_collect", arg::CS_CHUNKS);
+    indirect(out, "fr_sw_key", arg::CS_CHUNKS);
     indirect(out, "fr_sw_index", arg::CS_CHUNKS);
     indirect(out, "fr_sw_touches", arg::CS_PICK);
     indirect(out, "fr_sw_near", arg::CS_CHUNKS);
-    indirect(out, "fr_sw_count", arg::CS_CHUNKS);
+    copy_args(out);
+    labelled(out, "strike window");
+    indirect(out, "fr_sw_count", arg::SW_EACH);
     indirect(out, "fr_sw_pack", arg::CS_CHUNKS);
     indirect(out, "fr_sw_tie", arg::CS_CHUNKS);
     indirect(out, "fr_sw_touch", arg::CS_PICK);
-    indirect(out, "fr_sw_meets", arg::CS_CHUNKS);
-    indirect(out, "fr_sw_sort", arg::CS_CHUNKS);
+    indirect(out, "fr_sw_meets", arg::SW_EACH);
+    indirect(out, "fr_sw_sort", arg::SW_EACH);
     direct(out, "fr_sw_gate", 1);
     copy_args(out);
     labelled(out, "strike window");

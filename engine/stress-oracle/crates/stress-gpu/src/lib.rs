@@ -372,6 +372,7 @@ pub mod shaders {
             ("fr_sw_mask", (64, 1, 1)),
             ("fr_sw_path", (64, 1, 1)),
             ("fr_sw_reach", (64, 1, 1)),
+            ("fr_sw_key", (64, 1, 1)),
             ("fr_sw_index", (64, 1, 1)),
             ("fr_sw_touches", (64, 1, 1)),
             ("fr_sw_near", (64, 1, 1)),

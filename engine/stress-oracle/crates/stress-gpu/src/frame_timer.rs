@@ -48,6 +48,8 @@ pub struct FrameTimer {
     /// Spans begun, and samples read back.
     pub begun: u64,
     pub samples: u64,
+    /// The newest sample, ms.
+    pub newest: Option<f64>,
 }
 
 impl FrameTimer {
@@ -64,7 +66,7 @@ impl FrameTimer {
                 seq: 0,
             })
             .collect();
-        Some(Self { markers: Vec::new(), label: label.to_string(), slots, open: None, ended: Vec::new(), period_ms: gpu.queue.get_timestamp_period() as f64 * 1e-6, recent: Vec::new(), prev: None, begun: 0, samples: 0 })
+        Some(Self { markers: Vec::new(), label: label.to_string(), slots, open: None, ended: Vec::new(), period_ms: gpu.queue.get_timestamp_period() as f64 * 1e-6, recent: Vec::new(), prev: None, begun: 0, samples: 0, newest: None })
     }
 
     /// Opens a span in a free slot (none while every slot is still in flight).
@@ -185,6 +187,7 @@ impl FrameTimer {
             self.prev = Some((seq, end));
             if end > from {
                 let ms = (end - from) as f64 * self.period_ms;
+                self.newest = Some(ms);
                 if self.recent.len() == WINDOW {
                     self.recent.remove(0);
                 }

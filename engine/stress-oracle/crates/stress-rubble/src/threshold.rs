@@ -1165,6 +1165,11 @@ impl ThresholdWorld {
         self.gpu_frame_ms
     }
 
+    /// The GPU time of the last frame it has finished, ms, as [`Self::gpu_frame_ms`].
+    pub fn gpu_last_ms(&self) -> Option<f64> {
+        self.frame_timer.as_ref().and_then(|t| t.newest)
+    }
+
     /// The newest counters the GPU has finished, without waiting (`device.poll` without
     /// blocking); `last` keeps them.
     pub fn poll(&mut self, gpu: &Gpu) -> ThresholdStats {
