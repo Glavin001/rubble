@@ -63,9 +63,14 @@ def main():
     print("adapter:", json.dumps(adapter), json.dumps(result.pop("limits", {})))
     if gpu != "software" and (adapter.get("fallback") or adapter.get("arch") == "swiftshader"):
         raise SystemExit("STOPPED: asked for a GPU, got a software renderer")
+    lockstep = result.pop("lockstep", [])
     print(f"{'':34} {'encode':>8} {'total':>9} {'gpu':>9}")
     for name, t in result.items():
         print(f"{name:34} {t['encode_ms']:>8} {t['total_ms']:>9} {t['gpu_ms'] if t['gpu_ms'] is not None else '-':>9}" if isinstance(t, dict) else f"{name}: {t}")
+
+    print("\nworkgroups of 256 in lockstep for 1032 substeps (launches needed; the slowest group's substep after the first)")
+    for t in lockstep:
+        print(f"body {t['body']:4} groups {t['groups']:3} ms {t['ms']} launches {t['launches']} after the first {t['after_first']}")
 
 
 main()
