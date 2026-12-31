@@ -45,12 +45,18 @@ jobs:
         with:
           name: chrome-programs
           path: ${{ runner.temp }}/web-tests
-      - name: Launch cost in Chrome
-        run: python3 engine/tools/webgpu-profile/launch-cost/run.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
       - name: Run it
         working-directory: engine
         run: |
+          (node tools/platform-tests/where.mjs --after 180 --times 4
+           for p in $(pgrep -f 'type=(gpu-process|renderer)'); do ps -o command= -p $p | grep -o 'type=[a-z-]*'; sudo sample $p 2 -file "$RUNNER_TEMP/sample.$p.txt" > /dev/null 2>&1; head -150 "$RUNNER_TEMP/sample.$p.txt" | cut -c1-200; done) > "$RUNNER_TEMP/where.txt" 2>&1 &
+          export CHROME_ARGS=--remote-debugging-port=9333
           RUBBLE_WEB_TESTS="$RUNNER_TEMP/web-tests" bash tools/platform-tests/run.sh chrome --virtual \
-            --only '^play_presets::directors_act_and_script$' --jobs 1 --timeout 400 --out "$RUNNER_TEMP/out"
+            --only '^play_presets::directors_act_and_script$' --jobs 1 --timeout 330 --out "$RUNNER_TEMP/out"
       - if: always()
         run: for f in "$RUNNER_TEMP"/out/chrome/*directors*; do echo "== $f"; tail -60 "$f" | cut -c1-300; done
+      - if: always()
+        run: cat "$RUNNER_TEMP/where.txt"
