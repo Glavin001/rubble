@@ -605,7 +605,7 @@ impl Playground {
         if let Stage::Placed { world, .. } = &mut self.stage {
             self.director.prepare(world)?;
             while self.director.pending(world) {
-                std::thread::yield_now();
+                engine_gpu_wait::pause();
             }
             self.director.before_frame(world, dt, None)?;
         }

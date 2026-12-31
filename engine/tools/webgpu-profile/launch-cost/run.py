@@ -70,7 +70,7 @@ def main():
 
     print("\nworkgroups of 256 in lockstep for 1032 substeps (launches needed; the slowest group's substep after the first)")
     for t in lockstep:
-        print(f"body {t['body']:4} groups {t['groups']:3} ms {t['ms']} launches {t['launches']} after the first {t['after_first']}")
+        print(f"{t['how']:9} body {t['body']:4} groups {t['groups']:3} ms {t['ms']} launches {t['launches']} after the first {t['after_first']}")
 
 
 main()

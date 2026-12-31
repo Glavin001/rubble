@@ -70,12 +70,19 @@ await run("40_groups_2064_loops",1,s=>{s.setPipeline(p.loops);s.setBindGroup(0,g
 // Tiles in lockstep: every workgroup does a substep, then waits for what the others made of it
 // (each word carries the parity of its substep, so no order between words is needed). A group
 // that waits too long gives up, and the next launch goes on from where each one stood: how
-// often that happens is what this asks (a device may not run the groups at the same time).
+// often that happens is what this asks (a device may not run the groups at the same time, or
+// one's writes may not reach another before it ends). `how` is what a group does so that they
+// reach it: "plain" loads and stores; "flush", a storage barrier after its stores; "exchange",
+// also read-modify-writes in their place, which a cache cannot answer; "rounds", also a storage
+// barrier between one look and the next, all of its threads together.
+// "launches" does not wait: a launch for every substep, whose groups go on from their buffers.
 const LAUNCHES=16;
 const soft=a.info.isFallbackAdapter||a.info.architecture=='swiftshader';
-for(const bodyN of soft?[0]:[0,200])for(const G of soft?[1,2,4]:[1,2,4,8,16,32,64]){
+for(const how of ["plain","flush","exchange","rounds","launches"])for(const bodyN of soft||how!="plain"?[200]:[0,200])for(const G of soft?[1,2]:how=="plain"?[1,2,8,32]:[2,8,32,64]){
+const load=how=="exchange"||how=="rounds"?"atomicOr(&words[i],0u)":"atomicLoad(&words[i])";
+const store=how=="exchange"||how=="rounds"?"_=atomicExchange":"atomicStore";
 const code=`
-const G=${G}u;const S=1032u;const T=256u;const SPIN=20000u;
+const G=${G}u;const S=1032u;const T=256u;const SPIN=${how=="launches"?1:20000}u;
 @group(0) @binding(0) var<storage,read_write> words: array<atomic<u32>>; // tile, slot, thread
 @group(0) @binding(1) var<storage,read_write> at: array<u32>;           // a tile's substep; then after each launch
 @group(0) @binding(2) var<storage,read_write> x: array<vec4f>;
@@ -87,9 +94,11 @@ var<workgroup> step: u32;
 fn body(s0: vec4f) -> vec4f { var s = s0; for (var k = 0u; k < ${bodyN}u; k++) { s = s.wxyz * 0.99991 + s; s = s * 0.5; } return s; }
 fn look(tile:u32,l:u32,s:u32)->u32{
   let i=(tile*2u+(s&1u))*T+l; let tag=(s>>1u)&1u;
-  for(var n=0u;n<SPIN;n++){ let v=atomicLoad(&words[i]); if((v>>31u)==tag){return v&0x7fffffffu;} }
+  for(var n=0u;n<SPIN;n++){ let v=${load}; if((v>>31u)==tag){return v&0x7fffffffu;} }
   atomicStore(&stuck,1u); return 0u;
 }
+var<workgroup> wait: atomic<u32>;
+fn there(tile:u32,l:u32,s:u32)->bool{ let i=(tile*2u+(s&1u))*T+l; return (${load}>>31u)==((s>>1u)&1u); }
 @compute @workgroup_size(256) fn main(@builtin(local_invocation_index) l:u32,@builtin(workgroup_id) w:vec3u){
   let g=w.x;
   if(l==0u){step=at[g];}
@@ -98,14 +107,18 @@ fn look(tile:u32,l:u32,s:u32)->u32{
   loop{
     if(s>=S){break;}
     var sum=0u;
+    ${how=="rounds"?`if(G>1u){ for(var n=0u;n<4000u;n++){
+      if(l==0u){atomicStore(&wait,0u);} workgroupBarrier(); storageBarrier();
+      if(!there((g+1u)%G,l,s)||!there((g+G-1u)%G,l,s)){atomicStore(&wait,1u);}
+      workgroupBarrier(); if(l==0u){over=atomicLoad(&wait);} if(workgroupUniformLoad(&over)==0u){break;} } }`:""}
     if(G>1u){ sum+=look((g+1u)%G,l,s); sum+=look((g+G-1u)%G,l,s); for(var k=l;k<7u*G;k+=T){sum+=look(k%G,k/G,s);} }
     workgroupBarrier();
     if(l==0u){over=atomicLoad(&stuck);}
     if(workgroupUniformLoad(&over)!=0u){break;}
     v=body(v+vec4f(f32(sum&1u)));
     s++;
-    atomicStore(&words[(g*2u+(s&1u))*T+l],(u32(v.x)&0x7fffffffu)|(((s>>1u)&1u)<<31u));
-    workgroupBarrier();
+    ${store}(&words[(g*2u+(s&1u))*T+l],(u32(v.x)&0x7fffffffu)|(((s>>1u)&1u)<<31u));
+    workgroupBarrier();${how=="plain"?"":" storageBarrier();"}
   }
   x[g*T+l]=v;
   if(l==0u){at[g]=s;at[(p.launch+1u)*64u+g]=s;}
@@ -122,15 +135,15 @@ for(let r=0;r<6;r++){
   d.queue.writeBuffer(words,0,init);d.queue.writeBuffer(at,0,new Uint32Array(64*(LAUNCHES+1)));
   await d.queue.onSubmittedWorkDone();
   const c=d.createCommandEncoder();const s=c.beginComputePass();s.setPipeline(pipe);s.setBindGroup(0,b0);
-  for(let n=0;n<LAUNCHES;n++){s.setBindGroup(1,b1[n]);s.dispatchWorkgroups(G);}
+  for(let n=0;n<(how=="launches"?1100:LAUNCHES);n++){if(n==0||how!="launches")s.setBindGroup(1,b1[n]);s.dispatchWorkgroups(G);}
   s.end();const rb=d.createBuffer({size:at.size,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});c.copyBufferToBuffer(at,0,rb,0,at.size);
   const t0=performance.now();d.queue.submit([c.finish()]);await rb.mapAsync(1);ms.push(performance.now()-t0);
   const v=new Uint32Array(rb.getMappedRange());
   const low=n=>Math.min(...v.slice((n+1)*64,(n+1)*64+G));
-  let n=0;while(n<LAUNCHES-1&&low(n)<1032)n++;
-  launches.push(low(n)<1032?">"+LAUNCHES:n+1);firsts.push(low(0));rb.destroy();
+  let n=0;while(how!="launches"&&n<LAUNCHES-1&&low(n)<1032)n++;
+  launches.push(low(n)<1032?"more":how=="launches"?1100:n+1);firsts.push(low(0));rb.destroy();
 }
-(out.lockstep??=[]).push({body:bodyN,groups:G,ms:ms.map(t=>+t.toFixed(2)),launches,after_first:firsts});
+(out.lockstep??=[]).push({how,body:bodyN,groups:G,ms:ms.map(t=>+t.toFixed(2)),launches,after_first:firsts});
 }
 }catch(e){out.exception=String(e)}
 document.body.textContent=JSON.stringify(out);await fetch("/done",{method:"POST",body:JSON.stringify(out)});

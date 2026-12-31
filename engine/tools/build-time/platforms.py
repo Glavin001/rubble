@@ -7,6 +7,8 @@
   only runs where WGSL compiles, so it counts as naming a platform.
 - Every file of engine-world's tests that runs a World is in tests/platforms.rs (the set every
   platform runs), or is listed there with why it is not.
+- Shared code waits for the GPU through engine-gpu-wait, never by turning its own thread: in a
+  page the answer only comes once the code returns to the browser, so such a loop never ends.
 """
 import os
 import re
@@ -53,6 +55,18 @@ def rows(engine):
     return out
 
 
+TURNS = re.compile(r"\bthread::(?:yield_now|sleep|park)\b|\bspin_loop\b")
+IN_PAGES = ("crates/engine-world/src/", "crates/engine-gpu/src/", "crates/engine-webgpu/src/", "crates/engine-exec/src/", "stress-oracle/crates/stress-gpu/src/", "stress-oracle/crates/stress-layout/src/")
+
+
+def waits(engine, problems):
+    for f in tracked(engine):
+        if f.startswith(IN_PAGES) and "/bin/" not in f:
+            for i, line in enumerate(open(os.path.join(engine, f), errors="replace"), 1):
+                if TURNS.search(code(line)):
+                    problems.append(f"{f}:{i} waits by turning its own thread, which never ends in a page: engine_gpu_wait::pause, until or recv")
+
+
 def check(engine, problems):
     found, listed = named(engine), rows(engine)
     used = set()
@@ -67,6 +81,7 @@ def check(engine, problems):
         if r not in used:
             problems.append(f"{DOC} lists {r}, where nothing names a platform any more: remove the row")
     shared_tests(engine, problems)
+    waits(engine, problems)
 
 
 def shared_tests(engine, problems):
