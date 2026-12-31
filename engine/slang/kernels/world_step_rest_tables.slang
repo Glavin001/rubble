@@ -298,17 +298,30 @@ void restOversizeQueryUniform(uint i, Collider col, Aabb box, float3 cA, float r
 
 // broadphase_query for a listed (awake dynamic) collider on the uniform split grid,
 // past the small-world pairwise path (hosts take this path above 512 colliders): the
-// awake table is W, the other table R.
+// awake table is W, the other table R. A thread per listed collider (work slot 81), or
+// with lanes (HOST_S(25) bit 7, work slot 89, both written by write_awake_collider_args)
+// a workgroup each: lane c < 14 scans the awake table's forward cell c, lane 14 + k the
+// resting table's neighbour cell k (z, y, x order), lane 63 everything else (the large
+// list, planes, an oversize or large probe, the large statics). The same tests on the
+// same cells give the same candidates, appended in another order (the candidate list's
+// order already depends on the threads' atomics). Each lane walks one cell's chain
+// instead of one thread walking up to 41 in sequence.
+static const uint REST_QUERY_ALL = 0xFFFFFFFFu;
+static const uint REST_QUERY_MISC = 63u;
+
 [shader("compute")]
 [numthreads(64, 1, 1)]
 void broadphase_query_awake_uniform(uint3 tid : SV_DispatchThreadID)
 {
-    uint li = dispatchIndex(tid);
+    uint t = dispatchIndex(tid);
+    bool lanes = (HOST_S(25) & 128u) != 0u;
+    uint li = lanes ? t >> 6u : t;
     if (li >= awakeColliderCount()) return;
-    restQueryUniform(awakeCollider(li));
+    restQueryUniform(awakeCollider(li), lanes ? t & 63u : REST_QUERY_ALL);
 }
 
-void restQueryUniform(uint i)
+// `part`: REST_QUERY_ALL (the whole query, in its order) or one lane's share.
+void restQueryUniform(uint i, uint part)
 {
     Collider col = gColliders[i];
     BodyState b = gBodies[col.body];
@@ -325,7 +338,8 @@ void restQueryUniform(uint i)
     float rA = col.params.w > 0.0 ? col.params.w : length(col.params.xyz);
     bool queryLarge = rA > cellSize;
     rA = max(rA + colliderReach(b, col), box._pad0);
-    uint nLarge = min(ALOAD(gScratchAtomics[25]), 16u);
+    bool misc = part == REST_QUERY_ALL || part == REST_QUERY_MISC;
+    uint nLarge = misc ? min(ALOAD(gScratchAtomics[25]), 16u) : 0u;
     for (uint k = 0u; k < nLarge; k++)
     {
         uint j = ALOAD(gScratchAtomics[LEGACY_LARGE_BASE + k]);
@@ -340,32 +354,32 @@ void restQueryUniform(uint i)
         if (box.mx.z < ab.mn.z || ab.mx.z < box.mn.z) continue;
         emitCandidate(i, j);
     }
-    uint nPlanes = min(ALOAD(gScratchAtomics[42]), 8u);
+    uint nPlanes = misc ? min(ALOAD(gScratchAtomics[42]), 8u) : 0u;
     for (uint pi = 0u; pi < nPlanes; pi++)
         emitCandidate(i, ALOAD(gScratchAtomics[43u + pi]));
     float3 cA = 0.5 * (box.mn + box.mx);
     if (!queryLarge && boxOversize(box, cellSize))
     {
-        restOversizeQueryUniform(i, col, box, cA, rA, probeIsBox, probeObb, faceGap, cellSize);
+        if (misc) restOversizeQueryUniform(i, col, box, cA, rA, probeIsBox, probeObb, faceGap, cellSize);
     }
     else if (!queryLarge)
     {
-        for (uint c = 0u; c < 14u; c++)
+        // Cells 0..13: the awake table's forward cells; 14..40: the resting table's
+        // neighbours (z, y, x), only when it holds anything. One lane: its cell only.
+        uint cEnd = ALOAD(gScratchAtomics[52]) != 0u ? 41u : 14u;
+        uint c0 = part == REST_QUERY_ALL ? 0u : min(part, cEnd);
+        uint c1 = part == REST_QUERY_ALL ? cEnd : min(part + 1u, cEnd);
+        for (uint c = c0; c < c1; c++)
         {
-            int3 off = gridForwardOffset(c);
+            bool rest = c >= 14u;
+            uint k = c - 14u;
+            int3 cell = rest ? cc + int3(int(k % 3u) - 1, int((k / 3u) % 3u) - 1, int(k / 9u) - 1)
+                : cc + gridForwardOffset(c);
             restScanCellUniform(i, col, box, cA, rA, probeIsBox, probeObb, faceGap, cellSize,
-                cc + off, false, c == 0u);
-        }
-        if (ALOAD(gScratchAtomics[52]) != 0u)
-        {
-            for (int z = cc.z - 1; z <= cc.z + 1; z++)
-            for (int y = cc.y - 1; y <= cc.y + 1; y++)
-            for (int x = cc.x - 1; x <= cc.x + 1; x++)
-                restScanCellUniform(i, col, box, cA, rA, probeIsBox, probeObb, faceGap, cellSize,
-                    int3(x, y, z), true, false);
+                cell, rest, c == 0u);
         }
     }
-    if (queryLarge)
+    if (queryLarge && misc)
     {
         int3 lo = int3(floor(box.mn / cellSize));
         int3 hi = int3(floor(box.mx / cellSize));
@@ -403,7 +417,7 @@ void restQueryUniform(uint i)
     uint nLargeStatic = ALOAD(gScratchAtomics[LARGE_STATIC_COUNT]);
     uint nListed = largeStaticCount();
     bool listOverflow = nLargeStatic > LARGE_STATIC_CAP;
-    uint nProbe = nListed + (listOverflow ? 2u : 0u);
+    uint nProbe = misc ? nListed + (listOverflow ? 2u : 0u) : 0u;
     for (uint t = 0u; t < nProbe; t++)
     {
         if (gCounters[0].colliderCount == 0u) break;
