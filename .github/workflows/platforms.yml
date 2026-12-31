@@ -35,9 +35,10 @@ on:
 permissions:
   contents: read
 
+# (With the Macs a run takes hours: a push then waits for it, the newest one only.)
 concurrency:
   group: platforms-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'platforms') }}
 
 env:
   CARGO_TERM_COLOR: always
