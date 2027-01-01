@@ -1,7 +1,7 @@
 # Rally cars in the crash solver, after crash videos (2027-01-01)
 
 **The rally hatch and three cars made of it crash in `engine-crash` with nothing passing through anything and energy
-kept to 0.3 % at worst. It is far from real time: 30 to 80 s of one CPU core for each simulated second
+kept to 0.3 % at worst. It is far from real time: 30 to 150 s of one CPU core for each simulated second
 of one car, and 70 to 130 s of two.** No rally car has been
 crashed in a laboratory for us, so nothing here says how close they are to a real one. The sedan's distance is in
 [the cars' measurements](crash-solver-cars.md).
@@ -19,6 +19,7 @@ them, so speeds and weights are chosen and nothing was matched against a video i
 | `kit_rally_coupe` | `wall` at 90 km/h, 1.9 s | 0.83 | 0.02 % | 149 |
 | `kit_rally_estate` | `rigid` (40 % of its front) at 72 km/h, 2.0 s | 1.11 | 0.22 % | 150 |
 | `kit_rally_raid`, two | `half` at 80 km/h each, 2.0 s | | 0.01 % | 264 |
+| `kit_rally` | `broadside` at 160 km/h, 1.5 s | | 0.02 % | 222 |
 
 In each, the independent checker looked at every 320th step and at each recorded moment, and found no pair that
 crossed. Cells of 25 cm, 16,000 steps a second, 1,231 to 1,249 kg with two people's weight in the floor and nothing else
@@ -30,6 +31,9 @@ aboard (`empty=1`). Four runs shared four cores, so the times are rough.
   beside it, the fenders come off the doors, the screen cracks. The cabin keeps its shape, as a cage should make it.
 - The hammer drives the roof in to the belt, folds the cage and bursts the glass. The door's window frame stays up.
 - Half head-on, a wheel and a fender go and the cars turn round each other.
+- Sideways at 160 km/h the car is wrecked round the pole and sheds 573 kg. **Open: its windscreen is stretched over the pole like
+  film and does not tear.** That is the solver's own strain, not the drawing. Whether laminated glass would hold
+  so far is not checked.
 - Missing: sparks, smoke and fire, and torn edges that are ragged. People are drawn and not simulated. `less=_crew`
   of the `paint` example leaves them out, as the hammer's film does.
 
