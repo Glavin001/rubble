@@ -1,9 +1,10 @@
 //! How long the GPU takes over each 1/60 s of a crash (a frame of 33 or 34 steps at 2 kHz), with nothing drawn:
 //! `crash_pace_cuda [--car local:kit_midsize/kit_midsize.pc] [--speed 56] [--contact discrete] [--surface 0|1]
-//! [--runs 3] [--seconds 1] [--each] [--kernels] [--velocity] [--modules]`. `engine-softbody-lab`'s `crash_pace` is the same on
+//! [--runs 3] [--seconds 1] [--each] [--kernels] [--velocity] [--modules] [--footage all|id,id]`. `engine-softbody-lab`'s `crash_pace` is the same on
 //! the CPU. Results: `docs/measurements/kit-crash-pace.md`.
 //!
-//! One car into a wall (S11), then two, half head-on (S08). Every run is the same crash again from the same state on
+//! One car into a wall (S11), then two, half head-on (S08); or with `--footage` the scenes of
+//! `engine_softbody::footage`, which `engine-softbody-lab`'s `footage` films. Every run is the same crash again from the same state on
 //! the same host. The first loads each kernel where it is first launched, and is not counted.
 //! The host waits for each frame and reads whether the cars touch, as a live scene does: the next frame's route
 //! hangs on it, and a host that never reads it keeps to the route for cars apart, half as slow again.
@@ -21,8 +22,9 @@ use engine_softbody::crash_reference::{
 };
 use engine_softbody::explicit_contact::ExplicitBeamsWorld;
 use engine_softbody::explicit_jbeam_ext::NO_BEAM;
-use engine_softbody_authoring::crash_templates::templates_for_with;
-use std::collections::BTreeSet;
+use engine_softbody::footage;
+use engine_softbody_authoring::crash_templates::{template, templates_for_with};
+use std::collections::{BTreeMap, BTreeSet};
 
 fn flag(k: &str) -> Option<String> {
     let a: Vec<String> = std::env::args().collect();
@@ -100,6 +102,15 @@ fn crossed(w: &mut ExplicitBeamsWorld, s: &Sample) -> usize {
     w.mesh_crossings()
 }
 
+/// The furthest any node of each body lies from the same node in the other sample (mm).
+fn apart_mm(a: &Sample, b: &Sample) -> Vec<f32> {
+    let far = |(a, b): (&Vec<_>, &Vec<_>)| {
+        let d = a.iter().zip(b).map(|(p, q): (&glam::Vec3, &glam::Vec3)| p.distance(*q));
+        1e3 * d.fold(0.0, f32::max)
+    };
+    a.pos.iter().zip(&b.pos).map(far).collect()
+}
+
 /// What continuous contact counted so far: overflows, impacts, zones, unresolved, .., rounds, iterations.
 fn counters(g: &mut CudaExplicitBeams) -> Result<Option<Vec<u32>>> {
     if g.layout().words[cc::W_CC] == 0 {
@@ -107,6 +118,34 @@ fn counters(g: &mut CudaExplicitBeams) -> Result<Option<Vec<u32>>> {
     }
     let at = g.layout().words[cc::W_CC + 1] as usize + cc::CC_VEH_WORDS * g.layout().spans.len();
     Ok(Some(g.download_words(BIND_ACC)?[at..at + 8].to_vec()))
+}
+
+/// One car into a wall, and two half head-on.
+fn reference(car: &str, speed: &str, contact: Contact, surface: bool) -> Result<Vec<(String, Built)>> {
+    let wall = [("car", car), ("speed", speed)];
+    let pair = [("car_a", car), ("car_b", car), ("speed", speed), ("speed_b", speed)];
+    Ok(vec![
+        ("one car, wall".into(), built("S11", &wall, contact, surface)?),
+        ("two cars, half head-on".into(), built("S08", &pair, contact, surface)?),
+    ])
+}
+
+/// The scenes staged after videos (all of them, or those named), on the shipped Kit cars: built anew (a minute
+/// or two each), or from their exports (`vehicle_gen_rig DESIGN --out DIR/DESIGN_new`) if `RUBBLE_LOCAL_MODS` is DIR.
+fn staged(ids: &str, contact: Contact, surface: bool) -> Result<Vec<(String, Built)>> {
+    let mut cars = BTreeMap::new();
+    for design in ["kit_midsize", "kit_rally"] {
+        let from = match std::env::var_os("RUBBLE_LOCAL_MODS") {
+            Some(_) => format!("local:{design}_new/{design}/{design}.pc"),
+            None => design.to_string(),
+        };
+        cars.insert(design, template(&from).map_err(Error::msg)?);
+    }
+    let scenes = footage::all(&|d| cr::Extent::of(&cars[d].desc));
+    let chosen = scenes.iter().filter(|s| ids == "all" || ids.split(',').any(|i| i == s.id));
+    chosen
+        .map(|s| Ok((s.id.to_string(), s.build(&|d| cars[d].clone(), contact, surface).map_err(Error::msg)?)))
+        .collect()
 }
 
 fn main() -> Result<()> {
@@ -122,26 +161,10 @@ fn main() -> Result<()> {
     let surface = flag("--surface").as_deref() != Some("0");
     let runs: usize = flag("--runs").map_or(Ok(3), |x| x.parse())?;
     let frames = (flag("--seconds").map_or(Ok(1.0), |x| x.parse::<f64>())? * 60.0) as usize;
-    let crashes = [
-        (
-            "one car, wall",
-            built("S11", &[("car", &car), ("speed", &speed)], contact, surface)?,
-        ),
-        (
-            "two cars, half head-on",
-            built(
-                "S08",
-                &[
-                    ("car_a", &car),
-                    ("car_b", &car),
-                    ("speed", &speed),
-                    ("speed_b", &speed),
-                ],
-                contact,
-                surface,
-            )?,
-        ),
-    ];
+    let crashes = match flag("--footage") {
+        Some(ids) => staged(&ids, contact, surface)?,
+        None => reference(&car, &speed, contact, surface)?,
+    };
     if on("--modules") {
         let all: BTreeSet<String> = (crashes.iter())
             .flat_map(|(_, b)| {
@@ -166,23 +189,22 @@ fn main() -> Result<()> {
         for run in 0..=runs {
             g.0.restore(&start)?;
             g.0.enable_frame_timing(frames as u32);
-            let mut through = Vec::new();
+            let (mut through, mut cpu, mut apart) = (Vec::new(), CpuRunner::new(b), Vec::new());
             let mut seen = CpuRunner::new(b).0;
             let t = std::time::Instant::now();
             for k in 0..frames {
                 g.frame(steps(k)).map_err(Error::msg)?;
                 g.0.wait()?;
                 if run == 0 {
-                    through.push(crossed(&mut seen, &g.sample().map_err(Error::msg)?));
+                    let now = g.sample().map_err(Error::msg)?;
+                    through.push(crossed(&mut seen, &now));
+                    cpu.frame(steps(k)).map_err(Error::msg)?;
+                    apart.push(apart_mm(&now, &cpu.sample().map_err(Error::msg)?));
                 }
             }
             let ms = g.0.frame_times_ms()?;
             ensure!(ms.len() == frames, "{} frames timed of {frames}", ms.len());
             if run == 0 {
-                let mut c = CpuRunner::new(b);
-                for k in 0..frames {
-                    c.frame(steps(k)).map_err(Error::msg)?;
-                }
                 let v = &b.fleet[0];
                 println!(
                     "== {name} on {}: {} nodes and {} beams a car, contact {}, surface {surface}",
@@ -194,9 +216,10 @@ fn main() -> Result<()> {
                 println!(
                     "ends: GPU {}; CPU {}",
                     end(&g.sample().map_err(Error::msg)?),
-                    end(&c.sample().map_err(Error::msg)?)
+                    end(&cpu.sample().map_err(Error::msg)?)
                 );
                 println!("edges through the other car, by frame: {through:?}");
+                println!("GPU from CPU, each body's furthest node, mm by frame: {apart:.3?}");
                 if let Some(n) = counters(&mut g.0)? {
                     println!("contact: overflows, impacts, zones, unresolved, .., rounds, iterations {n:?}");
                 }
