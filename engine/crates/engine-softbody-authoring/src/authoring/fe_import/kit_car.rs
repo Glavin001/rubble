@@ -38,7 +38,7 @@ pub struct KitCar {
 /// group while placing the frame. The stock midsize then gives the fenders and headlamps
 /// their own nodes and fasteners. A closure may weigh 0.2 of the welded steel (it carries its own trim, glass and
 /// mirror); the tyre is a solid the crushed structure meets (`wheels::tyre_stops`). The stock
-/// midsize's and the rally car's roof and floor carry their sheet's shear (`strength_wire::sheet_shear`).
+/// midsize's and the rally cars' roof and floor carry their sheet's shear (`strength_wire::sheet_shear`).
 pub fn hints(s: &Summary) -> Hints {
     hints_for(s, s.model.name == "kit_midsize")
 }
@@ -48,7 +48,7 @@ fn hints_for(s: &Summary, stock: bool) -> Hints {
         closure_share: Some(0.2),
         body_host: true,
         tyre_stops: true,
-        sheet_shear: stock || s.model.name == "kit_rally",
+        sheet_shear: stock || engine_vehiclegen::kit::rally::kin::of(&s.model.name).is_some(),
         local_bumper_groups: true,
         front_cover_sites: stock,
         lens_span: stock

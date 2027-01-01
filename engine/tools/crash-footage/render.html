@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Crash footage renderer</title>
+<style>html,body{margin:0;background:#000}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"./three/build/three.module.js","three/addons/":"./three/examples/jsm/"}}</script>
+<canvas id="view"></canvas>
+<script type="module">
+// Draws one frame at a time of a film that `engine-softbody-lab`'s `footage` wrote. `render.mjs` drives it.
+import * as THREE from 'three';
+import { Sky } from 'three/addons/objects/Sky.js';
+
+const q = new URLSearchParams(location.search), film = `/film/${q.get('id')}`, [W, H] = [+q.get('w'), +q.get('h')];
+const get = async f => { const r = await fetch(`${film}/${f}`); if (!r.ok) throw Error(f); return r.arrayBuffer(); };
+const about = JSON.parse(new TextDecoder().decode(await get('scene.json')));
+
+const gl = new THREE.WebGLRenderer({ canvas: document.getElementById('view'), antialias: true, preserveDrawingBuffer: true });
+gl.setSize(W, H, false);
+gl.toneMapping = THREE.ACESFilmicToneMapping;
+gl.toneMappingExposure = 0.62;
+gl.shadowMap.enabled = true;
+gl.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(38, W / H, 0.05, 900);
+
+// A clear desert afternoon, as in the first video; the paint mirrors it.
+// The sun stands behind the camera's right shoulder.
+const sunAt = new THREE.Vector3(about.eye[0] - about.target[0], 0, about.eye[2] - about.target[2]).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.9).setY(0.85).normalize();
+const sky = new Sky();
+sky.scale.setScalar(800);
+Object.assign(sky.material.uniforms.turbidity, { value: 2.2 });
+sky.material.uniforms.rayleigh.value = 1.1;
+sky.material.uniforms.mieCoefficient.value = 0.004;
+sky.material.uniforms.sunPosition.value.copy(sunAt);
+const around = new THREE.Scene(), floor = new THREE.Mesh(new THREE.CircleGeometry(600, 48), new THREE.MeshBasicMaterial({ color: 0x8d857a }));
+floor.rotation.x = -Math.PI / 2; floor.position.y = -1;
+around.add(sky, floor);
+scene.environment = new THREE.PMREMGenerator(gl).fromScene(around, 0.01, 0.1, 1000).texture;
+scene.environmentIntensity = 0.55;
+scene.add(sky);
+scene.fog = new THREE.Fog(0xb9c4cf, 90, 520);
+const sun = new THREE.DirectionalLight(0xfff0dc, 4.6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(4096, 4096);
+Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 60 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.012;
+scene.add(sun, sun.target);
+
+// Concrete slabs with joints, grain and a painted line.
+function ground() {
+  const c = document.createElement('canvas'), n = 1024; c.width = c.height = n;
+  const g = c.getContext('2d'), d = g.createImageData(n, n);
+  let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const big = Array.from({ length: 17 * 17 }, rnd);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const u = x / 64, v = y / 64, i = u | 0, j = v | 0, a = u - i, b = v - j, at = (p, r) => big[(r % 16) * 17 + p % 16];
+    const soft = (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
+    const l = 158 + 18 * (soft - 0.5) + 22 * (rnd() - 0.5), k = 4 * (y * n + x);
+    d.data.set([l, l * 0.965, l * 0.91, 255], k);
+  }
+  g.putImageData(d, 0, 0);
+  g.fillStyle = 'rgba(60,55,50,.75)'; g.fillRect(0, 0, n, 4); g.fillRect(0, 0, 4, n);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(200, 200); t.anisotropy = 8;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), new THREE.MeshStandardMaterial({ map: t, roughness: 0.93 }));
+  m.rotation.x = -Math.PI / 2; m.receiveShadow = true;
+  const line = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 400), new THREE.MeshStandardMaterial({ color: 0xd8b23a, roughness: 0.9 }));
+  line.rotation.x = -Math.PI / 2; line.position.set(-3.2, 0.004, 0); line.receiveShadow = true;
+  const hills = new THREE.Group();
+  for (let i = 0; i < 46; i++) {
+    const a = i / 46 * 2 * Math.PI, r = 15 + 26 * rnd(), h = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 3), new THREE.MeshStandardMaterial({ color: 0x7c6a5c, roughness: 1, flatShading: true }));
+    const p = h.geometry.attributes.position; for (let k = 0; k < p.count; k++) { const f = 1 + 0.16 * Math.sin(p.getX(k) * 7 + i) * Math.cos(p.getZ(k) * 6); p.setXYZ(k, p.getX(k) * f, p.getY(k) * f, p.getZ(k) * f); }
+    h.scale.set(40 + 30 * rnd(), r, 30); h.position.set(440 * Math.sin(a), -4, 440 * Math.cos(a)); h.rotation.y = a; hills.add(h);
+  }
+  scene.add(m, line, hills);
+}
+ground();
+
+const steel = new THREE.MeshStandardMaterial({ color: 0x8d7c66, roughness: 0.7, metalness: 0.1 });
+const iron = new THREE.MeshStandardMaterial({ color: 0x55585c, roughness: 0.5, metalness: 0.5 });
+const concrete = new THREE.MeshStandardMaterial({ color: 0xa79c8a, roughness: 0.95 });
+const red = new THREE.MeshStandardMaterial({ color: 0xa3141a, roughness: 0.45, metalness: 0.2 });
+const add = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; scene.add(m); return m; };
+for (const f of about.fixed) {
+  if (f?.cylinder) { const c = f.cylinder; add(new THREE.CylinderGeometry(c.radius, c.radius, 2 * c.half_height, 40), steel).position.fromArray(c.centre); }
+  if (f?.box) {
+    const b = f.box, [x, y, z] = b.half, m = add(new THREE.BoxGeometry(2 * x, 2 * y, 2 * z), about.id === 'axe' ? red : y > 2 ? iron : concrete);
+    m.position.fromArray(b.centre); m.quaternion.fromArray(b.turn);
+  }
+}
+if (about.id === 'axe') { const h = add(new THREE.CylinderGeometry(0.13, 0.13, 6, 24), new THREE.MeshStandardMaterial({ color: 0xa8793f, roughness: 0.7 })); h.position.set(0, 1.25, 5.2); h.rotation.x = 1.45; }
+
+// The cars. Materials are those of `authoring::skin::mat`.
+const mesh = await get('mesh.bin'), [nv, nt] = new Uint32Array(mesh, 0, 2), colours = new Float32Array(mesh.slice(8, 8 + nv * 12)), tris = new Uint32Array(mesh.slice(8 + nv * 12));
+const looks = await get('look.bin'), mat = new Uint8Array(looks, 0, nv), unit = new Uint32Array(looks.slice(nv, nv + 4 * nv));
+const PAINT = 0, GAP = 8, INNER = 30, CLEAR = new Set([1, 17, 20, 25, 27]), SHATTERS = new Set([1, 2, 17, 20, 27]), METAL = new Set([2, 7, 19, 22, 28]), DULL = new Set([6, 9, 12, 13, 14, 15, 16]);
+{ let v = 0; for (const c of about.cars) for (const end = v + c.verts; v < end; v++) { const k = mat[v] === PAINT ? 1 : mat[v] === GAP ? 0.55 : mat[v] === INNER ? 0.8 : 0; if (k) for (let j = 0; j < 3; j++) colours[3 * v + j] = c.paint[j] * k; } }
+const at = new THREE.BufferAttribute(new Float32Array(3 * nv), 3), nor = new THREE.BufferAttribute(new Float32Array(3 * nv), 3), col = new THREE.BufferAttribute(colours, 3), torn = new THREE.BufferAttribute(new Float32Array(nv), 1);
+const kinds = { paint: [], metal: [], plain: [], dull: [], clear: [] };
+for (let t = 0; t < nt; t++) { const m = mat[tris[3 * t]]; (CLEAR.has(m) ? kinds.clear : m === PAINT || m === GAP ? kinds.paint : METAL.has(m) ? kinds.metal : DULL.has(m) ? kinds.dull : kinds.plain).push(t); }
+const both = { vertexColors: true, side: THREE.DoubleSide };
+const how = {
+  paint: new THREE.MeshPhysicalMaterial({ ...both, roughness: 0.42, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.05 }),
+  metal: new THREE.MeshStandardMaterial({ ...both, roughness: 0.25, metalness: 0.95 }),
+  plain: new THREE.MeshStandardMaterial({ ...both, roughness: 0.5 }),
+  dull: new THREE.MeshStandardMaterial({ ...both, roughness: 0.9 }),
+  clear: new THREE.MeshPhysicalMaterial({ ...both, roughness: 0.06, transparent: true, opacity: 0.42, depthWrite: false }),
+};
+// A sheet parts where its tear, drawn across the triangle, passes one half, as in the game (`showcase-car-render.mjs`).
+for (const m of Object.values(how)) m.onBeforeCompile = s => {
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float torn; varying float vTorn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvTorn = torn;');
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTorn;').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vTorn > 0.5) discard;');
+};
+const parts = Object.entries(kinds).map(([k, own]) => {
+  const g = new THREE.BufferGeometry(), index = new THREE.BufferAttribute(new Uint32Array(3 * own.length), 1);
+  g.setAttribute('position', at); g.setAttribute('normal', nor); g.setAttribute('color', col); g.setAttribute('torn', torn); g.setIndex(index);
+  const m = new THREE.Mesh(g, how[k]); m.frustumCulled = false; m.castShadow = k !== 'clear'; m.receiveShadow = true; scene.add(m);
+  return { own, index, g };
+});
+
+// The moving solid: its eight corners a box.
+const solids = Array.from({ length: about.boxes }, () => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(72), 3)); g.setIndex([...Array(6).keys()].flatMap(f => [0, 1, 2, 0, 2, 3].map(i => 4 * f + i))); const m = add(g, about.id === 'sweeper' ? red : iron); m.frustumCulled = false; m.material.side = THREE.DoubleSide; return g; });
+const FACES = [[0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3], [0, 2, 3, 1], [4, 5, 7, 6]].flat();
+
+// Dice from broken glass: each pane's points fly on with what speed they had. Drawn only, not simulated by the solver.
+const DICE = 5000, dice = new THREE.InstancedMesh(new THREE.BoxGeometry(0.011, 0.007, 0.011), new THREE.MeshPhysicalMaterial({ color: 0xcfe6e4, roughness: 0.1, transparent: true, opacity: 0.85 }), DICE);
+dice.count = 0; dice.frustumCulled = false; scene.add(dice);
+const fly = []; let was = null, gone = null, then = 0, seed = 11;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+// Whether a triangle joins parts of the car that have come apart (255: its corner does; 254: a wheel's, of any).
+const cut = (a, b, c) => { const p = a === 254 ? b === 254 ? c : b : a; return a === 255 || b === 255 || c === 255 || b !== 254 && b !== p || c !== 254 && c !== p; };
+
+// Draw frame `k`; the camera turns by `turn` (rad) about its target and comes `near` times as close.
+window.draw = async (k, turn = 0, near = 1, show = true) => {
+  const n4 = String(k).padStart(4, '0'), [p, l] = await Promise.all([get(`frame_${n4}.bin`), get(`look_${n4}.bin`)]);
+  const P = new Float32Array(p), L = new Int16Array(l, 0, 4 * nv), broken = new Uint8Array(l, 8 * nv), piece = broken.subarray(broken.length - nv), T = about.times[k], dt = Math.min(T - then, 0.05);
+  const bad = new Uint8Array(nv);
+  for (let v = 0; v < nv; v++) {
+    for (let j = 0; j < 3; j++) { at.array[3 * v + j] = P[3 * v + j]; nor.array[3 * v + j] = L[4 * v + j]; }
+    torn.array[v] = L[4 * v + 3] / 32767;
+    if (!Number.isFinite(P[3 * v]) || unit[v] !== 0xffffffff && broken[unit[v]] && SHATTERS.has(mat[v]) ) { bad[v] = 1; if (!Number.isFinite(P[3 * v])) at.array.fill(0, 3 * v, 3 * v + 3); }
+  }
+  if (gone && was && dt > 0) for (let v = 0; v < nv; v++) if (bad[v] && !gone[v] && CLEAR.has(mat[v]) && fly.length < DICE && rnd() < 0.35) {
+    const o = [0, 1, 2].map(j => was[3 * v + j]); if (!o.every(Number.isFinite)) continue;
+    const s = about.cars.length && lastV ? [lastV[0], lastV[1], lastV[2]] : [0, 0, 0];
+    fly.push({ p: o, v: s.map((x, j) => x * 0.8 + (rnd() - 0.5) * 3.2 + (j === 1 ? 0.8 : 0)), r: [rnd() * 6, rnd() * 6, rnd() * 6] });
+  }
+  // The cars' middle speed, for the glass that breaks next.
+  if (was && dt > 0) { const s = [0, 0, 0]; let c = 0; for (let v = 0; v < nv; v += 97) if (!bad[v] && Number.isFinite(was[3 * v])) { c++; for (let j = 0; j < 3; j++) s[j] += (P[3 * v + j] - was[3 * v + j]) / dt; } lastV = s.map(x => x / Math.max(1, c)); }
+  for (const d of fly) { d.v[1] -= 9.81 * dt; for (let j = 0; j < 3; j++) d.p[j] += d.v[j] * dt; if (d.p[1] < 0.005) { d.p[1] = 0.005; d.v[1] *= -0.25; d.v[0] *= 0.6; d.v[2] *= 0.6; } }
+  const M = new THREE.Matrix4(), E = new THREE.Euler();
+  fly.forEach((d, i) => { M.makeRotationFromEuler(E.set(...d.r)); M.setPosition(...d.p); dice.setMatrixAt(i, M); });
+  dice.count = fly.length; dice.instanceMatrix.needsUpdate = true;
+  was = P; gone = bad; then = T;
+  for (const { own, index, g } of parts) { let n = 0; for (const t of own) { const a = tris[3 * t], b = tris[3 * t + 1], c = tris[3 * t + 2]; if (bad[a] || bad[b] || bad[c] || cut(piece[a], piece[b], piece[c]) || torn.array[a] > 0.5 && torn.array[b] > 0.5 && torn.array[c] > 0.5) continue; index.array[n++] = a; index.array[n++] = b; index.array[n++] = c; } index.needsUpdate = true; g.setDrawRange(0, n); }
+  for (const a of [at, nor, torn]) a.needsUpdate = true;
+  solids.forEach((g, i) => { const c = about.solid[k].slice(8 * i, 8 * i + 8); FACES.forEach((f, j) => g.attributes.position.setXYZ(j, ...c[f])); g.attributes.position.needsUpdate = true; g.computeVertexNormals(); });
+  // The camera goes along with most of the cars once they have hit.
+  const some = []; for (let v = 0; v < nv; v += 97) if (!bad[v]) some.push(v);
+  const mid = [0, 2].map(j => some.map(v => P[3 * v + j]).sort((a, b) => a - b)[some.length >> 1]);
+  if (T <= about.touch + 0.1 || !from) from = mid;
+  const to = new THREE.Vector3(...about.target), off = new THREE.Vector3(mid[0] - from[0], 0, mid[1] - from[1]).multiplyScalar(0.85), e = new THREE.Vector3(...about.eye).sub(to).multiplyScalar(1 / near).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn).add(to).add(off);
+  to.add(off);
+  cam.position.copy(e); cam.lookAt(to);
+  sun.target.position.copy(to); sun.position.copy(to).addScaledVector(sunAt, 30);
+  if (show) gl.render(scene, cam);
+  return T;
+};
+let lastV = null, from = null;
+window.about = about;
+document.body.dataset.ready = 1;
+</script>

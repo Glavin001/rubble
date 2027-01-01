@@ -133,8 +133,16 @@ place between them, so momentum, spin and energy stay what they were.
 - *A cell that the step makes weaker than its metal* gives way like a hole, and what it is drawn says nothing of
   its metal. That was an eighth of the car's cells, slivers on the doors' flanges with one per cent of its
   sheet, and in the side test every tear but a few began in one: 24 to 29 points tore, where with four times the
-  steps 2 did. Such a cell is judged by how far the sheet round it was drawn as a whole, which its outline
-  tells. Then none tears there.
+  steps 2 did. Such a cell is judged by how far the sheet round it was drawn as a whole: the mean of what the metal of its
+  triangles was, each in its own plane. Then none tears there. Its outline told that before, and a crumpled sheet's outline is
+  short however far its metal is drawn.
+- *What looks pressed together has folded.* A thin sheet that is sheared is drawn one way and hardly pressed across,
+  since it folds at once (Wagner 1929). A softened cell shows that as metal that narrows as much as it is drawn, which never
+  necks. So what it is pressed across beyond a strip's own narrowing and the strain it folds at is not counted. A weakened panel
+  in shear then tears at 1.05 of what a strip necks at. This is only for softened cells: with it for all, crushed
+  tubes of mild steel tore that should not.
+- *Shreds.* A triangle that has parted from all others has no edge left to part along, and was drawn on without end. Drawn
+  too far it goes, as a pane's dice do (`pane.rs`): its points keep its mass and its motion, and what it held turns to heat.
 - Each side is drawn back by half of what the neck was, so the two do not touch as they part. A point goes only
   where that crosses nothing. From then on they are surfaces to each other like any others.
 
@@ -709,6 +717,9 @@ The crashes there are (`src/crash.rs`), and the [standard scenarios](crash-refer
 | `pole` | Carried sideways at 75° into a 254 mm pole | S13 at 32 | NHTSA 7523, 8558 |
 | `headon` | Two cars, whole fronts | | |
 | `half` | Two cars, half of each front | S08 at 55 each | Video |
+| `post` | Nose into the same 254 mm pole, at its middle | | |
+| `broadside` | Carried straight sideways into the same pole, at its middle | | |
+| `hammer` | 2,750 kg of steel, 1.0 by 0.5 by 0.7 m, straight down on the roof of a car that stands | | |
 
 Those that need another vehicle (S02, S04 to S06, S09) are not set up yet. The pole has the tests' real shape and strikes where theirs did, 1.11 m behind
 the front axle. As there, the car is carried on pads and does not grip the road; ours slide with 0.3,
@@ -904,6 +915,9 @@ cargo run --release -p engine-crash-lab --example crash -- out/crash/kit.model.j
 cargo run --release -p engine-crash-lab --example fold -- out/crash/headon-100.json out/crash/kit.model.json
 node tools/crash-replay/stills.mjs out/crash/headon-100.json out/crash/still.png car=out/crash/car.json at=0,0.1,0.3,1
 ```
+
+A page of several crashes, each with its picture and its own address, from the list `crates/engine-webgpu/crash-tests.json`:
+`tools/crash-replay/tests.py`. It also counts metal that is drawn out further than metal goes (`stretched.py`).
 
 A film of one crash: at real speed, then slowly, close up, and as bare metal coloured by its strain:
 

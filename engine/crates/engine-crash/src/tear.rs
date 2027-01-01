@@ -31,6 +31,9 @@
 //! is only whole up to there; that strains nothing. From then on each side pulls on its own point,
 //! and the two are surfaces to each other like any others.
 //!
+//! A triangle that has parted from all others has no edge left to part along. Drawn too far it goes as
+//! a shred: its points keep its mass and fly on by themselves, as the dice of a pane do.
+//!
 //! A point that something else is tied to parts in the same way, and the lesser side goes free. What
 //! this leaves out: metal that shears through without a neck, as strong steel does, for which both
 //! laws are too kind; cracks that begin where it is folded sharply; and that a mesh this coarse does
@@ -56,8 +59,6 @@ mod limit;
 /// much, or by more than this share of a triangle, is not made.
 const SLANTS: f64 = 3.0;
 const SHARE: f64 = 0.25;
-/// A triangle that did not tear for its surroundings is looked at again once it is thinner by this.
-const LATER: f32 = 0.995;
 
 /// One point of a sheet became two.
 #[derive(Clone, Debug)]
@@ -168,23 +169,23 @@ impl Sim {
 
     /// Part the sheets where they are drawn too far, as a step ends.
     pub(crate) fn rip(&mut self) {
-        let mut over: Vec<(f64, u32)> = Vec::new();
+        let mut ask = Vec::new();
         for (n, (b, l)) in self.blocks.iter().zip(&self.tears.limits).enumerate() {
-            for i in (0..L).filter(|&i| b.half.0[i] < l.thin.0[i]) {
-                if l.is_past(b, i) {
-                    over.push((0.0, (n * L + i) as u32));
-                }
+            let flowed = b.flowed().0;
+            let due = (0..L).filter(|&i| flowed[i] > l.next.0[i]);
+            ask.extend(due.map(|i| ((n * L + i) as u32, flowed[i])));
+        }
+        let mut over: Vec<(f64, u32)> = Vec::new();
+        for (l, flowed) in ask {
+            let (n, i) = (l as usize / L, l as usize % L);
+            let past = self.past(l);
+            if past > 0.0 {
+                over.push((past, l));
+            } else {
+                let bears = self.bears_all(l);
+                self.tears.limits[n].wait(&self.blocks[n], i, flowed, bears);
             }
         }
-        // Those the step makes weaker than their metal are drawn by what others would have borne.
-        for (past, l) in &mut over {
-            let (n, i) = (*l as usize / L, *l as usize % L);
-            *past = self.drawn(*l)[0] - self.tears.limits[n].most.0[i] as f64;
-            if *past <= 0.0 {
-                self.tears.limits[n].thin.0[i] = self.blocks[n].half.0[i] * LATER;
-            }
-        }
-        over.retain(|o| o.0 > 0.0);
         let runs = self.running();
         if over.is_empty() && runs.is_empty() && self.tears.hinges.is_empty() {
             return;
@@ -208,11 +209,8 @@ impl Sim {
                     }
                     self.open(cut, &mut near);
                 }
-                // Nothing pulls it apart, or there is no room: not before it is thinner.
-                None => {
-                    let (n, i) = (l as usize / L, l as usize % L);
-                    self.tears.limits[n].thin.0[i] = self.blocks[n].half.0[i];
-                }
+                // It is alone, nothing pulls it apart, or there is no room.
+                None => self.stays(l),
             }
         }
         for way in runs {
@@ -638,6 +636,8 @@ impl Sim {
             let fold = block.edge.map(|e| self.creases.angle[e[n] as usize]);
             block.reshape(n, e, fold, &mut self.tears.limits[b].first);
             self.tears.unfit.insert(b as u32);
+            // What is round it is not what it was.
+            self.tears.limits[b].ask(n);
         }
 
         self.frames.share(i, kg, by);

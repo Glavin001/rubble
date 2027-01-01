@@ -67,6 +67,27 @@ fn corner(s: &ExplicitBeams, depth: f32) -> Vec<bool> {
     s.nodes.iter().map(|n| e * n.pos.z > end - depth && n.pos.x > right - 0.35).collect()
 }
 
+/// Half a car whose every link that can pull has broken is a piece of its own for the drawing, whatever pushes or
+/// drags on both halves still.
+#[test]
+fn what_cannot_pull_does_not_hold() {
+    use engine_softbody::explicit_beams::ExplicitKind::{JbeamAeroTri, JbeamAeroTri2, JbeamSupport};
+    let mut s = sedan();
+    let whole = Pieces::held(&s, &broken(&s)).mass.len();
+    let (e, mid) = (far_end(&s), s.nodes.iter().map(|n| n.pos.z).sum::<f32>() / s.nodes.len() as f32);
+    let rear: Vec<bool> = s.nodes.iter().map(|n| e * (n.pos.z - mid) > 0.0).collect();
+    tear(&mut s, &rear);
+    let (a, b) = (rear.iter().position(|r| *r).unwrap() as u32, rear.iter().position(|r| !*r).unwrap() as u32);
+    for kind in [JbeamSupport, JbeamAeroTri, JbeamAeroTri2] {
+        let mut left = s.beams[0];
+        (left.a, left.b, left.kind, left.broken) = (a, b, kind, false);
+        s.beams.push(left);
+    }
+    let (all, held) = (Pieces::of(&s, &broken(&s)), Pieces::held(&s, &broken(&s)));
+    assert_eq!(all.piece[a as usize], all.piece[b as usize]);
+    assert!(held.mass.len() > whole && held.piece[a as usize] != held.piece[b as usize]);
+}
+
 const TTL: DebrisTtl = DebrisTtl { max_mass_kg: 5.0, max_nodes: 40, seconds: 0.5 };
 
 #[test]

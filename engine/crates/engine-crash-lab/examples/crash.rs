@@ -162,7 +162,7 @@ impl<'a> Run<'a> {
         s.crew = Crew::new(o.num("cores", 1.0) as usize);
         let dt = 1.0 / o.num("rate", RATE);
         s.fit(dt);
-        let note = "The Kit's midsize sedan in the new solver";
+        let note = "A car in the new solver";
         let mut film = Recording::new(&set.title, note, m);
         film.view = set.view.clone();
         film.paint_cars();

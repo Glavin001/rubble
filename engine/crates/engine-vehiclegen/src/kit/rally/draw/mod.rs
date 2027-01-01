@@ -12,10 +12,14 @@ mod livery;
 mod paint;
 mod wheels;
 
+pub use livery::{AMBER, IVORY, PINE};
+pub use wheels::BRONZE;
+
+use super::kin;
 use super::shape::Body;
 use super::skin::Skin;
 use crate::export::RenderPart;
-use crate::kit::asm::{Assembly, Piece, Role};
+use crate::kit::asm::{Piece, Role};
 use crate::kit::prim;
 use crate::kit::shape::Tri;
 use crate::kit::Material;
@@ -34,19 +38,23 @@ const SHELL: Rgb = [0.40, 0.40, 0.38];
 const CAGE: Rgb = [0.60, 0.59, 0.55];
 const FRAME: Rgb = [0.055, 0.058, 0.062];
 
-pub fn drawing(a: &Assembly) -> Drawing {
-    let mut art = Art::default();
-    a.pieces.iter().for_each(|p| piece(&mut art, p));
+/// The drawing of the rally car or of one of its sisters, by its name.
+pub fn drawing(name: &str) -> Result<Drawing, String> {
+    let kin = kin::of(name).ok_or_else(|| format!("{name} is no rally car"))?;
+    // Drawn and painted as the hatch, and then put in shape.
+    let mut art = Art::new(kin);
+    super::build("{}")?.pieces.iter().for_each(|p| piece(&mut art, p));
     let s = Skin(Body::new());
     coach::add(&mut art, &s);
     wheels::add(&mut art);
     bay::add(&mut art);
     cabin::add(&mut art, &s);
     art.parts.retain(|_, p| !p.1.is_empty());
+    art.shape();
     let looks = art.parts.iter().map(|(n, p)| (n.clone(), p.0)).collect();
     let mut materials = crate::export::material_json([1.0; 3], 0.0, 0.30);
     materials[Mat::InteriorFabric as usize]["pbrMetallicRoughness"]["baseColorFactor"] = serde_json::json!([1.0, 1.0, 1.0, 1.0]);
-    Drawing { parts: art.render(), looks, materials }
+    Ok(Drawing { parts: art.render(), looks, materials })
 }
 
 fn piece(art: &mut Art, p: &Piece) {

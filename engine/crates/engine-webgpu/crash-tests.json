@@ -1,0 +1,31 @@
+{
+  "cars": {
+    "kit_rally": "Rally hatch",
+    "kit_rally_coupe": "Rally coupe",
+    "kit_rally_estate": "Rally estate",
+    "kit_rally_raid": "Rally raid"
+  },
+  "tests": [
+    {"id": "pole-nose", "title": "Nose into a pole", "car": "kit_rally", "crash": "post", "kmh": 64, "ms": 2200, "at": 0.55,
+     "about": "The pole goes in between the front rails as far as the engine, and the nose folds round it.",
+     "live": "mode=crash&crashKind=pole&offset=0&kmh=64"},
+    {"id": "roof-hammer", "title": "Hammer onto the roof", "car": "kit_rally", "crash": "hammer", "kmh": 54, "ms": 2000, "at": 0.55, "crew": false,
+     "about": "2.75 tonnes of steel drive the roof down to the doors' waistline and fold the cage."},
+    {"id": "head-on", "title": "Two cars head-on", "car": "kit_rally", "crash": "headon", "kmh": 100, "each": true, "ms": 3000, "at": 0.5,
+     "about": "Both noses crush, and the bonnets fold up against each other.",
+     "live": "mode=drive&pairTest=head&startKmh=100"},
+    {"id": "pole-side", "title": "Sideways into a pole", "car": "kit_rally", "crash": "broadside", "kmh": 160, "ms": 1500, "at": 0.45, "crew": false,
+     "about": "The car wraps round the pole and sheds its engine and wheels.",
+     "view": {"far": 12, "mid": [1.2, 0.6, -1.2]},
+     "fault": "The windscreen is drawn over the pole like film, for a cracked one cannot be pierced yet.",
+     "live": "mode=crash&crashKind=sidepole&offset=0&kmh=160"},
+    {"id": "wall", "title": "Straight into a wall", "car": "kit_rally_coupe", "crash": "wall", "kmh": 90, "ms": 1900, "at": 0.5,
+     "about": "A full-width hit on a wall that does not give.",
+     "live": "mode=crash&crashKind=wall&angle=0&kmh=90"},
+    {"id": "block", "title": "Corner into a block", "car": "kit_rally_estate", "crash": "rigid", "kmh": 72, "ms": 2000, "at": 0.55, "view": {"yaw": 1.75, "pitch": 0.45, "far": 9},
+     "about": "40 % of the front meets a solid block: one side crushes and the car swings round.",
+     "live": "mode=crash&crashKind=offset&overlap=0.4&angle=0&kmh=72"},
+    {"id": "half-head-on", "title": "Half head-on", "car": "kit_rally_raid", "crash": "half", "kmh": 80, "each": true, "ms": 2000, "at": 0.5,
+     "about": "Each car tears into the other's front corner, a wheel comes off, and they spin apart."}
+  ]
+}

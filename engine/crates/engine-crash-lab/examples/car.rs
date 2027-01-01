@@ -79,11 +79,7 @@ fn main() {
     serde_json::to_writer(std::io::BufWriter::new(file), &m).unwrap();
     // Two frames, as the page needs.
     let mut s = Sim::new(&m);
-    let mut r = Recording::new(
-        from.map_or("The Kit's midsize car", |_| "A car"),
-        "As the solver has it",
-        &m,
-    );
+    let mut r = Recording::new("A car", "As the solver has it", &m);
     r.paint_cars();
     r.car(&(0..m.points.len()));
     r.frame(&s);

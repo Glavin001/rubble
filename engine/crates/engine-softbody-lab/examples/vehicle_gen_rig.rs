@@ -9,7 +9,8 @@
 //! cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- <design> --defaults   # its parameters as JSON
 //! cargo run --release -p engine-softbody-lab --example vehicle_gen_rig -- --list | --list-json
 //! ```
-//! For kit designs, `--audit` also saves the source summary and reduction report
+//! For kit designs, `--drawing` writes its parts and its drawing (`visual/<design>.glb`) alone, which is
+//! all that the crash solver's films need, and `--audit` also saves the source summary and reduction report
 //! beside the mod directory for `tools/vehicle-kit/audit.py`. Use a local --out.
 //! A Rust-generator design also gets a lighter render (`<design>.lite.glb` and
 //! `.lite.rskin`: its body meshed at edge `--lite` metres, default
@@ -42,12 +43,10 @@ fn main() -> Result<(), String> {
     if list(&a) {
         return Ok(());
     }
-    let kit = engine_vehiclegen::kit::wholes::SHIPPED;
+    // (the shipped ones, and those that only say what their parts hold)
+    let kit: Vec<&str> = engine_vehiclegen::kit::wholes::WHOLES.iter().map(|w| w.name).filter(|n| engine_vehiclegen::kit::wholes::judged(n)).collect();
     let design = a.first().filter(|s| !s.starts_with("--")).cloned().unwrap_or_else(|| "kit_midsize".into());
-    if a.iter().any(|x| x == "--defaults") && kit.contains(&design.as_str()) {
-        println!("{{}}"); // no overrides to the committed whole
-        return Ok(());
-    }
+    if a.iter().any(|x| x == "--defaults") && kit.contains(&design.as_str()) { println!("{{}}"); return Ok(()); } // (no overrides to the committed whole)
     if a.iter().any(|x| x == "--defaults") { println!("{}", engine_vehiclegen::default_params_json(&design)?); return Ok(()); } // (its parameters, for `--params`)
     let opt = |k: &str| {
         a.iter()
@@ -58,7 +57,7 @@ fn main() -> Result<(), String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let audit = a.iter().any(|x| x == "--audit");
     if audit && (!kit.contains(&design.as_str()) || opt("--out").is_none()) {
-        return Err("--audit needs a shipped kit design and an explicit --out directory".into());
+        return Err("--audit needs a kit design and an explicit --out directory".into());
     }
     let out: PathBuf = opt("--out")
         .map(PathBuf::from)
@@ -67,6 +66,9 @@ fn main() -> Result<(), String> {
             root.join("crates/engine-webgpu/__mods").join(folder)
         });
     let params = opt("--params").map(|p| std::fs::read_to_string(p).expect("--params file"));
+    if a.iter().any(|x| x == "--drawing") {
+        return drawing(&design, &out);
+    }
     if kit.contains(&design.as_str()) {
         return kit_design(&design, params.as_deref().unwrap_or("{}"), &out, audit);
     }
@@ -261,6 +263,13 @@ fn list(a: &[String]) -> bool {
         return true;
     }
     false
+}
+
+/// A kit design's parts and drawing alone, without reducing it.
+fn drawing(design: &str, out: &Path) -> Result<(), String> {
+    engine_softbody_authoring::authoring::gen2::fe_summary::write(design, "{}", out)?;
+    println!("wrote {}", out.join("visual").display());
+    Ok(())
 }
 
 /// A vehicle-kit design: built from its committed source into a car (`fe_import::kit_car`),

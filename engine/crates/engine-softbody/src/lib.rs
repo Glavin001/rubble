@@ -40,6 +40,7 @@ pub mod explicit_sleep;
 pub mod explicit_tab;
 pub mod explicit_triggers;
 pub mod flexbody;
+pub mod footage;
 pub mod flextex;
 pub mod hires;
 pub mod host;

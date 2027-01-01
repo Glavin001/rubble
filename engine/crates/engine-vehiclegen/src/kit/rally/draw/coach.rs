@@ -246,7 +246,7 @@ fn sides(art: &mut Art, s: &Skin) {
         for m in [&post, &eave] {
             let m = if left { m.clone() } else { flip(m) };
             let mut f = faces(&m, Mat::Paint, IVORY);
-            for w in super::livery::on("roof_rail") {
+            for w in super::livery::on("roof_rail", art.kin) {
                 f = w.paint(f);
             }
             art.faces(name, "trim", f);
@@ -345,7 +345,7 @@ fn aero(art: &mut Art, b: &Body) {
 /// A painted panel with what is painted on it.
 pub fn paint(art: &mut Art, name: &str, m: &Tri) {
     let mut f: Vec<Face> = faces(m, Mat::Paint, super::livery::ground(name));
-    for field in super::livery::on(name) {
+    for field in super::livery::on(name, art.kin) {
         f = field.paint(f);
     }
     art.faces(name, "paint", f);

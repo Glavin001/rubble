@@ -31,7 +31,7 @@ use glam::DVec3;
 mod brittle;
 mod flow;
 mod refit;
-mod tear;
+pub(crate) mod tear;
 use flow::{curl, drawn, redraw, ring, Before};
 
 /// Depths through the thickness: Gauss points, as a fraction of the half thickness, and weights.

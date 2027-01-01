@@ -402,3 +402,93 @@ fn a_speck_of_small_triangles_does_not_tear_a_sheet() {
         assert!(off.abs() < within, "{side} m: {off}");
     }
 }
+
+/// A thin panel is drawn out one way and pressed together as much the other, which is what shear
+/// does to it. It is far too thin to be pressed: it bends out into folds, and hangs as strips along
+/// the way it is drawn (Wagner 1929). Strips of mild steel, which may narrow, neck at about twice
+/// its hardening exponent. The triangles are too small for the step and so weaker than the metal: they
+/// let themselves be pressed flat, and would go on so for ever.
+#[test]
+fn a_weakened_panel_tears_when_it_is_sheared() {
+    let (n, cell, mild, pace) = (3, 0.02, Material::mild(), 40.0);
+    let strip = 2.0 * mild.necks.unwrap();
+    let mut m = Model::default();
+    let (steel, part) = (m.material(mild), m.part("panel"));
+    let at = |i: usize, j: usize| [i as f64 * cell, j as f64 * cell, 0.0];
+    let all = (0..=n).flat_map(|j| (0..=n).map(move |i| (i, j)));
+    let grid: Vec<u32> = all.map(|(i, j)| m.point(at(i, j))).collect();
+    m.grid(&grid, n, n, false, 0.8e-3, steel, part);
+    let mut s = Sim::new(&m);
+    let (from, dt) = (s.x.clone(), 1.0 / 16e3);
+    while s.tears.all.is_empty() {
+        assert!(pace * s.time < 2.0 * strip, "it never tears");
+        let [now, next] = [s.time, s.time + dt].map(|t| pace * t);
+        s.step_with(dt, |_, v| {
+            for (v, x) in v.iter_mut().zip(&from) {
+                let by = |way: f64| ((way * next).exp() - (way * now).exp()) / dt;
+                *v = DVec3::new(x.x * by(1.0), x.y * by(-1.0), 0.0);
+            }
+        });
+    }
+    let panel = pace * s.time / strip;
+    println!("the panel tears at {panel:.2} of what a strip necks at");
+    assert!((0.9..1.1).contains(&panel), "{panel}");
+}
+
+/// One triangle alone, its corners flying apart: a shred that has parted from all others. Nothing in
+/// it is an edge to part along, and yet it is no rubber: it is drawn as far as its metal goes and
+/// then holds nothing. Its corners fly on with all the mass, momentum and spin that there were, and
+/// what the books are off by is the step's alone: it halves with it.
+#[test]
+fn a_shred_does_not_stretch_for_ever() {
+    let [whole, half] = [0.45, 0.225].map(shred_torn);
+    assert!(half < 0.6 * whole, "{whole} J, {half} J");
+}
+/// The most that the books of such a shred are off by (J), in steps of this share of the longest.
+fn shred_torn(share: f64) -> f64 {
+    let mut m = Model::default();
+    let (steel, part) = (m.material(Material::mild()), m.part("shred"));
+    let v = [[0.0, 0.0, 0.0], [0.1, 0.0, 0.0], [0.05, 0.08, 0.0]].map(|p| m.point(p));
+    m.tris.push(Tri {
+        v,
+        thick: 0.8e-3,
+        material: steel,
+        part,
+    });
+    for (i, to) in v
+        .into_iter()
+        .zip([[-120.0, 0.0, 9.0], [120.0, 5.0, 0.0], [0.0, 1.0, 0.0]])
+    {
+        m.velocity[i as usize] = to;
+        m.lumps.push((i, 0.1));
+    }
+    // Something else that stays, a metre below.
+    let far = [[0.0, 0.0, -1.0], [0.1, 0.0, -1.0], [0.0, 0.1, -1.0]].map(|p| m.point(p));
+    m.fixed.extend(far);
+    m.tris.push(Tri {
+        v: far,
+        ..m.tris[0]
+    });
+    let mut s = Sim::new(&m);
+    let (was, kg) = (s.momentum(), s.mass.iter().sum::<f64>());
+    let carried: f64 = s.mass.iter().zip(&s.v).map(|(m, v)| m * v.length()).sum();
+    let (dt, mut worst) = (share * s.stable_step(), Worst::default());
+    let mut long = None;
+    while s.time < 0.01 {
+        step(&mut s, dt);
+        worst.read(&s);
+        if s.panes.fell(0) && long.is_none() {
+            long = Some(s.x[0].distance(s.x[1]) / 0.1);
+        }
+    }
+    let long = long.expect("it never parts");
+    println!("parts {long:.2} times as long, {:?}", s.ledger);
+    // Kept from narrowing, and narrowing freely.
+    let n = Material::mild().necks.unwrap();
+    assert!((0.9 * n..2.1 * n).contains(&long.ln()), "{long}");
+    let now = s.momentum();
+    assert!((now.0 - was.0).length() + (now.1 - was.1).length() < 1e-9 * carried);
+    assert!((s.mass.iter().sum::<f64>() / kg - 1.0).abs() < 1e-12);
+    assert!(worst.1 < 1e-2 * s.ledger.plastic, "{}", worst.1);
+    worst.1
+}

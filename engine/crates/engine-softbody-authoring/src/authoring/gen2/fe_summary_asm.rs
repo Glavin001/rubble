@@ -166,8 +166,8 @@ fn wheel_of(w: &Tri) -> Option<(engine_vehiclegen::mesh::Mesh, engine_vehiclegen
 /// rest bare metal), which `tools/fe-import/gen_visual.py` reads before it guesses by name.
 fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[Piece], dir: &std::path::Path, frozen: bool) -> Result<Option<crate::glb::Glb>, String> {
     use engine_vehiclegen::mesh::{Mat, Mesh};
-    if a.name == engine_vehiclegen::kit::rally::NAME {
-        return write_drawing(name, &engine_vehiclegen::kit::rally::draw::drawing(a), dir).map(|()| None);
+    if engine_vehiclegen::kit::rally::kin::of(&a.name).is_some() {
+        return write_drawing(name, &engine_vehiclegen::kit::rally::draw::drawing(&a.name)?, dir).map(|()| None);
     }
     let mut parts = Vec::new();
     let mut looks = serde_json::Map::new();

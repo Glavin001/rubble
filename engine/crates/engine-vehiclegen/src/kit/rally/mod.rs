@@ -4,11 +4,13 @@
 //! A three-door hatchback of 4.0 by 1.86 by 1.37 m on a wheelbase of 2.55 m, 1,080 kg empty: engine
 //! across the nose, four driven wheels, a steel shell with a welded cage, a bonnet of aluminium and
 //! covers of plastic. To make another car, change [`shape::Body`] (the outside), the paths in
-//! [`frame`] and the list in [`gear`]; the panels, their liners, the glass and the shut lines follow.
+//! [`frame`] and the list in [`gear`]; the panels, their liners, the glass and the shut lines follow. Or state how it differs from
+//! this one, as its sisters do ([`kin`]).
 
 pub mod draw;
 pub mod frame;
 pub mod gear;
+pub mod kin;
 pub mod loose;
 pub mod patch;
 pub mod shape;
@@ -34,6 +36,30 @@ pub fn build(_params: &str) -> Result<Assembly, String> {
     a.mirror_left();
     gear::rest(&mut a);
     Ok(a)
+}
+
+/// One of the cars made of it ([`kin`]).
+pub fn sister(k: &kin::Kin) -> Result<Assembly, String> {
+    let mut a = build("{}")?;
+    a.name = k.name.into();
+    for (n, (sheet, at)) in k.nodes.iter().enumerate() {
+        let mut add = |side: &str, sheet: String, x: f64| a.points.push(HardPoint { name: format!("own_{n}{side}"), sheet, pos: DVec3::new(x, at[1], at[2]) });
+        match sheet.strip_suffix("_l") {
+            Some(whole) => [("_l", at[0]), ("_r", -at[0])].into_iter().for_each(|(side, x)| add(side, format!("{whole}{side}"), x)),
+            None => add("", (*sheet).into(), at[0]),
+        }
+    }
+    kin::Shape::new(k).change(&mut a);
+    Ok(a)
+}
+pub fn coupe(_params: &str) -> Result<Assembly, String> {
+    sister(&kin::ALL[1])
+}
+pub fn estate(_params: &str) -> Result<Assembly, String> {
+    sister(&kin::ALL[2])
+}
+pub fn raid(_params: &str) -> Result<Assembly, String> {
+    sister(&kin::ALL[3])
 }
 
 /// Where the coarse car must have nodes: along the sills, the tunnel and its feet, wherever a rail bends,

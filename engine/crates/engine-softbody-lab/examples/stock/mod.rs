@@ -11,27 +11,30 @@ pub struct Loaded {
     files: Vec<(String, Vec<u8>)>,
 }
 
+/// `KIT_CORNER_RIG`: an export of `kit_midsize` to read instead of building it. `KIT_EXPORTS`: a folder of exports
+/// of any design (`vehicle_gen_rig DESIGN --out DIR/DESIGN_new`).
 pub fn load(design: &str) -> Result<Loaded, String> {
-    let cache = std::env::var_os("KIT_CORNER_RIG").filter(|_| design == "kit_midsize");
+    let all = || Some(std::path::Path::new(&std::env::var_os("KIT_EXPORTS")?).join(format!("{design}_new")).into_os_string());
+    let cache = std::env::var_os("KIT_CORNER_RIG").filter(|_| design == "kit_midsize").or_else(all);
     let files = if let Some(root) = cache {
         let dir = std::path::PathBuf::from(root);
         let read = |p: &str| std::fs::read(dir.join(p)).map_err(|e| format!("{p}: {e}"));
         let list: Vec<String> =
             serde_json::from_slice(&read("files.json")?).map_err(|e| e.to_string())?;
-        let pc = "kit_midsize/kit_midsize.pc";
+        let pc = format!("{design}/{design}.pc");
         if !list
             .iter()
             .filter(|f| f.ends_with(".pc"))
             .map(String::as_str)
-            .eq([pc])
+            .eq([pc.as_str()])
         {
-            return Err("expected only kit_midsize/kit_midsize.pc".into());
+            return Err(format!("expected only {pc}"));
         }
         let config: serde_json::Value =
-            serde_json::from_slice(&read(pc)?).map_err(|e| e.to_string())?;
+            serde_json::from_slice(&read(&pc)?).map_err(|e| e.to_string())?;
         if config["model"] != design
             || config["mainPartName"] != design
-            || config["parts"]["kit_midsize_body"] != "kit_midsize_body"
+            || config["parts"][format!("{design}_body")] != format!("{design}_body")
         {
             return Err("wrong stock kit identity".into());
         }

@@ -65,6 +65,10 @@ pub static WHOLES: &[Whole] = &[
     Whole { name: "kit_midsize", title: "Mid-size sedan (vehicle kit)", build: super::midsize::build, breakaway: Some(&super::midsize::BREAKAWAY) },
     // a rally car written as code alone: its shape, structure, cage and drawing
     Whole { name: super::rally::NAME, title: "Rally hatch (vehicle kit)", build: super::rally::build, breakaway: Some(&super::rally::loose::BREAKAWAY) },
+    // and the cars made of it by a change of shape (`rally::kin`): not shipped to the pages
+    Whole { name: "kit_rally_coupe", title: "Rally coupe (vehicle kit)", build: super::rally::coupe, breakaway: Some(&super::rally::loose::BREAKAWAY) },
+    Whole { name: "kit_rally_estate", title: "Rally estate (vehicle kit)", build: super::rally::estate, breakaway: Some(&super::rally::loose::BREAKAWAY) },
+    Whole { name: "kit_rally_raid", title: "Rally raid (vehicle kit)", build: super::rally::raid, breakaway: Some(&super::rally::loose::BREAKAWAY) },
 ];
 
 /// Put a frozen design's drawn grids back: each side file maps the JSON pointer of the object

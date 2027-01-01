@@ -3,7 +3,7 @@
 use super::flow::{self, curl};
 use super::{Block, WEIGHT, ZETA};
 use crate::material::{Flow, SPRINGY};
-use crate::simd::{Plain, Wide, F8};
+use crate::simd::{Plain, Wide, F8, L};
 use glam::{DMat2, DVec2, DVec3};
 
 /// Two edges from a triangle's first corner.
@@ -34,35 +34,42 @@ impl Block {
         1.0 / self.light.0[i] as f64
     }
 
+    /// How far the metal of each lane has flowed in all, whichever way (true strain), the mean through
+    /// its thickness. That is never less than what it is drawn by.
+    pub fn flowed(&self) -> F8 {
+        let mut all = F8::ZERO;
+        for (d, w) in self.depth.iter().zip(WEIGHT) {
+            (0..L).for_each(|i| all.0[i] += d.sum.0[i] * w);
+        }
+        all
+    }
+
+    /// What folds inside lane `i` have taken of its length (true strain, less than nothing where they
+    /// have), by the axes in which its two edges were `made` when its shape at rest had the inverse
+    /// `first`.
+    pub fn folded(&self, i: usize, first: &[F8; 4], made: &DMat2) -> DMat2 {
+        let first = lane(first, i);
+        let f = lane(&self.q, i).inverse() * first;
+        // The turn in it, and from the axes of its shape at rest to those.
+        let turn = root(&(f * f.transpose())).inverse() * f * (*made * first).inverse();
+        turn.transpose() * self.gone(i) * turn
+    }
+
     /// How far the metal of lane `i` is drawn since its shape at rest had the inverse `first`: the
     /// true strain the way it is drawn the most, and that across. What is folded inside it only
     /// looks shorter.
     pub fn drawn(&self, i: usize, first: &[F8; 4]) -> [f64; 2] {
         // From the shape then to the shape now.
         let f = lane(&self.q, i).inverse() * lane(first, i);
-        let b = f * f.transpose();
-        let (mid, dif, off) = (
-            0.5 * (b.x_axis.x + b.y_axis.y),
-            0.5 * (b.x_axis.x - b.y_axis.y),
-            b.y_axis.x,
-        );
-        let r = dif.hypot(off);
-        let logs = [mid + r, (b.determinant() / (mid + r)).max(1e-300)].map(|v| 0.5 * v.ln());
-        let (sum, half) = (logs[0] + logs[1], 0.5 * (logs[0] - logs[1]));
-        // The logarithm of a stretch has its ways.
-        let (cos, sin) = if r > 0.0 {
-            (dif / r, off / r)
-        } else {
-            (1.0, 0.0)
-        };
-        let gone = self.tucks.gone.map(|g| g.0[i] as f64);
-        let e = [
-            0.5 * sum + half * cos - gone[0],
-            0.5 * sum - half * cos - gone[1],
-            half * sin - gone[2],
-        ];
-        let (mid, r) = (0.5 * (e[0] + e[1]), (0.5 * (e[0] - e[1])).hypot(e[2]));
+        let e = log(&(f * f.transpose())) - self.gone(i);
+        let (x, y) = (e.x_axis.x, e.y_axis.y);
+        let (mid, r) = (0.5 * (x + y), (0.5 * (x - y)).hypot(e.y_axis.x));
         [mid + r, mid - r]
+    }
+    /// What folds have taken, by the axes of its shape at rest now.
+    fn gone(&self, i: usize) -> DMat2 {
+        let [x, y, xy] = self.tucks.gone.map(|g| g.0[i] as f64);
+        DMat2::from_cols(DVec2::new(x, xy), DVec2::new(xy, y))
     }
 
     /// Whether lane `i`, softened for the step, still bears all that its metal does, which yields
@@ -148,6 +155,28 @@ impl Block {
         }
         store(first, i, new * q.inverse() * lane(first, i));
     }
+}
+
+/// The true strain of what is stretched so that squared lengths go by `c`: half its logarithm.
+pub fn log(c: &DMat2) -> DMat2 {
+    let (mid, dif, off) = (
+        0.5 * (c.x_axis.x + c.y_axis.y),
+        0.5 * (c.x_axis.x - c.y_axis.y),
+        c.y_axis.x,
+    );
+    let r = dif.hypot(off);
+    let logs = [mid + r, (c.determinant() / (mid + r)).max(1e-300)].map(|v| 0.5 * v.ln());
+    let (sum, half) = (0.5 * (logs[0] + logs[1]), 0.5 * (logs[0] - logs[1]));
+    // The logarithm of a stretch has its ways.
+    let (cos, sin) = if r > 0.0 {
+        (dif / r, off / r)
+    } else {
+        (1.0, 0.0)
+    };
+    DMat2::from_cols(
+        DVec2::new(sum + half * cos, half * sin),
+        DVec2::new(half * sin, sum - half * cos),
+    )
 }
 
 /// The square root of a symmetric matrix with none below nothing.

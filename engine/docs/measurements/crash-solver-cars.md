@@ -169,15 +169,23 @@ solved finer, whose mesh has more places along the same crack:
 |---|---|---|---|---|
 | Wall, 40 km/h | 66 % | none | 10 to 14 | none |
 | Wall, 56 km/h | 89 % | right front door, 54 ms, and in five the driver's, as it came back | 11 to 21 | 3 to 5 |
-| Wall, 190 km/h | 98 % | all, 22 ms (in some a quarter light held) | 108 to 147 | 169 to 223 |
+| Wall, 190 km/h | 98 % | all, 22 ms (in some a quarter light held) | 122 to 182 | 169 to 223 |
 | Crushable block, 64 km/h | 94 % | driver's door, 75 ms, in one the rear window | 15 to 25 | 12 to 30 |
 | Rigid block, 64 km/h | 94 % | driver's door, 57 ms, in one the rear window | 16 to 25 | 11 to 23 |
-| Narrow rigid block, 200 km/h | 99 % | all, 21 ms (in half a quarter light held) | 142 to 179 | 282 to 341 |
+| Narrow rigid block, 200 km/h | 99 % | all, 21 ms (in half a quarter light held) | 160 to 242 | 282 to 341 |
 | Half-overlap head-on, 55 km/h each | 90 % | driver's door, 62 ms | 27 to 42 in both | 14 to 32 |
-| Angled cart into the front corner, 90 km/h | 95 % | driver's door, 53 ms | 66 to 97, most in the cart's face | 15 to 20 |
+| Angled cart into the front corner, 90 km/h | 95 % | driver's door, 53 ms | 71 to 107, most in the cart's face | 15 to 20 |
 | Cart into the side, 62 km/h | 67 % | both doors struck, 6 ms | none | 3 |
 | Cart into the side, 50 km/h | 74 % | both doors struck, 8 ms | none | 3 |
 | Pole, 32 km/h | 92 % | driver's door, 4 ms | none | none |
+
+**Since the tables here were made, metal tears that was drawn on without end before** ([shreds and folds](../crash-solver.md#the-parts)).
+The places torn above are with that, where they changed. Two to three crashes of each kind with the solver before and after: at 40 km/h
+into a wall, both carts into the side and the pole came out the same to the last figure read, and nothing crossed in any. The angled
+cart was crashed 32 times with each. Its face is pressed in as far as before in most (median 0.314 m for 0.306), **but past 0.39 m in
+11 of the 32, where it was 2**, so the mean went from 0.317 to 0.355 m where real ones had 0.277 to 0.309. Before, shreds of the torn face
+that should have parted held it together. The car gains 14.0 m/s for 14.1, and is pushed by 68 g for 66. That face was wrong
+by the mesh already, and still is: the finer solution of it has not been made again.
 
 **In slow crashes metal tears where it should not.** At a wall the default mesh tears the left upper rail under the wing, the
 strut's tower and what holds the radiator. The finer one leaves them whole, and tears five places at
