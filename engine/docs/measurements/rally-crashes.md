@@ -1,8 +1,8 @@
 # Rally cars in the crash solver, after crash videos (2027-01-01)
 
 **The rally hatch and three cars made of it crash in `engine-crash` with nothing passing through anything and energy
-kept to 0.3 % at worst. It is far from real time: 30 to 150 s of one CPU core for each simulated second
-of one car, and 70 to 130 s of two.** No rally car has been
+kept to 0.3 % at worst. It is far from real time: 30 to 85 s of one CPU core for each simulated second
+of one car, and 60 to 90 s of two.** No rally car has been
 crashed in a laboratory for us, so nothing here says how close they are to a real one. The sedan's distance is in
 [the cars' measurements](crash-solver-cars.md).
 
@@ -12,14 +12,14 @@ them, so speeds and weights are chosen and nothing was matched against a video i
 
 | Car | Crash | Crushed (m) | Energy off by | Time for it (s), one core |
 |---|---|---|---|---|
-| `kit_rally` | `post` at 64 km/h, 2.2 s | 0.74 | 0.03 % | 65 |
-| `kit_rally` | `hammer` at 54 km/h, 2.0 s | | 0.01 % | 76 |
-| `kit_rally`, two | `headon` at 100 km/h each, 3.0 s | 0.88 | 0.06 % | 204 |
+| `kit_rally` | `post` at 64 km/h, 2.2 s | 0.74 | 0.01 % | 102 |
+| `kit_rally` | `hammer` at 54 km/h, 2.0 s | | 0.02 % | 114 |
+| `kit_rally`, two | `headon` at 100 km/h each, 3.0 s | 0.88 | 0.06 % | 258 |
 | `kit_rally` | `wall` at 64 km/h, 0.25 s | 0.59 | 0.26 % | 10 on two cores |
-| `kit_rally_coupe` | `wall` at 90 km/h, 1.9 s | 0.83 | 0.02 % | 149 |
-| `kit_rally_estate` | `rigid` (40 % of its front) at 72 km/h, 2.0 s | 1.11 | 0.22 % | 150 |
-| `kit_rally_raid`, two | `half` at 80 km/h each, 2.0 s | | 0.01 % | 264 |
-| `kit_rally` | `broadside` at 160 km/h, 1.5 s | | 0.02 % | 222 |
+| `kit_rally_coupe` | `wall` at 90 km/h, 1.9 s | 0.83 | 0.02 % | 61 |
+| `kit_rally_estate` | `rigid` (40 % of its front) at 72 km/h, 2.0 s | 1.11 | 0.24 % | 58 |
+| `kit_rally_raid`, two | `half` at 80 km/h each, 2.0 s | | 0.01 % | 126 |
+| `kit_rally` | `broadside` at 160 km/h, 1.5 s | | 0.02 % | 126 |
 
 In each, the independent checker looked at every 320th step and at each recorded moment, and found no pair that
 crossed. Cells of 25 cm, 16,000 steps a second, 1,231 to 1,249 kg with two people's weight in the floor and nothing else
@@ -31,13 +31,15 @@ aboard (`empty=1`). Four runs shared four cores, so the times are rough.
   beside it, the fenders come off the doors, the screen cracks. The cabin keeps its shape, as a cage should make it.
 - The hammer drives the roof in to the belt, folds the cage and bursts the glass. The door's window frame stays up.
 - Half head-on, a wheel and a fender go and the cars turn round each other.
-- Sideways at 160 km/h the car is wrecked round the pole and sheds 573 kg. **Open: its windscreen is stretched over the pole like
-  film and does not tear.** That is the solver's own strain, not the drawing. Whether laminated glass would hold
-  so far is not checked.
-- **Open: in the same crash ten triangles of the boot lid and the front bumper's cover are drawn out without end**, from 10 or 20 cm
-  to as much as 37 m, and stand out of the wreck as spikes and threads. They are in the solver's metal, not only in its paint. Metal parts
-  only between triangles (`tear.rs`), so one that is held at its corners while its neighbours have gone may have nowhere to part;
-  that is a reading of the code and not yet shown. `python3 tools/crash-replay/stretched.py REC.json` counts such triangles: none in the other six.
+- Sideways at 160 km/h the car is wrecked round the pole and sheds 452 kg. **Open: its windscreen is stretched over the pole like
+  film and does not tear**, for a cracked pane cannot be pierced in the solver yet. That is its own strain, not the drawing.
+- **Fixed: in the same crash ten triangles of the boot lid and the front bumper's cover were drawn out without end**, to as much
+  as 37 m, as spikes and threads. Three causes: a triangle that has parted from all others had no edge left to part along; cells
+  that the step softens looked as if they narrowed when they had folded; and the metal round such a cell was judged by its
+  outline, which is short when it is crumpled ([the rules now](../crash-solver.md)). Now
+  `python3 tools/crash-replay/stretched.py REC.json` counts none in any of the seven. 23 shreds go in this crash and 7 in the other six together.
+- **Fixed: a hose drawn from the engine to the body became a thread of 28 m** when the engine flew off. Only paint: 24 of its triangles lay
+  between two things that hang by themselves, which `torn.js` never cut.
 - Missing: sparks, smoke and fire, and torn edges that are ragged. People are drawn and not simulated. `less=_crew`
   of the `paint` example leaves them out, as the hammer's film does.
 
@@ -65,7 +67,11 @@ NODE_PATH=$(npm root -g) python3 tools/crash-replay/tests.py page out/crash-test
 
 Serve that folder; each crash has its own address, such as `#pole-side`. The website's `crash-tests.html` reads the same list and opens
 those with `live` in the Vehicle Lab, where the node-beam solver runs them with the hatch. It has no hammer and no two moving cars half
-head-on. The recordings are not on the website, since they stay out of Git.
+head-on. The recordings stay out of Git: they are
+archives on the repository's `crash-recordings` release. The site's build fetches those that `tools/crash-replay/recordings.sha256` names
+(`site.sh`) and puts the page at `crash-tests/`; without that file the site has none, and its cards link only to the live ones. To renew them,
+`python3 tools/crash-replay/tests.py archive out/crash-tests-page out/crash-recordings`, add those files to the release, and only then push
+`recordings.sha256`.
 
 One car by hand:
 

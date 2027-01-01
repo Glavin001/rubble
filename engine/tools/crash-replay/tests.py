@@ -3,6 +3,7 @@
 
   python3 tools/crash-replay/tests.py run OUT [TEST ...]    # from engine/: crash what OUT lacks
   python3 tools/crash-replay/tests.py page OUT FOLDER       # the page with those recordings
+  python3 tools/crash-replay/tests.py archive FOLDER TO     # its recordings as the site's archives
 
 `run` needs the release examples of engine-crash-lab and `vehicle_gen_rig` of engine-softbody-lab. It builds and
 paints each car once (some minutes) and crashes on one core a test, four at a time. OUT has a folder a
@@ -10,12 +11,20 @@ car; remove a recording to have it made again. `page` needs node and playwright 
 (NODE_PATH=$(npm root -g)). A new test is a new entry in the list: `crash`, `kmh` and `ms` are what the `crash`
 example takes, `at` the moment of its picture (a share of the recording), `view` where it is seen from, `crew` false
 leaves the drawn people out, `live` is how the Vehicle Lab stages it. `page` also counts stretched metal (stretched.py).
+
+`archive` packs what `page` made, but for the page itself, and writes the archives' names and sums to recordings.sha256. Add
+the files to the repository's `crash-recordings` release before you push that: the site's build fetches them (site.sh). Leave
+the older ones there, as older commits name them.
 """
 import base64
+import gzip
+import hashlib
+import io
 import json
 import shutil
 import subprocess
 import sys
+import tarfile
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -25,6 +34,8 @@ from stretched import told
 ENGINE = Path(__file__).resolve().parents[2]
 LIST = ENGINE / "crates/engine-webgpu/crash-tests.json"
 BIN = ENGINE / "target/release/examples"
+# How large an archive may be (bytes).
+MOST = 25e6
 PAGE = ("index.html", "scene.js", "folds.js", "glass.js", "torn.js", "debris.js", "litter.js")
 
 
@@ -104,9 +115,37 @@ def page(out, to):
     (to / "list.json").write_text("[\n" + ",\n".join(json.dumps(e) for e in listed) + "\n]\n")
 
 
+def archive(folder, to):
+    # Each small enough to send. The same bytes from the same recordings, whenever and wherever they are packed.
+    parts, size = [[]], 0
+    for f in sorted(p for p in folder.iterdir() if p.name not in PAGE):
+        size += len(gzip.compress(f.read_bytes()))
+        if parts[-1] and size > MOST:
+            parts.append([])
+            size = len(gzip.compress(f.read_bytes()))
+        parts[-1].append(f)
+    to.mkdir(parents=True, exist_ok=True)
+    sums = []
+    for part in parts:
+        packed = io.BytesIO()
+        with tarfile.open(fileobj=packed, mode="w") as tar:
+            for f in part:
+                entry = tarfile.TarInfo(f.name)
+                entry.size, entry.mode = f.stat().st_size, 0o644
+                with f.open("rb") as data:
+                    tar.addfile(entry, data)
+        whole = gzip.compress(packed.getvalue(), 9, mtime=0)
+        of = hashlib.sha256(whole).hexdigest()
+        made = to / f"crash-tests-{of[:12]}.tar.gz"
+        made.write_bytes(whole)
+        sums.append(f"{of}  {made.name}\n")
+        print(f"{made} ({len(whole) / 1e6:.0f} MB)")
+    (ENGINE / "tools/crash-replay/recordings.sha256").write_text("".join(sums))
+
+
 if __name__ == "__main__":
     what, out, *rest = sys.argv[1:]
     if what == "run":
         run(Path(out).resolve(), rest)
     else:
-        page(Path(out).resolve(), Path(rest[0]).resolve())
+        {"page": page, "archive": archive}[what](Path(out).resolve(), Path(rest[0]).resolve())

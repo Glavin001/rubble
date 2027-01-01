@@ -10,6 +10,8 @@
 //! by itself, with the mass it had, so momentum and spin stay exactly what they were. It has no
 //! surface any more, but nothing passes through what is left of others: each point still lands on
 //! every surface it meets.
+//!
+//! A shred of metal that is torn through goes in the same way ([`crate::tear`]), by itself.
 
 use crate::frame::{groups, FREE};
 use crate::material::Material;
@@ -42,6 +44,8 @@ pub struct Panes {
     /// contact and joints last heard of it.
     broken: Vec<u32>,
     fallen: Vec<u32>,
+    /// The shreds that push once more: block, lane and the triangle's number.
+    shreds: Vec<[u32; 3]>,
     /// Which triangles have fallen to dice.
     gone: Vec<bool>,
     /// When each triangle broke (s); never yet if endless.
@@ -121,6 +125,13 @@ impl Panes {
         self.gone[tri]
     }
 
+    /// One triangle of block `b` goes by itself at the time `now`, when it has pushed once more.
+    pub fn shred(&mut self, who: [u32; 3], b: &mut Block, now: f64) {
+        b.give_up(who[1] as usize);
+        self.since[who[2] as usize] = now;
+        self.shreds.push(who);
+    }
+
     /// After the sheets' forces of a step at the time `now`: what broke in the last one falls to
     /// dice, and what is pulled too hard now breaks.
     pub fn look(
@@ -130,6 +141,13 @@ impl Panes {
         now: f64,
         tally: &mut Tally,
     ) {
+        for [b, i, tri] in std::mem::take(&mut self.shreds) {
+            let held = blocks[b as usize].shatter(i as usize);
+            tally.elastic -= held;
+            tally.plastic += held;
+            self.gone[tri as usize] = true;
+            self.fallen.push(tri);
+        }
         if !self.broken.is_empty() {
             let broken = std::mem::take(&mut self.broken);
             self.whole.retain(|t| {

@@ -17,7 +17,7 @@ export class Glass {
     // When each triangle broke, and whether it is still there then.
     this.when = new Float64Array(T).fill(Infinity); this.fell = new Uint8Array(T);
     for (const [k, t, fell] of r.broke || []) {
-      this.when[k] = t; this.fell[k] = fell; if (!fell) continue;
+      this.when[k] = t; this.fell[k] = fell; if (fell !== 1) continue; // a shred of metal (2) goes without dice
       const v = [0, 1, 2].map(c => r.tris[3 * k + c]); v.forEach((i, c) => this.at(i, t, x[c]));
       const [a, b, c] = x, e = [0, 1, 2].map(k => b[k] - a[k]), g = [0, 1, 2].map(k => c[k] - a[k]);
       const area = .5 * Math.hypot(e[1] * g[2] - e[2] * g[1], e[2] * g[0] - e[0] * g[2], e[0] * g[1] - e[1] * g[0]);

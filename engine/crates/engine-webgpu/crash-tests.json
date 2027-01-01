@@ -17,7 +17,7 @@
     {"id": "pole-side", "title": "Sideways into a pole", "car": "kit_rally", "crash": "broadside", "kmh": 160, "ms": 1500, "at": 0.45, "crew": false,
      "about": "The car wraps round the pole and sheds its engine and wheels.",
      "view": {"far": 12, "mid": [1.2, 0.6, -1.2]},
-     "fault": "Metal stretches where it should tear. The windscreen is drawn over the pole like film, and pieces of the boot lid and front bumper become long spikes.",
+     "fault": "The windscreen is drawn over the pole like film, for a cracked one cannot be pierced yet.",
      "live": "mode=crash&crashKind=sidepole&offset=0&kmh=160"},
     {"id": "wall", "title": "Straight into a wall", "car": "kit_rally_coupe", "crash": "wall", "kmh": 90, "ms": 1900, "at": 0.5,
      "about": "A full-width hit on a wall that does not give.",

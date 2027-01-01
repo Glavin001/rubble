@@ -413,6 +413,8 @@ cp -R "$WEB"/destruction "$OUT"/destruction
 cp -R "$WEB"/vehicle-lab-scripts "$OUT"/vehicle-lab-scripts
 # the sandbox's example scenes (sandbox.html?scene=<name>, listed in index.json)
 cp -R "$WEB"/sandbox-scenes "$OUT"/sandbox-scenes
+# the recorded crash tests, in 3D (crash-tests.html links them)
+ARCHIVES="${CACHE:+$CACHE/crash-recordings}" bash "$ENGINE"/tools/crash-replay/site.sh "$OUT"/crash-tests
 # the vehicle-gen model viewer, with the generated vehicles' .glb files and thumbnails
 mkdir -p "$OUT"/models/vehicles
 cp "$ENGINE"/tools/vehicle-gen/viewer/index.html "$OUT"/models/index.html

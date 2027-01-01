@@ -93,8 +93,12 @@ export function cuts(w, r, torn, car, next, more) {
   // How far from `a` to `b` it is as close to the metal of one as of the other.
   const middle = (a, b) => { let [l, r] = [0, 1]; for (let k = 0; k < 8; k++) { const s = (l + r) / 2, p = mix(a.p, b.p, s); if (far(a, p) < far(b, p)) l = s; else r = s } return Math.min(.95, Math.max(.05, l)) };
 
+  // What hangs tears by itself (`hold` in scene.js), if what its corners hang from is one piece: a hose from the engine to the body
+  // can be drawn between two that share no hanger.
+  const linked = (a, b) => a === b || net(a).some(g => net(b).includes(g)), hangs = t => t.every(net) && [0, 1, 2].filter(c => linked(t[c], t[(c + 1) % 3])).length > 1;
+
   for (let k = 0; k < h.solid; k++) {
-    const t = [0, 1, 2].map(c => dv.getUint16(CORNER * ids[3 * k + c], true)); if (t[0] === t[1] && t[1] === t[2] || t.every(net)) continue;
+    const t = [0, 1, 2].map(c => dv.getUint16(CORNER * ids[3 * k + c], true)); if (t[0] === t[1] && t[1] === t[2] || hangs(t)) continue;
     const apart = [0, 1, 2].map(c => parted(home(t[c]), home(t[(c + 1) % 3]))), whole = apart.filter(v => v === Infinity).length;
     // Two of the three sides uncut: they all hang together still.
     if (whole > 1) continue;

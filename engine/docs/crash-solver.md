@@ -133,8 +133,16 @@ place between them, so momentum, spin and energy stay what they were.
 - *A cell that the step makes weaker than its metal* gives way like a hole, and what it is drawn says nothing of
   its metal. That was an eighth of the car's cells, slivers on the doors' flanges with one per cent of its
   sheet, and in the side test every tear but a few began in one: 24 to 29 points tore, where with four times the
-  steps 2 did. Such a cell is judged by how far the sheet round it was drawn as a whole, which its outline
-  tells. Then none tears there.
+  steps 2 did. Such a cell is judged by how far the sheet round it was drawn as a whole: the mean of what the metal of its
+  triangles was, each in its own plane. Then none tears there. Its outline told that before, and a crumpled sheet's outline is
+  short however far its metal is drawn.
+- *What looks pressed together has folded.* A thin sheet that is sheared is drawn one way and hardly pressed across,
+  since it folds at once (Wagner 1929). A softened cell shows that as metal that narrows as much as it is drawn, which never
+  necks. So what it is pressed across beyond a strip's own narrowing and the strain it folds at is not counted. A weakened panel
+  in shear then tears at 1.05 of what a strip necks at. This is only for softened cells: with it for all, crushed
+  tubes of mild steel tore that should not.
+- *Shreds.* A triangle that has parted from all others has no edge left to part along, and was drawn on without end. Drawn
+  too far it goes, as a pane's dice do (`pane.rs`): its points keep its mass and its motion, and what it held turns to heat.
 - Each side is drawn back by half of what the neck was, so the two do not touch as they part. A point goes only
   where that crosses nothing. From then on they are surfaces to each other like any others.
 

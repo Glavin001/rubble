@@ -8,7 +8,7 @@
 # 2. Skip when nothing the site is built from changed since the previous deployment. The
 #    site builds stress-oracle's stress-web (and the crates and shaders it uses), so only
 #    stress-oracle's findings, reference data, tests and examples are left out, and the CPU
-#    crash solver with its tools, which no page uses.
+#    crash solver with its tools: pages show only its recordings (tools/crash-replay/site.sh).
 
 ref="${VERCEL_GIT_COMMIT_REF:-}"
 sha="${VERCEL_GIT_COMMIT_SHA:-}"
@@ -29,4 +29,5 @@ git diff --quiet "$prev" HEAD -- engine vercel.json ':(exclude)engine/docs' ':(e
   ':(exclude)engine/stress-oracle/findings' ':(exclude)engine/stress-oracle/reference' \
   ':(exclude,glob)engine/stress-oracle/crates/*/tests/**' ':(exclude,glob)engine/stress-oracle/crates/*/examples/**' \
   ':(exclude)engine/crates/engine-crash' ':(exclude)engine/crates/engine-crash-lab' \
-  ':(exclude)engine/tools/crash-replay' ':(exclude)engine/tools/crash-study'
+  ':(exclude,glob)engine/tools/crash-replay/*.py' ':(exclude,glob)engine/tools/crash-replay/*.mjs' \
+  ':(exclude)engine/tools/crash-study'
