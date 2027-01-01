@@ -344,8 +344,12 @@ impl Net {
             .filter(|&i| i != from && i != into)
             .collect();
         let (a, b) = (self.around(from), self.around(into));
-        // Nor may a corner lose its last triangle.
-        let last = |&i: &u32| self.at[i as usize].len() < 2;
+        // Nor may a corner lose its last triangle; nor one that is held its last two, which lie on each
+        // other. Others may go with theirs.
+        let last = |&i: &u32| {
+            let at = &self.at[i as usize];
+            at.len() < 2 || self.held[i as usize] && at.iter().all(|k| gone.contains(k))
+        };
         if a.intersection(&b).copied().collect::<BTreeSet<_>>() != far || far.iter().any(last) {
             return None;
         }

@@ -33,7 +33,9 @@ pub fn remesh(from: &Mesh, held: &[DVec3], size: f64) -> (Mesh, Vec<u32>) {
     let (mesh, to) = net.done();
     let held = held
         .iter()
-        .map(|&i| to[i as usize].expect("a held point stays"))
+        .map(|&i| {
+            to[i as usize].unwrap_or_else(|| panic!("held at {}, which is gone", net.x[i as usize]))
+        })
         .collect();
     (mesh, held)
 }
@@ -301,6 +303,27 @@ impl Rim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two triangles that lie on each other go with the side that they share. A held corner that is in
+    /// no other would be left with none.
+    #[test]
+    fn a_corner_keeps_a_triangle() {
+        let x = [
+            [0.0, 0.0],
+            [0.01, 0.0],
+            [0.0, 0.01],
+            [-0.01, 0.0],
+            [0.0, -0.01],
+        ];
+        let m = Mesh {
+            x: x.map(|[x, y]| DVec3::new(x, y, 0.0)).to_vec(),
+            t: vec![[0, 1, 2], [1, 0, 2], [0, 3, 4]],
+        };
+        let mut net = Net::new(&m, 0.01);
+        assert!(net.joined([1, 0], m.x[0], 1.0, 1.0).is_some());
+        net.held[2] = true;
+        assert_eq!(net.joined([1, 0], m.x[0], 1.0, 1.0), None);
+    }
 
     /// A sheet bent square, with a hole and held points, cut coarser.
     #[test]

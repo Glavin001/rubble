@@ -102,8 +102,8 @@ pub enum Keep {
     All,
 }
 
-/// Dress the car `m` in the drawing `glb`.
-pub fn dress(m: &Model, glb: &[u8], keep: Keep) -> Result<Paint, String> {
+/// Dress the car `m` in the drawing `glb`, but for what has one of `less` in its name.
+pub fn dress(m: &Model, glb: &[u8], keep: Keep, less: &[&str]) -> Result<Paint, String> {
     let (drawn, looks) = glb::read(glb)?;
     let mut metal = Metal::new(m);
     let mut p = Paint {
@@ -118,7 +118,8 @@ pub fn dress(m: &Model, glb: &[u8], keep: Keep) -> Result<Paint, String> {
         tris: m.tris.iter().map(|t| t.v).collect(),
         folds: keep == Keep::Folds,
     };
-    let drawn: Vec<_> = drawn.into_iter().filter(|d| !d.tris.is_empty()).collect();
+    let worn = |d: &Drawn| !d.tris.is_empty() && !less.iter().any(|l| d.name.contains(l));
+    let drawn: Vec<_> = drawn.into_iter().filter(worn).collect();
     let slimmed = if keep != Keep::All {
         all_slim(&drawn, keep == Keep::Folds)
     } else {

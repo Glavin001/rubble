@@ -1,6 +1,7 @@
 //! A drawing being made: meshes by name, each corner with its direction and colour.
 
 use crate::export::RenderPart;
+use crate::kit::rally::kin::{Kin, Shape};
 use crate::kit::shape::Tri;
 use crate::mesh::Mat;
 use glam::DVec3;
@@ -47,13 +48,33 @@ pub fn faces(m: &Tri, mat: Mat, rgb: Rgb) -> Vec<Face> {
     }).collect()
 }
 
-#[derive(Default)]
 pub struct Art {
+    /// Which car it is of.
+    pub kin: &'static Kin,
     /// How each mesh is to be looked at (`paint`, `glass` or `trim`), and what is in it.
     pub parts: BTreeMap<String, (&'static str, Vec<Face>)>,
 }
 
 impl Art {
+    pub fn new(kin: &'static Kin) -> Self {
+        Art { kin, parts: BTreeMap::new() }
+    }
+    /// From the hatch's shape and colours to those of the car it is of.
+    pub fn shape(&mut self) {
+        if self.kin.name == crate::kit::rally::NAME {
+            return;
+        }
+        let to = Shape::new(self.kin);
+        for (name, (_, faces)) in &mut self.parts {
+            for f in faces {
+                f.rgb = self.kin.colours.iter().find(|c| c.0 == f.rgb).map_or(f.rgb, |c| c.1);
+                f.c = f.c.map(|c| {
+                    let (at, out) = to.drawn(name, c.at, c.out);
+                    Corner { at, out }
+                });
+            }
+        }
+    }
     pub fn faces(&mut self, name: &str, look: &'static str, f: Vec<Face>) {
         self.parts.entry(name.into()).or_insert((look, Vec::new())).1.extend(f);
     }

@@ -14,7 +14,7 @@ use std::f64::consts::TAU;
 
 const HUB: f64 = 0.81;
 const RIM: f64 = 0.205;
-const BRONZE: [f32; 3] = [0.46, 0.27, 0.075];
+pub const BRONZE: [f32; 3] = [0.46, 0.27, 0.075];
 
 /// Round the wheel's axle: so far out from its middle, so far round, so far along.
 fn at(r: f64, a: f64, x: f64) -> DVec3 {

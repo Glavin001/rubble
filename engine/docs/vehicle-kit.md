@@ -191,6 +191,27 @@ What writing it taught:
   under the seat, the floor and roof carry their sheet's shear (`sheet_shear`), the strength rises
   from the nose to the cabin, and `kit_breakaway` fails if the tail turns 20 degrees against it.
 
+### Cars made of it: `kit_rally_coupe`, `kit_rally_estate`, `kit_rally_raid`
+
+`kit::rally::kin` makes further cars of the hatch. Each says how far what was at each place moves, along and up, with
+one more curve for how the tail leans, and has its own number, bands and colours:
+
+| Car | How it differs |
+|---|---|
+| `kit_rally_coupe` | Roof 8 cm lower over a body 2 cm lower, 13 cm longer, a back window that lies down |
+| `kit_rally_estate` | 16 cm more between the axles, roof 3 cm higher that goes on to an upright tail |
+| `kit_rally_raid` | 9 cm further off the ground, on tyres of 73 cm |
+
+What is moved is the finished assembly with its fastenings, and the drawing. A member keeps its section and gauge on its
+new path, and wheels, seats and crew are moved whole. So nothing is scaled: a longer car is heavier by its own metal.
+Two tests in `kin` hold that no shape folds and that sections stay. They are made for the crash solver
+([its films](measurements/rally-crashes.md)). **They are not in `SHIPPED`**: the pages do not list them, and no claim or
+timing of the hatch is theirs.
+
+- **Move what stands together by the same amount.** Widening the car 3 cm outside the tunnel stretched the battery into
+  the rail, and a tail that began to stretch at the bumper's beam pulled it a millimetre off its weld.
+- **A longer cage needs its nodes again** (`Kin::nodes`), or a tube has none for over 0.7 m (rule N9).
+
 ### No part is a block, and every member can bend
 
 Everything on a car has to give, so a slow press must be able to flatten it. `engine_softbody::press` closes a plate

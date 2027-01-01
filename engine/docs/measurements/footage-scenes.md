@@ -1,5 +1,8 @@
 # Scenes from crash videos, on the Kit's cars (2027-01-01)
 
+These films are of the node-beam solver, the faster one. The same kinds of crash with the rally cars in the crash
+solver, which looks far more like metal and is far from real time, are in [rally crashes](rally-crashes.md).
+
 **One Kit car against anything that stands still keeps to real time as the pages run it: 6.3 ms at worst for each
 1/60 s on an NVIDIA L4, within the 8 ms target. Two bodies in contact do not: 12 to 17 ms. With surface contact on,
 as the films have it, only the landing keeps to it, and the axe costs 39 ms at worst.** Not in Chrome: the target's

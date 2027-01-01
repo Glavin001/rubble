@@ -1,7 +1,8 @@
 //! Dresses a built car (see the `car` example) in the Kit's drawing for the replay page:
-//! `paint CAR.model.json CAR.glb OUT [whole=1] [folds=1]`. The drawing is the `.glb` that
+//! `paint CAR.model.json CAR.glb OUT [whole=1] [folds=1] [less=NAME,...]`. The drawing is the `.glb` that
 //! `vehicle_gen_rig -- kit_midsize` writes; `whole` keeps every triangle of it, and `folds` enough of
-//! its panels to show the folds that the `fold` example puts into a recording.
+//! its panels to show the folds that the `fold` example puts into a recording. What has a `NAME` in its own
+//! is left out: `less=_crew` is a car that nobody is in.
 use engine_crash::Model;
 use engine_crash_lab::{
     paint::{dress, Keep},
@@ -20,7 +21,9 @@ fn main() {
         (_, true) => Keep::Folds,
         _ => Keep::Thin,
     };
-    let p = dress(&car, &read(1), keep).unwrap();
+    let less = args.iter().find_map(|a| a.strip_prefix("less="));
+    let less: Vec<&str> = less.into_iter().flat_map(|l| l.split(',')).collect();
+    let p = dress(&car, &read(1), keep, &less).unwrap();
     let off = p.off();
     let at = |share: f64| 1e3 * off[((off.len() - 1) as f64 * share) as usize];
     println!(

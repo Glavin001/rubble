@@ -8,7 +8,10 @@ use crate::car::{
 use crate::record::GROUND;
 use crate::shapes::{post, slab, wall};
 use crate::tyre::turn;
-use engine_crash::{model::SKIN, Model};
+use engine_crash::{
+    model::{Tri, SKIN},
+    Model,
+};
 use glam::DVec3;
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -57,6 +60,8 @@ const SKEW: f64 = 0.005;
 /// The seats that crossmember and that middle are, as the Kit calls them.
 const REAR_SEAT: &str = "heel_kick_c";
 const MIDDLE: &str = "tunnel_c";
+/// And its roof.
+const ROOF: &str = "roof_panel_c";
 
 /// - `wall`: straight into a rigid wall. At 40 and 56 km/h NHTSA has crashed many cars so.
 /// - `offset`: 40 % of the front, on the driver's side, into the crushable block of Euro NCAP's
@@ -65,15 +70,17 @@ const MIDDLE: &str = "tunnel_c";
 /// - `block`: the same block, but only 0.9 m wide, so that the car can go on past it.
 /// - `pole`: carried sideways at 75° into a pole of 254 mm beside the driver's head, as NHTSA
 ///   does at 32 km/h.
+/// - `post`: straight into the same pole with the middle of its nose.
+/// - `hammer`: [`HAMMER`] comes straight down on the roof of a car that stands.
 /// - `side`: a cart with a crushable face, 27° askew, into the driver's side of a car that
 ///   stands, as NHTSA does at 62 km/h. `square`: the same, straight.
 /// - `corner`: a heavier cart at 15° into 35 % of the front of a car that stands, on the driver's
 ///   side, as NHTSA does at 90 km/h.
 /// - `headon`: two cars head-on. `half`: the same, half of each front beside the other's.
 /// - `pile4`, `pile8`: the same, and one or three more behind each that run into the wreck.
-pub const NAMES: [&str; 12] = [
+pub const NAMES: [&str; 14] = [
     "wall", "offset", "rigid", "block", "pole", "side", "square", "corner", "headon", "half",
-    "pile4", "pile8",
+    "pile4", "pile8", "post", "hammer",
 ];
 
 /// How much room cars leave to the one ahead (m), and how far each is to one side of it (m).
@@ -84,6 +91,8 @@ const BESIDE: [f64; 4] = [0.0, 0.35, -0.3, 0.45];
 /// how thick it is.
 const POLE_AT: f64 = 1.113;
 const POLE: f64 = 0.254;
+/// A hammer's head, a block of solid steel: its size (m) and its weight (kg).
+const HAMMER: ([f64; 3], f64) = ([1.0, 0.5, 0.7], 2750.0);
 /// How high the eight cells stand that measure what it is pushed with (m), and its top.
 const CELLS: [f64; 9] = [0.182, 0.47, 0.698, 0.986, 1.212, 1.641, 1.854, 2.053, 2.2];
 /// How wide the cells are that measure what a wall is pushed with (m): 16 beside each other and 8
@@ -148,22 +157,19 @@ pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
     };
     let (mut seat, mut barrier, mut struck, mut cart) = (REAR_SEAT, None, None, None);
     let (title, view) = match name {
-        "wall" => {
+        "wall" | "post" => {
             come(&mut model, [0.0, -front - APART], 0.0, None);
-            let cells = |from: f64, n: usize| (0..n).map(move |k| from + CELL * (k as f64 + 0.5));
-            let line = |ends: [f64; 2], cells: &mut dyn Iterator<Item = f64>| {
-                let all = std::iter::once(ends[0]).chain(cells);
-                all.chain([ends[1]]).collect::<Vec<f64>>()
+            let (is, what) = if name == "wall" {
+                celled(&mut model);
+                ("wall", "Into a rigid wall")
+            } else {
+                let r = 0.5 * POLE;
+                post(&mut model, "pole", DVec3::Z * r, r, &CELLS);
+                ("pole", "Nose into a pole")
             };
-            let across = line([-2.5, 2.5], &mut cells(-1.0, 16));
-            let up = line([0.0, 2.0], &mut cells(0.08, 8));
-            wall(&mut model, "wall", &across, &up);
-            // What its load cells stand on.
-            slab(&mut model, "wall_block", [0.0, 1.0, 0.505], [5.0, 2.0, 1.0]);
-            barrier = Some("wall");
-            let title = format!("Into a rigid wall at {kmh:.0} km/h");
+            barrier = Some(is);
             let view = json!({"yaw": 1.9, "pitch": 0.2, "far": 9.5, "mid": [0.0, 0.6, -1.6]});
-            (title, view)
+            (format!("{what} at {kmh:.0} km/h"), view)
         }
         "offset" => {
             come(&mut model, [0.0, -front - APART], 0.0, None);
@@ -211,6 +217,17 @@ pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
             let view = json!({"yaw": 0.6, "pitch": 0.4, "far": 9.0, "mid": [0.2, 0.6, -1.2]});
             (title, view)
         }
+        "hammer" => {
+            come(&mut model, [0.0, 0.0], 0.0, Some(DVec3::ZERO));
+            cars[0].back = DVec3::Y;
+            let t = hammer(&mut model, car, v) / 1e3;
+            (seat, barrier) = (MIDDLE, Some("hammer"));
+            let view = json!({"yaw": 0.9, "pitch": 0.3, "far": 9.5, "mid": [0.0, 0.8, -1.2]});
+            (
+                format!("{t:.1} t of steel onto the roof at {kmh:.0} km/h"),
+                view,
+            )
+        }
         "side" | "square" => {
             let (blocks, on) = barrier::side();
             let deep: f64 = blocks.iter().map(|b| b.deep).sum();
@@ -244,13 +261,7 @@ pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
             // Its left edge passes the car's nose 35 % of the way in from the car's left.
             let passes = DVec3::new(half - 0.35 * 2.0 * half, 0.0, front);
             let mid = passes - left * wide;
-            let on_its_way = |p: &&DVec3| (**p - mid).dot(left).abs() < wide;
-            let points: Vec<DVec3> = car.points.iter().map(|&p| p.into()).collect();
-            let first = points
-                .iter()
-                .filter(on_its_way)
-                .map(|&p| (mid - p).dot(way));
-            let first = first.fold(f64::MIN, f64::max);
+            let first = first_met(car, mid, way, wide);
             let at = mid - way * (first + deep + APART);
             cart = Some((model.bodies.len() as u32, way));
             let on = barrier::rolling(&blocks, &on, v, 0.0);
@@ -310,6 +321,58 @@ pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
     }
 }
 
+/// How far towards what comes along `way` a car reaches (m from `mid`), within `wide` of its middle.
+fn first_met(car: &Model, mid: DVec3, way: DVec3, wide: f64) -> f64 {
+    let left = DVec3::Y.cross(way);
+    let points = car.points.iter().map(|&p| DVec3::from(p));
+    let on_its_way = points.filter(|p| (*p - mid).dot(left).abs() < wide);
+    let first = on_its_way.map(|p| (mid - p).dot(way));
+    first.fold(f64::MIN, f64::max)
+}
+
+/// The wall, with the load cells that it has.
+fn celled(m: &mut Model) {
+    let cells = |from: f64, n: usize| (0..n).map(move |k| from + CELL * (k as f64 + 0.5));
+    let line = |ends: [f64; 2], cells: &mut dyn Iterator<Item = f64>| {
+        let all = std::iter::once(ends[0]).chain(cells);
+        all.chain([ends[1]]).collect::<Vec<f64>>()
+    };
+    let across = line([-2.5, 2.5], &mut cells(-1.0, 16));
+    let up = line([0.0, 2.0], &mut cells(0.08, 8));
+    wall(m, "wall", &across, &up);
+    // What its load cells stand on.
+    slab(m, "wall_block", [0.0, 1.0, 0.505], [5.0, 2.0, 1.0]);
+}
+
+/// Lets the hammer come down at `v` on the middle of a car's roof. How heavy it is (kg).
+fn hammer(m: &mut Model, car: &Model, v: f64) -> f64 {
+    let (size, kg) = HAMMER;
+    // Without a roof to go by, on the middle of the car.
+    let roof = car.parts.iter().position(|p| p == ROOF);
+    let on = |t: &&Tri| roof.is_none_or(|r| t.part as usize == r);
+    let over = car.tris.iter().filter(on);
+    let over = over.flat_map(|t| t.v.map(|i| car.points[i as usize][2]));
+    let ends = over.fold([f64::MAX, f64::MIN], |e, z| [e[0].min(z), e[1].max(z)]);
+    let z = 0.5 * (ends[0] + ends[1]);
+    // From just over the highest surface that is under it, if only in part.
+    let under = |t: &&Tri| {
+        let p = t.v.map(|i| car.points[i as usize]);
+        let meets = |k: usize, at: f64, half: f64| {
+            p.iter().any(|p| p[k] > at - half) && p.iter().any(|p| p[k] < at + half)
+        };
+        meets(0, 0.0, 0.5 * size[0]) && meets(2, z, 0.5 * size[2])
+    };
+    let high = car.tris.iter().filter(under);
+    let high = high.flat_map(|t| t.v.map(|i| car.points[i as usize][1]));
+    let high = high.fold(0.0, f64::max);
+    let part = m.part("hammer");
+    let steel = m.material(engine_crash::Material::mild());
+    let (b, _) = m.block([0.0, high + APART + 0.5 * size[1], z], size, kg, 1e-3, part);
+    let head = &mut m.bodies[b as usize];
+    (head.velocity, head.metal) = ([0.0, -v, 0.0], Some(steel));
+    kg
+}
+
 /// Sets a car rolling forwards (+z), its wheels turning with the road.
 fn roll(m: &mut Model, v: f64) {
     m.drive([0.0, 0.0, v]);
@@ -361,6 +424,9 @@ mod tests {
             assert!(s.time < 0.02, "{name}: nothing met");
             let (push, turn) = (of(&s, hit).0 - was, of(&s, hit).1.y);
             match name {
+                "hammer" => assert!(push.y < -0.9 * push.length(), "{push}"),
+                // A round pole's edge on a flat nose.
+                "post" => assert!(turn.abs() < 1e-3, "{turn}"),
                 "wall" | "headon" => assert!(turn.abs() < 1e-6, "{name}: {turn}"),
                 // It is met on its left, by something that goes aft too if it is askew.
                 "side" => assert!(push.x < 5.0 * push.z && push.z < -0.05 * push.length()),

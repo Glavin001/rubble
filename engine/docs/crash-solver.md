@@ -709,6 +709,8 @@ The crashes there are (`src/crash.rs`), and the [standard scenarios](crash-refer
 | `pole` | Carried sideways at 75° into a 254 mm pole | S13 at 32 | NHTSA 7523, 8558 |
 | `headon` | Two cars, whole fronts | | |
 | `half` | Two cars, half of each front | S08 at 55 each | Video |
+| `post` | Nose into the same 254 mm pole, at its middle | | |
+| `hammer` | 2,750 kg of steel, 1.0 by 0.5 by 0.7 m, straight down on the roof of a car that stands | | |
 
 Those that need another vehicle (S02, S04 to S06, S09) are not set up yet. The pole has the tests' real shape and strikes where theirs did, 1.11 m behind
 the front axle. As there, the car is carried on pads and does not grip the road; ours slide with 0.3,

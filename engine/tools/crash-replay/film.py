@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """A film of a recorded crash: at real speed, from before the touch to the end, then in slow motion.
 
-  python3 tools/crash-replay/film.py REC.json OUT.mp4 [car=CAR.json] [title=...] [jobs=3] [frames=DIR]
+  python3 tools/crash-replay/film.py REC.json OUT.mp4 [car=CAR.json] [title=...] [own=1] [jobs=3] [frames=DIR]
 
 Four shots: the whole crash at its real speed, the crash slowed down from where it is seen best, close
 up, and the bare metal coloured by how far it is bent for good. `car` dresses the cars (the `paint`
-example of engine-crash-lab writes it). A recording that lasts until the wrecks lie still (`rest=1` of
+example of engine-crash-lab writes it), `own=1` in the colours of its own drawing. A recording that lasts until the wrecks lie still (`rest=1` of
 the `crash` example) makes the best film; a long wait before they are pulled apart is cut. Needs ffmpeg, node and playwright (NODE_PATH=$(npm root -g)).
 The pictures are kept in `frames` if it is given, and drawn anew every time.
 """
@@ -27,8 +27,9 @@ SEEN = {
     "side": ((0.75, 0.3, 14, (0.6, 0.6, -1.2)), (0.3, 1.1, 12, (1, 0.6, -2)), (0.6, 0.45, 7.5, (0.3, 0.6, -1.8))),
     "corner": ((2.3, 0.3, 15, (0.6, 0.6, 0.3)), (1.57, 1.15, 13, (0.8, 0.6, 0.3)), (0.95, 0.4, 9, (0.3, 0.6, -0.5))),
     "pole": ((0.7, 0.3, 11, (0.2, 0.6, -1.8)), (1.57, 1.2, 10, (0, 0.6, -2.2)), (0.9, 0.35, 7, (0.6, 0.7, -1.9))),
+    "hammer": ((0.8, 0.22, 11, (0, 0.8, -1.3)), (1.57, 0.12, 8.5, (0, 0.9, -1.3)), (0.9, 0.4, 6, (0, 0.9, -1.3))),
 }
-ALIKE = {"rigid": "offset", "block": "offset", "square": "side", "pile4": "headon", "pile8": "headon"}
+ALIKE = {"post": "wall", "rigid": "offset", "block": "offset", "square": "side", "pile4": "headon", "pile8": "headon"}
 WIDE, HIGH, RATE = 1280, 720, 60
 
 
@@ -86,6 +87,7 @@ def main():
     o = dict(a.split("=", 1) for a in rest)
     read = json.loads(Path(rec).read_text())
     car = [f"car={o['car']}"] if "car" in o else []
+    car += ["own=1"] if o.get("own") == "1" else []
     with tempfile.TemporaryDirectory() as temp:
         base = Path(o.get("frames", temp)).resolve()
         base.mkdir(parents=True, exist_ok=True)
