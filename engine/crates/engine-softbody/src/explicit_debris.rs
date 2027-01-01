@@ -9,7 +9,7 @@
 //! (`ExplicitBeamsGpu::set_piece_labels`), a hint that lets a piece in free fall stop
 //! invalidating the main body's list (lossless whatever the labels).
 
-use crate::explicit_beams::ExplicitBeams;
+use crate::explicit_beams::{ExplicitBeams, ExplicitKind};
 
 /// The connected components of a vehicle's unbroken beams.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -29,6 +29,16 @@ impl Pieces {
     pub fn of(s: &ExplicitBeams, broken: &[bool]) -> Self {
         let masses: Vec<f32> = s.nodes.iter().map(|n| n.mass).collect();
         Self::from_beams(&masses, s.beams.iter().enumerate().map(|(j, b)| (b.a, b.b, broken.get(j).copied().unwrap_or(false))))
+    }
+
+    /// The pieces that hold together: as [`Self::of`], without the links that cannot pull. The records of air
+    /// drag and of pressure have no spring, and a support only pushes, so two halves far apart may still have both. For drawing, which cuts the
+    /// skin between pieces.
+    pub fn held(s: &ExplicitBeams, broken: &[bool]) -> Self {
+        let pulls = |k| !matches!(k, ExplicitKind::JbeamAeroTri | ExplicitKind::JbeamAeroTri2 | ExplicitKind::JbeamPressureTri | ExplicitKind::JbeamPressureTri2 | ExplicitKind::JbeamSupport);
+        let masses: Vec<f32> = s.nodes.iter().map(|n| n.mass).collect();
+        let cut = |j: usize| broken.get(j).copied().unwrap_or(false);
+        Self::from_beams(&masses, s.beams.iter().enumerate().map(|(j, b)| (b.a, b.b, cut(j) || !pulls(b.kind))))
     }
 
     /// The pieces of nodes of `masses` joined by `beams` (a, b, broken).

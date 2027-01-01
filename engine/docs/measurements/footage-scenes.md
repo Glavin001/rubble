@@ -70,11 +70,10 @@ Not as good:
   against the post, but one picture does not tell whether it rolled back. (A known fault of the Kit's cars at a wall.)
 - **Two bodies stand through each other.** In `head_on` up to 103 edges of one car are through the other's skin at
   once, and 14 still are after 1.2 s. Contact that lets none through is far from real time.
-- **A car torn in two is still drawn as one.** In `torn_apart` its panels are drawn as ribbons between the halves, 12 m
-  long by the end, and the page would draw them too. `Pieces::of` (`explicit_debris.rs`), whose pieces tell the page
-  where to cut, counts links that cannot pull: air-drag records (`JbeamAeroTri`, no spring) and supports
-  (`JbeamSupport`, which push only and part at some 60 to 200 times their length). It finds 2 pieces; without those
-  links there are 13. An undamaged sedan is one piece by either count. Not changed here.
+- **Fixed: a car torn in two was drawn as one.** In `torn_apart` its panels were ribbons between the halves, 12 m long by
+  the end. `Pieces::of` counts links that cannot pull (air drag, pressure, supports that only push) and found 2
+  pieces. The drawing now cuts by `Pieces::held`, which leaves them out and finds 13, and there are no ribbons. The
+  Vehicle Lab page uses it too, which has not been looked at in a browser. The physics is as it was.
 - The torn sheet is clean-edged panels. The videos have ragged strips, sparks, dust and fire; here are none of these.
 - Coarser metal: the first video claims 16,000 beams a car at 1,440 steps a second; these cars have 4,504 and take
   2,000. That figure is the video's own and was not checked.

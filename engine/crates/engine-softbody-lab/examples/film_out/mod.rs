@@ -103,7 +103,7 @@ pub fn write_look(
         let dead: Vec<bool> = beams.iter().map(|b| b.broken).collect();
         pieces.extend(vertex_pieces(
             v,
-            &piece_labels(s, &Pieces::of(s, &dead), &dead),
+            &piece_labels(s, &Pieces::held(s, &dead), &dead),
         ));
         broken.extend(units.iter().map(|u| u.broken as u8));
     }

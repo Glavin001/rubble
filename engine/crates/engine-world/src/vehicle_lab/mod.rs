@@ -3332,7 +3332,8 @@ impl Lab {
                 }
                 v_next += 1;
                 if label {
-                    let labels = if pieces.mass.len() > 1 { piece_labels(car, &pieces, &broken) } else { Vec::new() };
+                    let held = Pieces::held(car, &broken);
+                    let labels = if held.mass.len() > 1 { piece_labels(car, &held, &broken) } else { Vec::new() };
                     if labels != c.labels {
                         c.labels_due = Some(labels);
                     }
@@ -3352,10 +3353,11 @@ impl Lab {
         if let (Some(b), Some(pieces), Some(g)) = (beams.as_deref(), self.bench.pieces.as_ref(), self.derby.as_mut()) {
             Self::derby_damage(g, &self.bench.model, &self.car, 0, b, pieces);
         }
-        if let (Some(b), Some(pieces), true) = (beams.as_deref(), self.bench.pieces.as_ref(), self.bench.opts.piece_labels) {
+        if let (Some(b), true) = (beams.as_deref(), self.bench.opts.piece_labels) {
             use engine_softbody::explicit_debris::piece_labels;
             let broken: Vec<bool> = b.iter().map(|x| x.0).collect();
-            let labels = if pieces.mass.len() > 1 { piece_labels(&self.car, pieces, &broken) } else { Vec::new() };
+            let held = Pieces::held(&self.car, &broken);
+            let labels = if held.mass.len() > 1 { piece_labels(&self.car, &held, &broken) } else { Vec::new() };
             if labels != self.labels {
                 self.labels_due = Some(labels);
             }

@@ -70,6 +70,7 @@ const ROOF: &str = "roof_panel_c";
 /// - `block`: the same block, but only 0.9 m wide, so that the car can go on past it.
 /// - `pole`: carried sideways at 75° into a pole of 254 mm beside the driver's head, as NHTSA
 ///   does at 32 km/h.
+/// - `broadside`: carried straight sideways into the same pole with its middle.
 /// - `post`: straight into the same pole with the middle of its nose.
 /// - `hammer`: [`HAMMER`] comes straight down on the roof of a car that stands.
 /// - `side`: a cart with a crushable face, 27° askew, into the driver's side of a car that
@@ -78,9 +79,22 @@ const ROOF: &str = "roof_panel_c";
 ///   side, as NHTSA does at 90 km/h.
 /// - `headon`: two cars head-on. `half`: the same, half of each front beside the other's.
 /// - `pile4`, `pile8`: the same, and one or three more behind each that run into the wreck.
-pub const NAMES: [&str; 14] = [
-    "wall", "offset", "rigid", "block", "pole", "side", "square", "corner", "headon", "half",
-    "pile4", "pile8", "post", "hammer",
+pub const NAMES: [&str; 15] = [
+    "wall",
+    "offset",
+    "rigid",
+    "block",
+    "pole",
+    "side",
+    "square",
+    "corner",
+    "headon",
+    "half",
+    "pile4",
+    "pile8",
+    "post",
+    "hammer",
+    "broadside",
 ];
 
 /// How much room cars leave to the one ahead (m), and how far each is to one side of it (m).
@@ -202,13 +216,13 @@ pub fn crash(name: &str, car: &Model, kmh: f64, run: u32) -> Crash {
             let view = json!({"yaw": 0.95, "pitch": 0.35, "far": 10.5, "mid": [0.0, 0.6, -1.0]});
             (title, view)
         }
-        "pole" => {
-            let angle = 75f64.to_radians();
+        "pole" | "broadside" => {
+            let (angle, z) = sideways(name, car);
             let way = DVec3::new(angle.sin(), 0.0, angle.cos());
             come(&mut model, [0.0, 0.0], 0.0, Some(way));
             // Straight ahead of the place on its side.
             let off = 0.5 * POLE + 2.0 * APART;
-            let at = DVec3::new(half, 0.0, -POLE_AT) + way * (off / way.x);
+            let at = DVec3::new(half, 0.0, z) + way * (off / way.x);
             post(&mut model, "pole", at, 0.5 * POLE, &CELLS);
             // It stands on pads that slide, not on the road.
             model.rough.clear();
@@ -330,6 +344,17 @@ fn first_met(car: &Model, mid: DVec3, way: DVec3, wide: f64) -> f64 {
     first.fold(f64::MIN, f64::max)
 }
 
+/// Which way a car goes that is carried into the pole (rad from straight on), and where along it
+/// the pole meets its side (m).
+fn sideways(name: &str, car: &Model) -> (f64, f64) {
+    if name == "pole" {
+        return (75f64.to_radians(), -POLE_AT);
+    }
+    let along = car.points.iter().map(|p| p[2]);
+    let ends = along.fold([f64::MAX, f64::MIN], |e, z| [e[0].min(z), e[1].max(z)]);
+    (std::f64::consts::FRAC_PI_2, 0.5 * (ends[0] + ends[1]))
+}
+
 /// The wall, with the load cells that it has.
 fn celled(m: &mut Model) {
     let cells = |from: f64, n: usize| (0..n).map(move |k| from + CELL * (k as f64 + 0.5));
@@ -434,6 +459,7 @@ mod tests {
                 // The pole meets it ahead of its middle, which this one has further back than a
                 // car, and turns it away.
                 "pole" => assert!(turn < 0.0, "{turn}"),
+                "broadside" => assert!(push.x < -0.9 * push.length(), "{push}"),
                 // What meets its front on the left turns its nose there.
                 _ => assert!(turn > 0.0 && push.z < 0.0, "{name}: {turn}, {push}"),
             }

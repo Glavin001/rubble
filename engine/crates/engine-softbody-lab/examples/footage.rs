@@ -6,7 +6,7 @@
 //! (`FILM_LOOK=1`), and `scene.json`. 240 frames a second from just before the touch to 0.5 s after it, and
 //! then 60. `--dry` simulates and measures alone. Core times are worth reading with `--jobs 1` only.
 use engine_softbody::crash_reference::{Contact, CpuRunner, Extent, Template};
-use engine_softbody::explicit_beams::{Beam, ExplicitBeams, ExplicitKind, StaticShape, STEP};
+use engine_softbody::explicit_beams::{ExplicitBeams, StaticShape, STEP};
 use engine_softbody::explicit_contact::ExplicitBeamsWorld;
 use engine_softbody::explicit_debris::Pieces;
 use engine_softbody::footage;
@@ -111,12 +111,11 @@ fn main() -> Result<(), String> {
         }
         let broken: Vec<usize> = w.vehicles.iter().map(|s| s.beams.iter().filter(|b| b.broken).count()).collect();
         let bent: Vec<usize> = w.vehicles.iter().map(|s| s.beams.iter().filter(|b| !b.broken && (b.rest - b.rest0).abs() > 1e-3).count()).collect();
-        // Pieces as the page counts them, and without what cannot pull: air-drag records and supports (push only).
+        // Pieces by every link, and by those that can pull, which is where the drawing cuts.
         let pieces = |w: &ExplicitBeamsWorld| -> Vec<[usize; 2]> {
             let count = |s: &ExplicitBeams, all: bool| {
-                let holds = |b: &&Beam| all || !matches!(b.kind, ExplicitKind::JbeamAeroTri | ExplicitKind::JbeamSupport);
-                let mass: Vec<f32> = s.nodes.iter().map(|n| n.mass).collect();
-                Pieces::from_beams(&mass, s.beams.iter().filter(holds).map(|b| (b.a, b.b, b.broken))).mass.len()
+                let broken: Vec<bool> = s.beams.iter().map(|b| b.broken).collect();
+                if all { Pieces::of(s, &broken) } else { Pieces::held(s, &broken) }.mass.len()
             };
             w.vehicles.iter().map(|s| [count(s, true), count(s, false)]).collect()
         };
