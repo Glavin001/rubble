@@ -6,7 +6,9 @@
 //! (`FILM_LOOK=1`), and `scene.json`. 240 frames a second from just before the touch to 0.5 s after it, and
 //! then 60. `--dry` simulates and measures alone. Core times are worth reading with `--jobs 1` only.
 use engine_softbody::crash_reference::{Contact, CpuRunner, Extent, Template};
-use engine_softbody::explicit_beams::{Beam, ExplicitBeams, StaticShape, STEP};
+use engine_softbody::explicit_beams::{Beam, ExplicitBeams, ExplicitKind, StaticShape, STEP};
+use engine_softbody::explicit_contact::ExplicitBeamsWorld;
+use engine_softbody::explicit_debris::Pieces;
 use engine_softbody::footage;
 use engine_softbody_authoring::vehicle_compare::settings;
 use glam::Vec3;
@@ -109,14 +111,16 @@ fn main() -> Result<(), String> {
         }
         let broken: Vec<usize> = w.vehicles.iter().map(|s| s.beams.iter().filter(|b| b.broken).count()).collect();
         let bent: Vec<usize> = w.vehicles.iter().map(|s| s.beams.iter().filter(|b| !b.broken && (b.rest - b.rest0).abs() > 1e-3).count()).collect();
-        // Links that have not parted though drawn out to over three times their first length: their ends, both
-        // lengths (m), spring, damper, and the strength and the length they would part at.
-        let drawn: Vec<Vec<Value>> = w.vehicles.iter().map(|s| {
-            let long = |b: &Beam| s.nodes[b.a as usize].pos.distance(s.nodes[b.b as usize].pos);
-            let out = s.beams.iter().filter(|b| !b.broken && long(b) > 3.0 * b.rest0);
-            out.map(|b| json!([b.a, b.b, b.rest0, long(b), b.k, b.c, format!("{:?} {:?} strength {} long {}", b.kind, b.ty, b.strength, b.long_bound)])).collect()
-        }).collect();
-        let held: Vec<usize> = drawn.iter().map(Vec::len).collect();
+        // Pieces as the page counts them, and without what cannot pull: air-drag records and supports (push only).
+        let pieces = |w: &ExplicitBeamsWorld| -> Vec<[usize; 2]> {
+            let count = |s: &ExplicitBeams, all: bool| {
+                let holds = |b: &&Beam| all || !matches!(b.kind, ExplicitKind::JbeamAeroTri | ExplicitKind::JbeamSupport);
+                let mass: Vec<f32> = s.nodes.iter().map(|n| n.mass).collect();
+                Pieces::from_beams(&mass, s.beams.iter().filter(holds).map(|b| (b.a, b.b, b.broken))).mass.len()
+            };
+            w.vehicles.iter().map(|s| [count(s, true), count(s, false)]).collect()
+        };
+        let (whole, parted) = (pieces(&CpuRunner::new(&built).0), pieces(&w));
         let size: Vec<[usize; 2]> = w.vehicles.iter().map(|s| [s.nodes.len(), s.beams.len()]).collect();
         let finite = w.vehicles.iter().all(|s| s.nodes.iter().all(|n| n.pos.is_finite()));
         let crush: Vec<f32> = before.iter().zip(&shortest).map(|(a, b)| a - b).collect();
@@ -126,12 +130,12 @@ fn main() -> Result<(), String> {
             "eye": scene.eye, "target": scene.target, "fixed": scene.fixed.iter().map(shape).collect::<Vec<_>>(),
             "solid": solid, "boxes": scene.solid.as_ref().map_or(0, |s| s.boxes.len()),
             "cars": scene.cars.iter().zip(&vis).map(|(c, v)| json!({"design": c.design, "paint": c.paint, "verts": v.positions.len()})).collect::<Vec<_>>(),
-            "size": size, "broken": broken, "drawn_out": drawn, "bent": bent, "crush_m": crush, "finite": finite,
+            "size": size, "broken": broken, "pieces": [whole, parted], "bent": bent, "crush_m": crush, "finite": finite,
             "kinetic_kj": [from * 1e-3, kinetic_all(&w.vehicles) * 1e-3],
             "cpu_s_per_s": spent / f64::from(scene.secs), "cpu_worst": worst,
         });
         std::fs::write(dir.join("scene.json"), about.to_string()).map_err(|e| e.to_string())?;
-        println!("{:13} {} frames, nodes and beams {size:?}, broken {broken:?}, bent {bent:?}, drawn out {held:?}, shorter by {crush:.2?} m, kinetic {:.0} -> {:.0} kJ, finite {finite}; one core: {:.2} s a second, worst {worst:.2}", scene.id, times.len(), from * 1e-3, kinetic_all(&w.vehicles) * 1e-3, spent / f64::from(scene.secs));
+        println!("{:13} {} frames, nodes and beams {size:?}, broken {broken:?}, bent {bent:?}, pieces {whole:?} -> {parted:?}, shorter by {crush:.2?} m, kinetic {:.0} -> {:.0} kJ, finite {finite}; one core: {:.2} s a second, worst {worst:.2}", scene.id, times.len(), from * 1e-3, kinetic_all(&w.vehicles) * 1e-3, spent / f64::from(scene.secs));
         Ok(())
     };
     let work = || -> Result<(), String> {

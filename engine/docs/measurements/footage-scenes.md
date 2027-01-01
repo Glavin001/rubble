@@ -2,7 +2,7 @@
 
 **One Kit car against anything that stands still keeps to real time as the pages run it: 6.3 ms at worst for each
 1/60 s on an NVIDIA L4, within the 8 ms target. Two bodies in contact do not: 12 to 17 ms. With surface contact on,
-as the films have it, only the landing keeps to 8 ms, and the axe costs 39 ms at worst.** Not in Chrome: the target's
+as the films have it, only the landing keeps to it, and the axe costs 39 ms at worst.** Not in Chrome: the target's
 verdict is Chrome's, and is not measured here.
 
 The scenes are staged after three videos and a channel that the owner named. They were staged from the pictures
@@ -47,9 +47,9 @@ GPU ms for each 1/60 s: middle / worst over 1.2 s, self-collision on, discrete c
   that touch: over 40 % of it is the car's own step (`explicit_beams_selfsplit_member_vv_wide`), as with two cars.
 - The axe with surface contact on: two thirds of the time is the surface's search and answer for triangles and
   segments (`explicit_surface_find_tri_x`, `_apply_tri_x`, `_apply_seg_x`, `_find_seg_x`).
-- One core of the cloud machine that filmed them takes 1.8 to 3.0 s for a second of one car, 6.3 for two.
+- One core of the cloud machine that filmed them takes 2 to 3 s for a second of one car, 6.3 for two.
 
-## How it compares with the videos
+## How it compares with the videos' pictures
 
 Good:
 
@@ -60,13 +60,18 @@ Good:
 
 Not as good:
 
-- **The axe does not cleave.** In the video the blade goes through the grille to the windscreen and the car rides up on
-  it. Here the nose crumples round the edge, 1.3 m deep, and the car comes off it again. Links break and triangles die,
+- **The axe does not cleave.** In the video's picture the blade is through the grille to the windscreen and the car has
+  ridden up on it. Here the nose crumples round the edge, 1.3 m deep, and the car comes off it again. Links break and triangles die,
   but sheet is not cut along a line.
-- **Cars come off posts and walls too fast.** The one at the post rolls back at 1.6 m/s where the video's stays on it.
-  (`deciding-tradeoffs` and [kit-crash-pace.md](kit-crash-pace.md) know this fault.)
+- **Cars come off posts and walls too fast.** The one at the post rolls back at 1.6 m/s. The video's picture has its car
+  against the post, but one picture does not tell whether it rolled back. (A known fault of the Kit's cars at a wall.)
 - **Two bodies stand through each other.** In `head_on` up to 103 edges of one car are through the other's skin at
   once, and 14 still are after 1.2 s. Contact that lets none through is far from real time.
+- **A car torn in two is still drawn as one.** In `torn_apart` its panels are drawn as ribbons between the halves, 12 m
+  long by the end, and the page would draw them too. `Pieces::of` (`explicit_debris.rs`), whose pieces tell the page
+  where to cut, counts links that cannot pull: air-drag records (`JbeamAeroTri`, no spring) and supports
+  (`JbeamSupport`, which push only and part at some 60 to 200 times their length). It finds 2 pieces; without those
+  links there are 13. An undamaged sedan is one piece by either count. Not changed here.
 - The torn sheet is clean-edged panels. The videos have ragged strips, sparks, dust and fire; here are none of these.
 - Coarser metal: the first video claims 16,000 beams a car at 1,440 steps a second; these cars have 4,504 and take
   2,000. That figure is the video's own and was not checked.
@@ -78,11 +83,12 @@ Not as good:
 - **A body without `fixed_contact` and `anti_clip` beside one with them.** The block and the cross were first built
   without, and the GPU parted from the CPU reference at the first touch, by 1.3 m after 0.3 s, with no error.
   Nothing under `engine-exec` or the kernels reads `fixed_contact`, so the GPU cannot know that a body lacks it. The
-  solid now has the cars' whole contact profile, and car and block end within 1 to 2 cm and 2 cm/s of the CPU's.
+  solid now has the cars' whole contact profile. Car and block then end as long as the CPU's to 1 cm and as fast to
+  2 cm/s; the cross does too to 1 cm, but the parts it knocks off the car land up to half a metre elsewhere.
   **Open:** they still part by 1.5 mm in the first frame after the touch, and a loose node by far more later. Two Kit
   cars do not, so something about the plain solid is still unlike a car. Not looked into.
-- **Drawing a film without the page's rules.** A torn car's paint was drawn 12 m long until the film left out, as
-  `showcase-car-render.mjs` does, triangles whose tear passes one half and those whose corners are in different pieces.
+- **Drawing a film without the page's rules.** The film leaves out, as `showcase-car-render.mjs` does, triangles whose
+  tear passes one half and those whose corners are in different pieces. Without both, it shows faults the page has not.
 
 ## To repeat
 
