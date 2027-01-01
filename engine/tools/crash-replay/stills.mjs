@@ -8,6 +8,7 @@
 // `beats=0:0,3:0.1,5:rest,7:end` says which moment (s) of the recording to show when (s) in the film instead of `seconds`; `rest`
 // is when the wrecks lie still and `end` the last picture. A moment before 0 is before the first touch: all of it comes in as fast as it did then.
 // `part=0,3` writes only every third of them, so that three can run at once. `ui=1` keeps the page's controls in, `scale=2` is for people.
+// `clean=1` leaves the clock out.
 // Several moments (or yaws) make one contact sheet.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -28,6 +29,7 @@ await page.route('**/*', r => { const f = files[new URL(r.request().url()).pathn
 await page.goto('http://replay.test/');
 await page.waitForSelector('body[data-ready]', { timeout: 120000 });
 if (!o.ui) await page.addStyleTag({ content: 'header,footer,#facts{display:none!important}body{grid-template-rows:minmax(0,1fr)!important}#clock{background:#0007;padding:6px 10px;border-radius:4px}#clock small{font-size:22px;color:inherit}' });
+if (o.clean) await page.addStyleTag({ content: '#clock{display:none}' });
 const still = { ...Object.fromEntries(['pitch', 'far', 'mesh', 'dents', 'bare'].filter(k => o[k]).map(k => [k, Number(o[k])])), ...(o.mid ? { mid: list('mid') } : {}), ...(o.own ? { body: [[-1, 0, 0]] } : {}), ...(o.debris ? { debris: Number(o.debris) } : {}) };
 if (o.film) {
   const { t, marks = [] } = o.beats ? JSON.parse(files['/rec.json'][1]) : {};

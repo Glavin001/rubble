@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Crash replays</title>
-<meta name="claude:search" content="A viewer for recorded crash simulations of whole cars. Two cars in red and blue paint crash into each other or into a wall; orbit around them, scrub or play in slow motion, switch between the painted bodies and the bare collision metal, colour it by how far the metal has been strained, and read where the energy went. Films show an older solver beside the new one. A bright test hall on a dark page; a crash lab replay.">
+<meta name="claude:search" content="A viewer for recorded crash simulations of whole cars, a crash lab replay. A page of crash tests may come first, a card with a picture for each: into a pole, a wall or another car. Orbit around a crash, scrub or play it in slow motion, switch between the painted bodies and the bare collision metal, colour it by how far the metal has been strained, and read where the energy went. A bright test hall on a dark page.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@600;800&family=Sofia+Sans:wght@400;600&display=swap">
 <style>
@@ -33,11 +33,24 @@ button[aria-pressed=true]{background:var(--key);color:#1a1a12;border-color:var(-
 button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--key);outline-offset:2px}
 @media(max-width:560px){#facts{font-size:12px;top:44px}#facts th,#facts td{padding:1px 5px}#clock{background:#0007;padding:4px 10px;border-radius:4px;font-size:26px}footer{padding-inline:12px}}
 #film{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--bg)}
+#tests{overflow-y:auto;padding:8px 16px 32px}
+#tests ul{list-style:none;margin:0 auto;padding:0;max-width:1400px;display:grid;gap:16px;grid-template-columns:repeat(4,minmax(0,1fr))}
+#tests li{display:grid}
+#tests a{display:grid;grid-template-rows:auto 1fr;color:inherit;text-decoration:none;background:#2b2c28;border-radius:8px;overflow:hidden}
+#tests a:hover{background:#373833}#tests a:focus-visible{outline:3px solid var(--key);outline-offset:2px}
+#tests img{display:block;width:100%;height:100%;aspect-ratio:16/9;object-fit:cover}
+#tests a>div{padding:12px 14px 16px}#tests h2{font:800 25px/1.1 "Sofia Sans Condensed",sans-serif;margin:0 0 2px}
+#tests p{margin:6px 0 0}#tests .how{margin:0;color:var(--key);font-weight:600}#tests .fault{color:#ffab84}
+#back{margin-left:auto}
+@media(min-width:601px){#tests li:first-child{grid-column:span 2}#tests li:first-child a{grid-template:auto/minmax(0,1.6fr) minmax(0,1fr)}}
+@media(max-width:1100px){#tests ul{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){#tests ul{grid-template-columns:minmax(0,1fr)}}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
-<header><h1 id="title">Crash replays</h1><p id="note">Loading</p></header>
+<header><h1 id="title">Crash replays</h1><p id="note">Loading</p><button id="back" hidden>All crash tests</button></header>
+<section id="tests" aria-label="Crash tests" hidden><ul></ul></section>
 <main>
 <canvas id="view" aria-label="The crash. Drag to look around, scroll or pinch to zoom, right-drag to move."></canvas>
 <div id="clock">0<small id="unit"> ms</small></div>
@@ -153,17 +166,35 @@ const get=async(f,what)=>{const r=await fetch(f);if(!r.ok)throw Error(f);const a
 // A film, with its own controls: what belongs to a recording goes away while it is shown.
 const film=(f,t,note)=>{const v=$('film'),on=!!f;v.hidden=!on;for(const e of document.querySelectorAll('main>:not(#film),#bars,#time,.row>:not(#pick)'))if(e.id!=='facts')e.hidden=on;if(!on){v.pause();return v.removeAttribute('src')}
  $('facts').hidden=true;$('title').textContent=t;$('note').textContent=note||'';v.onerror=()=>{$('note').textContent='This browser cannot play the film.'};v.src=f;v.play().catch(()=>{})};
-const load=async f=>{film();numbers($('numbers').getAttribute('aria-pressed')==='true');use(await get(f,'the crash'))};
+const load=async f=>{film();numbers($('numbers').getAttribute('aria-pressed')==='true');await use(await get(f,'the crash'))};
+const speed=m=>`${m.kmh} km/h${m.each?' each':''}`;
 window.replay={use,load,set:o=>{Object.assign(cam,o);if(o.body)BODY=o.body;if('debris'in o)strewn=o.debris;if('at'in o)[at,early]=[o.at,0];if('time'in o)[at,early]=[place(Math.max(0,o.time)),Math.min(0,o.time)];for(const k in opt)if(k in o)opt[k]=o[k];show()},cam:()=>cam,at:part};
 try{
  scene=new Scene(cv);new ResizeObserver(show).observe(cv);
  const l=await(await fetch('list.json')).json();
- // The drawing of the car, if there is one beside the page.
- await get('car.json','the car').then(c=>scene.dress(bytes(c.paint).buffer)).catch(e=>console.warn('No paint:',e.message));
- const kinds=[['New solver',l.filter(([f])=>!f.endsWith('.mp4'))],['Old beside new (films)',l.filter(([f])=>f.endsWith('.mp4'))]].filter(([,own])=>own.length);
- $('pick').replaceChildren(...kinds.map(([k,own])=>{const g=document.createElement('optgroup');g.label=k;g.append(...own.map(([f,t])=>new Option(t,f)));return g}));
- $('pick').onchange=e=>{play(false);const f=e.target.value,of=l.find(o=>o[0]===f);f.endsWith('.mp4')?film(...of):load(f)};
- await load(l.find(([f])=>!f.endsWith('.mp4'))[0]);document.body.dataset.ready=1;
+ const recorded=l.filter(([f])=>!f.endsWith('.mp4')),tests=l.filter(([,,,m])=>m?.picture);
+ // The drawing of the car, if there is one beside the page: `car.json`, or the one that the entry names. Another car gets a scene of its own.
+ let worn=null;const wear=async f=>{if(worn===f)return;if(worn){R=null;scene=new Scene(cv)}worn=f;
+  await get(f,'the car').then(async c=>scene.dress(c.packed?(await unpack(c.packed)).buffer:bytes(c.paint).buffer)).catch(e=>console.warn('No paint:',e.message))};
+ const kinds=[['New solver',recorded],['Old beside new (films)',l.filter(([f])=>f.endsWith('.mp4'))]].filter(([,own])=>own.length);
+ $('pick').replaceChildren(...kinds.map(([k,own])=>{const g=document.createElement('optgroup');g.label=k;g.append(...own.map(([f,t,,m])=>new Option(m?`${t}, ${speed(m)}`:t,f)));return g}));
+ // One after another: what was asked for while something else was loading comes last.
+ let turn=Promise.resolve(),asked=null;
+ const open=of=>{asked=of;play(false);return turn=turn.then(async()=>{if(asked!==of)return;const[f,t,,m]=of;if(f.endsWith('.mp4'))return film(...of);
+  if(m?.picture){$('title').textContent=t;BODY=[[-1,0,0]]}await wear(m?.car??'car.json');await load(f);if(m?.picture){$('title').textContent=`${t}, ${speed(m)}`;$('note').textContent=m.name}}).catch(e=>{$('note').textContent='Could not load it. Try again.';console.error(e)})};
+ const gallery=on=>{$('tests').hidden=!on;document.querySelector('main').hidden=document.querySelector('footer').hidden=on;$('back').hidden=on||!tests.length};
+ // Each test has its own address, #ID; the page begins with all of them.
+ const go=async()=>{const of=tests.find(([,,,m])=>'#'+m.id===location.hash);
+  if(!of){asked=null;play(false);gallery(true);$('title').textContent='Crash tests';$('note').textContent='Recorded in the new crash solver. Pick one to turn it round and slow it down.';return}
+  gallery(false);$('pick').value=of[0];await open(of);if(asked===of)play(true)};
+ if(tests.length){numbers(false);
+  $('tests').firstChild.append(...tests.map(([,t,,m])=>{const el=(k,c,...w)=>{const e=document.createElement(k);if(c)e.className=c;e.append(...w);return e},a=el('a'),img=el('img');a.href='#'+m.id;img.src=m.picture;img.alt='';
+   const text=el('div','',el('h2','',t),el('p','how',`${m.name}, ${speed(m)}`),el('p','',m.about));if(m.fault)text.append(el('p','fault',`Known fault: ${m.fault}`));a.append(img,text);return el('li','',a)}));
+  $('back').onclick=()=>{location.hash='';go()};addEventListener('hashchange',go);
+  $('pick').onchange=e=>{location.hash=l.find(o=>o[0]===e.target.value)[3].id};
+  await go();
+ }else{$('pick').onchange=e=>open(l.find(o=>o[0]===e.target.value));await open(recorded[0])}
+ document.body.dataset.ready=1;
 }catch(e){$('note').textContent=scene?'No recordings beside this page (list.json).':'This browser cannot draw it (WebGL 2 is off).';console.error(e)}
 </script>
 </body>

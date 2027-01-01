@@ -908,6 +908,9 @@ cargo run --release -p engine-crash-lab --example fold -- out/crash/headon-100.j
 node tools/crash-replay/stills.mjs out/crash/headon-100.json out/crash/still.png car=out/crash/car.json at=0,0.1,0.3,1
 ```
 
+A page of several crashes, each with its picture and its own address, from the list `crates/engine-webgpu/crash-tests.json`:
+`tools/crash-replay/tests.py`. It also counts metal that is drawn out further than metal goes (`stretched.py`).
+
 A film of one crash: at real speed, then slowly, close up, and as bare metal coloured by its strain:
 
 ```bash

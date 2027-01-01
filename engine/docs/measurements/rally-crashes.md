@@ -34,6 +34,10 @@ aboard (`empty=1`). Four runs shared four cores, so the times are rough.
 - Sideways at 160 km/h the car is wrecked round the pole and sheds 573 kg. **Open: its windscreen is stretched over the pole like
   film and does not tear.** That is the solver's own strain, not the drawing. Whether laminated glass would hold
   so far is not checked.
+- **Open: in the same crash ten triangles of the boot lid and the front bumper's cover are drawn out without end**, from 10 or 20 cm
+  to as much as 37 m, and stand out of the wreck as spikes and threads. They are in the solver's metal, not only in its paint. Metal parts
+  only between triangles (`tear.rs`), so one that is held at its corners while its neighbours have gone may have nowhere to part;
+  that is a reading of the code and not yet shown. `python3 tools/crash-replay/stretched.py REC.json` counts such triangles: none in the other six.
 - Missing: sparks, smoke and fire, and torn edges that are ragged. People are drawn and not simulated. `less=_crew`
   of the `paint` example leaves them out, as the hammer's film does.
 
@@ -50,7 +54,20 @@ aboard (`empty=1`). Four runs shared four cores, so the times are rough.
 
 ## To repeat
 
-From `engine/`:
+The crashes are a list, `crates/engine-webgpu/crash-tests.json`. From `engine/`, all of them and the page that shows them:
+
+```bash
+cargo build --locked --release -p engine-crash-lab --examples
+cargo build --locked --release -p engine-softbody-lab --example vehicle_gen_rig
+python3 tools/crash-replay/tests.py run out/crash-tests
+NODE_PATH=$(npm root -g) python3 tools/crash-replay/tests.py page out/crash-tests out/crash-tests-page
+```
+
+Serve that folder; each crash has its own address, such as `#pole-side`. The website's `crash-tests.html` reads the same list and opens
+those with `live` in the Vehicle Lab, where the node-beam solver runs them with the hatch. It has no hammer and no two moving cars half
+head-on. The recordings are not on the website, since they stay out of Git.
+
+One car by hand:
 
 ```bash
 cargo build --locked --release -p engine-crash-lab --examples

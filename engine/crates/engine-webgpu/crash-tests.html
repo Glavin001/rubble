@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Crash tests</title>
+  <meta name="description" content="Rubble's rally car in the crashes of crash videos, each run live in the browser." />
+  <style>
+    :root { color-scheme: dark; }
+    html, body { margin: 0; background: #12141a; color: #d7dbe6; font: 15px/1.5 ui-sans-serif, system-ui, sans-serif; }
+    main { max-width: 64rem; margin: 0 auto; padding: 32px 16px 48px; }
+    h1 { font-size: 28px; margin: 0 0 4px; }
+    h2 { font-size: 17px; margin: 32px 0 10px; color: #b8c2da; }
+    p { margin: 0 0 10px; color: #a9b1c4; max-width: 46rem; }
+    a { color: #b8d7ff; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr)); gap: 10px; }
+    .card { display: block; padding: 16px 18px; border-radius: 8px; background: #1a1d27; border: 1px solid #2c3244; text-decoration: none; color: inherit; }
+    a.card:hover, a.card:focus-visible { border-color: #6b7a9e; background: #1f2332; outline: none; }
+    .card strong { display: block; color: #e6e9f2; font-size: 17px; }
+    .card b { display: block; color: #b8d7ff; }
+    .card span { display: block; color: #a9b1c4; margin-top: 4px; }
+  </style>
+</head>
+<body>
+<main>
+  <p><a href="./index.html">All demos</a></p>
+  <h1>Crash tests</h1>
+  <p>Each one runs live on your graphics card (WebGPU), in the node-beam solver. Once it is open, change the speed, slow it down or take the wheel.</p>
+  <div class="grid" id="live"></div>
+  <h2>Not live yet</h2>
+  <p>So far these run only in the slower crash solver, which takes from half a minute to several minutes for each second of a crash.</p>
+  <div class="grid" id="later"></div>
+</main>
+<script type="module">
+  import { liveHref, speed } from './crash-tests.mjs';
+  const { tests, cars } = await (await fetch('./crash-tests.json')).json();
+  const el = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
+  for (const t of tests) {
+    const card = document.createElement(t.live ? 'a' : 'div');
+    card.className = 'card';
+    if (t.live) card.href = liveHref(t);
+    // The live page has only the hatch of the rally cars.
+    card.append(el('strong', t.title), el('b', `${cars[t.live ? 'kit_rally' : t.car]}, ${speed(t)}`));
+    if (!t.live) card.append(el('span', t.about));
+    document.getElementById(t.live ? 'live' : 'later').append(card);
+  }
+</script>
+</body>
+</html>
