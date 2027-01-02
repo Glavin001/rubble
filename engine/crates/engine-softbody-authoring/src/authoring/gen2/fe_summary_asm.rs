@@ -166,8 +166,8 @@ fn wheel_of(w: &Tri) -> Option<(engine_vehiclegen::mesh::Mesh, engine_vehiclegen
 /// rest bare metal), which `tools/fe-import/gen_visual.py` reads before it guesses by name.
 fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[Piece], dir: &std::path::Path, frozen: bool) -> Result<Option<crate::glb::Glb>, String> {
     use engine_vehiclegen::mesh::{Mat, Mesh};
-    if a.name == engine_vehiclegen::kit::rally::NAME {
-        return write_drawing(name, &engine_vehiclegen::kit::rally::draw::drawing(a), dir).map(|()| None);
+    if let Some(draw) = engine_vehiclegen::kit::wholes::whole(&a.name).and_then(|w| w.draw) {
+        return write_drawing(name, &draw(a), dir).map(|()| None);
     }
     let mut parts = Vec::new();
     let mut looks = serde_json::Map::new();
@@ -304,7 +304,7 @@ fn write_visual(name: &str, a: &engine_vehiclegen::kit::asm::Assembly, gear: &[P
 }
 
 /// A car that draws itself: `visual/<name>.glb` and `visual/looks.json` as its design has them.
-fn write_drawing(name: &str, d: &engine_vehiclegen::kit::rally::draw::Drawing, dir: &std::path::Path) -> Result<(), String> {
+fn write_drawing(name: &str, d: &engine_vehiclegen::kit::written::art::Drawing, dir: &std::path::Path) -> Result<(), String> {
     let vis = dir.join("visual");
     std::fs::create_dir_all(&vis).map_err(|e| e.to_string())?;
     let mut glb = crate::glb::read(&engine_vehiclegen::export::glb_of(&d.parts, &[], d.materials.clone()))?;

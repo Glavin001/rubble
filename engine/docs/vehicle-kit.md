@@ -158,10 +158,12 @@ running gear and livery are all source code, with no reference model behind it. 
 | File | What it says |
 |---|---|
 | `shape` | The outside, as one surface. Panels, liners, glass and shut lines are cut from it |
-| `skin`, `patch` | Which piece of that surface is which panel, its metal and its hem |
+| `skin` | Which piece of that surface is which panel, its metal and its hem |
 | `frame` | Rails, sills, pillars, subframes and the cage, as paths with a section |
 | `gear` | Engine, drive, suspension, wing, seats: masses on their mounts |
 | `draw` | What is seen and carries nothing: wheels, lamps, engine bay, cabin, crew, paint |
+
+What any written car needs (smooth curves, members, patches, hems, lamps, pipes, paint) is in `kit::written`.
 
 From `engine/` it builds in about a minute and a half:
 
@@ -191,6 +193,51 @@ What writing it taught:
   under the seat, the floor and roof carry their sheet's shear (`sheet_shear`), the strength rises
   from the nose to the cabin, and `kit_breakaway` fails if the tail turns 20 degrees against it.
 
+## A family sedan written from nothing: `kit_sedan`
+
+`kit::sedan` is an ordinary four-door of 4.73 by 1.84 by 1.45 m and 1,450 kg, written like the rally car: no
+reference model, no fitted data file. `kit_midsize`, whose four fitted files are 11.5 MB, stays the default and the
+yardstick. The sedan's own source is about 1,950 lines, with the same files as above less the livery. It builds with:
+
+```sh
+cargo run --locked --release -p engine-softbody-lab --example vehicle_gen_rig -- kit_sedan --out "$PWD/out/gen/kit_sedan_new"
+```
+
+It reduces to 539 nodes and 3,618 beams with every rule met and none waived, and draws 331,000 vertices.
+
+| Crash | | `kit_sedan` | `kit_midsize` |
+|---|---|---|---|
+| Wall, 56 km/h | door openings shorten by, left and right | 5 %, 6 % | 7 %, 7 % |
+| Wall, 100 km/h | the same | 17 %, 21 % | 28 %, 38 % |
+| Wall at 56, 100 and 190 km/h | crushed by | 0.68, 1.00, 1.65 m | 0.58, 0.94, 1.57 m |
+| | peak | 54, 108, 205 g | 50, 123, 242 g |
+| | leaves the wall with, of its speed | 28, 8, 4 % | 16, 10, 6 % |
+| | parts that come off | 7, 8, 10 | 0, 1, 2 |
+| | deepest point in the wall | 0, 0, 0 cm | 0, 0, 15 cm |
+| Pole in its side, 32 km/h | cabin narrower by, at most | 8.8 cm | 1.6 cm |
+| Struck in its side at 56 km/h | the same | 6.0 cm | 2.3 cm |
+| Slow press, from above, nose, side | takes at most | 1.2, 0.2, 0.9 MN | 1.9, 0.2, 1.3 MN |
+| Pole at windscreen height, 160 km/h | links of sheet torn | 102 | 12 |
+
+What writing it taught:
+
+- **Find what pushes before making anything stronger.** At 56 km/h the door openings closed by up to 31 %. A hot-pressed
+  hinge pillar, a hot-pressed roof rail and a second upper rail were each tried first, and none was needed. Taking parts off one
+  by one settled it: without the engine they closed by 8 %, without the bonnet, the wings or the tyres by as much as before.
+  The block stood 0.22 m from the firewall and arrived there with the car's speed still on it. It now sits over the axle.
+- **What is bolted to a block is one body with it.** The front subframe's torque rod ran to the engine. So the converter made
+  them one lump, whose box is drawn round all the mass it carries, and it could not fold. The rod now holds on the bar across the
+  firewall, and the subframe is a body of its own.
+- **Check each length against what the stop puts through it.** The stop peaks at 43 g, 305 kN a side. The rail behind the front axle
+  held 260 (now 590). The rear rail climbs over its axle, where the 300 kg behind push it at 17 cm of lever: 12 kN m at 50 g. Of
+  the rails' steel it folded at 9, and at 112 km/h the floor before the axle went 26 % shorter. Hot pressed, climbing evenly and
+  running into a longeron as strong, it goes 12 % shorter (15 allowed).
+- **The strut pushes on its tower, so the tower needs a node**, and one inboard enough that the converter's links to the hub reach it.
+
+What it does not do: in the side pole at 32 km/h and the side struck at 56 its cabin gives way more than `kit_midsize`'s. Its tail and seats
+have `kit_midsize`'s limits. With the velocity form of contact, off by default, the pole run reads 41 to 94 J of gain in
+57 kJ: a lifted tyre meets the road in one step, while the body and its contact gain nothing. No GPU has run it.
+
 ### No part is a block, and every member can bend
 
 Everything on a car has to give, so a slow press must be able to flatten it. `engine_softbody::press` closes a plate
@@ -218,7 +265,7 @@ Before this, `kit_rally` stopped the plate dead: 36 MN from above, 34 MN from th
 - **The radiator support's drawing hung on a 23 cm arm.** It was fitted over the support's whole height, so when the nose
   turned round a half wall the arm swung 97 mm into it. Fitted over one node spacing it is 11 cm, and at most 41 mm in eight starts.
 
-Every shipped design is judged, `kit_midsize` with the rest, from `kit::midsize`. Most force on the way, at 2 m/s, with
+Every shipped design is judged, `kit_midsize` with the rest, from `kit::midsize` (`kit_sedan` in its own section above). Most force on the way, at 2 m/s, with
 nothing past a plate and no crossing:
 
 | Pressed | To | `kit_midsize` | before | `kit_rally` |

@@ -3,32 +3,19 @@
 //! after what it is fixed to (`hood_outer_c_...`), or as such things are called in every car of the
 //! Kit (`wheel_FL`, `mirror_L`), and goes with it in a crash.
 
-mod art;
 mod bay;
 mod cabin;
 mod coach;
-pub mod forms;
 mod livery;
-mod paint;
 mod wheels;
 
 use super::shape::Body;
 use super::skin::Skin;
-use crate::export::RenderPart;
 use crate::kit::asm::{Assembly, Piece, Role};
-use crate::kit::prim;
 use crate::kit::shape::Tri;
 use crate::kit::Material;
 use crate::mesh::Mat;
-use art::{Art, Rgb};
-
-/// A car as it is drawn: its meshes, and how each of them is to be looked at.
-pub struct Drawing {
-    pub parts: Vec<RenderPart>,
-    pub looks: Vec<(String, &'static str)>,
-    /// What a glb has as its materials: under the colours, paint and cloth are white.
-    pub materials: Vec<serde_json::Value>,
-}
+use crate::kit::written::art::{self, tube, Art, Drawing, Rgb};
 
 const SHELL: Rgb = [0.40, 0.40, 0.38];
 const CAGE: Rgb = [0.60, 0.59, 0.55];
@@ -77,13 +64,4 @@ fn piece(art: &mut Art, p: &Piece) {
         _ => ("trim", Mat::Paint, SHELL, mesh.clone()),
     };
     art.faces(&p.name, look, art::faces(&mesh, mat, rgb));
-}
-
-/// A tube's piece with its section as round as `n` sides make it.
-fn tube(p: &Piece, n: usize) -> Tri {
-    let Some(s) = &p.swept else { return p.mesh.clone() };
-    let r = s.stations[0].ring.iter().map(|q| q[0].hypot(q[1])).fold(0.0, f64::max);
-    let ring: Vec<[f64; 2]> = (0..n).map(|k| std::f64::consts::TAU * k as f64 / n as f64).map(|a| [r * a.cos(), r * a.sin()]).collect();
-    let st: Vec<prim::Station> = s.stations.iter().map(|s| prim::Station { ring: ring.clone(), ..s.clone() }).collect();
-    prim::sweep(&st, true).unwrap_or_else(|_| p.mesh.clone())
 }

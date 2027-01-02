@@ -84,6 +84,14 @@ impl<'a> Patch<'a> {
     }
 }
 
+/// The edge of a window: the strip between its outline and one a little inside, on the pane.
+pub fn edge(p: &Patch, wide: [f64; 2], step: f64) -> Tri {
+    let ends = |m: &[f64]| (m[0], m[m.len() - 1]);
+    let ((a, b), (c, d)) = (ends(&p.u), ends(&p.v));
+    let (u, v) = ([a + wide[0], b - wide[0]], [c + wide[1], d - wide[1]]);
+    Patch { u: vec![a, u[0], u[1], b], v: vec![c, v[0], v[1], d], holes: vec![Hole { u, v }], at: Box::new(|x, y| (p.at)(x, y)) }.cut(step)
+}
+
 /// Two triangles for four corners, parted along the shorter way across.
 pub fn quad(t: &mut Vec<[u32; 3]>, [a, b, c, d]: [u32; 4], x: &[DVec3]) {
     let far = |i: u32, j: u32| x[i as usize].distance_squared(x[j as usize]);
@@ -126,6 +134,11 @@ pub fn join(all: &[Tri]) -> Tri {
         m.1.extend(a.1.iter().map(|t| t.map(|i| i + base)));
     }
     weld(&m)
+}
+
+/// The same where it is, facing the other way.
+pub fn turned_over(m: &Tri) -> Tri {
+    (m.0.clone(), m.1.iter().map(|t| [t[0], t[2], t[1]]).collect())
 }
 
 /// Across the car.

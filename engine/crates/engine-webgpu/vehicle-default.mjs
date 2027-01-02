@@ -14,8 +14,15 @@ export const RALLY = Object.freeze({
   pc: 'kit_rally/kit_rally.pc', missing: 'run engine/scripts/build-web.sh with the Vehicle Kit rally design',
 });
 
+// The kit's family sedan, written the same way: its paint is in its model too.
+export const SEDAN = Object.freeze({
+  id: 'kit_sedan', design: 'kit_sedan', name: 'Vehicle Kit family sedan',
+  base: './__mods/kit_sedan_new', mod: '/__mods/kit_sedan_new', livery: [0.40, 0.014, 0.018],
+  pc: 'kit_sedan/kit_sedan.pc', missing: 'run engine/scripts/build-web.sh with the Vehicle Kit family sedan design',
+});
+
 // The kit's cars, the default first: every page with a car menu offers them all.
-export const KITS = Object.freeze([KIT, RALLY]);
+export const KITS = Object.freeze([KIT, RALLY, SEDAN]);
 export const kitMods = () => Object.fromEntries(KITS.map((k) => [k.id, k]));
 export const isKit = (id) => KITS.some((k) => k.id === id);
 

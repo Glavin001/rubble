@@ -5,7 +5,7 @@
 //! frame inside the other's engine. So the block is fitted instead: [`room`] gives the longest frame
 //! that stands clear of the rest, `mass::lump_frame` keeps the same mass, centre and moments in it, and
 //! [`rule`] fails a design whose block still has a side open.
-use super::super::super::coarse::{CoarseCar, PartClass};
+use super::super::super::coarse::{CoarseCar, CoarseTri, PartClass};
 use super::super::super::reduce::{reduce, Options, Reduced};
 use super::super::super::report::Rule;
 use super::super::super::summary::Summary;
@@ -141,10 +141,20 @@ fn beside(car: &CoarseCar, solids: &[(&str, &str, f64)]) -> Result<Option<(Strin
     Err(format!("{part}: no place along the panel for its depth points clear of the car's solids"))
 }
 
-/// Rule C11's row for the solids: how many have an open side, by name with their open edges.
+/// The parts whose skin lies on a side of the block that was left out for it.
+fn against<'a>(car: &'a CoarseCar, part: &str) -> Vec<&'a str> {
+    let pos: HashMap<&str, Vec3> = car.nodes.iter().map(|n| (n.name.as_str(), DVec3::from_array(n.pos).as_vec3())).collect();
+    let own: Vec<DVec3> = car.nodes.iter().filter(|n| n.part == part && n.contact).map(|n| DVec3::from_array(n.pos)).collect();
+    let sides: Vec<Face> = super::panels(&own).unwrap_or_default().into_iter().flatten().map(|f| f.map(|i| own[i].as_vec3())).collect();
+    let on = |t: &&CoarseTri| t.part != part && sides.iter().any(|&f| !super::clears(f, t.nodes.each_ref().map(|n| pos[n.as_str()])));
+    let found: std::collections::BTreeSet<&str> = car.triangles.iter().filter(on).map(|t| t.part.as_str()).collect();
+    found.into_iter().collect()
+}
+
+/// Rule C11's row for the solids: how many have an open side, by name with their open edges and what is there.
 pub(in super::super) fn rule(car: &CoarseCar, solids: &[(&str, &str, f64)]) -> Rule {
     let all: Vec<(&str, usize)> = blocks(car, solids).map(|p| (p, open(car, p))).collect();
-    let bad: Vec<String> = all.iter().filter(|x| x.1 > 0).map(|x| format!("{} {}", x.0, x.1)).collect();
+    let bad: Vec<String> = all.iter().filter(|x| x.1 > 0).map(|x| format!("{} {}, on {}", x.0, x.1, against(car, x.0).join(" and "))).collect();
     let list = if bad.is_empty() { String::new() } else { format!(" ({})", bad.join(", ")) };
     Rule {
         id: "C11".into(),
@@ -158,7 +168,7 @@ pub(in super::super) fn rule(car: &CoarseCar, solids: &[(&str, &str, f64)]) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::authoring::fe_import::coarse::{CoarseNode, CoarsePart, CoarseTri, Expect, Refs};
+    use crate::authoring::fe_import::coarse::{CoarseNode, CoarsePart, Expect, Refs};
     use engine_vehiclegen::crash::Zone;
 
     const SOLIDS: &[(&str, &str, f64)] = &[("engine", "lump_powertrain", 1.0)];

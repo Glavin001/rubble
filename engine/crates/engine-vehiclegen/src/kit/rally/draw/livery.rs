@@ -1,7 +1,7 @@
 //! The rally car's colours and what is written on it. All names are made up.
 
-use super::art::Rgb;
-use super::paint::{Field, Place};
+use crate::kit::written::art::Rgb;
+use crate::kit::written::paint::{Field, Place};
 use glam::DVec3;
 
 pub const IVORY: Rgb = [0.74, 0.71, 0.62];

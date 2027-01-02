@@ -1,16 +1,16 @@
 //! What is bolted into the rally car: engine, tanks, coolers, its wing and plates, the masses that
 //! ride along; and how all of it is fastened together.
 
-use super::frame::{member, Cut, MILD};
-use super::patch::Patch;
+use crate::kit::written::patch::Patch;
 use super::shape::{Body, DOOR, SEAM};
-use super::skin::ALU;
 use crate::kit::shape::Tri;
-use crate::kit::asm::{Assembly, Axle, Piece, Place, Role};
-use crate::kit::JoinKind::{self, Bolt, Bond, Hinge, Latch, Weld};
+use crate::kit::written::member::{member, Cut, MILD};
+use crate::kit::written::panel::ALU;
+use crate::kit::written::tools::{block, solid, Tools};
+use crate::kit::asm::{Assembly, Axle, Piece, Role};
+use crate::kit::JoinKind::{Bolt, Bond, Hinge, Latch, Weld};
 use crate::kit::{prim, Material};
 use glam::DVec3;
-use std::collections::{BTreeMap, BTreeSet};
 
 /// How heavy it is on the start line, with its crew of two in their kit (kg).
 pub const KG: f64 = 1230.0;
@@ -41,40 +41,6 @@ fn plate(x: f64) -> Tri {
         p(x, on(0), on(1))
     })
     .cut(0.05)
-}
-
-fn block(a: &mut Assembly, name: &str, lo: [f64; 3], hi: [f64; 3], kg: f64) {
-    a.add(Piece::block(name, kg, prim::cuboid(lo.into(), hi.into())));
-}
-
-/// The wing is moulded round foam: it keeps its shape, and goes as a whole when its bolts do.
-/// Its piece is the skin `of` its middle made `deep`, half of that to each side of it.
-fn solid(name: &str, of: Tri, deep: DVec3, kg: f64) -> Piece {
-    let mut at: BTreeMap<[i64; 3], u32> = BTreeMap::new();
-    let mut x = Vec::new();
-    let one: Vec<u32> = (of.0.iter())
-        .map(|q| {
-            let key = (*q * 1e6).round().as_i64vec3().to_array();
-            *at.entry(key).or_insert_with(|| {
-                x.push(*q);
-                x.len() as u32 - 1
-            })
-        })
-        .collect();
-    let n = x.len() as u32;
-    let top: Vec<[u32; 3]> = (of.1.iter()).map(|t| t.map(|i| one[i as usize])).filter(|t| t[0] != t[1] && t[1] != t[2] && t[2] != t[0]).collect();
-    let sides: BTreeSet<[u32; 2]> = top.iter().flat_map(|t| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]]).collect();
-    let mut all = top.clone();
-    all.extend(top.iter().map(|&[a, b, c]| [a + n, c + n, b + n]));
-    for &[a, b] in sides.iter().filter(|s| !sides.contains(&[s[1], s[0]])) {
-        all.extend([[b, a, a + n], [b, a + n, b + n]]);
-    }
-    let points: Vec<DVec3> = (x.iter().map(|q| *q + 0.5 * deep)).chain(x.iter().map(|q| *q - 0.5 * deep)).collect();
-    let volume: f64 = all.iter().map(|t| t.map(|i| points[i as usize])).map(|[a, b, c]| a.cross(b).dot(c)).sum();
-    if volume < 0.0 {
-        all.iter_mut().for_each(|t| t.swap(1, 2));
-    }
-    Piece::block(name, kg, (points, all))
 }
 
 pub fn add(a: &mut Assembly, b: &Body) {
@@ -116,35 +82,6 @@ pub fn add(a: &mut Assembly, b: &Body) {
     block(a, "lump_diff", [-0.13, 0.275, -1.35], [0.13, 0.430, -1.125], 28.0);
     a.axles = [1.275, -1.275].map(|z| Axle { z, track: 1.62, wheel_y: 0.325, tyre_r: 0.325, tyre_w: 0.20, wheel_kg: 19.5, hub_kg: 22.0 }).into();
     fasten(a, b);
-}
-
-/// The left side's fastenings, and the middle's on both sides.
-struct Tools<'a>(&'a mut Assembly);
-
-impl Tools<'_> {
-    /// Welded wherever the two are within `reach` (mm) of each other.
-    fn weld(&mut self, x: &str, y: &str, reach: f64) {
-        self.0.fasten(x, y, Weld, Place::Touch { reach: reach * 1e-3, pitch: 0.055 });
-    }
-    fn touch(&mut self, x: &str, y: &str, kind: JoinKind, reach: f64, pitch: f64) {
-        self.0.fasten(x, y, kind, Place::Touch { reach: reach * 1e-3, pitch });
-    }
-    fn at(&mut self, x: &str, y: &str, kind: JoinKind, at: &[DVec3]) {
-        self.0.fasten(x, y, kind, Place::Points(at.into()));
-    }
-    /// Between two that are in the middle: here and across.
-    fn mid(&mut self, x: &str, y: &str, kind: JoinKind, at: &[DVec3]) {
-        self.at(x, y, kind, at);
-        let other: Vec<DVec3> = at.iter().map(|q| p(-q.x, q.y, q.z)).collect();
-        self.at(x, y, kind, &other);
-    }
-    /// Things that are not drawn as metal of their own weigh on what they are bolted to, evenly.
-    fn carry(&mut self, kg: f64, on: &[&str]) {
-        for name in on {
-            let p = self.0.pieces.iter_mut().find(|p| p.name == *name).unwrap_or_else(|| panic!("no {name} to carry"));
-            p.mass += kg / on.len() as f64;
-        }
-    }
 }
 
 fn fasten(a: &mut Assembly, b: &Body) {

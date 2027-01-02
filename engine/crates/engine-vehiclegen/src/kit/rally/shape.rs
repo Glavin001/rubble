@@ -6,6 +6,7 @@
 //! holds the lamps.
 
 use crate::curves::{smoothstep, Pchip};
+use crate::kit::written::curve::{bend, mix};
 use glam::DVec3;
 
 pub const AXLE: f64 = 1.275;
@@ -18,14 +19,6 @@ pub const DOOR: [f64; 2] = [0.665, -0.52];
 const FLARE: f64 = 0.93;
 /// The bonnet's half width.
 pub const HOOD: f64 = 0.64;
-
-fn mix(a: DVec3, b: DVec3, t: f64) -> DVec3 {
-    a + (b - a) * t
-}
-/// A curve that leaves `a` for `b` and arrives at `c` from it.
-pub fn bend(a: DVec3, b: DVec3, c: DVec3, t: f64) -> DVec3 {
-    mix(mix(a, b, t), mix(b, c, t), t)
-}
 
 pub struct Body {
     side: Pchip,

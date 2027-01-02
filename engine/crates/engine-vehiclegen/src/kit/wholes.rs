@@ -2,6 +2,7 @@
 //! parameters (JSON) to an [`Assembly`], with no design underneath.
 
 use super::asm::{Assembly, Axle, Piece, Place, Role};
+use super::written::art::Drawing;
 use super::{prim, JoinKind, Material};
 use crate::structure::Grade;
 use glam::DVec3;
@@ -13,6 +14,8 @@ pub struct Whole {
     pub build: fn(&str) -> Result<Assembly, String>,
     /// what its parts hold and what comes off it in a crash. A shipped design must say ([`judged`])
     pub breakaway: Option<&'static super::loose::Breakaway>,
+    /// how a car that is written as code alone is drawn; any other is drawn from its pieces
+    pub draw: Option<fn(&Assembly) -> Drawing>,
 }
 
 /// A ladder frame on two axles with a deck and a block on it: the least thing that is a
@@ -58,13 +61,15 @@ fn frame_cart(_params: &str) -> Result<Assembly, String> {
 }
 
 pub static WHOLES: &[Whole] = &[
-    Whole { name: "kit_frame", title: "Ladder frame cart (kit core's test)", build: frame_cart, breakaway: None },
+    Whole { name: "kit_frame", title: "Ladder frame cart (kit core's test)", build: frame_cart, breakaway: None, draw: None },
     // any measured object from its fit file (local data; `{"fit": PATH}`)
-    Whole { name: "kit_fit", title: "Built from a fit file", build: super::fitted::from_fit, breakaway: None },
+    Whole { name: "kit_fit", title: "Built from a fit file", build: super::fitted::from_fit, breakaway: None, draw: None },
     // the mid-size sedan: its fit, lumps and parameters committed in one file, built from source
-    Whole { name: "kit_midsize", title: "Mid-size sedan (vehicle kit)", build: super::midsize::build, breakaway: Some(&super::midsize::BREAKAWAY) },
+    Whole { name: "kit_midsize", title: "Mid-size sedan (vehicle kit)", build: super::midsize::build, breakaway: Some(&super::midsize::BREAKAWAY), draw: None },
     // a rally car written as code alone: its shape, structure, cage and drawing
-    Whole { name: super::rally::NAME, title: "Rally hatch (vehicle kit)", build: super::rally::build, breakaway: Some(&super::rally::loose::BREAKAWAY) },
+    Whole { name: super::rally::NAME, title: "Rally hatch (vehicle kit)", build: super::rally::build, breakaway: Some(&super::rally::loose::BREAKAWAY), draw: Some(super::rally::draw::drawing) },
+    // a family sedan written the same way
+    Whole { name: super::sedan::NAME, title: "Family sedan (vehicle kit)", build: super::sedan::build, breakaway: Some(&super::sedan::loose::BREAKAWAY), draw: Some(super::sedan::draw::drawing) },
 ];
 
 /// Put a frozen design's drawn grids back: each side file maps the JSON pointer of the object
@@ -82,7 +87,7 @@ pub(super) fn with_draw_grids(p: &mut serde_json::Value, files: &[&str]) -> Resu
 
 /// The kit designs shipped as vehicles (built by the rigger and listed on the pages beside the
 /// generated designs), in the order they are listed.
-pub const SHIPPED: &[&str] = &["kit_midsize", "kit_rally"];
+pub const SHIPPED: &[&str] = &["kit_midsize", "kit_rally", "kit_sedan"];
 
 /// Whether the rules on what a car's parts hold and where they can bend (B16, N9, P3, P11) are judged on the design
 /// `name`: on each that is shipped, whatever it says of itself, and on any other that says what its parts hold.

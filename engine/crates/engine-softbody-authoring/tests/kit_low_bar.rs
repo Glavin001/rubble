@@ -111,3 +111,8 @@ fn a_pole_at_the_windscreen_takes_the_rally_cars_roof_off_its_posts() {
 fn a_pole_at_the_windscreen_tears_the_sedan() {
     judge("kit_midsize");
 }
+
+#[test]
+fn a_pole_at_the_windscreen_tears_the_written_sedan() {
+    judge("kit_sedan");
+}

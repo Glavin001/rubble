@@ -1,6 +1,8 @@
 //! A drawing being made: meshes by name, each corner with its direction and colour.
 
 use crate::export::RenderPart;
+use crate::kit::asm::Piece;
+use crate::kit::prim;
 use crate::kit::shape::Tri;
 use crate::mesh::Mat;
 use glam::DVec3;
@@ -26,7 +28,7 @@ pub struct Face {
 /// than an edge (degrees).
 pub fn faces(m: &Tri, mat: Mat, rgb: Rgb) -> Vec<Face> {
     const EDGE: f64 = 38.0;
-    let m = &super::super::patch::weld(m);
+    let m = &super::patch::weld(m);
     let up: Vec<DVec3> = m.1.iter().map(|t| {
         let [a, b, c] = t.map(|i| m.0[i as usize]);
         (b - a).cross(c - a)
@@ -47,6 +49,14 @@ pub fn faces(m: &Tri, mat: Mat, rgb: Rgb) -> Vec<Face> {
     }).collect()
 }
 
+/// A car as it is drawn: its meshes, and how each of them is to be looked at.
+pub struct Drawing {
+    pub parts: Vec<RenderPart>,
+    pub looks: Vec<(String, &'static str)>,
+    /// What a glb has as its materials: under the colours, paint and cloth are white.
+    pub materials: Vec<serde_json::Value>,
+}
+
 #[derive(Default)]
 pub struct Art {
     /// How each mesh is to be looked at (`paint`, `glass` or `trim`), and what is in it.
@@ -63,7 +73,7 @@ impl Art {
     /// The same on both sides: `name` ends as a left thing's does.
     pub fn pair(&mut self, name: &str, mat: Mat, rgb: Rgb, m: &Tri) {
         self.add(name, mat, rgb, m);
-        self.add(&right(name), mat, rgb, &super::super::patch::flip(m));
+        self.add(&right(name), mat, rgb, &super::patch::flip(m));
     }
 
     pub fn render(&self) -> Vec<RenderPart> {
@@ -109,4 +119,13 @@ fn part(name: &str, faces: &[Face]) -> RenderPart {
     }
     p.colors = Some(tint);
     p
+}
+
+/// A tube's piece with its section as round as `n` sides make it.
+pub fn tube(p: &Piece, n: usize) -> Tri {
+    let Some(s) = &p.swept else { return p.mesh.clone() };
+    let r = s.stations[0].ring.iter().map(|q| q[0].hypot(q[1])).fold(0.0, f64::max);
+    let ring: Vec<[f64; 2]> = (0..n).map(|k| std::f64::consts::TAU * k as f64 / n as f64).map(|a| [r * a.cos(), r * a.sin()]).collect();
+    let st: Vec<prim::Station> = s.stations.iter().map(|s| prim::Station { ring: ring.clone(), ..s.clone() }).collect();
+    prim::sweep(&st, true).unwrap_or_else(|_| p.mesh.clone())
 }

@@ -114,10 +114,11 @@ impl Sheet {
     }
 
     /// Of a sheet that is pressed one way the folds run across that: how high waves along `way` stand among them.
-    /// All grow by as much as they are pressed, until the highest is `RISES` times as high.
+    /// All grow by as much as they are pressed, until the highest is `RISES` times as high. `least` is the least of a
+    /// few ways, and one between two of them can be pressed further on a part that curves sharply: it stands as high.
     fn stands(d: &Drawn, up: Vec3, least: f32, way: Vec3) -> f32 {
         let way = (way - up * up.dot(way)).normalize_or_zero();
-        let by = (1.0 - d.along(way)).max(0.0) / (1.0 - least);
+        let by = ((1.0 - d.along(way)).max(0.0) / (1.0 - least)).min(1.0);
         (RISES * (by - 1.0)).exp()
     }
 
@@ -141,5 +142,24 @@ impl Sheet {
             self.set[i] = true;
             self.x[i] = self.lie.x[i] + self.lie.turn[i] * up * (ROUGH * high);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A bumper cover's corner at 100 km/h: the ways that were tried were pressed by a fiftieth, one between them flat.
+    /// Its waves were endlessly high, and the whole cover was gone from the film.
+    #[test]
+    fn a_way_between_those_tried_stands_no_higher_than_the_highest() {
+        let flat = Drawn {
+            long: outer(Vec3::Y, Vec3::Y),
+            on: Mat3::IDENTITY - outer(Vec3::Z, Vec3::Z),
+        };
+        let high = |way| Sheet::stands(&flat, Vec3::Z, 0.98, way);
+        assert_eq!(high(Vec3::X), 1.0);
+        assert!(high(Vec3::Y) < 0.1);
+        assert!(waves(Vec3::splat(0.3), 0.05, high).is_finite());
     }
 }

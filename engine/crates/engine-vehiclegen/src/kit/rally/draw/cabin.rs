@@ -1,10 +1,10 @@
 //! What is in the cabin: two bucket seats and who sits in them, the dash, wheel, levers and
 //! screens, the doors' cards, and what is stowed behind.
 
-use super::art::{Art, Rgb};
-use super::forms::{all, band, block, disc, loft, oval, pipe, plate, smooth, turned};
+use crate::kit::written::art::{Art, Rgb};
+use crate::kit::written::forms::{all, band, block, disc, loft, oval, pipe, plate, smooth, turned};
 use super::livery::{AMBER, INK, IVORY, PINE, WHITE};
-use crate::kit::rally::patch::{hem, Patch};
+use crate::kit::written::patch::{hem, Patch};
 use crate::kit::rally::shape::DOOR;
 use crate::kit::rally::skin::Skin;
 use crate::mesh::Mat;
@@ -127,7 +127,7 @@ fn crew(art: &mut Art, on: &str, x: f64, drives: bool) {
     art.add(on, Mat::LampEmissive, BRIGHT, &disc(0.028, 0.012, buckle, p(0.0, 0.30, 0.95), 24));
     if !drives {
         let book = p(x, 0.650, 0.060);
-        art.add(on, Mat::Paint, WHITE, &crate::kit::rally::draw::forms::turn(&block(book, p(0.100, 0.005, 0.075), 0.002), glam::DMat3::from_rotation_x(0.75), book));
+        art.add(on, Mat::Paint, WHITE, &crate::kit::written::forms::turn(&block(book, p(0.100, 0.005, 0.075), 0.002), glam::DMat3::from_rotation_x(0.75), book));
     }
 }
 const HARNESS: Rgb = [0.012, 0.10, 0.36];
@@ -201,7 +201,7 @@ fn dash(art: &mut Art) {
         art.add("firewall_pedals", Mat::LampEmissive, BRIGHT, &all([block(p(x, 0.380, 0.640), p(0.026, 0.040, 0.004), 0.002), pipe(&[p(x, 0.400, 0.645), p(x, 0.520, 0.700), p(x, 0.560, 0.780)], 0.006, 8)]));
     }
     let rest = Patch::new(&[-0.500, -0.180], &[0.0, 1.0], |x, v| p(-x, 0.250 + 0.200 * v, 0.560 + 0.120 * v)).cut(0.04);
-    art.add("firewall_pedals", Mat::LampEmissive, BRIGHT, &hem(&crate::kit::rally::patch::flip(&rest), 0.004));
+    art.add("firewall_pedals", Mat::LampEmissive, BRIGHT, &hem(&crate::kit::written::patch::flip(&rest), 0.004));
 }
 
 fn cards(art: &mut Art, s: &Skin) {
@@ -210,7 +210,7 @@ fn cards(art: &mut Art, s: &Skin) {
         let y = 0.400 + 0.505 * v;
         b.on_side(y, -u) - DVec3::X * (0.064 - 0.020 * v.powi(6))
     });
-    let m = crate::kit::rally::patch::flip(&crate::kit::rally::patch::flip(&card.cut(0.03)));
+    let m = crate::kit::written::patch::flip(&crate::kit::written::patch::flip(&card.cut(0.03)));
     let inside = (m.0, m.1.iter().map(|t| [t[0], t[2], t[1]]).collect());
     art.pair("door_trim_FL", Mat::TrimBlack, BLACK, &hem(&inside, 0.006));
     let at = |y: f64, z: f64| b.on_side(y, z) - DVec3::X * 0.072;
