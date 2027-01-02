@@ -190,9 +190,12 @@ fn tail(art: &mut Art, s: &Skin) {
         let z = b.rear(x, 0.30).z;
         art.add(REAR_COVER, Mat::TrimBlack, BLACK, &block(DVec3::new(x, 0.298, z - 0.002), DVec3::new(0.005, 0.030, 0.016), 0.003));
     }
-    for s in [-1.0, 1.0] {
-        let line: Vec<DVec3> = (0..=8).map(|k| b.rear(s * (0.60 + 0.20 * f64::from(k) / 8.0), 0.395) + DVec3::new(0.35 * s, 0.0, -1.0).normalize() * 0.001).collect();
-        art.add(REAR_COVER, Mat::LampEmissive, STOP, &band(&line, 0.030, 0.006, DVec3::Y));
+    for x in [-0.80, 0.60] {
+        let strip = Patch::new(&[x, x + 0.20], &[0.380, 0.410], |x, y| {
+            let along = b.rear(-x + 0.01, y) - b.rear(-x - 0.01, y);
+            b.rear(-x, y) + DVec3::new(along.z, 0.0, -along.x).normalize() * 0.003
+        });
+        art.add(REAR_COVER, Mat::LampEmissive, STOP, &hem(&strip.cut(0.018), 0.005));
     }
     let mouth = DVec3::new(-0.480, 0.255, -2.230);
     art.add("rear_panel_exhaust", Mat::Chrome, BRIGHT, &turned(&[(0.031, 0.0), (0.034, 0.0), (0.036, 0.105), (0.033, 0.108), (0.031, 0.102)], mouth, DVec3::NEG_Z, 32));
