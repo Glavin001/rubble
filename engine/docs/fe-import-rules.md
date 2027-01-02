@@ -2613,7 +2613,7 @@ off and require a fresh export.
   solver's sheet takes 0.36 to 0.42 (`tools/vehicle-kit/bonnet_push.py`,
   `engine-crash-lab`'s `bonnet`). Doors are left out: they are boxes with a
   beam inside, and read this way a door's rear edge came open in the wall.
-* `sheet_shear` (a hint, on for the stock midsize and `kit_rally`; `FE_SHEET_SHEAR=1` or `0`
+* `sheet_shear` (a hint, on for every design in `SHIPPED`; `FE_SHEET_SHEAR=1` or `0`
   overrides it) lets the beams inside a panel of the body (its roof,
   its floor) carry the shear of its sheet. Y1 cuts the car across, which tells
   what a sheet holds pressed end-on: a buckled roof 1 m wide 17 kN, shared by

@@ -1,14 +1,15 @@
 //! What is on the outside of the body besides its panels: lamps and grille, vents, mirrors, the
 //! wing, the black edges of the glass, wipers, flaps and tail pipe.
 
-use super::art::{faces, Art, Face, Rgb};
-use super::forms::{all, band, block, disc, loft, oval, pipe, plate, smooth, turned};
+use crate::kit::written::art::{faces, Art, Face, Rgb};
+use crate::kit::written::forms::{all, band, block, disc, loft, oval, pipe, plate, smooth, turned};
 use super::livery::{AMBER, INK, IVORY, PINE, WHITE};
-use super::paint::Place;
+use crate::kit::written::paint::Place;
 use crate::kit::rally::gear::{wing, PLATE, SPAN};
-use crate::kit::rally::patch::{flip, hem, Hole, Patch};
+use crate::kit::written::panel::under;
+use crate::kit::written::patch::{edge, flip, hem, Hole, Patch};
 use crate::kit::rally::shape::{Body, AXLE, DOOR};
-use crate::kit::rally::skin::{under, up_nose, Skin, BACK, DUCT, GRILLE, LIGHT, SIDE, TUNNEL, VISOR};
+use crate::kit::rally::skin::{up_nose, Skin, BACK, DUCT, GRILLE, LIGHT, SIDE, TUNNEL, VISOR};
 use crate::kit::shape::Tri;
 use crate::mesh::Mat;
 use glam::{DVec2, DVec3};
@@ -16,14 +17,6 @@ use glam::{DVec2, DVec3};
 const GREY: Rgb = [0.55; 3];
 const BLACK: Rgb = [1.0; 3];
 const CLEAR: Rgb = [0.92, 0.95, 1.0];
-
-/// The edge of a window: the strip between its outline and one a little inside, on the pane.
-fn edge(p: &Patch, wide: [f64; 2], step: f64) -> Tri {
-    let ends = |m: &[f64]| (m[0], m[m.len() - 1]);
-    let ((a, b), (c, d)) = (ends(&p.u), ends(&p.v));
-    let (u, v) = ([a + wide[0], b - wide[0]], [c + wide[1], d - wide[1]]);
-    Patch { u: vec![a, u[0], u[1], b], v: vec![c, v[0], v[1], d], holes: vec![Hole { u, v }], at: Box::new(|x, y| (p.at)(x, y)) }.cut(step)
-}
 
 pub fn add(art: &mut Art, s: &Skin) {
     let b = &s.0;
@@ -134,7 +127,7 @@ fn glass(art: &mut Art, s: &Skin) {
     }
     // A band across the top of the screen with the car's name.
     let top = Patch::new(&[-0.940, 0.0, 0.940], &[0.800, 0.955], |u, v| b.screen(u, v)).cut(0.012);
-    let mut f = faces(&crate::kit::rally::patch::off(&top, 0.0012), Mat::Paint, PINE);
+    let mut f = faces(&crate::kit::written::patch::off(&top, 0.0012), Mat::Paint, PINE);
     for w in Place::ahead(0.0, 1.279).text("RUBBLE", 0.040, 0.21, IVORY) {
         f = w.paint(f);
     }

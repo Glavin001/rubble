@@ -10,16 +10,17 @@ pub mod draw;
 pub mod frame;
 pub mod gear;
 pub mod loose;
-pub mod patch;
 pub mod shape;
 pub mod skin;
 
 use crate::kit::asm::{Assembly, Role};
 use crate::kit::part::HardPoint;
-use frame::{member, Cut};
+use crate::kit::written::member::{member, Cut};
+use crate::kit::written::panel::{FINE, PANEL};
+use crate::kit::written::patch;
 use glam::DVec3;
 use shape::{Body, DOOR};
-use skin::{Skin, PANEL};
+use skin::Skin;
 
 pub const NAME: &str = "kit_rally";
 
@@ -80,6 +81,6 @@ fn door(a: &mut Assembly, s: &Skin) {
     // Its feet stand in the door.
     path.insert(0, b.on_side(0.900, path[0].z.min(DOOR[0] - 0.03)) - DVec3::X * 0.030);
     let mut p = member("door_front_frame_l", Role::Closure, &path, Cut::Box(0.022, 0.030), DVec3::X, PANEL, 1.2e-3);
-    p.drawn = Some(patch::hem(&f.cut(skin::FINE), 0.012));
+    p.drawn = Some(patch::hem(&f.cut(FINE), 0.012));
     a.add(p);
 }

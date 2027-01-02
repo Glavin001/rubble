@@ -1,6 +1,6 @@
 //! Shapes for what is only drawn: pipes, turned parts, blocks with rounded edges.
 
-use crate::kit::rally::patch::{quad, weld};
+use super::patch::{quad, weld};
 use crate::kit::shape::Tri;
 use crate::mesh::{self, Grid2, Mat, Mesh, SweepOpts};
 use glam::{DMat3, DVec2, DVec3};
@@ -91,6 +91,20 @@ pub fn all(parts: impl IntoIterator<Item = Tri>) -> Tri {
         m.1.extend(p.1.iter().map(|t| t.map(|i| i + base)));
     }
     m
+}
+
+/// A spring of so many turns about a line.
+pub fn spring(a: DVec3, b: DVec3, r: f64, turns: f64, wire: f64) -> Tri {
+    let d = (b - a).normalize();
+    let u = d.any_orthonormal_vector();
+    let v = d.cross(u);
+    let n = (turns * 18.0) as usize;
+    let path: Vec<DVec3> = (0..=n).map(|k| {
+        let t = k as f64 / n as f64;
+        let g = std::f64::consts::TAU * turns * t;
+        a.lerp(b, t) + (u * g.cos() + v * g.sin()) * r
+    }).collect();
+    pipe(&path, wire, 7)
 }
 
 /// A plain box.

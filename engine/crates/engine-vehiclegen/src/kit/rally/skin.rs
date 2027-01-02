@@ -1,22 +1,15 @@
 //! The rally car's outer panels, glass and covers: what is pressed or moulded to the shape of
 //! [`super::shape`], each cut coarse for the solvers and fine to draw.
 
-use super::patch::{flip, hem, off, Hole, Patch};
+use crate::kit::written::panel::{both, liner, piece, ALU, FINE, PANEL};
+use crate::kit::written::patch::{hem, Hole, Patch};
 use super::shape::{Body, AXLE, DOOR, HOOD, SEAM};
 use crate::kit::asm::{Assembly, Piece, Role};
-use crate::kit::shape::Tri;
 use crate::kit::Material;
-use crate::structure::Grade;
 use glam::DVec3;
 
-/// How fine a panel is for the solvers and as drawn (m).
-pub const COARSE: f64 = 0.045;
-pub const FINE: f64 = 0.0140;
 /// Half of a shut line (m).
 const GAP: f64 = 0.0022;
-
-pub const ALU: Material = Material::Metal { density: 2700.0, e_pa: 70e9, yield_pa: 130e6, flow_pa: 180e6 };
-pub const PANEL: Material = Material::Steel(Grade::Bh);
 
 /// How high up the nose a height is.
 pub fn up_nose(y: f64) -> f64 {
@@ -35,10 +28,6 @@ pub const BACK: Hole = Hole { u: [-0.875, 0.875], v: [0.54, 0.955] };
 pub const SIDE: Hole = Hole { u: [0.17, 0.66], v: [0.555, 0.925] };
 /// The door's window in its frame.
 pub const LIGHT: Hole = Hole { u: [0.055, 0.965], v: [0.03, 0.930] };
-
-fn both(h: Hole) -> [Hole; 2] {
-    [h, Hole { u: [-h.u[1], -h.u[0]], v: h.v }]
-}
 
 /// Every surface by its name. A left one is also there on the right.
 pub struct Skin(pub Body);
@@ -140,35 +129,6 @@ impl Skin {
     }
 }
 
-/// Coarse for the solvers, fine and with its edges turned in to draw.
-fn piece(name: &str, role: Role, of: Material, gauge: f64, p: &Patch) -> Piece {
-    let mut s = Piece::sheet(name, role, of, gauge, p.cut(COARSE));
-    s.drawn = Some(hem(&p.cut(FINE), 0.009));
-    s
-}
-
-/// A pressing behind another: as far in as `deep`, and back out to it along its edges.
-fn liner(p: &Patch, deep: f64) -> Tri {
-    let m = p.cut(COARSE);
-    let ends = |m: &[f64]| (m[0], m[m.len() - 1]);
-    let (u, v) = (ends(&p.u), ends(&p.v));
-    // Its edges are those of the panel's outline, where it is hemmed.
-    let rim: Vec<DVec3> = (0..=80)
-        .flat_map(|k| {
-            let t = f64::from(k) / 80.0;
-            let (a, b) = (u.0 + (u.1 - u.0) * t, v.0 + (v.1 - v.0) * t);
-            [(a, v.0), (a, v.1), (u.0, b), (u.1, b)]
-        })
-        .map(|(a, b)| (p.at)(a, b))
-        .collect();
-    let n = super::patch::normals(&m);
-    let x = m.0.iter().zip(n).map(|(p, n)| {
-        let far = rim.iter().map(|r| r.distance(*p)).fold(f64::MAX, f64::min);
-        *p - n * (0.004 + (deep - 0.004) * (far / 0.05).min(1.0))
-    });
-    (x.collect(), m.1.clone())
-}
-
 /// The outer panels, what is pressed behind them, and the glass, all but the right side's.
 pub fn add(a: &mut Assembly, s: &Skin) {
     use Role::{Body as Welded, Bolted, Closure};
@@ -198,14 +158,4 @@ pub fn add(a: &mut Assembly, s: &Skin) {
     put(piece("glass_rear_c", Closure, glass, 3.2e-3, &s.back_glass()), 0.3, false);
     put(piece("glass_door_front_l", Closure, glass, 3.2e-3, &s.door_glass()), 0.2, false);
     put(piece("glass_quarter_l", Welded, glass, 3.2e-3, &s.quarter_glass()), 0.2, false);
-}
-
-/// A mesh and the same on the other side.
-pub fn pair(m: &Tri) -> [Tri; 2] {
-    [m.clone(), flip(m)]
-}
-
-/// The mesh a little under the surface it lies on.
-pub fn under(m: &Tri, by: f64) -> Tri {
-    off(m, -by)
 }

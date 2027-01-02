@@ -1,11 +1,11 @@
 //! Wheels, brakes and what holds them: a gravel tyre with its blocks, a cast wheel of six forked
 //! spokes, a drilled disc and its caliper, the arms, struts, springs and shafts.
 
-use super::art::{faces, right, Art};
-use super::forms::{all, band, block, disc, loft, oval, pipe, smooth, turned};
+use crate::kit::written::art::{faces, right, Art};
+use crate::kit::written::forms::{all, band, block, disc, loft, oval, pipe, smooth, spring, turned};
 use super::livery::{AMBER, INK, IVORY};
-use super::paint::Place;
-use crate::kit::rally::patch::flip;
+use crate::kit::written::paint::Place;
+use crate::kit::written::patch::flip;
 use crate::kit::rally::shape::{AXLE, TYRE};
 use crate::kit::shape::Tri;
 use crate::mesh::Mat;
@@ -83,20 +83,6 @@ fn brake() -> [Tri; 3] {
     let half: f64 = 0.40;
     let caliper: Vec<Vec<DVec3>> = [(-1.0, 0.72), (-0.92, 0.95), (-0.4, 1.0), (0.4, 1.0), (0.92, 0.95), (1.0, 0.72)].iter().map(|&(t, s)| ring(TAU / 4.0 + half * t, s)).collect();
     [all(rotor), hat, loft(&caliper)]
-}
-
-/// A spring of so many turns about a line.
-fn spring(a: DVec3, b: DVec3, r: f64, turns: f64, wire: f64) -> Tri {
-    let d = (b - a).normalize();
-    let u = d.any_orthonormal_vector();
-    let v = d.cross(u);
-    let n = (turns * 18.0) as usize;
-    let path: Vec<DVec3> = (0..=n).map(|k| {
-        let t = k as f64 / n as f64;
-        let g = TAU * turns * t;
-        a.lerp(b, t) + (u * g.cos() + v * g.sin()) * r
-    }).collect();
-    pipe(&path, wire, 7)
 }
 
 pub fn add(art: &mut Art) {

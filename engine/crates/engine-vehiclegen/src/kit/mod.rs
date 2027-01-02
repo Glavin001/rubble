@@ -48,6 +48,7 @@ pub mod prim;
 pub mod rally;
 pub mod rear;
 pub mod rear_body;
+pub mod sedan;
 pub mod shape;
 pub mod sill_corners;
 pub mod cover_lip;
@@ -57,6 +58,7 @@ pub mod tower;
 pub mod vehicles;
 pub mod wall_runs;
 pub mod wholes;
+pub mod written;
 
 pub use join::{Join, JoinKind};
 pub use layout::Layout;

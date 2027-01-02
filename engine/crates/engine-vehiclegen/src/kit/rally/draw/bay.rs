@@ -1,10 +1,10 @@
 //! What is under the bonnet and in the tail: engine and gearbox, its pipes, the coolers, the
 //! battery, the fuel cell and the rear axle's gears.
 
-use super::art::{faces, Art, Rgb};
-use super::forms::{all, band, bar, block, disc, loft, oval, pipe, smooth, turned};
+use crate::kit::written::art::{faces, Art, Rgb};
+use crate::kit::written::forms::{all, band, bar, block, disc, loft, oval, pipe, smooth, turned};
 use super::livery::{AMBER, INK, IVORY, PINE, WHITE};
-use super::paint::Place;
+use crate::kit::written::paint::Place;
 use crate::kit::shape::Tri;
 use crate::mesh::Mat;
 use glam::DVec3;
@@ -45,7 +45,7 @@ fn engine(art: &mut Art) {
     let words = Place { at: p(0.120, 0.72, 1.320), right: DVec3::X, up: DVec3::NEG_Z };
     for w in words.text("RUBBLE", 0.034, 0.21, INK) {
         // (it is far from the car's side, so the fields' own limit does not hold here)
-        let w = super::paint::Field { planes: w.planes.into_iter().take(8).collect(), ..w };
+        let w = crate::kit::written::paint::Field { planes: w.planes.into_iter().take(8).collect(), ..w };
         f = w.paint(f);
     }
     art.faces(on, "trim", f);
